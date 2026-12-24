@@ -215,6 +215,9 @@ func (s *messagesStream) reply() (reply, error) {
 		if !b.done {
 			return reply{}, errors.New("response ended with incomplete content blocks")
 		}
+		if b.typ == "text" && strings.TrimSpace(b.buf.String()) == "" {
+			continue // the API sends blank text blocks but refuses them in a request
+		}
 		raw, err := jsonBody(b.fields)
 		if err != nil {
 			return reply{}, err

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -97,7 +98,11 @@ func (b *converse) turn(ctx context.Context, c *call, onEvent func(Event) error,
 	if err := withheld(stop, r); err != nil {
 		return reply{}, upstream("bedrock converse stream", err)
 	}
-	if len(content) > 0 { // Bedrock rejects an empty assistant message
+	content = slices.DeleteFunc(content, func(b types.ContentBlock) bool { // Bedrock sends blank text blocks but refuses them in a request
+		t, ok := b.(*types.ContentBlockMemberText)
+		return ok && strings.TrimSpace(t.Value) == ""
+	})
+	if len(content) > 0 { // nor does it take an empty assistant message
 		r.native = content
 	}
 	return r, nil
