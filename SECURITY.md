@@ -95,6 +95,30 @@ refreshed by the server, and revoked on sign-out. The browser never receives the
 only admins can use AI features, because the plan belongs to the person who signed in. Background AI (the news brief,
 signal rationales and, if `LIVE_ARENA=on`, the live arena) still runs on the plan, and every user sees its output.
 
+**The Codex CLI runs as a model, not as an agent.** Codex normally has a shell, file, web and MCP tools of its own, and
+Foretrade's prompts hold web pages anyone can write. So every call runs it in an isolated thread that offers the model
+only Foretrade's own functions, which the API runs itself:
+
+- Codex must confirm the isolation before any of the conversation is sent; a version that doesn't is refused. If any
+  built-in tool shows up anyway, the call ends.
+- Its shell, file, web search, browser, computer use, image generation, apps, plugins, hooks, memories and subagents are
+  also turned off in its configuration, approvals are never given and its sandbox is read-only.
+- It starts in an empty folder with a short list of environment variables (its own home, proxy and CA settings): never
+  `SECRET_KEY`, `DATABASE_URL` or a provider key. It reads its own configuration in `<CODEX_HOME>/foretrade`, not your
+  `config.toml`, rules, skills or MCP servers.
+- Of your Codex folder it uses only `auth.json`, and writes to it when it refreshes the sign-in.
+
+What remains: Codex runs under the same user as the API, so the operating system does not keep the program itself from
+reading what the API can read. The walls above keep a *prompt* from making it do so; they do not protect you from a
+tampered `codex` program. Install it from a source you trust; the Docker build pins its version and checksum.
+`api/internal/llm/codex_real_test.go` checks the isolation against the real program: run it before moving to a newer
+version.
+
+The sign-in is not in Foretrade's database and not encrypted under `SECRET_KEY`: it is Codex's own `auth.json`, readable
+by its owner only (in Docker, in the `codex` volume). Protect it like a password. The program's path and folder come
+from the server's environment, never from the console. As with a ChatGPT plan, only admins can use AI features while
+Codex is the provider.
+
 **Local model servers.** On Linux, Ollama or LM Studio must listen beyond 127.0.0.1 for the container to reach them
 (`OLLAMA_HOST=0.0.0.0`). Firewall that port if the machine is reachable from the internet: those servers have no
 authentication.

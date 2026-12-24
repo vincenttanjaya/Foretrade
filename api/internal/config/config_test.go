@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vincenttanjaya/Foretrade/api/internal/llm"
 )
 
 func TestMarketIntelligenceConfig(t *testing.T) {
@@ -50,11 +52,16 @@ func TestKnowledgeCutoff(t *testing.T) {
 // deprecated alias for bedrock, and an effort other than on/off fails Load.
 func TestAIEnv(t *testing.T) {
 	for _, k := range []string{"AI_PROVIDER", "AI_MODEL", "AI_BASE_URL", "AI_API_KEY", "AI_EFFORT", "AWS_REGION", "MODEL_KNOWLEDGE_CUTOFF",
-		"BEDROCK_MODEL", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "SECRET_KEY", "SECRET_KEY_PREVIOUS"} {
+		"BEDROCK_MODEL", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "SECRET_KEY", "SECRET_KEY_PREVIOUS", "CODEX_BIN", "CODEX_HOME"} {
 		t.Setenv(k, "")
 	}
-	if c, err := Load(); err != nil || c.AI.Provider != "" || c.AI.APIKey != "" || c.SecretKey != "" || c.SecretKeyPrevious != "" {
+	if c, err := Load(); err != nil || c.AI.Provider != "" || c.Codex != (llm.CodexCLI{}) || c.AI.APIKey != "" || c.SecretKey != "" || c.SecretKeyPrevious != "" {
 		t.Fatalf("unset: %+v %v", c.AI, err)
+	}
+	t.Setenv("CODEX_BIN", " /opt/codex ")
+	t.Setenv("CODEX_HOME", "/codex")
+	if c := FromEnv(); c.Codex != (llm.CodexCLI{Bin: "/opt/codex", Home: "/codex"}) {
+		t.Fatalf("codex: %+v", c.Codex)
 	}
 	t.Setenv("AI_PROVIDER", " Gemini ")
 	t.Setenv("GOOGLE_API_KEY", "google-key")

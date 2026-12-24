@@ -41,8 +41,8 @@ type Meter struct {
 	db    *pgxpool.Pool
 	limit int // default daily limit; a user's credit_limit overrides it
 
-	// OwnerOnly, when set and true, keeps the AI to admins: the ChatGPT plan
-	// behind it is bound to the one person who signed in.
+	// OwnerOnly, when set and true, keeps the AI to admins: the ChatGPT plan or
+	// Codex sign-in behind it is bound to the one person who signed in.
 	OwnerOnly func() bool
 }
 

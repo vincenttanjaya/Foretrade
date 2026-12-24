@@ -59,18 +59,22 @@ internal/notify/            delivers one bell item outside the app: email throug
 
 internal/llm/               the AI provider client: Complete, CompleteJSON, CompleteWith / CompleteJSONWith (one turn
                             with an image or document), Agent (streaming tool loop). The provider is a preset on one
-                            of four wires; Configure swaps it at runtime, and each call keeps the one it started with.
+                            of five wires; Configure swaps it at runtime, and each call keeps the one it started with.
   llm.go                    the public types (Message, Image, Document, Tool, Event, AgentRequest, Effort), the
                             Complete* calls and the Agent loop
-  settings.go               Settings, Providers (13 presets: openai, chatgpt, anthropic, bedrock, openrouter, gemini,
-                            groq, deepseek, xai, mistral, ollama, lmstudio, custom), NewFromSettings, Configure,
-                            Configured, Model, KnowledgeCutoff, Test, ListModels, TokenSource
+  settings.go               Settings, Providers (14 presets: openai, chatgpt, codex, anthropic, bedrock, openrouter,
+                            gemini, groq, deepseek, xai, mistral, ollama, lmstudio, custom), NewFromSettings, Configure,
+                            Configured, OwnerOnly, Model, KnowledgeCutoff, Test, ListModels, TokenSource
   backend.go                the internal backend interface each wire implements; ProviderError
   chat.go                   wire "chat", OpenAI Chat Completions: openrouter, gemini, groq, deepseek, xai, mistral,
                             ollama, lmstudio, custom
   messages.go               wire "messages", Anthropic Messages: anthropic
   responses.go              wire "responses", OpenAI Responses: openai (API key) and chatgpt (signed-in plan)
   converse.go, stream.go    wire "converse", Bedrock Converse / ConverseStream through the AWS SDK: bedrock
+  codex.go                  wire "codex", the Codex CLI: one isolated `codex app-server` child per model call, spoken to in
+                            JSON-RPC over its pipes; CodexCLI (CODEX_BIN, CODEX_HOME), its Status and private home.
+                            codex_unix.go / codex_other.go: process groups. codex_real_test.go: opt-in tests of the real
+                            program against a local fake server (CODEX_TEST_BIN=<path of the native codex program>)
   http.go                   the HTTP wires' shared client, retries, error parsing (API keys removed), SSE reader
   docs.go                   documents as text for wires without native support (docx/xlsx extraction, size-capped)
   flatten.go                the Flatten transcript: tool rounds replayed as text
@@ -86,7 +90,7 @@ internal/aiconfig/          the AI provider and search settings the admin consol
   chatgpt.go                "Sign in with ChatGPT" for open-source and self-hosted apps: OAuth 2 with PKCE and
                             dynamic client registration, a loopback redirect on the admin port, the RS256 id_token
                             checked against the issuer's JWKS, rotating refresh tokens renewed under the row lock;
-                            GET /auth/callback; the llm.TokenSource. With provider chatgpt, AI is owner-only
+                            GET /auth/callback; the llm.TokenSource. With provider chatgpt or codex, AI is owner-only
 
 internal/market/            the fixed universe and its market data: crypto from Binance public data, US and Asian
                             stocks and indices from their Hyperliquid perps (both keyless), Yahoo quote feeds for
@@ -197,7 +201,7 @@ func (s *Service) Require(next http.Handler) http.Handler        // 401 unauthor
 // package usage
 type Credits struct { Used int `json:"used"`; Limit int `json:"limit"`; ResetsAt time.Time `json:"resetsAt"` }
 var ErrQuota = errors.New("ai_quota")
-var ErrOwnerOnly error // wraps ErrQuota: a non-admin while Meter.OwnerOnly() holds (main: provider "chatgpt")
+var ErrOwnerOnly error // wraps ErrQuota: a non-admin while Meter.OwnerOnly() holds (main: llm.Client.OwnerOnly, providers "chatgpt" and "codex")
 const (CostChat = 2; CostCopilot = 1; CostDraft = 1; CostForecast = 5; CostMaterial = 1; CostStrategy = 2; CostPortfolio = 2)
 func (m *Meter) Spend(ctx context.Context, userID string, cost int) (Credits, error) // atomic; ErrQuota if over limit
 func (m *Meter) Refund(ctx context.Context, userID string, cost int)               // best effort, when the model call fails outright
@@ -281,9 +285,10 @@ type Settings struct {
     AWSRegion       string      // bedrock
     KnowledgeCutoff time.Time   // zero → DefaultKnowledgeCutoff
     ChatGPT         TokenSource // chatgpt: the signed-in plan's access tokens (aiconfig implements it)
+    Codex           CodexCLI    // codex: the command-line tool on this server (config: CODEX_BIN, CODEX_HOME)
 }
-var Providers []ProviderInfo // the 13 presets; ProviderInfo{ID, Label, Wire chat|messages|responses|converse, DefaultBaseURL,
-                             // DefaultModel, KeyEnv, NeedsKey, EffortDefault, KeyURL, Note}; ProviderByID(id)
+var Providers []ProviderInfo // the 14 presets; ProviderInfo{ID, Label, Wire chat|messages|responses|converse|codex, DefaultBaseURL,
+                             // DefaultModel, KeyEnv, NeedsKey, ModelOptional, OwnerOnly, EffortDefault, KeyURL, Note}; ProviderByID(id)
 var ErrNotConfigured error   // wraps ErrUpstream: every call's error while no provider is set
 type ProviderError struct{ Status int; Code, Msg string } // an explicit rejection by the provider; wraps ErrUpstream
 func NewFromSettings(s Settings) (*Client, error)      // main starts with Settings{} (off); aiconfig.Load configures it

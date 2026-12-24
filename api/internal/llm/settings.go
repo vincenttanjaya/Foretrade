@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ type Settings struct {
 	AWSRegion       string      // bedrock
 	KnowledgeCutoff time.Time   // zero → DefaultKnowledgeCutoff
 	ChatGPT         TokenSource // chatgpt: the signed-in plan's access tokens
+	Codex           CodexCLI    // codex: the command-line tool on this server
 }
 
 // TokenSource hands out ChatGPT access tokens; the settings layer owns storage and refresh.
@@ -36,13 +38,15 @@ type TokenSource interface {
 type ProviderInfo struct {
 	ID             string `json:"id"`
 	Label          string `json:"label"`
-	Wire           string `json:"wire"` // chat | messages | responses | converse
+	Wire           string `json:"wire"` // chat | messages | responses | converse | codex
 	DefaultBaseURL string `json:"defaultBaseUrl"`
 	DefaultModel   string `json:"defaultModel"`
 	KeyEnv         string `json:"keyEnv,omitempty"` // vendor env fallback for AI_API_KEY
 	NeedsKey       bool   `json:"needsKey"`
 	EffortDefault  bool   `json:"effortDefault"`
-	KeyURL         string `json:"keyUrl,omitempty"` // where to get a key
+	KeyURL         string `json:"keyUrl,omitempty"`        // where to get a key
+	ModelOptional  bool   `json:"modelOptional,omitempty"` // no model set is the provider's own default
+	OwnerOnly      bool   `json:"ownerOnly,omitempty"`     // one person's sign-in: only admins may use AI
 	Note           string `json:"note,omitempty"`
 }
 
@@ -63,6 +67,7 @@ const (
 	wireMessages  = "messages"
 	wireResponses = "responses"
 	wireConverse  = "converse"
+	wireCodex     = "codex"
 )
 
 // Providers is the preset catalogue. A default model is set only where its id
@@ -71,8 +76,12 @@ var Providers = []ProviderInfo{
 	{ID: "openai", Label: "OpenAI (API key)", Wire: wireResponses, DefaultBaseURL: "https://api.openai.com/v1",
 		KeyEnv: "OPENAI_API_KEY", NeedsKey: true, EffortDefault: true, KeyURL: "https://platform.openai.com/api-keys"},
 	{ID: "chatgpt", Label: "ChatGPT plan (sign in with ChatGPT)", Wire: wireResponses, DefaultBaseURL: "https://api.openai.com/v1",
-		EffortDefault: true, Note: "Uses the signed-in person's ChatGPT plan. A plan belongs to one person, so Foretrade " +
+		EffortDefault: true, OwnerOnly: true, Note: "Uses the signed-in person's ChatGPT plan. A plan belongs to one person, so Foretrade " +
 			"switches to owner-only mode: only admins can use AI features. Use an API key to share AI with other users."},
+	{ID: "codex", Label: "Codex CLI (codex login on the server)", Wire: wireCodex, EffortDefault: true, ModelOptional: true, OwnerOnly: true,
+		Note: "Uses the Codex command-line tool on the server with the account it is signed in to, as a model only: its own shell, " +
+			"file and web tools are off. The sign-in belongs to one person, so Foretrade switches to owner-only mode: only admins " +
+			"can use AI features. Use an API key to share AI with other users."},
 	{ID: "anthropic", Label: "Anthropic Claude (API key)", Wire: wireMessages, DefaultBaseURL: "https://api.anthropic.com",
 		DefaultModel: "claude-sonnet-5-5", KeyEnv: "ANTHROPIC_API_KEY", NeedsKey: true, EffortDefault: true,
 		KeyURL: "https://console.anthropic.com/settings/keys"},
@@ -129,8 +138,7 @@ func (c *Client) Configure(s Settings) error {
 	if err != nil {
 		return err
 	}
-	if a.model == "" {
-		p, _ := ProviderByID(a.id)
+	if p, _ := ProviderByID(a.id); a.model == "" && !p.ModelOptional {
 		return fmt.Errorf("choose a model for %s", p.Label)
 	}
 	c.cur.Store(a)
@@ -173,6 +181,10 @@ func build(s Settings) (*active, error) {
 			cfg.BaseEndpoint = aws.String(s.BaseURL)
 		}
 		a.b = newConverse(cfg, a.model)
+		return a, nil
+	}
+	if p.Wire == wireCodex {
+		a.b = &codexWire{cli: s.Codex, model: a.model}
 		return a, nil
 	}
 
@@ -225,12 +237,20 @@ func (c *Client) Settings() Settings {
 // Configured reports whether a provider is set.
 func (c *Client) Configured() bool { return c.cur.Load() != nil }
 
-// Model is the effective model id, "" when off.
+// Model is the effective model id, "" when off and "default" when the choice
+// is left to the provider.
 func (c *Client) Model() string {
 	if a := c.cur.Load(); a != nil {
-		return a.model
+		return cmp.Or(a.model, "default")
 	}
 	return ""
+}
+
+// OwnerOnly reports whether the provider runs on one person's sign-in, which
+// others may not use.
+func (c *Client) OwnerOnly() bool {
+	p, _ := ProviderByID(c.Settings().Provider)
+	return p.OwnerOnly
 }
 
 // KnowledgeCutoff is the effective training-data cutoff.

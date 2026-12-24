@@ -140,7 +140,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	if err != nil {
 		return err
 	}
-	meter.OwnerOnly = func() bool { return ai.Settings().Provider == "chatgpt" } // the plan is the owner's alone
+	meter.OwnerOnly = ai.OwnerOnly
 	intel := research.New(research.Config{BraveBase: cfg.BraveBase, DailyLimit: cfg.BraveDailyLimit}, pool, ai)
 	settings := aiconfig.New(pool, cfg, ai, intel)
 	// puts the stored provider and search keys in force: a bad secret or provider is logged; only a database error stops boot

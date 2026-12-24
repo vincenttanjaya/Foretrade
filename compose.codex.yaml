@@ -1,0 +1,32 @@
+# Optional: the Codex CLI as Foretrade's AI provider (README, "Codex CLI"). Name both files in .env,
+#   COMPOSE_FILE=compose.yaml:compose.codex.yaml
+# then:
+#   docker compose run --rm codex login --device-auth
+#   docker compose up -d --build
+
+services:
+  app:
+    image: foretrade-codex
+    pull_policy: build # only ever made here, from this checkout
+    build:
+      target: codex
+    volumes:
+      - codex:/codex # the sign-in; Codex rewrites it when it refreshes
+
+  # The codex command itself, to sign in and out. Unlike the app it is given no .env, so none of
+  # Foretrade's secrets.
+  codex:
+    profiles: [codex]
+    image: foretrade-codex
+    pull_policy: build
+    build:
+      context: .
+      target: codex
+    entrypoint: [/usr/local/bin/codex]
+    environment:
+      HOME: /codex
+    volumes:
+      - codex:/codex
+
+volumes:
+  codex: {}

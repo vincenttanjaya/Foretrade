@@ -66,16 +66,17 @@ function useChatGPTReturn() {
 
 // ── AI ──────────────────────────────────────────────────────────────────────
 
-type Group = 'Cloud APIs' | 'Local' | 'ChatGPT plan' | 'AWS'
-const GROUPS: Group[] = ['Cloud APIs', 'Local', 'ChatGPT plan', 'AWS']
+type Group = 'Cloud APIs' | 'Local' | 'ChatGPT plan' | 'Codex CLI' | 'AWS'
+const GROUPS: Group[] = ['Cloud APIs', 'Local', 'ChatGPT plan', 'Codex CLI', 'AWS']
 // ponytail: grouped from the preset's own fields; add a `group` to ProviderInfo if a preset ever lands in the wrong one.
 const groupOf = (p: ProviderInfo): Group =>
-  p.id === 'chatgpt' ? 'ChatGPT plan' : p.wire === 'converse' ? 'AWS' : p.needsKey ? 'Cloud APIs' : 'Local'
+  p.id === 'chatgpt' ? 'ChatGPT plan' : p.wire === 'codex' ? 'Codex CLI' : p.wire === 'converse' ? 'AWS' : p.needsKey ? 'Cloud APIs' : 'Local'
 /** Under the provider select when the preset has no `note` of its own. */
 const GROUP_HELP: Record<Group, string> = {
   'Cloud APIs': 'Pay-as-you-go with your own API key.',
   Local: 'A model server on your own machine: no key, no cost per call.',
   'ChatGPT plan': 'Uses your ChatGPT subscription instead of an API key.',
+  'Codex CLI': 'Uses the Codex command-line tool on the server and the account it is signed in to.',
   AWS: "Amazon Bedrock, with the server's AWS credentials.",
 }
 
@@ -131,8 +132,8 @@ function AICard({ settings, onSaved, reload }: { settings: Settings; onSaved: (s
     setResult(null)
     setError(null)
   }
-  // A sign-in, sign-out or reload changed the saved config.
-  const saved = JSON.stringify(ai)
+  // A sign-in, sign-out or reload changed the saved config. A new look at the server's Codex didn't: it keeps the choices made here.
+  const saved = JSON.stringify({ ...ai, codex: null })
   useEffect(() => reset(ai), [saved])
 
   // Back from the sign-in tab: the callback saved the credential there, so fetch it here.
@@ -254,7 +255,7 @@ function AICard({ settings, onSaved, reload }: { settings: Settings; onSaved: (s
             remove <Code>AI_PROVIDER</Code> to manage AI here. Test connection still works.
           </Note>
         )}
-        {ai.error && ai.error !== ai.chatgpt.error && ( // the ChatGPT box shows its own error
+        {ai.error && ai.error !== ai.chatgpt.error && ai.error !== ai.codex.error && ( // the ChatGPT and Codex boxes show their own error
           <Note tone="error" className="mb-5">
             {ai.error}
           </Note>
@@ -321,9 +322,28 @@ function AICard({ settings, onSaved, reload }: { settings: Settings; onSaved: (s
           </section>
         )}
 
+        {p?.wire === 'codex' && (
+          <section aria-label="Codex on the server" className="mt-5 rounded-lg border border-border bg-surface-2/50 p-4">
+            <div className="flex flex-wrap items-center gap-3">
+              {ai.codex.signedIn && (
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-up/12 text-up">
+                  <IconCheck size={14} strokeWidth={2.2} />
+                </span>
+              )}
+              <p role="status" className="min-w-0 text-sm">
+                {ai.codex.signedIn ? 'Codex is installed and signed in.' : ai.codex.found ? 'Codex is installed.' : 'Codex is not installed.'}
+              </p>
+              <Button variant="secondary" size="sm" className="ml-auto" onClick={reload}>
+                Check again
+              </Button>
+            </div>
+            {ai.codex.error && <FormError>{ai.codex.error}</FormError>}
+          </section>
+        )}
+
         {p && (
           <fieldset disabled={ro} className="mt-5 grid min-w-0 gap-5 sm:grid-cols-2">
-            {p.id !== 'chatgpt' && p.wire !== 'converse' && (
+            {!p.ownerOnly && p.wire !== 'converse' && (
               <>
                 <SecretField
                   id="ai-key"
@@ -405,8 +425,8 @@ function AICard({ settings, onSaved, reload }: { settings: Settings; onSaved: (s
                   list="ai-models"
                   autoComplete="off"
                   spellCheck={false}
-                  required={!p.defaultModel}
-                  placeholder={p.defaultModel || 'Load the list or type a model id'}
+                  required={!p.defaultModel && !p.modelOptional}
+                  placeholder={p.defaultModel || (p.modelOptional ? "The provider's own default" : 'Load the list or type a model id')}
                   value={form.model}
                   onChange={(e) => change({ model: e.target.value })}
                   aria-describedby="ai-model-help"
@@ -429,7 +449,7 @@ function AICard({ settings, onSaved, reload }: { settings: Settings; onSaved: (s
                 <p id="ai-model-help" role="status" className={HELP}>
                   {models
                     ? `${plural(models.length, 'model')} loaded: pick one from the list or type any id.`
-                    : p.defaultModel
+                    : p.defaultModel || p.modelOptional
                       ? 'Leave empty for the default shown, or load the list from the provider.'
                       : 'Load the list from the provider, or type a model id.'}
                 </p>

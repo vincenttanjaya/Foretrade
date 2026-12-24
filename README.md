@@ -7,7 +7,7 @@ A self-hosted AI desk for trading and forecasting markets, on paper money.
 Foretrade is a web app you run on your own machine or server. You chat with an AI that researches the market and
 proposes paper trades, then you confirm them. Around the chat sit a trade terminal, a forecast desk, a strategy
 studio with backtests, AI-run arenas, AI portfolios and automations. Every order fills in a simulated ledger in
-Postgres. You choose the AI: a cloud API key, a local model, or your own ChatGPT plan.
+Postgres. You choose the AI: a cloud API key, a local model, your own ChatGPT plan, or the Codex CLI.
 
 What is in the app:
 
@@ -134,6 +134,7 @@ Pick one in the admin console. The presets are defined in `api/internal/llm/sett
 |---|---|---|---|
 | OpenAI (API key) | `openai` | API key | Responses |
 | ChatGPT plan (sign in with ChatGPT) | `chatgpt` | Sign-in from the admin console | Responses |
+| Codex CLI (`codex login` on the server) | `codex` | The Codex command-line tool, installed and signed in on the server | Codex app-server |
 | Anthropic Claude (API key) | `anthropic` | API key | Messages |
 | Amazon Bedrock (AWS credentials) | `bedrock` | AWS credentials and a region on the server | Converse |
 | OpenRouter (many models, one key) | `openrouter` | API key | Chat Completions |
@@ -156,10 +157,10 @@ calling, so pick a model that supports it.
   returns a stored key; the console shows at most its last four characters. Changes apply at once, without a restart.
 - **Environment.** Set `AI_PROVIDER` and `AI_MODEL` (and `AI_API_KEY`, `AI_BASE_URL`, `AI_EFFORT`,
   `MODEL_KNOWLEDGE_CUTOFF` as needed) in `.env`. `AI_MODEL` is required unless the provider has a default model
-  (`anthropic`, `bedrock`, `deepseek`, `mistral`). These variables are read only when `AI_PROVIDER` is set. The
-  environment then controls the whole AI config, and the console shows it read-only. Instead of `AI_API_KEY` you
-  can use the provider's own variable, such as `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` (the full list is in
-  `.env.example`).
+  (`anthropic`, `bedrock`, `deepseek`, `mistral`) or picks one itself (`codex`). These variables are read only when
+  `AI_PROVIDER` is set. The environment then controls the whole AI config, and the console shows it read-only. Instead
+  of `AI_API_KEY` you can use the provider's own variable, such as `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` (the full
+  list is in `.env.example`).
 
 ### ChatGPT plan
 
@@ -177,6 +178,47 @@ AI calls then run on the signed-in person's ChatGPT plan.
   the SSH tunnel above with the same port on both sides.
 - **Tokens stay on the server.** They are stored encrypted under `SECRET_KEY`, refreshed by the server, and revoked
   when you sign out. Signing in needs `SECRET_KEY` to be set.
+
+### Codex CLI
+
+If you already use OpenAI's `codex` command, Foretrade can run every AI feature through it, on the account it is signed
+in to. Foretrade uses it only as a model: Codex's own shell, file, web and MCP tools are off (see
+[SECURITY.md](SECURITY.md)). It needs Codex 0.180.0 or newer; an older one is refused.
+
+**With Docker.** The default image has no Codex in it. `compose.codex.yaml` builds one that does (about 317 MB more) and
+keeps the sign-in in a volume of its own. Add this line to `.env` (on Windows, with `;` instead of `:`):
+
+```bash
+COMPOSE_FILE=compose.yaml:compose.codex.yaml
+```
+
+Then sign in and restart:
+
+```bash
+docker compose run --rm codex login --device-auth   # open the link it prints and enter the code
+docker compose up -d --build
+```
+
+**Without Docker** (Linux and macOS; on Windows, use Docker). As the user that runs Foretrade:
+
+```bash
+npm install -g @openai/codex
+codex login          # on a server without a browser: codex login --device-auth
+```
+
+The API finds `codex` on its `PATH` and the sign-in in `~/.codex`. If either is elsewhere, set `CODEX_BIN` (the full
+path of the program) or `CODEX_HOME` (the folder that holds `auth.json`). A sign-in kept in the system keyring isn't
+found: leave Codex's `cli_auth_credentials_store` at `file`.
+
+Then, in Settings > AI provider, choose **Codex CLI**. The console shows whether the program is installed and signed in.
+Leave the model blank for Codex's own default, and click **Save**.
+
+- **Owner-only mode**, as with the ChatGPT plan: a `codex login` belongs to one person, so only admins can use AI
+  features. Background AI still runs on it, and every user sees its output.
+- **Limits.** Each model call starts one short-lived Codex process, at most four at a time; the rest wait. Usage counts
+  against the plan's Codex limits, or is billed when you signed in with an API key.
+- **Files.** Documents are sent as text, so PDFs are refused with a message. Images work.
+- **Sign out** with `docker compose run --rm codex logout` (or `codex logout`).
 
 ### Local models
 
@@ -226,6 +268,7 @@ An alert names a symbol and buy, sell or close. Common spellings work: `NVDAUSDT
 | `SECRET_KEY_PREVIOUS` | unset | Only to rotate `SECRET_KEY`: the old key. At start, what it opens is stored again under the new `SECRET_KEY`. Remove it afterwards. |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@example.com` / random | The bootstrap admin. The password must be 12 to 72 characters. |
 | `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`, ... | unset | Set to configure AI from the environment (see above). |
+| `COMPOSE_FILE` | unset | `compose.yaml:compose.codex.yaml` adds the Codex CLI to the image (see above). |
 | `WEB_PORT` | `8080` | Host port of the web app, on every interface. |
 | `ADMIN_PORT` | `8081` | Host port of the admin console, on 127.0.0.1 only. |
 | `ALLOWED_ORIGINS` | localhost and 127.0.0.1 on `WEB_PORT` and `ADMIN_PORT` | Browser origins the API accepts. Set it when you open the app at any other host than localhost. |
@@ -324,10 +367,10 @@ npm run e2e                      # Playwright against e2e/mock-api.ts
   and answers 404 for `/api/admin/*` and `/auth/*`. Port 8081 serves the admin console, the whole API and the
   ChatGPT sign-in callback. Without `ADMIN_PORT`, `PORT` serves the whole API and the web app (`WEB_DIR`); the
   admin console's files are not served (`api/cmd/api/serve.go`).
-- **`internal/llm`.** One client the rest of the code calls, with four wires behind it: three written by hand on
+- **`internal/llm`.** One client the rest of the code calls, with five wires behind it: three written by hand on
   `net/http` with a shared SSE reader (OpenAI Chat Completions for most presets, Anthropic Messages, and OpenAI
-  Responses for OpenAI keys and ChatGPT sign-in), and Bedrock Converse through the AWS SDK. A settings change
-  swaps the provider atomically; calls already running finish on the old one.
+  Responses for OpenAI keys and ChatGPT sign-in), Bedrock Converse through the AWS SDK, and the Codex CLI as a child
+  process. A settings change swaps the provider atomically; calls already running finish on the old one.
 - **`internal/aiconfig`.** The stored AI and search settings, their encryption, the environment's precedence, the
   ChatGPT sign-in, and the admin settings endpoints.
 - **Background jobs.** Goroutines in the API process: the paper stop-loss and take-profit watcher, alerts and
