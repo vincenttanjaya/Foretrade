@@ -29,7 +29,7 @@ func TestCopyIntoPerpAccount(t *testing.T) {
 		t.Fatalf("book: %+v %v", pf, err)
 	}
 	pos := pf.Positions[0]
-	if want := pos.MarketValue / float64(pos.Perp.MaxLeverage); math.Abs(pf.Perp.MarginUsed-want) > 1e-6 {
+	if want := pos.MarketValue / float64(pos.Perp.Leverage); math.Abs(pf.Perp.MarginUsed-want) > 1e-6 {
 		t.Fatalf("margin used %v, want %v", pf.Perp.MarginUsed, want)
 	}
 	if w := e.Do("POST", "/api/copy-plans/"+p.ID+"/stop", `{"closePositions":true}`); w.Code != 200 {
