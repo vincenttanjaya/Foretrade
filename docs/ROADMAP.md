@@ -12,6 +12,10 @@ owner.
 | Audit: ledger | paper, strategy, autopilot, aipf, arena | Correctness review with a failing test per fix |
 | Audit: web | web and admin in a real browser: phone, dark theme, keyboard, error states | Fix what a user would hit |
 
+| TradingView scripts | Paste a free, open-source Pine script and get a strategy Foretrade can backtest and run; SuperTrend and ATR-stop indicators | Owner's request |
+| TradingView alerts | A private webhook address that turns a TradingView alert into a signal in the app | Owner's request; for scripts whose source is hidden (needs a TradingView plan with webhooks) |
+| Codex CLI | The Codex command-line tool as an AI provider | Owner's request |
+
 ## Next
 
 - *Needs you, before 5 February 2027:* SGX's 2027 half-days (5 February, 24 and 31 December are expected) from
