@@ -159,7 +159,7 @@ func (h *handler) build(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prompt := strings.TrimSpace(req.Prompt)
-	if n := utf8.RuneCountInString(prompt); n < 3 || n > 500 {
+	if n := utf8.RuneCountInString(prompt); n < 3 || n > 500 || strings.ContainsRune(prompt, 0) { // Postgres rejects NUL
 		httpx.Error(w, http.StatusBadRequest, "bad_request", "prompt must be 3..500 characters.")
 		return
 	}
