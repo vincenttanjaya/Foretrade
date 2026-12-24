@@ -7,6 +7,7 @@ import { Card, CardHeader } from '../../components/ui/Card'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { IconAccount, IconAgent, IconTrade } from '../../components/ui/icons'
 import { LineChart } from '../../components/ui/LineChart'
+import { LoadMore } from '../../components/ui/LoadMore'
 import { PriceChange } from '../../components/ui/PriceChange'
 import { Skeleton } from '../../components/ui/Spinner'
 import { Tabs } from '../../components/ui/Tabs'
@@ -29,11 +30,13 @@ import { cents, PositionChip } from '../forecasts/DeskVsMarket'
 const heroTone = (n: number) =>
   n > 0 ? 'text-[#4ADE80] dark:text-[#15803D]' : n < 0 ? 'text-[#F87171] dark:text-[#DC2626]' : 'text-ink-fg/70'
 
+const TRADES_PAGE = 100
+
 /** /account — equity hero, open positions, fill history, reset. */
 export function AccountPage() {
   const { portfolio, setPortfolio } = usePortfolio()
   const { toast } = useToast()
-  const trades = useTrades(100)
+  const trades = useTrades(TRADES_PAGE)
   const revision = portfolio?.revision ?? null
   const previousRevision = useRef<number | null>(null)
   useEffect(() => {
@@ -88,7 +91,8 @@ export function AccountPage() {
       <NotificationSettings />
       <Security />
       <PortfolioHealth revision={portfolio ? (portfolio.revision ?? 0) : null} />
-      <Performance revision={portfolio ? (portfolio.revision ?? 0) : null} trades={trades.trades} tradesFailed={!!trades.error} />
+      {/* The newest page only: "Load more" below must not switch the chart's range. */}
+      <Performance revision={portfolio ? (portfolio.revision ?? 0) : null} trades={trades.trades?.slice(0, TRADES_PAGE) ?? null} tradesFailed={!!trades.error} />
 
       <AccountCopyPlans revision={revision} onStopped={trades.reload} />
 
@@ -115,7 +119,7 @@ export function AccountPage() {
       <PredictionMarkets revision={portfolio ? (portfolio.revision ?? 0) : null} />
 
       <Card className="mt-6 overflow-hidden">
-        <CardHeader label="Trade history" title="Every simulated fill" />
+        <CardHeader label="Trade history" title="Every simulated fill" actions={<ExportTrades disabled={!trades.trades?.length} />} />
         <TradesTable
           trades={trades.trades}
           error={trades.error}
@@ -127,6 +131,11 @@ export function AccountPage() {
               action={goTrade}
             />
           }
+        />
+        <LoadMore
+          older={trades.older}
+          note={`${trades.trades?.length} newest trades`}
+          end={trades.trades && trades.trades.length > TRADES_PAGE ? `All ${trades.trades.length} trades` : undefined}
         />
       </Card>
 
@@ -155,6 +164,33 @@ export function AccountPage() {
         </div>
       </dialog>
     </div>
+  )
+}
+
+/** Downloads the whole trade history, not only the pages loaded here. */
+function ExportTrades({ disabled }: { disabled: boolean }) {
+  const { toast } = useToast()
+  const [busy, setBusy] = useState(false)
+
+  async function download() {
+    setBusy(true)
+    try {
+      const url = URL.createObjectURL(await api.tradesCsv())
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `foretrade-trades-${new Date().toISOString().slice(0, 10)}.csv` // the API's own name for the file
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000) // the browser reads the blob after the click returns
+    } catch (err) {
+      toast(errorMessage(err, 'The export was interrupted. Please try again.'), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Button variant="secondary" size="sm" disabled={disabled} loading={busy} onClick={download}>
+      Export CSV
+    </Button>
   )
 }
 

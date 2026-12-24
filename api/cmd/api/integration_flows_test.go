@@ -191,7 +191,7 @@ func contractRoutes(t *testing.T) []string {
 func TestIntegrationRoutesRequireSession(t *testing.T) {
 	s := boot(t, options{})
 	routes := contractRoutes(t)
-	if len(routes) != 108 || !slices.Contains(routes, "POST /api/me/password") || !slices.Contains(routes, "POST /api/me/sessions/revoke") || !slices.Contains(routes, "GET /api/notifications/channels") || !slices.Contains(routes, "PUT /api/notifications/channels") || !slices.Contains(routes, "POST /api/notifications/channels/test") || !slices.Contains(routes, "GET /api/market/quote-sources") || !slices.Contains(routes, "GET /api/screener/asia") || !slices.Contains(routes, "GET /api/screener/asia/quotes") || !slices.Contains(routes, "GET /api/market/instruments") || !slices.Contains(routes, "GET /api/alerts/ath") || !slices.Contains(routes, "GET /api/alerts/"+someID+"/runs") || !slices.Contains(routes, "POST /api/alerts/"+someID+"/resume") || !slices.Contains(routes, "GET /api/portfolio/review") || !slices.Contains(routes, "GET /api/arena/live") || !slices.Contains(routes, "GET /api/predictions/markets") || !slices.Contains(routes, "GET /api/predictions/markets/"+someID+"/draft") || !slices.Contains(routes, "POST /api/copy-plans/"+someID+"/stop") || !slices.Contains(routes, "POST /api/strategies/"+someID+"/publish") || !slices.Contains(routes, "POST /api/strategies/"+someID+"/star") || !slices.Contains(routes, "POST /api/strategies/"+someID+"/copy") || !slices.Contains(routes, "POST /api/forecasts/"+someID+"/restore") || !slices.Contains(routes, "PATCH /api/portfolio/positions/{symbol}") || !slices.Contains(routes, "GET /api/market/derivatives") || !slices.Contains(routes, "GET /api/signals") || !slices.Contains(routes, "POST /api/autopilots/"+someID+"/stop") || !slices.Contains(routes, "GET /api/portfolio/equity") ||
+	if len(routes) != 109 || !slices.Contains(routes, "GET /api/portfolio/trades.csv") || !slices.Contains(routes, "POST /api/me/password") || !slices.Contains(routes, "POST /api/me/sessions/revoke") || !slices.Contains(routes, "GET /api/notifications/channels") || !slices.Contains(routes, "PUT /api/notifications/channels") || !slices.Contains(routes, "POST /api/notifications/channels/test") || !slices.Contains(routes, "GET /api/market/quote-sources") || !slices.Contains(routes, "GET /api/screener/asia") || !slices.Contains(routes, "GET /api/screener/asia/quotes") || !slices.Contains(routes, "GET /api/market/instruments") || !slices.Contains(routes, "GET /api/alerts/ath") || !slices.Contains(routes, "GET /api/alerts/"+someID+"/runs") || !slices.Contains(routes, "POST /api/alerts/"+someID+"/resume") || !slices.Contains(routes, "GET /api/portfolio/review") || !slices.Contains(routes, "GET /api/arena/live") || !slices.Contains(routes, "GET /api/predictions/markets") || !slices.Contains(routes, "GET /api/predictions/markets/"+someID+"/draft") || !slices.Contains(routes, "POST /api/copy-plans/"+someID+"/stop") || !slices.Contains(routes, "POST /api/strategies/"+someID+"/publish") || !slices.Contains(routes, "POST /api/strategies/"+someID+"/star") || !slices.Contains(routes, "POST /api/strategies/"+someID+"/copy") || !slices.Contains(routes, "POST /api/forecasts/"+someID+"/restore") || !slices.Contains(routes, "PATCH /api/portfolio/positions/{symbol}") || !slices.Contains(routes, "GET /api/market/derivatives") || !slices.Contains(routes, "GET /api/signals") || !slices.Contains(routes, "POST /api/autopilots/"+someID+"/stop") || !slices.Contains(routes, "GET /api/portfolio/equity") ||
 		!slices.Contains(routes, "GET /api/portfolio/attribution") || !slices.Contains(routes, "POST /api/auth/login") || !slices.Contains(routes, "GET /api/arena/runs/"+someID+"/steps") ||
 		!slices.Contains(routes, "POST /api/forecasts/"+someID+"/resolve") || !slices.Contains(routes, "GET /api/forecasts/track-record") {
 		t.Fatalf("contract routes: %d %q", len(routes), routes)
@@ -234,8 +234,8 @@ func TestIntegrationRoutesRequireSession(t *testing.T) {
 	}
 
 	// Signed in, every route is mounted: a JSON answer (an empty {} body is a
-	// 400, a random id a 404; POST /api/notifications/seen a bodiless 204), never
-	// the session error or the mux's plain 404/405.
+	// 400, a random id a 404; POST /api/notifications/seen a bodiless 204; the
+	// one CSV download), never the session error or the mux's plain 404/405.
 	c := s.signIn(t)
 	for _, route := range routes {
 		if route == "POST /api/auth/login" || route == "POST /api/auth/logout" {
@@ -243,7 +243,11 @@ func TestIntegrationRoutesRequireSession(t *testing.T) {
 		}
 		method, path, _ := strings.Cut(route, " ")
 		resp, b := c.send(c.request(method, path, body(method)))
-		if resp.StatusCode == 401 || resp.StatusCode == 405 || resp.StatusCode != 204 && resp.Header.Get("Content-Type") != "application/json" {
+		want := "application/json"
+		if strings.HasSuffix(path, ".csv") {
+			want = "text/csv; charset=utf-8"
+		}
+		if resp.StatusCode == 401 || resp.StatusCode == 405 || resp.StatusCode != 204 && resp.Header.Get("Content-Type") != want {
 			t.Errorf("%s signed in: %d %s %s", route, resp.StatusCode, resp.Header.Get("Content-Type"), b)
 		}
 	}

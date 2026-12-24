@@ -140,6 +140,8 @@ const qs = (params: Record<string, string | number | undefined>) => {
 const id = encodeURIComponent
 
 type WithCredits<T> = T & { credits: Credits }
+/** The `before` of the next, older page; null at the end, absent from an API that does not page. */
+type NextCursor = { nextCursor?: string | null }
 
 /** Files for a forecast run, and digests to copy from one of the user's earlier runs of the same question. */
 export type CreateForecastOptions = { attachments?: AttachmentInput[]; reuseMaterials?: { forecastId: string; ids?: string[] } }
@@ -191,8 +193,10 @@ export const api = {
 
   // Paper trading
   portfolio: (signal?: AbortSignal) => get<{ portfolio: Portfolio }>('/api/portfolio', signal),
-  trades: (limit?: number, signal?: AbortSignal) =>
-    get<{ trades: Trade[] }>(`/api/portfolio/trades${qs({ limit })}`, signal),
+  trades: (limit?: number, signal?: AbortSignal, before?: string) =>
+    get<{ trades: Trade[] } & NextCursor>(`/api/portfolio/trades${qs({ limit, before })}`, signal),
+  /** The whole trade history as a CSV file. Fetched, not linked, so a failure can be shown and the session cookie goes along. */
+  tradesCsv: async (): Promise<Blob> => (await send('GET', '/api/portfolio/trades.csv')).blob(),
   placeOrder: (order: OrderRequest) => post<{ trade: Trade; portfolio: Portfolio }>('/api/orders', order),
   closePosition: (symbol: string) => post<{ trade: Trade; portfolio: Portfolio }>('/api/portfolio/close', { symbol }),
   resetPortfolio: () => post<{ portfolio: Portfolio }>('/api/portfolio/reset'),
@@ -230,8 +234,8 @@ export const api = {
   // Attachments and reuseMaterials join the body only when set, so a text-only run sends today's JSON.
   createForecast: (draft: ForecastDraft, opts: CreateForecastOptions = {}) =>
     post<WithCredits<{ forecast: Forecast }>>('/api/forecasts', forecastBody(draft, opts)),
-  forecasts: (filter: { status?: ForecastStatus; shape?: ForecastShape; scope?: 'mine' | 'replay' } = {}, signal?: AbortSignal) =>
-    get<{ forecasts: ForecastSummary[] }>(`/api/forecasts${qs(filter)}`, signal),
+  forecasts: (filter: { status?: ForecastStatus; shape?: ForecastShape; scope?: 'mine' | 'replay'; limit?: number; before?: string } = {}, signal?: AbortSignal) =>
+    get<{ forecasts: ForecastSummary[] } & NextCursor>(`/api/forecasts${qs(filter)}`, signal),
   forecast: (forecastId: string, signal?: AbortSignal) =>
     get<{ forecast: Forecast }>(`/api/forecasts/${id(forecastId)}`, signal),
   deleteForecast: (forecastId: string) => del(`/api/forecasts/${id(forecastId)}`),

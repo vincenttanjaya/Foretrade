@@ -1036,10 +1036,62 @@ on('GET', '/api/market/candles', ({ q }): Res<'candles'> => {
 })
 
 on('GET', '/api/portfolio', ({ s }): Res<'portfolio'> => ({ portfolio: portfolioOf(s) }))
+/** One page of newest-first `rows` by the contract's cursor: opaque, exclusive, null once nothing older follows. */
+function pageOf<T extends { id: string; createdAt: string }>(rows: T[], q: URLSearchParams, defaultLimit: number) {
+  const limit = Number(q.get('limit') || defaultLimit)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Fail(400, 'bad_request', 'limit must be 1..200.')
+  let from = 0
+  if (q.get('before')) {
+    let id: unknown
+    try {
+      id = JSON.parse(Buffer.from(q.get('before')!, 'base64url').toString()).id
+    } catch { /* refused below */ }
+    if (typeof id !== 'string') throw new Fail(400, 'bad_request', 'Invalid history cursor.')
+    // A row that is gone (a reset) has nothing older than it either.
+    const at = rows.findIndex((r) => r.id === id)
+    from = at < 0 ? rows.length : at + 1
+  }
+  const page = rows.slice(from, from + limit)
+  const last = page.at(-1)
+  const nextCursor = last && from + limit < rows.length ? Buffer.from(JSON.stringify({ at: last.createdAt, id: last.id })).toString('base64url') : null
+  return { page, nextCursor }
+}
 on('GET', '/api/portfolio/trades', ({ s, q }): Res<'trades'> => {
-  const limit = Number(q.get('limit') ?? 50)
-  if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Fail(400, 'bad_request', 'limit must be 1..200')
-  return { trades: s.trades.slice(0, limit).map(t => ({ ...t, ref: ownedRef(s, t) })) }
+  const { page, nextCursor } = pageOf(s.trades, q, 50)
+  return { trades: page.map(t => ({ ...t, ref: ownedRef(s, t) })), nextCursor }
+})
+on('GET', '/api/portfolio/trades.csv', ({ s, res }) => {
+  const text = (v: string) => (/^[=+\-@\t\r\n＝＋－＠]/.test(v) ? `'${v}` : v)
+  const cell = (v: string | number) => (/[",\r\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : String(v))
+  const rows = s.trades.map((t) => {
+    const ref = ownedRef(s, t)
+    return [t.createdAt, t.symbol, t.side, t.qty, t.price, t.notional, t.fee, t.realizedPnl, t.source, text(t.note), ref?.kind ?? '', ref?.id ?? '', text(ref?.label ?? ''), t.id]
+  })
+  const header = 'createdAt,symbol,side,qty,price,notional,fee,realizedPnl,source,note,refKind,refId,refLabel,id'.split(',')
+  res.writeHead(200, {
+    'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store',
+    'Content-Disposition': `attachment; filename="foretrade-trades-${now().slice(0, 10)}.csv"`,
+  }).end([header, ...rows].map((r) => r.map(cell).join(',') + '\r\n').join(''))
+})
+/** A long-used account: `trades` older fills (SOL round trips, so the books still balance) and `forecasts` older runs. */
+on('POST', '/__e2e/history-fixture', ({ s, body }) => {
+  const old = (i: number) => new Date(Date.now() - (i + 30) * 3 * 3600_000).toISOString()
+  const n = 2 * Math.round((body.trades ?? 0) / 2)
+  for (let i = 0; i < n; i++) { // newest first: each pair is a sell, then the buy it closes
+    const side = i % 2 ? 'buy' : 'sell', entry = 140 + ((i >> 1) % 17), price = side === 'buy' ? entry : entry + ((i >> 1) % 5) - 1.5
+    const notional = price * 10, fee = notional / 1000, realizedPnl = (side === 'buy' ? 0 : (price - entry) * 10) - fee
+    s.trades.push({ id: `old-t${i}`, symbol: 'SOL', side, qty: 10, price, notional, fee, realizedPnl, source: 'manual', note: `Swing ${n - i}`, createdAt: old(i) })
+    s.cash += (side === 'buy' ? -notional : notional) - fee
+    s.realized += realizedPnl
+  }
+  const kept = [...s.forecasts]
+  const older = Array.from({ length: body.forecasts ?? 0 }, (_, i): [string, Forecast] => {
+    const id = `old-f${i}`
+    return [id, fx.forecast({ id, question: `Will SOL close week ${i + 1} above $${120 + (i % 40)}?`, createdAt: old(body.forecasts - i), completedAt: old(body.forecasts - i) })]
+  })
+  s.forecasts = new Map([...older, ...kept])
+  s.revision++
+  return {}
 })
 on('POST', '/api/orders', ({ s, body }): Res<'placeOrder'> => {
   const o = body as OrderRequest
@@ -1482,10 +1534,11 @@ const UPDATED: ForecastResult = {
   changeNote: 'Fresh ETH ETF inflows since the last run moved the desk up.',
 }
 // ── Forecast updates ── end
-on('GET', '/api/forecasts', ({ s, q }): Res<'forecasts'> => ({
-  forecasts: (q.get('scope') === 'replay' ? REPLAY : [...s.forecasts.values()].filter((f) => q.get('status') === 'archived'
-    ? f.status === 'archived' : f.status !== 'archived' && !superseded(s, f)).reverse()).map(summaryOf),
-}))
+on('GET', '/api/forecasts', ({ s, q }): Res<'forecasts'> => {
+  const { page, nextCursor } = pageOf(q.get('scope') === 'replay' ? REPLAY : [...s.forecasts.values()].filter((f) => q.get('status') === 'archived'
+    ? f.status === 'archived' : f.status !== 'archived' && !superseded(s, f)).reverse(), q, 200)
+  return { forecasts: page.map(summaryOf), nextCursor }
+})
 on('GET', '/api/forecasts/track-record', ({ s }): Res<'trackRecord'> => {
   // ponytail: the replay record is the fixture; yours scores binary P(Yes) only, like the e2e forecasts. Both stay under
   // claimMinN, so their claim is too_few.

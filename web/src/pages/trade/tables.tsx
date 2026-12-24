@@ -13,13 +13,19 @@ import { useAssetsIfAny } from '../../lib/assets'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
 import { fmtDate, fmtPct, fmtPrice, fmtQty, fmtUsd, timeAgo } from '../../lib/format'
+import { useOlder, withNewest, type Paged } from '../../lib/paged'
 import { usePortfolio } from '../../lib/portfolio'
 import type { Position, Trade, TradeRef, TradeSource } from '../../lib/types'
 import { feedPriceLine } from '../strategies/quoteFeeds'
 
-/** Recent fills, newest first. `trades` stays null until the first answer; a reload keeps the old rows on screen. */
+const page = (r: Awaited<ReturnType<typeof api.trades>>): Paged<Trade> => ({ rows: r.trades ?? [], next: r.nextCursor ?? null })
+
+/**
+ * Recent fills, newest first. `trades` stays null until the first answer; a reload keeps the old rows on screen, and
+ * every page `older` has added.
+ */
 export function useTrades(limit: number) {
-  const [trades, setTrades] = useState<Trade[] | null>(null)
+  const [list, setList] = useState<Paged<Trade> | null>(null)
   const [error, setError] = useState('')
   const [nonce, setNonce] = useState(0)
 
@@ -29,7 +35,7 @@ export function useTrades(limit: number) {
       .trades(limit, ctrl.signal)
       .then((r) => {
         if (ctrl.signal.aborted) return
-        setTrades(r.trades ?? [])
+        setList((loaded) => withNewest(loaded, page(r)))
         setError('')
       })
       .catch((err) => {
@@ -39,7 +45,8 @@ export function useTrades(limit: number) {
   }, [limit, nonce])
 
   const reload = useCallback(() => setNonce((n) => n + 1), [])
-  return { trades, error, reload }
+  const older = useOlder(list, setList, (before, signal) => api.trades(limit, signal, before).then(page), 'Could not load older trades.')
+  return { trades: list?.rows ?? null, error, reload, older }
 }
 
 /** Close a whole position at market, then update the portfolio and toast the fill. */

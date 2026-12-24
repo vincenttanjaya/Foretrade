@@ -997,8 +997,12 @@ stop/target fill, reset, AI-portfolio invest) and is read together with cash and
 `Portfolio` in any response is one consistent state. Responses to overlapping requests can arrive out of
 order: clients must ignore a snapshot whose `revision` is lower than one they already applied.
 
-`GET /api/portfolio/trades?limit=50` → `200 { "trades": Trade[] }` newest first, in reverse booking order:
-`createdAt` is stamped when the trade is booked under the account lock, the legs of one basket included (limit ≤ 200)
+`GET /api/portfolio/trades?limit=50&before=` → `200 { "trades": Trade[], "nextCursor": string | null }` newest first, in
+reverse booking order: `createdAt` is stamped when the trade is booked under the account lock, the legs of one basket
+included (limit 1..200, default 50). `nextCursor` is opaque and null when nothing older follows; `before=<nextCursor>`
+returns the trades booked before that page's last one (exclusive), so a walk reads each trade once while new fills
+arrive. Owner filtering comes before the limit: a cursor is only a position in the caller's own history. An invalid
+limit or cursor → 400; a cursor from before a reset reads an empty page.
 
 ```ts
 type Trade = { id: string; symbol: string; side: "buy" | "sell"; qty: number; price: number; notional: number;
@@ -1018,6 +1022,21 @@ label: "Alert: SOL below $175.00" }` (its note); a `copy` fill (`trades.ref_id` 
 `{ kind: "copy", id: <plan id>, label: "Copy · Trend Rider" }` (its note). Anything else is null.
 Server-written dollar labels (alert notes, refs, bell copy) keep cents from $1,000 up unless they are `.00`:
 "$84,650", "$2,640.50", "$142.31", "$0.2154".
+
+`GET /api/portfolio/trades.csv` → `200` the caller's whole trade history since the last reset, newest first, as a
+download: `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment;
+filename="foretrade-trades-<UTC date>.csv"`, `Cache-Control: no-store`. RFC 4180 (CRLF line ends, quoted where
+needed), UTF-8 without a byte-order mark. The header row is always present and stable; a new column would go last:
+
+```
+createdAt,symbol,side,qty,price,notional,fee,realizedPnl,source,note,refKind,refId,refLabel,id
+```
+
+The columns are `Trade`'s fields, `ref*` its `ref` (empty when null). `createdAt` is ISO-8601 UTC. Numbers are plain
+decimals with every stored digit, no exponent and no thousands separator. A `note` or `refLabel` that starts with
+`=`, `+`, `-`, `@`, a tab, CR or LF (or a full-width `＝＋－＠`) gets a leading `'`, so a spreadsheet shows it as text
+instead of running it as a formula. The body is streamed: fills booked during the download are left out, and a failure
+or a reset part-way drops the connection, so a file that arrived whole is whole.
 
 `POST /api/orders`
 `{ "symbol": "BTC", "side": "buy"|"sell", "notional"?: number, "qty"?: number, "stopLoss"?: number,
@@ -2059,8 +2078,11 @@ the desk's voice ("we", never "I").
 Failures set `status: "failed"` and `error` and refund the charge, in one transaction and once, to the UTC day it was
 spent on. On boot and then every 5 minutes, forecasts stuck `running` > 10 min become `failed`, refunded the same way.
 
-`GET /api/forecasts?status=running|completed|failed|archived&shape=binary|ordered|categorical` →
-`200 { "forecasts": ForecastSummary[] }` newest first. With no status filter, archives are excluded;
+`GET /api/forecasts?status=running|completed|failed|archived&shape=binary|ordered|categorical&limit=200&before=` →
+`200 { "forecasts": ForecastSummary[], "nextCursor": string | null }` newest first, ties by id (limit 1..200, default
+200). `before` takes the opaque `nextCursor` of the previous page, exclusive, with the same filters; null means nothing
+older follows, and an invalid limit or cursor → 400. Pages count listed rows: runs hidden by their update (below) are
+left out before the limit. With no status filter, archives are excluded;
 `status=archived` lists only the caller's archived runs, including superseded runs. Shape filtering still applies.
 `scope=replay&status=archived` → 400: shared replay rows cannot be archived.
 

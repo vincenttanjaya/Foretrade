@@ -7,7 +7,6 @@ owner.
 
 | Area | What | Why |
 |---|---|---|
-| History | Page past the newest 200 trades and forecasts, and export trades as CSV | Older rows are stored but unreachable |
 | Audit: web | web and admin in a real browser: phone, dark theme, keyboard, error states | Fix what a user would hit |
 | Script import | Paste a Pine script (TradingView) or a wrun script (OpenMarket) and get a strategy Foretrade can backtest and run; SuperTrend and ATR-stop indicators | Owner's request |
 | Script alerts | A private webhook address that turns an alert from OpenMarket or TradingView into a signal in the app | Owner's request; also covers scripts whose source is hidden |
@@ -46,4 +45,5 @@ owner.
 - Delivery: fonts ship with the apps instead of coming from Google, pages and data go out compressed (the main script is
   78 kB, from 254), and a Content-Security-Policy limits what a page may load. `scripts/backup.sh` and
   `scripts/restore.sh` back up and restore the database; CI runs the round trip.
+- History: trades and forecasts load past the newest 200, and the whole trade history exports as CSV.
 - Encrypted settings: `SECRET_KEY` rotates without re-entering every key (`SECRET_KEY_PREVIOUS`).

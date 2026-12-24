@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -585,12 +586,26 @@ func (h *handler) handleList(w http.ResponseWriter, r *http.Request) {
 		app.WriteError(w, &app.BadRequest{Msg: "Shared replay forecasts cannot be archived."})
 		return
 	}
-	list, err := h.list(r.Context(), httpx.UserID(r.Context()), status, shape, scope == "replay")
+	limit := maxList
+	if raw := q.Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > maxList {
+			app.WriteError(w, &app.BadRequest{Msg: "limit must be 1..200."})
+			return
+		}
+		limit = n
+	}
+	before, ok := httpx.Before(r)
+	if !ok {
+		app.WriteError(w, &app.BadRequest{Msg: "Invalid history cursor."})
+		return
+	}
+	list, next, err := h.list(r.Context(), httpx.UserID(r.Context()), status, shape, scope == "replay", limit, before)
 	if err != nil {
 		app.WriteError(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"forecasts": list})
+	httpx.JSON(w, http.StatusOK, map[string]any{"forecasts": list, "nextCursor": next.Encode()})
 }
 
 func (h *handler) handleGet(w http.ResponseWriter, r *http.Request) {
@@ -761,9 +776,18 @@ func (h *handler) lineage(ctx context.Context, user, id string) ([]Point, error)
 	return out, rows.Err()
 }
 
+// maxList is GET /api/forecasts' default and largest page.
+const maxList = 200
+
 // list hides a run superseded by a completed update: a lineage shows as its newest run.
-// ponytail: newest 200, no pagination; add a cursor when someone has more.
-func (h *handler) list(ctx context.Context, user, status, shape string, replay bool) ([]Summary, error) {
+// It reads up to limit rows older than before (nil: the newest), newest first, and the
+// last row's cursor when older ones follow (else nil). Hidden runs are filtered out
+// before the limit, so a page counts lineages, not runs.
+func (h *handler) list(ctx context.Context, user, status, shape string, replay bool, limit int, before *httpx.Cursor) ([]Summary, *httpx.Cursor, error) {
+	older, args := "", []any{user, status, shape, replay, limit + 1}
+	if before != nil {
+		older, args = " and (created_at, id) < ($6, $7)", append(args, before.At, before.ID)
+	}
 	rows, err := h.d.DB.Query(ctx, `
 		select id, shape, question, category, status, resolution_date, created_at, completed_at, result->'probabilities',
 		       outcome, user_id is null, parent_id, outcomes, result->'view',
@@ -773,10 +797,10 @@ func (h *handler) list(ctx context.Context, user, status, shape string, replay b
 		where case when $4 then user_id is null else user_id = $1 end
 		  and (case when $2 = 'archived' then status = 'archived' else status <> 'archived' end)
 		  and ($2 = '' or status = $2) and ($3 = '' or shape = $3)
-		  and ($2 = 'archived' or not exists (select 1 from forecasts c where c.parent_id = f.id and c.status = 'completed'))
-		order by created_at desc limit 200`, user, status, shape, replay)
+		  and ($2 = 'archived' or not exists (select 1 from forecasts c where c.parent_id = f.id and c.status = 'completed'))`+older+`
+		order by created_at desc, id desc limit $5`, args...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	out := []Summary{}
@@ -788,7 +812,7 @@ func (h *handler) list(ctx context.Context, user, status, shape string, replay b
 		var view *DeskView
 		if err := rows.Scan(&s.ID, &s.Shape, &s.Question, &s.Category, &s.Status, &date,
 			&s.CreatedAt, &s.CompletedAt, &probs, &s.ResolvedOutcome, &s.Replay, &s.ParentID, &outcomes, &view, &s.ArchivedFromStatus); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		s.ResolutionDate, s.Headline = date.Format(time.DateOnly), headline(s.Shape, probs)
 		if view == nil && s.Shape == "ordered" && probs != nil { // stored without a view: derived, without a reference
@@ -798,7 +822,15 @@ func (h *handler) list(ctx context.Context, user, status, shape string, replay b
 		s.View = view.brief()
 		out = append(out, s)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	var next *httpx.Cursor
+	if len(out) > limit {
+		out = out[:limit]
+		next = &httpx.Cursor{At: out[limit-1].CreatedAt, ID: out[limit-1].ID}
+	}
+	return out, next, nil
 }
 
 func (h *handler) archive(ctx context.Context, user, id string) error {
