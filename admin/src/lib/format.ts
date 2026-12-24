@@ -13,7 +13,7 @@ export function fmtUsd(n: number | null | undefined, opts: { decimals?: number; 
     notation: opts.compact ? 'compact' : 'standard',
     minimumFractionDigits: opts.compact ? 0 : d,
     maximumFractionDigits: d,
-    signDisplay: opts.sign ? 'exceptZero' : 'auto',
+    signDisplay: opts.sign ? 'exceptZero' : 'negative',
   })
 }
 
@@ -27,7 +27,7 @@ export function fmtPrice(n: number | null | undefined) {
       : a >= 1
         ? { minimumFractionDigits: 2, maximumFractionDigits: 4 }
         : { minimumSignificantDigits: 4, maximumSignificantDigits: 6 }
-  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', ...digits })
+  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', signDisplay: 'negative', ...digits })
 }
 
 /** `n` is already a percentage: fmtPct(12.5) → "12.50%", with sign → "+12.50%". */
@@ -37,7 +37,7 @@ export function fmtPct(n: number | null | undefined, opts: { sign?: boolean; dec
   const s = n.toLocaleString('en-US', {
     minimumFractionDigits: d,
     maximumFractionDigits: d,
-    signDisplay: opts.sign ? 'exceptZero' : 'auto',
+    signDisplay: opts.sign ? 'exceptZero' : 'negative',
   })
   return `${s}%`
 }
@@ -45,7 +45,7 @@ export function fmtPct(n: number | null | undefined, opts: { sign?: boolean; dec
 /** Position / order size: up to 6 decimals, trailing zeros dropped. */
 export function fmtQty(n: number | null | undefined) {
   if (!ok(n)) return DASH
-  return n.toLocaleString('en-US', { maximumFractionDigits: Math.abs(n) >= 1 ? 4 : 6 })
+  return n.toLocaleString('en-US', { maximumFractionDigits: Math.abs(n) >= 1 ? 4 : 6, signDisplay: 'negative' })
 }
 
 /** "just now", "12m ago", "3h ago", "4d ago", then a date. */
@@ -78,7 +78,7 @@ export function fmtDate(iso: string | null | undefined, opts: { time?: boolean }
 /** Whole counts: 12345 → "12,345". */
 export function fmtNum(n: number | null | undefined) {
   if (!ok(n)) return DASH
-  return n.toLocaleString('en-US', { maximumFractionDigits: 0 })
+  return n.toLocaleString('en-US', { maximumFractionDigits: 0, signDisplay: 'negative' })
 }
 
 /** "1 admin", "2 admins", "1,204 sessions". */
