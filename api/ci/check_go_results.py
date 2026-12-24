@@ -18,6 +18,7 @@ REQUIRED_TESTS = frozenset((
     "TestIntegrationRoutesRequireSession",
     "TestIntegrationTrading",
     "TestIntegrationStrategies",
+    "TestIntegrationScriptImport",
     "TestIntegrationAIPortfolio",
     "TestIntegrationCopilot",
     "TestIntegrationForecast",

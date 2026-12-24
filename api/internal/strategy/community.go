@@ -227,9 +227,9 @@ func (h *handler) copy(w http.ResponseWriter, r *http.Request) {
 	}
 	var newID string
 	err = h.d.DB.QueryRow(ctx, `
-		insert into strategies (user_id, name, description, prompt, spec, metrics, equity, benchmark, trades, explanation, copied_from)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`,
-		uid, c.Name, c.Description, c.Prompt, c.Spec, c.Metrics, c.Equity, c.Benchmark, c.Trades, c.Explanation, from).Scan(&newID)
+		insert into strategies (user_id, name, description, prompt, spec, metrics, equity, benchmark, trades, explanation, copied_from, imported)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id`,
+		uid, c.Name, c.Description, c.Prompt, c.Spec, c.Metrics, c.Equity, c.Benchmark, c.Trades, c.Explanation, from, src.Imported).Scan(&newID)
 	if err == nil {
 		c, err = h.load(ctx, uid, newID, "s.user_id = $1")
 	}

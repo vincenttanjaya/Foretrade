@@ -15,6 +15,7 @@ NAMES = (
     "TestIntegrationRoutesRequireSession",
     "TestIntegrationTrading",
     "TestIntegrationStrategies",
+    "TestIntegrationScriptImport",
     "TestIntegrationAIPortfolio",
     "TestIntegrationCopilot",
     "TestIntegrationForecast",

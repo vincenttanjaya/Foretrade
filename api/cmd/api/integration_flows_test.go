@@ -437,6 +437,9 @@ func TestIntegrationStrategies(t *testing.T) {
 	shapeAll(t, gen, "strategy.trades", btTradeKeys)
 	shape(t, gen, "credits", creditsKeys)
 	id := str(t, gen, "strategy.id")
+	if !isNull(t, gen, "strategy.imported") {
+		t.Fatalf("an idea is no import: %v", at(t, gen, "strategy.imported"))
+	}
 	shape(t, gen, "strategy.signal", signalKeys)
 	if str(t, gen, "strategy.author") != "Integration" || str(t, gen, "strategy.explanation") != "It rides 4h trends." ||
 		num(t, gen, "strategy.equity.0.v") != 100 || len(list(t, gen, "strategy.equity")) > 400 || num(t, gen, "strategy.metrics.trades") == 0 ||
@@ -509,6 +512,65 @@ func TestIntegrationStrategies(t *testing.T) {
 	c.fail("GET", "/api/strategies/"+id, nil, 404, "not_found")
 	if s.count(t, "select count(*) from strategies") != 0 {
 		t.Fatal("strategy row left after delete")
+	}
+}
+
+const pineScript = `//@version=6
+// © script_author
+indicator("Pasted Trend", overlay = true)
+[line, dir] = ta.supertrend(3, 10)
+plotshape(ta.change(dir) < 0, "Buy", shape.labelup, location.belowbar)
+plotshape(ta.change(dir) > 0, "Sell", shape.labeldown, location.abovebar)`
+
+// A pasted Pine script becomes a saved strategy on a US stock perp with the
+// script's notes and present signal; a script without rules is refused and
+// refunded; what is no script never reaches the model; other users see the
+// published rules but not where they came from.
+func TestIntegrationScriptImport(t *testing.T) {
+	s := boot(t, options{model: func(r llmtest.Request) llmtest.Reply {
+		switch {
+		case strings.HasPrefix(r.System, "You translate chart scripts") && strings.Contains(r.Prompt, "box.new"):
+			return llmtest.Reply{Text: `{"unsupported":"Its signals come from drawn boxes."}`}
+		case strings.HasPrefix(r.System, "You translate chart scripts"):
+			return llmtest.Reply{Text: `{"signals":[{"what":"Buy label when the SuperTrend turns up","rule":"longEntry"},{"what":"Sell label when it turns down","rule":"shortEntry"}],
+				"left":[],"name":"SuperTrend Flip","description":"Follows the SuperTrend (10, 3) both ways.","spec":{"symbol":"BTC","interval":"1d","bars":1000,"positionPct":100,"feePct":0.05,
+				"longEntry":{"all":[{"left":{"kind":"price"},"op":"crosses_above","right":{"kind":"supertrend","period":10,"multiplier":3}}]},
+				"shortEntry":{"all":[{"left":{"kind":"price"},"op":"crosses_below","right":{"kind":"supertrend","period":10,"multiplier":3}}]}}}`}
+		case strings.HasPrefix(r.System, "You explain a strategy backtest"):
+			return llmtest.Reply{Text: "It follows trends."}
+		}
+		t.Errorf("unexpected model call: %.60q", r.System)
+		return llmtest.Reply{Status: 400}
+	}})
+	c := s.signIn(t)
+	c.fail("POST", "/api/strategies/generate", map[string]string{"script": "https://www.tradingview.com/script/AbCd1234/"}, 400, "bad_request")
+	c.fail("POST", "/api/strategies/generate", map[string]string{"script": pineScript + "\nbox.new(0, 0, 1, 1)"}, 400, "bad_request")
+	if n := num(t, c.call("GET", "/api/me", nil, 200), "credits.used"); n != 0 {
+		t.Fatalf("a refusal costs %v credits", n)
+	}
+
+	gen := c.call("POST", "/api/strategies/generate", map[string]string{"script": pineScript, "symbol": "NVDA", "interval": "4h"}, 201)
+	shape(t, gen, "strategy", strategyKeys)
+	shape(t, gen, "strategy.imported", importedKeys)
+	shape(t, gen, "strategy.signal", signalKeys)
+	id := str(t, gen, "strategy.id")
+	if str(t, gen, "strategy.spec.symbol") != "NVDA" || str(t, gen, "strategy.spec.interval") != "4h" || num(t, gen, "strategy.metrics.trades") < 3 ||
+		str(t, gen, "strategy.imported.author") != "script_author" || str(t, gen, "strategy.imported.carried.0") != "Buy label when the SuperTrend turns up (opens a long)" ||
+		str(t, gen, "strategy.prompt") != "Pine script “Pasted Trend” by script_author" || num(t, gen, "credits.used") != 2 {
+		t.Fatalf("import: %v, credits %v", at(t, gen, "strategy.imported"), at(t, gen, "credits"))
+	}
+	if side := str(t, gen, "strategy.signal.side"); side != "long" && side != "short" { // reversing rules are never flat
+		t.Fatalf("signal: %v", at(t, gen, "strategy.signal"))
+	}
+	isTime(t, gen, "strategy.signal.since")
+	if s.count(t, "select count(*) from strategies where strategies::text like '%plotshape%'") != 0 {
+		t.Fatal("the script's source was stored")
+	}
+
+	c.call("POST", "/api/strategies/"+id+"/publish", map[string]bool{"published": true}, 200)
+	theirs := s.signIn(t).call("GET", "/api/strategies/"+id, nil, 200)
+	if !isNull(t, theirs, "strategy.imported") || str(t, theirs, "strategy.prompt") != "" || str(t, theirs, "strategy.name") != "SuperTrend Flip" {
+		t.Fatalf("another user sees %v, %v", at(t, theirs, "strategy.imported"), at(t, theirs, "strategy.prompt"))
 	}
 }
 
