@@ -469,7 +469,7 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec(ctx, "update users set disabled_at = now() where id = $1", uid); err != nil {
 			return err
 		}
-		revoked, err := revokeSessions(ctx, tx, uid, nil)
+		revoked, err := auth.RevokeSessions(ctx, tx, uid, nil)
 		if err != nil {
 			return err
 		}
@@ -557,7 +557,7 @@ func (h *handler) password(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, admin := r.Context(), httpx.UserID(r.Context())
-	keep, _ := auth.TokenHash(r)
+	keep, _ := auth.TokenHash(r) // resetting your own password keeps you signed in here
 	err = pgx.BeginFunc(ctx, h.d.DB, func(tx pgx.Tx) error {
 		t, err := lockTarget(ctx, tx, uid)
 		if err != nil {
@@ -569,7 +569,7 @@ func (h *handler) password(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec(ctx, "update users set password_hash = $2 where id = $1", uid, hash); err != nil {
 			return err
 		}
-		revoked, err := revokeSessions(ctx, tx, uid, keep)
+		revoked, err := auth.RevokeSessions(ctx, tx, uid, keep)
 		if err != nil {
 			return err
 		}
@@ -586,19 +586,12 @@ func (h *handler) password(w http.ResponseWriter, r *http.Request) {
 	h.reply(w, r, http.StatusOK, uid, extra)
 }
 
-// revokeSessions deletes the account's sessions except keep (the caller's
-// current one, so resetting your own password keeps you signed in here).
-func revokeSessions(ctx context.Context, tx pgx.Tx, uid string, keep []byte) (int64, error) {
-	tag, err := tx.Exec(ctx, "delete from sessions where user_id = $1 and token_hash is distinct from $2", uid, keep)
-	return tag.RowsAffected(), err
-}
-
 func (h *handler) revoke(w http.ResponseWriter, r *http.Request) {
 	var revoked int64
 	h.mutate(w, r, func(ctx context.Context, tx pgx.Tx, uid string, t target) (string, map[string]any, error) {
 		keep, _ := auth.TokenHash(r)
 		var err error
-		revoked, err = revokeSessions(ctx, tx, uid, keep)
+		revoked, err = auth.RevokeSessions(ctx, tx, uid, keep)
 		return "user.sessions_revoke", map[string]any{"sessionsRevoked": revoked}, err
 	}, func(uid string) map[string]any { return map[string]any{"revoked": revoked} })
 }
@@ -667,14 +660,16 @@ func (h *handler) portfolio(ctx context.Context, uid string) *paper.Portfolio {
 	return &p
 }
 
-// record writes one audit row in tx, snapshotting the acting admin's email
-// (an admin whose account is gone cannot act).
+// record writes one audit row in tx, snapshotting the acting admin's email. A
+// caller deleted, disabled or demoted since RequireAdmin let the request in
+// gets a 403, which rolls the change back.
 func record(ctx context.Context, tx pgx.Tx, admin, action, targetID, targetEmail string, detail map[string]any) error {
 	if detail == nil {
 		detail = map[string]any{}
 	}
 	err := tx.QueryRow(ctx, `insert into admin_audit (admin_id, admin_email, action, target_user_id, target_email, detail)
-		select id, email, $2, $3, $4, $5 from users where id = $1 returning id`,
+		select id, email, $2, $3, $4, $5 from users
+		where id = $1 and role = 'admin' and disabled_at is null returning id`,
 		admin, action, targetID, targetEmail, detail).Scan(new(string))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return app.ErrForbidden
