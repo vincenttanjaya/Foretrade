@@ -228,3 +228,24 @@ func TestScheduledOrderSurvivesACrash(t *testing.T) {
 		restart(t, e, id)
 	})
 }
+
+// Postgres decides that a slot is due, this process when the next one is: with
+// its clock a moment behind the database's, the same slot must not come due again.
+func TestScheduleRunsASlotOnceWithALaggingClock(t *testing.T) {
+	e := apptest.New(t, Register, apptest.Options{})
+	slot := time.Now().UTC().Truncate(time.Minute)
+	a := create(t, e, `{"symbol":"BTC","trigger":"schedule","every":"day","at":"`+slot.Format("15:04")+`","action":"buy","notional":100}`)
+	if _, err := e.DB.Exec(ctx, "update alerts set next_run_at = $2 where id = $1", a.ID, slot); err != nil {
+		t.Fatal(err)
+	}
+	clock = func() time.Time { return slot.Add(-time.Millisecond) }
+	defer func() { clock = time.Now }()
+	for range 2 {
+		if err := runSchedules(ctx, e.Deps); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, next := len(tradeIDs(t, e)), load(t, e, a.ID).NextRunAt; n != 1 || !next.Equal(slot.AddDate(0, 0, 1)) {
+		t.Fatalf("%d buys for one slot, next run %v, want one and %v", n, next, slot.AddDate(0, 0, 1))
+	}
+}

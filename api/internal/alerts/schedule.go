@@ -117,6 +117,10 @@ func runSchedule(ctx context.Context, d *app.Deps, s dueSchedule) error {
 	}
 	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	after := clock()
+	if after.Before(s.slot) { // Postgres's clock is ahead: past this slot, not this slot again
+		after = s.slot
+	}
 	return pgx.BeginFunc(ctx, d.DB, func(tx pgx.Tx) error {
 		var userID string
 		// The owner, the account, then the alert, as fire locks them.
@@ -136,7 +140,7 @@ func runSchedule(ctx context.Context, d *app.Deps, s dueSchedule) error {
 		}
 		a, err := scan(tx.QueryRow(ctx, `update alerts set next_run_at = $3, fired_at = now()
 			where id = $1 and next_run_at = $2 and action<>'research' and status = 'active' returning `+columns,
-			s.id, s.slot, nextRun(s.every, s.at, s.weekday, time.Now())))
+			s.id, s.slot, nextRun(s.every, s.at, s.weekday, after)))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // run elsewhere or cancelled meanwhile
 		}
