@@ -3383,8 +3383,9 @@ tie). No model call, no credits. Entries buy/sell `allocationUsd × positionPct 
 logged) with the spec's stop/target around the mark as the position's `stopLoss`/`takeProfit` (the paper watcher fills
 them); a flip is one atomic two-leg basket. Orders carry `source: "autopilot"`, note `Autopilot · <name>`. The autopilot
 keeps its own books (average cost, realized P&L net of fees): equity = allocation + realized + qty × (mark − avgPrice).
-Its position is reconciled with the account on every check: closed outside it (a stop/target fill books that fill's
-P&L) or reduced by hand is logged as `sync`. When drawdown from its peak equity reaches `maxDrawdownPct` it closes at
+Its position is reconciled with the account on every check: closed or reduced outside it (a stop or target, a sale by hand)
+books each such fill's P&L on the part it took off, so the equity identity above holds, and is logged as `sync`; a
+portfolio reset deletes its trades, so that books nothing. When drawdown from its peak equity reaches `maxDrawdownPct` it closes at
 market and stops (`stopReason: "max_drawdown"`). One running autopilot per user; refused orders (buying power,
 validation, a halted pair: "Order refused: SOL is halted on Binance, …") are logged as `error` and the bar is skipped.
 An exit is logged as the round trip net of the entry and exit fees ("Closed Long 0.5 SOL at $150.20: +$12.30 net of

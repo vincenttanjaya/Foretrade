@@ -460,7 +460,7 @@ func (h *handler) stop(w http.ResponseWriter, r *http.Request) {
 		app.WriteError(w, err)
 		return
 	}
-	if err := p.sync(ctx, h.d, pf, now); err != nil {
+	if err := p.sync(ctx, h.d, now); err != nil {
 		app.WriteError(w, err)
 		return
 	}
