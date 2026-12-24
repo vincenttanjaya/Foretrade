@@ -44,7 +44,8 @@ Tokens (CSS variables on `:root` / `[data-theme="dark"]`, exposed to Tailwind vi
 | `--down` | `#DC2626` | `#EF4444` | losses |
 
 Tailwind utility names: `bg-bg bg-surface bg-surface-2 border-border text-text text-muted bg-ink text-ink-fg
-text-accent bg-accent-soft text-up text-down`. Fonts (Google Fonts in `index.html`): `font-display` =
+text-accent bg-accent-soft text-up text-down`. Fonts (self-hosted: `src/fonts.css`, from the
+`@fontsource-variable/*` packages; no page loads anything from a font host): `font-display` =
 "Newsreader" (headlines, big numbers on hero cards), `font-sans` = "Inter" (UI), `font-mono` =
 "JetBrains Mono" (micro-labels, tickers, prices; use `tabular-nums`). Theme is stored in localStorage
 (try/catch) and applied as `data-theme` on `<html>`; default follows `prefers-color-scheme`.

@@ -322,7 +322,7 @@ func TestWarnCalendarHorizons(t *testing.T) {
 		t.Fatalf("warned today: %s", buf.String())
 	}
 	warnCalendarHorizons(time.Date(2027, 12, 15, 0, 0, 0, 0, time.UTC))
-	if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, `lastVerified="SGX 2027-02-04, HKEX 2027-12-31, KRX 2027-12-31, SET 2027-12-31, SSE 2027-12-31, TSE 2027-12-31, TWSE 2027-12-31"`) {
+	if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, `lastVerified="HKEX 2027-12-31, KRX 2027-12-31, SET 2027-12-31, SGX 2027-12-31, SSE 2027-12-31, TSE 2027-12-31, TWSE 2027-12-31"`) {
 		t.Fatalf("boot warning: %s", out)
 	}
 }
