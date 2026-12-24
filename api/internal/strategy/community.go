@@ -142,6 +142,7 @@ func (h *handler) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Forward = h.forward(ctx, s) // since moved to the publish (nothing to run yet) or back to the save
+	s.Signal = h.signal(ctx, s.Spec)
 	httpx.JSON(w, http.StatusOK, map[string]any{"strategy": s})
 }
 
@@ -237,5 +238,6 @@ func (h *handler) copy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.Forward = h.forward(ctx, c) // saved just now: its forward starts here
+	c.Signal = h.signal(ctx, c.Spec)
 	httpx.JSON(w, http.StatusCreated, map[string]any{"strategy": c})
 }

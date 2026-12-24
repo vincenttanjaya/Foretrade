@@ -437,6 +437,7 @@ func TestIntegrationStrategies(t *testing.T) {
 	shapeAll(t, gen, "strategy.trades", btTradeKeys)
 	shape(t, gen, "credits", creditsKeys)
 	id := str(t, gen, "strategy.id")
+	shape(t, gen, "strategy.signal", signalKeys)
 	if str(t, gen, "strategy.author") != "Integration" || str(t, gen, "strategy.explanation") != "It rides 4h trends." ||
 		num(t, gen, "strategy.equity.0.v") != 100 || len(list(t, gen, "strategy.equity")) > 400 || num(t, gen, "strategy.metrics.trades") == 0 ||
 		num(t, gen, "strategy.metrics.bars") > 1000 || num(t, gen, "credits.used") != 2 {

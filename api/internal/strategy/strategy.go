@@ -40,6 +40,7 @@ type Strategy struct {
 	CreatedAt   time.Time      `json:"createdAt"`
 	Community   *CommunityInfo `json:"community"` // nil for built-in Labs
 	Forward     *Forward       `json:"forward"`   // the saved rules' forward result or explicit availability state
+	Signal      *Signal        `json:"signal"`    // where the rules stand now; nil in lists and while market data is unavailable
 }
 
 type Summary struct {
@@ -337,6 +338,7 @@ func (h *handler) generate(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Community = &CommunityInfo{Owner: s.Author, Mine: true}
 	s.Forward = h.forward(ctx, s) // saved just now: nothing to run or fetch yet
+	s.Signal = h.signal(ctx, s.Spec)
 	httpx.JSON(w, http.StatusCreated, map[string]any{"strategy": s, "credits": credits})
 }
 
@@ -497,7 +499,7 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s := list[i]
-		s.Forward = h.forward(ctx, s)
+		s.Forward, s.Signal = h.forward(ctx, s), h.signal(ctx, s.Spec)
 		httpx.JSON(w, http.StatusOK, map[string]any{"strategy": s})
 		return
 	}
@@ -506,7 +508,7 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request) {
 		app.WriteError(w, err)
 		return
 	}
-	s.Forward = h.forward(ctx, s)
+	s.Forward, s.Signal = h.forward(ctx, s), h.signal(ctx, s.Spec)
 	httpx.JSON(w, http.StatusOK, map[string]any{"strategy": s})
 }
 
