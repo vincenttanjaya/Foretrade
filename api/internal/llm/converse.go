@@ -114,7 +114,7 @@ func (b *converse) complete(ctx context.Context, c *call) (reply, error) {
 	if err != nil {
 		return reply{}, upstream("bedrock converse", rejected(err))
 	}
-	if out.StopReason == types.StopReasonMaxTokens {
+	if converseStop(out.StopReason) == stopMaxTokens {
 		return reply{stop: stopMaxTokens}, nil
 	}
 	msg, ok := out.Output.(*types.ConverseOutputMemberMessage)
@@ -138,7 +138,7 @@ func converseStop(s types.StopReason) string {
 	switch s {
 	case types.StopReasonToolUse:
 		return stopTools
-	case types.StopReasonMaxTokens:
+	case types.StopReasonMaxTokens, types.StopReasonModelContextWindowExceeded:
 		return stopMaxTokens
 	}
 	return stopEnd
