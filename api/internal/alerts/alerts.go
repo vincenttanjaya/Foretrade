@@ -536,6 +536,9 @@ func fire(ctx context.Context, d *app.Deps, id string, mark float64) error {
 		if quotes, err = orderQuotes(ctx, d, symbol); err != nil {
 			return err
 		}
+		if slices.ContainsFunc(quotes, func(a market.Asset) bool { return a.Symbol == symbol && a.Halted && a.QuoteFeed != nil }) {
+			return nil // a closed venue or a silent feed: the engine refuses every order, so the alert waits for a fresh quote
+		}
 	}
 	return pgx.BeginFunc(ctx, d.DB, func(tx pgx.Tx) error {
 		var userID string

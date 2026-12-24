@@ -3661,7 +3661,8 @@ mark ± 2 bps like any order) with its notional, stop and target, `source: "aler
 stores `tradeId` in the claim's own transaction, which locks the owner, then the paper account, then the alert: a crash
 or a database error before the commit leaves the alert active and unfilled, and the next check fires it if the mark is
 still past the level. A refused order sets `status: "failed"` and `error` ("Not enough buying power when the alert fired.",
-the order's validation message, e.g. a stop the price has gapped through, or the halted-pair message of §2). A paper
+the order's validation message, e.g. a stop the price has gapped through, or the halted-pair message of §2). An order
+alert on a quote feed whose quote is stale (halted) is not fired until a fresh quote arrives. A paper
 reset leaves alerts alone (`tradeId` becomes null when the reset deletes the trade); deleting a user deletes them.
 
 `GET /api/notifications?limit=30` (1..50, else 400) → `200 { "items": Notification[], "unread": number }`: the bell's
