@@ -226,6 +226,25 @@ describe('TradePage · chart', () => {
     expect(ws.closed).toBe(true)
   })
 
+  // Daily and longer bars open at 00:00 UTC: in local time (Los Angeles here) January's bar read "Dec 31, 2026, 16:00".
+  it('dates daily, weekly and monthly bars by their UTC day, and intraday bars in local time', async () => {
+    const jan1 = Date.UTC(2027, 0, 1) / 1000
+    vi.mocked(api.candles).mockResolvedValue({ candles: [{ t: jan1, o: 1, h: 1, l: 1, c: 1, v: 1 }] })
+    const { user } = open()
+    await waitFor(() => expect(candleSeries().setData).toHaveBeenCalled())
+    type Labels = { timeScale: { tickMarkFormatter: (t: number, type: number) => string }; localization: { timeFormatter: (t: number) => string } }
+    const labels = () => {
+      const o = charts.at(-1)!.applyOptions.mock.calls.map(([x]) => x as Labels).findLast((x) => x.timeScale)!
+      return [0, 1, 2].map((type) => o.timeScale.tickMarkFormatter(jan1, type)).concat(o.localization.timeFormatter(jan1))
+    }
+    expect(labels()).toEqual(['2026', 'Dec', '31', 'Dec 31, 2026, 16:00'])
+    for (const name of ['1d', '1W', '1M']) {
+      await user.click(screen.getByRole('button', { name }))
+      expect(labels()).toEqual(['2027', 'Jan', '1', 'Jan 1, 2027'])
+      expect(await screen.findByText(/^History from Jan 1, 2027/)).toBeInTheDocument()
+    }
+  })
+
   it('toggles the SMA overlays', async () => {
     const { user } = open()
     const sma20 = screen.getByRole('button', { name: 'SMA 20' })
