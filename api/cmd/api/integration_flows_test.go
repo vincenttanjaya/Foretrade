@@ -495,7 +495,7 @@ func TestIntegrationStrategies(t *testing.T) {
 		}
 	}
 	labsID := str(t, labs[0], "id")
-	if len(labs) != 8 || str(t, c.call("GET", "/api/strategies/"+labsID, nil, 200), "strategy.author") != "Foretrade Labs" {
+	if len(labs) != 10 || str(t, c.call("GET", "/api/strategies/"+labsID, nil, 200), "strategy.author") != "Foretrade Labs" {
 		t.Fatalf("labs: %d", len(labs))
 	}
 	c.fail("DELETE", "/api/strategies/"+labsID, nil, 404, "not_found")

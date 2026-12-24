@@ -9,10 +9,6 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 )
 
-func trail(kind string, period int, mult float64) Indicator {
-	return Indicator{Kind: kind, Period: period, Multiplier: mult}
-}
-
 // flips is the pair of rules a SuperTrend or ATR-stop script's Buy and Sell
 // labels become.
 func flips(line Indicator) Spec {

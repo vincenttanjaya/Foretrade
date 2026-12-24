@@ -60,7 +60,7 @@ var forwardMaxBars = 10_000
 func sinceOf(s Strategy) (time.Time, string) {
 	switch {
 	case s.Community == nil:
-		return labsCreated, "launch"
+		return labsSince(s.Name), "launch"
 	case s.Community.PublishedAt != nil:
 		return *s.Community.PublishedAt, "published"
 	}

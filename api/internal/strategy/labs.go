@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -42,9 +43,31 @@ type labsStrategy struct {
 	spec        Spec
 }
 
+// labsAdded are the creation dates of built-ins added after the launch, by
+// name: like labsCreated, the first UTC day after their rules were committed.
+// Without its own date a new built-in's bars since the launch would count as
+// out-of-sample although its author could see them.
+var labsAdded = map[string]time.Time{
+	"NVDA SuperTrend":        time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC),
+	"TSLA ATR Trailing Stop": time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC),
+}
+
+// labsSince is when the built-in of that name was fixed: its backtest ends
+// here and its live forward starts here.
+func labsSince(name string) time.Time {
+	if t, ok := labsAdded[name]; ok {
+		return t
+	}
+	return labsCreated
+}
+
 func num(v float64) *float64 { return &v }
 
 func ind(kind string, period int) Indicator { return Indicator{Kind: kind, Period: period} }
+
+func trail(kind string, period int, mult float64) Indicator {
+	return Indicator{Kind: kind, Period: period, Multiplier: mult}
+}
 
 var (
 	price = Indicator{Kind: "price"}
@@ -90,6 +113,17 @@ var labs = []labsStrategy{
 		Spec{Name: "AVAX Long/Short Trend", Symbol: "AVAX", Interval: "1d", Bars: 1500, PositionPct: 100, FeePct: 0.05, StopLossPct: 10,
 			LongEntry:  all(when(ind("ema", 20), "crosses_above", ind("ema", 50))),
 			ShortEntry: all(when(ind("ema", 20), "crosses_below", ind("ema", 50)))}},
+	// The two ATR trails with the settings they are usually published with
+	// (SuperTrend 10 / 3, ATR stop 10 / 1), on two of the most traded US stock
+	// perpetuals: chosen by custom, not by their backtests.
+	{"Follows Nvidia's 4h trend both ways: long when the SuperTrend (10, 3) turns up, short when it turns down.",
+		Spec{Name: "NVDA SuperTrend", Symbol: "NVDA", Interval: "4h", Bars: 1500, PositionPct: 100, FeePct: 0.05,
+			LongEntry:  all(when(price, "crosses_above", trail("supertrend", 10, 3))),
+			ShortEntry: all(when(price, "crosses_below", trail("supertrend", 10, 3)))}},
+	{"Trails Tesla's 4h closes with a tight ATR stop (10, 1): long when price closes above the stop, short when it closes below.",
+		Spec{Name: "TSLA ATR Trailing Stop", Symbol: "TSLA", Interval: "4h", Bars: 1500, PositionPct: 100, FeePct: 0.05,
+			LongEntry:  all(when(price, "crosses_above", trail("atr_stop", 10, 1))),
+			ShortEntry: all(when(price, "crosses_below", trail("atr_stop", 10, 1)))}},
 }
 
 // labsCache backtests the built-ins on first use and keeps them for labsTTL
@@ -100,9 +134,11 @@ type labsCache struct {
 	list []Strategy // full samples first, each group by Sharpe, best first
 }
 
-// get returns the backtested built-ins. The lock is held across the refresh
-// so concurrent callers wait for one round of Binance calls.
-func (c *labsCache) get(ctx context.Context, run func(context.Context, Spec) (Result, error)) ([]Strategy, error) {
+// get returns the backtested built-ins; one whose market cannot be read is
+// left out (they come from two sources, and one outage should not empty the
+// board) and tried again on the next call. The lock is held across the
+// refresh so concurrent callers wait for one round of market calls.
+func (c *labsCache) get(ctx context.Context, run func(context.Context, Spec, time.Time) (Result, error)) ([]Strategy, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.list != nil && time.Since(c.at) < labsTTL {
@@ -113,24 +149,30 @@ func (c *labsCache) get(ctx context.Context, run func(context.Context, Spec) (Re
 	var wg sync.WaitGroup
 	for i, l := range labs {
 		wg.Go(func() {
-			res, err := run(ctx, l.spec)
+			since := labsSince(l.spec.Name)
+			res, err := run(ctx, l.spec, since)
 			if err != nil {
 				errs[i] = fmt.Errorf("%s: %w", l.spec.Name, err)
 				return
 			}
 			s := Strategy{ID: nameID(l.spec.Name), Name: l.spec.Name, Description: l.description, Author: labsAuthor,
-				Prompt: l.description, Spec: l.spec, Result: res, ShortSample: shortSample(res.Metrics), CreatedAt: labsCreated}
+				Prompt: l.description, Spec: l.spec, Result: res, ShortSample: shortSample(res.Metrics), CreatedAt: since}
 			s.Explanation = fallbackExplanation(s)
 			list[i] = s
 		})
 	}
 	wg.Wait()
-	if err := cmp.Or(errs...); err != nil {
+	err := cmp.Or(errs...)
+	if list = slices.DeleteFunc(list, func(s Strategy) bool { return s.ID == "" }); len(list) == 0 {
 		return nil, err
 	}
 	slices.SortStableFunc(list, func(a, b Strategy) int {
 		return cmp.Or(boolCmp(a.ShortSample, b.ShortSample), cmp.Compare(b.Metrics.Sharpe, a.Metrics.Sharpe))
 	})
+	if err != nil {
+		slog.Warn("built-in strategies left out", "err", err)
+		return list, nil
+	}
 	c.list, c.at = list, time.Now()
 	return list, nil
 }

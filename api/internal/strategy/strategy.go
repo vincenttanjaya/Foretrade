@@ -133,19 +133,23 @@ func (h *handler) run(ctx context.Context, s Spec) (Result, error) {
 }
 
 // runBefore is run on the spec's bars that opened before end, an in-sample
-// window that never overlaps the live forward from end (the built-ins).
-func (h *handler) runBefore(end time.Time) func(context.Context, Spec) (Result, error) {
-	return func(ctx context.Context, s Spec) (Result, error) {
-		candles, err := h.d.Market.CandlesBefore(ctx, s.Symbol, s.Interval, end, s.Bars)
-		if err != nil {
-			return Result{}, err
-		}
-		res, err := Backtest(s, candles)
-		if err != nil {
-			return Result{}, &app.BadRequest{Msg: err.Error()}
-		}
-		return res, nil
+// window that never overlaps the live forward from end (the built-ins). A
+// built-in is served from its commit, which can be hours before its date: until
+// then its window ends with the last closed bar.
+func (h *handler) runBefore(ctx context.Context, s Spec, end time.Time) (Result, error) {
+	sec := market.BarSeconds(s.Interval)
+	if open := time.Unix(time.Now().Unix()/sec*sec, 0); open.Before(end) {
+		end = open
 	}
+	candles, err := h.d.Market.CandlesBefore(ctx, s.Symbol, s.Interval, end, s.Bars)
+	if err != nil {
+		return Result{}, err
+	}
+	res, err := Backtest(s, candles)
+	if err != nil {
+		return Result{}, &app.BadRequest{Msg: err.Error()}
+	}
+	return res, nil
 }
 
 // specOf reads and validates the {spec} body of /backtest and /optimize; on
@@ -382,7 +386,7 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch r.URL.Query().Get("scope") {
 	case "top":
-		list, err = h.labs.get(ctx, h.runBefore(labsCreated))
+		list, err = h.labs.get(ctx, h.runBefore)
 		list = slices.Clone(list) // the cache's own rows stay without a forward
 	case "", "mine":
 		list, err = h.mine(ctx, httpx.UserID(ctx))
@@ -482,12 +486,17 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if slices.ContainsFunc(labs, func(l labsStrategy) bool { return nameID(l.spec.Name) == id }) {
-		list, err := h.labs.get(ctx, h.runBefore(labsCreated))
+		list, err := h.labs.get(ctx, h.runBefore)
 		if err != nil {
 			app.WriteError(w, err)
 			return
 		}
-		s := list[slices.IndexFunc(list, func(s Strategy) bool { return s.ID == id })]
+		i := slices.IndexFunc(list, func(s Strategy) bool { return s.ID == id })
+		if i < 0 { // left out: its own market is down
+			app.WriteError(w, market.ErrUpstream)
+			return
+		}
+		s := list[i]
 		s.Forward = h.forward(ctx, s)
 		httpx.JSON(w, http.StatusOK, map[string]any{"strategy": s})
 		return
@@ -511,7 +520,7 @@ func Find(ctx context.Context, d *app.Deps, userID, id string) (Strategy, error)
 	if i := slices.IndexFunc(labs, func(l labsStrategy) bool { return nameID(l.spec.Name) == id }); i >= 0 {
 		l := labs[i]
 		return Strategy{ID: id, Name: l.spec.Name, Description: l.description, Author: labsAuthor, Prompt: l.description,
-			Spec: l.spec, CreatedAt: labsCreated}, nil
+			Spec: l.spec, CreatedAt: labsSince(l.spec.Name)}, nil
 	}
 	var s Strategy
 	err := scan(d.DB.QueryRow(ctx, selectStrategy+" where s.id = $2 and s.user_id = $1", userID, id), &s)
