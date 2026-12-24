@@ -544,19 +544,19 @@ func round2(x float64) float64 { return math.Round(x*100) / 100 }
 
 // usd is "$5,000", "$142.10" or "$0.2013".
 func usd(x float64) string {
-	if math.Abs(x) < 1 {
+	if x < 0 {
+		return "-" + usd(-x)
+	}
+	if x < 1 {
 		return "$" + strconv.FormatFloat(x, 'g', 4, 64)
 	}
-	whole, frac, _ := strings.Cut(strconv.FormatFloat(math.Abs(x), 'f', 2, 64), ".")
+	whole, frac, _ := strings.Cut(strconv.FormatFloat(x, 'f', 2, 64), ".")
 	for i := len(whole) - 3; i > 0; i -= 3 {
 		whole = whole[:i] + "," + whole[i:]
 	}
 	s := "$" + whole
 	if frac != "00" {
 		s += "." + frac
-	}
-	if x < 0 {
-		s = "-" + s
 	}
 	return s
 }

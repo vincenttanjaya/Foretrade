@@ -131,3 +131,11 @@ func TestCloseAfterThePositionWentAway(t *testing.T) {
 		}
 	}
 }
+
+func TestSignedUSD(t *testing.T) {
+	for x, want := range map[float64]string{12.3: "+$12.30", 0: "+$0", 0.4215: "+$0.4215", -0.4215: "-$0.4215", -1234.5: "-$1,234.50"} {
+		if got := signedUSD(x); got != want {
+			t.Errorf("signedUSD(%v) = %q, want %q", x, got, want)
+		}
+	}
+}
