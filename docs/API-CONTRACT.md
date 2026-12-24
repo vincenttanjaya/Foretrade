@@ -5008,6 +5008,12 @@ longer decrypts (the key changed) counts as absent: boot logs a warning naming t
 so (`ai.error` "The stored API key can't be decrypted (did SECRET_KEY change?): enter it again.", `ai.chatgpt.error`,
 or `search.error` "A stored search key can't be decrypted …").
 
+To rotate the key, set `SECRET_KEY_PREVIOUS` to the old one: at boot, before the settings are read, every stored secret
+that `SECRET_KEY` does not open and the previous key does is stored again under `SECRET_KEY`, in one transaction
+(`updated_at` stays, no audit row; the log names the fields). What neither key opens is left as it is and counts as
+absent, as above. A second boot changes nothing, and the variable can go after the first. An invalid value is ignored
+with a warning; without a valid `SECRET_KEY` nothing is re-sealed.
+
 **Who rules.** When `AI_PROVIDER` is set, the environment controls the whole AI config (§5: `AI_PROVIDER`, `AI_MODEL`,
 `AI_BASE_URL`, `AI_API_KEY` and the vendor key fallbacks, `AI_EFFORT`, `AWS_REGION`, `MODEL_KNOWLEDGE_CUTOFF`):
 `ai.source` is `"env"`, `ai.readOnly` true, and any `ai` object in a PUT → `409 conflict` "AI settings are set by the
@@ -5436,7 +5442,8 @@ create table ai_settings (id int primary key default 1 check (id = 1),
 | `WEB_DIR` | — | the built web app (`web/dist`) to serve on `PORT`; unset, no SPA. The Docker image sets `/web` |
 | `ADMIN_DIR` | — | the built admin console (`admin/dist`) to serve on `ADMIN_PORT`; unset, no SPA. The Docker image sets `/admin` |
 | `DATABASE_URL` | — | |
-| `SECRET_KEY` | — | 64 hex characters (`openssl rand -hex 32`) that encrypt the secrets saved in the admin console's Settings (§3). Missing or invalid: the API boots, logs a warning and refuses to save a secret (400). Changing it makes the stored secrets unreadable: enter them again |
+| `SECRET_KEY` | — | 64 hex characters (`openssl rand -hex 32`) that encrypt the secrets saved in the admin console's Settings (§3). Missing or invalid: the API boots, logs a warning and refuses to save a secret (400). Changing it makes the stored secrets unreadable: enter them again, or set `SECRET_KEY_PREVIOUS` |
+| `SECRET_KEY_PREVIOUS` | — | Optional, to rotate `SECRET_KEY`: the key it replaced. At boot the stored secrets that only it opens are stored again under `SECRET_KEY` (§3); remove it afterwards. Invalid: ignored with a warning |
 | `AI_PROVIDER` | — | when set, the environment controls the whole AI config and the console's AI settings are read-only (§3 "Settings"); unset, the console's saved settings rule (none = AI off). A provider id from the presets, lower-cased |
 | `AI_MODEL` | — (the preset's) | the model id. `BEDROCK_MODEL` is a deprecated alias, read only when `AI_PROVIDER=bedrock` and `AI_MODEL` is unset |
 | `AI_BASE_URL` | — (the preset's) | the provider's API base URL (self-hosted servers, proxies) |

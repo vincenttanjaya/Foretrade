@@ -15,7 +15,8 @@ var errNoKey = errors.New("SECRET_KEY is not set: add 64 hex characters (openssl
 var aad = []byte("ai_settings")
 
 // box seals secrets with AES-256-GCM under SECRET_KEY: nonce‖ciphertext.
-// ponytail: one key, no version prefix; add a "v1:" prefix when SECRET_KEY first rotates.
+// ponytail: no key version prefix; GCM itself tells which of two keys sealed a
+// value, so a rotation (reseal) just tries both.
 type box struct{ aead cipher.AEAD }
 
 // newBox is nil when hexKey is not 32 bytes of hex: secrets then can't be

@@ -18,8 +18,8 @@ owner.
 
 ## Next
 
-- Encrypted settings: a key version prefix, so `SECRET_KEY` can be rotated without re-entering every key.
+Nothing yet.
 
 ## Done
 
-Nothing yet.
+- Encrypted settings: `SECRET_KEY` rotates without re-entering every key (`SECRET_KEY_PREVIOUS`).
