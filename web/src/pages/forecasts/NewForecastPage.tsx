@@ -24,7 +24,8 @@ import {
   daysUntil,
   draftProblem,
   dueLabel,
-  EXAMPLE_IDEAS,
+  exampleIdeas,
+  exampleYear,
   fmtChars,
   fmtDay,
   fmtToday,
@@ -363,7 +364,7 @@ function IdeaStep({
           Or start from an example
         </h2>
         <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {[ladderIdea(), ...EXAMPLE_IDEAS].map((ex) => (
+          {[ladderIdea(), ...exampleIdeas()].map((ex) => (
             <li key={ex.idea}>
               <button
                 type="button"
@@ -560,7 +561,7 @@ function Review({
           {manual && step <= 1 && (
             <div className="rounded-xl border border-border bg-surface-2 p-4">
               <div className="label">{shapeLabel(draft.shape)} example</div>
-              <p className="mt-2 font-display text-lg leading-snug text-text">{EXAMPLE_IDEAS.find((example) => example.shape === draft.shape)?.idea}</p>
+              <p className="mt-2 font-display text-lg leading-snug text-text">{exampleIdeas().find((example) => example.shape === draft.shape)?.idea}</p>
               <p className="mt-2 text-[12.5px] leading-relaxed text-muted">
                 {draft.shape === 'binary' ? 'Use a clear condition that will resolve Yes or No.' : draft.shape === 'ordered' ? 'Use ranges from low to high, with no gaps or overlap.' : 'Name each possible winner and include “Other” when needed.'}
               </p>
@@ -581,7 +582,7 @@ function Review({
                   value={draft.question}
                   rows={2}
                   disabled={running}
-                  placeholder="Will BTC close above $100,000 on Dec 31, 2026?"
+                  placeholder={`Will BTC close above $100,000 on Dec 31, ${exampleYear()}?`}
                   onChange={(e) => update({ question: e.target.value })}
                   className="font-display text-[19px] leading-snug"
                 />
@@ -616,7 +617,7 @@ function Review({
                   value={draft.resolutionCriteria}
                   rows={3}
                   disabled={running}
-                  placeholder="e.g. Resolves Yes if the Binance BTCUSDT daily close on Dec 31, 2026 is above $100,000."
+                  placeholder={`e.g. Resolves Yes if the Binance BTCUSDT daily close on Dec 31, ${exampleYear()} is above $100,000.`}
                   onChange={(e) => update({ resolutionCriteria: e.target.value })}
                 />
                 <p className="mt-1.5 text-[12.5px] text-muted">Name the source and the exact rule that settles it. {Array.from(draft.resolutionCriteria).length.toLocaleString('en-US')}/{draft.linkedMarket ? '8,000' : '2,000'} characters.</p>

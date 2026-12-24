@@ -20,7 +20,6 @@ owner.
 - *Needs you, before 5 February 2027:* SGX's 2027 half-days (5 February, 24 and 31 December are expected) from
   <https://www.sgx.com/stock-exchange/trading>. Add them to SGX's `short` list and remove its `until` in
   `api/internal/market/session.go`. Until then SGX's session is "unknown" from that day.
-- Forecast idea chips, placeholders and the draft prompt's example that name the end of 2026.
 - Encrypted settings: a key version prefix, so `SECRET_KEY` can be rotated without re-entering every key.
 
 ## Done

@@ -73,6 +73,8 @@ import {
   topIndex,
   topOutcome,
   yesP,
+  exampleIdeas,
+  exampleYear,
 } from './forecast'
 
 describe('dates', () => {
@@ -99,6 +101,35 @@ describe('dates', () => {
       '',
     ])
     expect([fmtElapsed(42), fmtElapsed(185), fmtElapsed(3729)]).toEqual(['0:42', '3:05', '1:02:09'])
+  })
+})
+
+describe('example ideas', () => {
+  const ideas = (day: string) => exampleIdeas(new Date(`${day}T12:00:00Z`)).map((x) => x.idea)
+
+  it('asks about the current period while enough of it is left', () => {
+    expect(ideas('2026-10-02')).toEqual(
+      expect.arrayContaining([
+        'Will ETH outperform BTC over Q4 2026?',
+        'Where will BTC close on Dec 31 2026?',
+        'What will US CPI inflation (YoY) print for June 2027?',
+        'Who will win the 2026–27 UEFA Champions League?',
+      ]),
+    )
+  })
+
+  it('moves to the next quarter and year before they run out', () => {
+    expect(ideas('2026-12-24')).toEqual(
+      expect.arrayContaining([
+        'Will ETH outperform BTC over Q1 2027?',
+        'Where will BTC close on Dec 31 2027?',
+        'Will the Fed cut by 50bp+ by the end of 2027?',
+        'Who will win the 2026–27 UEFA Champions League?',
+      ]),
+    )
+    expect(ideas('2027-06-10')).toContain('What will US CPI inflation (YoY) print for June 2028?')
+    expect(ideas('2099-08-01')).toContain('Who will win the 2099–00 UEFA Champions League?')
+    expect(exampleYear(new Date('2026-12-31T23:59:00Z'))).toBe(2027)
   })
 })
 
