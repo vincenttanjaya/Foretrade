@@ -17,14 +17,15 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/forecast"
 	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
+	"github.com/vincenttanjaya/Foretrade/api/internal/scriptalerts"
 )
 
 // Notification is one item of the bell (contract Notification): derived on
-// read from fired alerts, schedule runs, stop/target/autopilot fills and
-// forecast results; there is no notifications table and no hook in other packages.
+// read from fired alerts, schedule runs, stop/target/autopilot fills,
+// forecast results and received script alerts; there is no notifications table and no hook in other packages.
 type Notification struct {
 	ID     string    `json:"id"`   // "<kind>:<row id>"
-	Kind   string    `json:"kind"` // alert | alert_order | alert_failed | odds_alert | drawdown_alert | drawdown_order | drawdown_failed | workflow | workflow_order | workflow_failed | stop_loss | take_profit | autopilot | copy_order | copy_stopped | forecast_completed | forecast_failed | forecast_resolved
+	Kind   string    `json:"kind"` // alert | alert_order | alert_failed | odds_alert | drawdown_alert | drawdown_order | drawdown_failed | workflow | workflow_order | workflow_failed | stop_loss | take_profit | autopilot | copy_order | copy_stopped | forecast_completed | forecast_failed | forecast_resolved | script_alert | script_alert_unread | script_alert_more
 	Title  string    `json:"title"`
 	Body   string    `json:"body"`
 	Symbol *string   `json:"symbol"`
@@ -269,6 +270,14 @@ func feed(ctx context.Context, db *pgxpool.Pool, userID string) ([]Notification,
 	if err := db.QueryRow(ctx, "select notifications_seen_at from users where id = $1", userID).Scan(&seen); err != nil {
 		return nil, 0, err
 	}
+	received, err := scriptalerts.Bell(ctx, db, userID)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, it := range received {
+		add(it.Kind, it.ID, it.Title, it.Body, it.Symbol, it.Link, it.At)
+	}
+
 	slices.SortStableFunc(out, func(a, b Notification) int { return b.At.Compare(a.At) })
 	unread := 0
 	for _, n := range out {
