@@ -2056,7 +2056,8 @@ type Forecast = ForecastDraft & { id: string; status: ForecastStatus; error: str
 
 `DELETE /api/forecasts/{id}` → `204` (sets status `archived`, preserving the previous state in
 `archivedFromStatus`). The saved report and resolution remain intact; archived runs cannot be updated or
-resolved. Any late worker result is discarded. Another user's row, a replay row or an already archived row → 404.
+resolved by hand; the price-rule resolver still resolves one with an open paper position, so its stake settles.
+Any late worker result is discarded. Another user's row, a replay row or an already archived row → 404.
 
 `POST /api/forecasts/{id}/restore` `{}` (0 credits, no model call) → `200 { "forecast": Forecast }`.
 Completed and failed runs return to their previous state, with `archivedFromStatus: null`. A run archived while
