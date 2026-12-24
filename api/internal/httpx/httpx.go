@@ -37,11 +37,11 @@ const StatusClientClosed = 499
 // A request the client cancelled is not a server fault: debug log and 499.
 func ServerError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, context.Canceled) {
-		slog.Debug("request canceled", "method", r.Method, "path", r.URL.Path, "err", err)
+		slog.Debug("request canceled", "method", r.Method, "path", logPath(r), "err", err)
 		w.WriteHeader(StatusClientClosed)
 		return
 	}
-	slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	slog.Error("request failed", "method", r.Method, "path", logPath(r), "err", err)
 	Error(w, http.StatusInternalServerError, "internal", "Something went wrong.")
 }
 
@@ -149,7 +149,7 @@ func Log(next http.Handler) http.Handler {
 		if r.URL.Path == "/healthz" && rec.status == http.StatusOK {
 			return
 		}
-		slog.Info("http", "method", r.Method, "path", r.URL.Path, "status", rec.status,
+		slog.Info("http", "method", r.Method, "path", logPath(r), "status", rec.status,
 			"ms", time.Since(start).Milliseconds())
 	})
 }
@@ -263,7 +263,7 @@ func CSRF(allowed []string, next http.Handler) http.Handler {
 		origin := r.Header.Get("Origin")
 		badOrigin := origin != "" && !slices.Contains(allowed, origin)
 		if badOrigin {
-			slog.Warn("cross-site request rejected: origin not in ALLOWED_ORIGINS", "origin", origin, "path", r.URL.Path)
+			slog.Warn("cross-site request rejected: origin not in ALLOWED_ORIGINS", "origin", origin, "path", logPath(r))
 		}
 		if mt != "application/json" || badOrigin {
 			Error(w, http.StatusForbidden, "forbidden", "Cross-site request rejected.")
