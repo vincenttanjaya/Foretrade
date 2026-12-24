@@ -264,7 +264,7 @@ func TestImportFailures(t *testing.T) {
 	// A young market: the user can fix it, a second try could only change the script's own periods.
 	e.Binance.SetRetention("xyz:NVDA", 90)
 	code, body, _ = post(t, e, ex[0].script, "NVDA", "1d")
-	if code != 400 || !strings.Contains(body, "NVDA has too little 1d history") || !strings.Contains(body, "only 89 are available") ||
+	if code != 400 || !strings.Contains(body, "NVDA has too little 1d history") || !strings.Contains(body, "the indicators need about 93 bars") ||
 		!strings.Contains(body, "Pick a shorter interval") || creditsUsed(t, e) != 4 {
 		t.Fatalf("short history: %d %s, %d credits", code, body, creditsUsed(t, e))
 	}
