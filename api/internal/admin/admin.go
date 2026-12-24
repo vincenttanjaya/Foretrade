@@ -764,8 +764,8 @@ func newPassword(p *string) (password string, generated bool, err error) {
 	if p == nil {
 		return rand.Text(), true, nil
 	}
-	if len(*p) < 12 || len(*p) > 72 || strings.TrimSpace(*p) == "" {
-		return "", false, &app.BadRequest{Msg: "password must be 12..72 bytes and not only spaces."}
+	if !auth.ValidPassword(*p) {
+		return "", false, &app.BadRequest{Msg: "password must be " + auth.PasswordRule + "."}
 	}
 	return *p, false, nil
 }

@@ -49,7 +49,8 @@ type User struct {
 	ID      string          `json:"id"`
 	Email   string          `json:"email"`
 	Name    string          `json:"name"`
-	Role    string          `json:"role"` // "user" | "admin"
+	Role    string          `json:"role"`    // "user" | "admin"
+	Managed bool            `json:"managed"` // the environment sets the password
 	Profile profile.Profile `json:"profile"`
 }
 
@@ -59,6 +60,9 @@ type Service struct {
 	secure  bool
 	limiter *limiter // logins per client IP
 	admin   *limiter // admin mutations per admin
+	change  *limiter // attempts to change the own password, per user
+
+	managed []string // emails EnsureUser keeps on the environment's password; only written at boot
 
 	// TrustedProxies are the reverse proxies, besides loopback, whose
 	// X-Forwarded-For names the client (config TRUSTED_PROXIES). Set before serving.
@@ -68,7 +72,8 @@ type Service struct {
 func NewService(db *pgxpool.Pool, meter *usage.Meter, cookieSecure bool) *Service {
 	return &Service{db: db, usage: meter, secure: cookieSecure,
 		limiter: &limiter{max: 10, window: 10 * time.Minute, hits: map[string]*window{}},
-		admin:   &limiter{max: 60, window: 10 * time.Minute, hits: map[string]*window{}}}
+		admin:   &limiter{max: 60, window: 10 * time.Minute, hits: map[string]*window{}},
+		change:  &limiter{max: 10, window: 10 * time.Minute, hits: map[string]*window{}}}
 }
 
 // HashPassword is the bcrypt hash every stored password uses.
@@ -81,10 +86,12 @@ func HashPassword(password string) (string, error) {
 // admin): it creates the user when the email is missing, else refreshes only
 // a changed password hash, which signs out that account's sessions (rotation
 // revokes a leak; an unchanged password keeps them, so a redeploy logs nobody
-// out). Role, name, credit limit and disabled state are never touched, so
-// console changes survive deploys; a mismatch with the config is logged.
+// out). The environment owns that password from then on: the account cannot
+// change it in the app (User.Managed). Role, name, credit limit and disabled
+// state are never touched, so console changes survive deploys; a mismatch with
+// the config is logged.
 func (s *Service) EnsureUser(ctx context.Context, email, name, password, role string, initiallyEnabled ...bool) (User, error) {
-	u := User{Email: normalizeEmail(email)}
+	u := User{Email: normalizeEmail(email), Managed: true}
 	if u.Email == "" || password == "" || name == "" {
 		return User{}, fmt.Errorf("ensure user: email, name and password are required")
 	}
@@ -129,6 +136,7 @@ func (s *Service) EnsureUser(ctx context.Context, email, name, password, role st
 	if err != nil {
 		return User{}, fmt.Errorf("ensure profile: %w", err)
 	}
+	s.managed = append(s.managed, u.Email)
 	return u, nil
 }
 
@@ -136,6 +144,7 @@ func (s *Service) EnsureUser(ctx context.Context, email, name, password, role st
 // disabled account fails like a wrong password, after the same bcrypt work.
 func (s *Service) login(ctx context.Context, email, password string) (User, string, error) {
 	u := User{Email: normalizeEmail(email)}
+	u.Managed = s.managedEmail(u.Email)
 	var hash string
 	var disabled bool
 	err := s.db.QueryRow(ctx, "select id, name, role, password_hash, disabled_at is not null from users where email = $1",
@@ -147,7 +156,7 @@ func (s *Service) login(ctx context.Context, email, password string) (User, stri
 	if err != nil {
 		return User{}, "", err
 	}
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil || disabled {
+	if !matches(hash, password) || disabled {
 		return User{}, "", errInvalidCredentials
 	}
 
@@ -246,6 +255,8 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.Handle("POST /api/auth/logout", s.Require(http.HandlerFunc(s.handleLogout)))
 	mux.Handle("GET /api/me", s.Require(http.HandlerFunc(s.handleMe)))
+	mux.Handle("POST /api/me/password", s.Require(http.HandlerFunc(s.handlePassword)))
+	mux.Handle("POST /api/me/sessions/revoke", s.Require(http.HandlerFunc(s.handleRevokeOthers)))
 }
 
 func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -301,6 +312,7 @@ func (s *Service) handleMe(w http.ResponseWriter, r *http.Request) {
 		httpx.ServerError(w, r, err)
 		return
 	}
+	u.Managed = s.managedEmail(u.Email)
 	credits, err := s.usage.Get(r.Context(), userID)
 	if err != nil {
 		httpx.ServerError(w, r, err)
@@ -350,7 +362,7 @@ func clientIP(r *http.Request, trusted []netip.Prefix) string {
 	return host
 }
 
-// limiter is a fixed-window counter per key (client IP, admin id).
+// limiter is a fixed-window counter per key (client IP, admin id, user id).
 // ponytail: in-memory and per process; resets on restart. Move to Postgres or
 // Redis if the API ever runs on more than one instance.
 type limiter struct {

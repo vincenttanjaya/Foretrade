@@ -66,7 +66,7 @@ func TestHandler(t *testing.T) {
 	}
 	id := "6f1c2c1e-0000-4000-8000-000000000000"
 	for _, route := range []string{
-		"GET /api/me", "POST /api/auth/logout",
+		"GET /api/me", "POST /api/auth/logout", "POST /api/me/password", "POST /api/me/sessions/revoke",
 		"GET /api/market/assets", "GET /api/market/candles", "GET /api/market/analysis", "GET /api/market/quote-sources",
 		"GET /api/portfolio", "GET /api/portfolio/trades", "POST /api/orders", "POST /api/portfolio/close", "POST /api/portfolio/reset",
 		"GET /api/chats", "GET /api/chats/" + id, "DELETE /api/chats/" + id, "POST /api/chat/stream",

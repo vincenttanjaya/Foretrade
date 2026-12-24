@@ -70,6 +70,7 @@ NAMES = (
     "TestIntegrationRealtimeQuotes",
     "TestIntegrationRealtimeVenues",
     "TestIntegrationListeners",
+    "TestIntegrationAccountSecurity",
 )
 
 

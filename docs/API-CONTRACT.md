@@ -29,6 +29,7 @@ React apps.
 - IDs are UUID strings.
 - Errors: HTTP status + body `{"error":{"code":"<snake_case>","message":"<human text>"}}`.
   Codes used: `unauthorized` (401), `invalid_credentials` (401), `bad_request` (400),
+  `wrong_password` (400, the current password given to change it is wrong; not a 401, which clients read as an ended session),
   `forbidden` (403, a cross-site request (CSRF rule below) or a non-admin calling `/api/admin/*`), `not_found` (404),
   `conflict` (409, the resource's state forbids the request, e.g. a second running arena run),
   `ai_quota` (429, daily AI credits exhausted), `ai_owner_only` (403, a non-admin's AI request while the server runs
@@ -695,13 +696,37 @@ bcrypt compare still runs first, so timing does not tell them apart). A successf
 `GET /api/me` → `200 { "user": User, "credits": Credits }`
 
 ```ts
-type User = { id: string; email: string; name: string; role: "user" | "admin"; profile: Profile }
+type User = {
+  id: string; email: string; name: string; role: "user" | "admin";
+  managed: boolean // the DEMO_EMAIL or ADMIN_EMAIL account: the server's environment sets its password, POST /api/me/password refuses
+  profile: Profile
+}
 type Credits = { used: number; limit: number; resetsAt: string } // per user per UTC day; limit = the user's own (see AI credits)
 ```
 
 Every session-authenticated request (the `Require` middleware) also rejects a session whose user is disabled
 (`401 unauthorized`; disabling deletes the sessions anyway, this closes the race) and records `users.last_active_at = now()`
 at most once per 5 minutes per user (so `lastActiveAt` is accurate to ±5 min).
+
+`POST /api/me/password` `{ "currentPassword": string, "newPassword": string }` → `200 { "revoked": number }`
+Changes the caller's own password. The new hash and the deletion of every **other** session of the account commit in one
+transaction; the calling session stays signed in. `revoked` counts the other sessions that were still live.
+`newPassword` follows the console's rule (12..72 bytes, not only whitespace) and must differ from `currentPassword`.
+
+| Refusal (checked in this order; nothing changes) | |
+|---|---|
+| malformed body, or over the 65,536-byte cap | `400 bad_request` |
+| a managed account (`User.managed`): the next boot would restore the environment's password | `409 conflict` "This account's password is set in the server's environment (.env). Change it there, then restart the server." |
+| `currentPassword` missing, `newPassword` breaks the rule or equals `currentPassword` | `400 bad_request` |
+| more than 10 attempts per user in 10 minutes (fixed window, in memory; right and wrong ones count) | `429 rate_limited` |
+| `currentPassword` is wrong | `400 wrong_password` |
+| an admin reset the password or disabled the account while the request ran | `409 conflict` |
+
+A wrong `currentPassword` never ends the session. Neither password is logged, and the change writes no `admin_audit` row
+(that log holds admins' actions).
+
+`POST /api/me/sessions/revoke` `{}` → `200 { "revoked": number }`. Deletes every session of the caller except this one, and
+returns how many were still live. Works for managed accounts too.
 
 ### Owned personalization (auth required, 0 credits)
 
@@ -4814,7 +4839,8 @@ exists, **only** the password hash is refreshed, and only when the password chan
 sessions, as before). Boot never touches an existing account's role, `disabled_at`, `credit_limit` or name, so console
 changes survive deploys: a disabled demo account stays disabled, a demoted bootstrap admin stays demoted (boot logs a
 warning, never the password). The config is the source of truth for these two passwords, so their rows read
-`managed: true` and the console cannot set their password (409 above). A deleted managed account is recreated with
+`managed: true`, the console cannot set their password (409 above) and the account cannot change its own
+(`POST /api/me/password`, 409). A deleted managed account is recreated with
 defaults at the next boot. Boot fails when `ADMIN_PASSWORD` is shorter than 12 or longer than 72 bytes (bcrypt's limit),
 `DEMO_PASSWORD` is longer than 72 bytes while `DEMO_EMAIL` is set, or `ADMIN_EMAIL` equals `DEMO_EMAIL`
 (case-insensitive). Break-glass when no admin can sign in: set `ADMIN_EMAIL` to a new address and restart.

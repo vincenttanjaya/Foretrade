@@ -639,7 +639,7 @@ func isTime(t *testing.T, v any, path string) time.Time {
 
 // Contract §3 field sets, for shape.
 const (
-	userKeys       = "id email name role profile"
+	userKeys       = "id email name role managed profile"
 	creditsKeys    = "used limit resetsAt"
 	assetKeys      = "symbol pair name price change24hPct high24h low24h volume24hUsd range24hSource class venue session sessionChangeAt region sessionVenue underlying localCurrency"
 	candleKeys     = "t o h l c v"
