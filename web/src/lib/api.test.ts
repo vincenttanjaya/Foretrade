@@ -52,6 +52,14 @@ describe('parseSSE', () => {
 })
 
 describe('api client', () => {
+  it('fetches the trade export as a file with the session cookie, and throws the API error', async () => {
+    fetchMock().mockResolvedValueOnce(new Response('createdAt\r\n', { headers: { 'Content-Type': 'text/csv; charset=utf-8' } }))
+    expect(await (await api.tradesCsv()).text()).toBe('createdAt\r\n')
+    expect(lastCall()).toEqual({ url: `${API_URL}/api/portfolio/trades.csv`, init: { method: 'GET', credentials: 'include', signal: undefined } })
+    fetchMock().mockResolvedValueOnce(json({ error: { code: 'internal', message: 'Something went wrong.' } }, 500))
+    await expect(api.tradesCsv()).rejects.toMatchObject({ status: 500, code: 'internal' })
+  })
+
   it('reads the free prediction sample and canonical draft with encoded queries, cookies and abort ownership', async () => {
     fetchMock().mockImplementation(async () => json({}))
     const signal = new AbortController().signal
@@ -169,6 +177,8 @@ describe('api client', () => {
       [() => api.aiPortfolios(), 'GET', '/api/ai-portfolios'],
       [() => api.aiPortfolio('p1'), 'GET', '/api/ai-portfolios/p1'],
       [() => api.trades(50), 'GET', '/api/portfolio/trades?limit=50'],
+      [() => api.trades(100, undefined, 'eyJ_-'), 'GET', '/api/portfolio/trades?limit=100&before=eyJ_-'],
+      [() => api.forecasts({ status: 'archived', before: 'eyJ_-' }), 'GET', '/api/forecasts?status=archived&before=eyJ_-'],
       [() => api.arenaOptions(), 'GET', '/api/arena/options'],
       [() => api.arenaRuns(), 'GET', '/api/arena/runs'],
       [() => api.arenaRun('r1'), 'GET', '/api/arena/runs/r1'],
