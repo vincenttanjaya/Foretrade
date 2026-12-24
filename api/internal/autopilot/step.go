@@ -237,12 +237,12 @@ func (p *pilot) trade(ctx context.Context, d *app.Deps, want string, mark float6
 		}
 		// ponytail: the autopilot's own average cost; account-level P&L differs
 		// if you also trade the symbol by hand.
-		f := paper.Book(p.Qty, p.Avg, signed, t.Price)
+		f := paper.BookAt(p.Qty, p.Avg, signed, t.Price, pf.FeeRate())
 		p.Qty, p.Avg, p.Realized = f.Qty, f.AvgPrice, p.Realized+f.Realized
 		if was != 0 && f.Qty == 0 {
 			// The round trip: this fill's P&L net of its fee, less the entry fees booked when it opened
 			// (on the average cost), so the exits add up to the card's P&L.
-			net := f.Realized - math.Abs(was)*wasAvg*paper.FeeRate
+			net := f.Realized - math.Abs(was)*wasAvg*pf.FeeRate()
 			p.log(now, "exit", fmt.Sprintf("Closed %s at %s: %s net of fees.", holding(was, s.Symbol), usd(t.Price), signedUSD(net)))
 		} else {
 			text := fmt.Sprintf("Opened %s at %s", holding(f.Qty, s.Symbol), usd(t.Price))

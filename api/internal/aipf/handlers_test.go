@@ -447,3 +447,31 @@ func TestBasketSuppressesLegacyBriefProse(t *testing.T) {
 		t.Fatalf("model input: %+v", reqs)
 	}
 }
+
+// Investing under perp exchange rules skips what has no perp, and a too-large
+// amount is refused in margin terms, not the standard 2x rule.
+func TestInvestPerpAccount(t *testing.T) {
+	e := apptest.New(t, Register, apptest.Options{})
+	ctx := context.Background()
+	if _, err := e.Paper.ResetTo(ctx, e.User, paper.ModePerp); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := e.DB.QueryRow(ctx, `insert into ai_portfolios (user_id, name, thesis, prompt, holdings, backtest) values ($1, 'Mixed', '', 'p',
+		'[{"symbol":"KIA","weight":0.5,"rationale":"."},{"symbol":"NVDA","weight":0.5,"rationale":"."}]', '{}') returning id::text`, e.User).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if w := e.Do("POST", "/api/ai-portfolios/"+id+"/invest", `{"amount":600000}`); w.Code != 400 || apptest.ErrorCode(t, w) != "insufficient_buying_power" ||
+		!strings.Contains(w.Body.String(), "Not enough margin") {
+		t.Fatalf("too large: %d %s", w.Code, w.Body)
+	}
+	w := e.Do("POST", "/api/ai-portfolios/"+id+"/invest", `{"amount":300000}`)
+	got := apptest.JSON[struct {
+		Trades  []paper.Trade
+		Skipped []struct{ Symbol, Reason string }
+	}](t, w)
+	if w.Code != 200 || len(got.Trades) != 1 || got.Trades[0].Symbol != "NVDA" || got.Trades[0].Notional != 150_000 ||
+		len(got.Skipped) != 1 || !strings.Contains(got.Skipped[0].Reason, "KIA has no perpetual here") {
+		t.Fatalf("invest: %d %s", w.Code, w.Body)
+	}
+}

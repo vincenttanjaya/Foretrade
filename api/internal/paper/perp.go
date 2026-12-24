@@ -157,6 +157,15 @@ func (e *MarginError) Error() string {
 }
 func (e *MarginError) Is(target error) bool { return target == ErrInsufficient }
 
+// Insufficient is the refusal of new exposure worth amount in any symbols,
+// under the account's own rules.
+func (p Portfolio) Insufficient(amount float64) error {
+	if p.Perp == nil {
+		return ErrInsufficient
+	}
+	return &MarginError{Need: p.Perp.MarginUsed + amount/perpLevCoin, Have: p.Perp.MarginEquity}
+}
+
 // InsufficientMessage explains an ErrInsufficient under the account's own rules.
 func InsufficientMessage(err error) string {
 	if m := (*MarginError)(nil); errors.As(err, &m) && finite(m.Need) && finite(m.Have) {

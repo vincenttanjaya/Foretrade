@@ -831,7 +831,7 @@ func (h *handler) invest(w http.ResponseWriter, r *http.Request) {
 	// Up-front check so a too-large amount fails before any fill; MaxFill leaves
 	// room for the fees and slippage the engine charges (and checks) per order.
 	if req.Amount > account.BuyingPower*paper.MaxFill {
-		app.WriteError(w, paper.ErrInsufficient)
+		app.WriteError(w, account.Insufficient(req.Amount))
 		return
 	}
 	type skip struct {
@@ -850,6 +850,10 @@ func (h *handler) invest(w http.ResponseWriter, r *http.Request) {
 	orders, skipped := []paper.OrderRequest{}, []skip{}
 	for _, hd := range p.Holdings {
 		notional := math.Round(req.Amount*hd.Weight*100) / 100
+		if reason := account.Untradable(hd.Symbol); reason != "" {
+			skipped = append(skipped, skip{hd.Symbol, reason})
+			continue
+		}
 		if halted[hd.Symbol] {
 			info, _ := market.Lookup(hd.Symbol)
 			venue := "Binance"

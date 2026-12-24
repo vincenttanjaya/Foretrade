@@ -50,18 +50,18 @@ type fundingSeries struct {
 	prices []Point           // candle close time → close
 }
 
-// runFunding settles the hours that have passed, every minute, until ctx ends.
+// runFunding settles the hours that have passed, at once (the server may have
+// been off for some) and then every minute, until ctx ends.
 func (e *Engine) runFunding(ctx context.Context) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
-	for {
+	for ctx.Err() == nil {
+		if err := e.settleFunding(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			slog.Error("paper funding", "err", err)
+		}
 		select {
 		case <-ctx.Done():
-			return
 		case <-t.C:
-			if err := e.settleFunding(ctx, time.Now()); err != nil && ctx.Err() == nil {
-				slog.Error("paper funding", "err", err)
-			}
 		}
 	}
 }
@@ -157,6 +157,8 @@ func (s *fundingSeries) at(hour, now time.Time) (r hourRate, ok bool) {
 // bookFunding settles the user's next unsettled hour with a position, up to
 // due, under the account lock. need names the symbols whose terms it lacks
 // (nothing is booked then); done means no hour is left.
+// ponytail: reads the account's trades again for each hour booked; keep the
+// quantities per hour if one account's history or catch-up grows large.
 func (e *Engine) bookFunding(ctx context.Context, userID string, due time.Time, terms func(symbol string, hour time.Time) (hourRate, bool)) (need []string, done bool, err error) {
 	err = pgx.BeginFunc(ctx, e.db, func(tx pgx.Tx) error {
 		acct, positions, err := load(ctx, tx, userID, true)
