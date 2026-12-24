@@ -57,7 +57,7 @@ func (e *endpoint) send(ctx context.Context, method, path string, body []byte, n
 		case resp.StatusCode < 300:
 			return resp, nil
 		default:
-			pe := readError(resp, e.secret)
+			pe := e.readError(resp)
 			if pe.Status == http.StatusUnauthorized && e.tokens != nil && !refreshed {
 				refresh, refreshed = true, true // revoked or rotated elsewhere: one forced refresh
 				continue
@@ -143,16 +143,22 @@ func pause(ctx context.Context, d time.Duration) error {
 }
 
 // readError reads a non-2xx response (at most 64 KiB) as a *ProviderError.
-func readError(resp *http.Response, secret string) *ProviderError {
+func (e *endpoint) readError(resp *http.Response) *ProviderError {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	pe := errorFrom(b)
+	pe := errorFrom(e.redact(b))
 	pe.Status = resp.StatusCode
-	pe.Msg = cmp.Or(pe.Msg, http.StatusText(resp.StatusCode))
-	if len(secret) >= 8 { // real keys are long; a short one would garble the message
-		pe.Msg = strings.ReplaceAll(pe.Msg, secret, "[redacted]")
-	}
+	pe.Msg = cmp.Or(string(e.redact([]byte(pe.Msg))), http.StatusText(resp.StatusCode)) // again: JSON may have escaped it
 	return pe
+}
+
+// redact removes the API key from provider output. It runs before anything is
+// clipped, which could leave part of a key.
+func (e *endpoint) redact(b []byte) []byte {
+	if len(e.secret) < 8 || !bytes.Contains(b, []byte(e.secret)) { // real keys are long; a short one would garble the text
+		return b
+	}
+	return bytes.ReplaceAll(b, []byte(e.secret), []byte("[redacted]"))
 }
 
 // planMessages explain the ChatGPT plan errors an admin can act on.
@@ -188,9 +194,9 @@ func errorFrom(b []byte) *ProviderError {
 func clip(s string) string {
 	s = strings.TrimSpace(s)
 	if len(s) > 500 {
-		return s[:500] + "…"
+		s = s[:500] + "…"
 	}
-	return s
+	return strings.ToValidUTF8(s, "") // a rune cut in two, or a page in another charset
 }
 
 // readSSE calls fn for each event of a server-sent event stream: data-only
@@ -245,7 +251,7 @@ func (e *endpoint) stream(ctx context.Context, op, path string, body []byte, noR
 		if onRaw != nil {
 			onRaw() // admission to the stream precedes parsing or suppression
 		}
-		return fn(event, data)
+		return fn(event, e.redact(data))
 	})
 	var cb callbackError
 	if errors.As(err, &cb) {

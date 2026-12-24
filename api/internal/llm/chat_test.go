@@ -328,6 +328,30 @@ func TestChatErrors(t *testing.T) {
 	}
 }
 
+// The key stays out of every error, not only a tidy JSON one: an error event
+// inside the stream, and a raw error page cut in the middle of the key.
+func TestErrorsNeverHoldTheKey(t *testing.T) {
+	const key = "sk-live-0123456789abcdefghijklmnopqrstuvwxyz"
+	page := strings.Repeat("x", 480) + key
+	leaks := func(err error) bool { return err == nil || strings.Contains(err.Error(), key[:12]) }
+	chat := newFake(t, failure(502, page), stream(sse(`{"error":{"message":"bad key `+key+`"}}`)))
+	c := chat.client(llm.Settings{Provider: "custom", Model: "m", APIKey: key})
+	if err := c.Test(t.Context()); leaks(err) {
+		t.Errorf("error page: %v", err)
+	}
+	if _, err := c.Complete(t.Context(), "", "x", ""); leaks(err) {
+		t.Errorf("chat stream: %v", err)
+	}
+	messages := newFake(t, stream(msgStart(), named("error", `{"type":"error","error":{"type":"authentication_error","message":"bad key `+key+`"}}`)))
+	if _, err := messages.client(llm.Settings{Provider: "anthropic", APIKey: key}).Complete(t.Context(), "", "x", ""); leaks(err) {
+		t.Errorf("messages stream: %v", err)
+	}
+	responses := newFake(t, stream(created(), rev("response.failed", `"response":{"error":{"code":"x","message":"bad key `+key+`"}}`)))
+	if _, err := responses.client(llm.Settings{Provider: "openai", Model: "m", APIKey: key}).Complete(t.Context(), "", "x", ""); leaks(err) {
+		t.Errorf("responses stream: %v", err)
+	}
+}
+
 func TestChatModels(t *testing.T) {
 	f := newFake(t, answer{body: `{"object":"list","data":[{"id":"openai/gpt-x","name":"OpenAI: GPT X"},{"id":"llama3.2:3b","object":"model"}]}`})
 	models, err := llm.ListModels(t.Context(), llm.Settings{Provider: "openrouter", APIKey: "k", BaseURL: f.srv.URL})
