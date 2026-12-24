@@ -40,10 +40,12 @@ internal/config/            Load() reads the environment (its only source): AI_*
 internal/store/             Open(ctx, url) → *pgxpool.Pool; Migrate(ctx, pool) applies the embedded migrations/*.sql
                             once each, in a transaction, tracked in schema_migrations. storetest: a migrated pool and
                             a throwaway user for DB tests
-internal/httpx/             HTTP plumbing: JSON, Error, Decode, the request user, SSE, middleware (CORS, CSRF, Recover, Log)
+internal/httpx/             HTTP plumbing: JSON, Error, Decode, the request user, SSE, middleware (CORS, CSRF,
+                            BodyDeadline, Recover, Log)
 internal/auth/              users, password login, cookie sessions (only the token's SHA-256 is stored), roles,
                             disabled accounts, login rate limit; /api/auth/*, /api/me; Require and RequireAdmin;
-                            EnsureUser (boot bootstrap)
+                            EnsureUser (boot bootstrap); password.go: POST /api/me/password and
+                            /api/me/sessions/revoke, the password rule and session revoking the admin console shares
 internal/usage/             AI credits per user per UTC day (users.credit_limit, else AI_DAILY_CREDITS), spent before
                             each model call; while OwnerOnly holds, non-admins get ErrOwnerOnly (403 ai_owner_only)
 internal/app/               Deps (what feature packages receive), WriteError (package errors → contract error codes),
@@ -417,7 +419,9 @@ Accounts rows are created lazily (`insert … on conflict do nothing`) on first 
 // package auth
 var BcryptCost = 12                                               // tests lower it to bcrypt.MinCost
 func HashPassword(password string) (string, error)                // bcrypt at BcryptCost
+func ValidPassword(p string) bool                                // 12..72 bytes, not only spaces (PasswordRule in words)
 func TokenHash(r *http.Request) ([]byte, bool)                    // SHA-256 of the tsid cookie (the caller's session)
+func RevokeSessions(ctx context.Context, db /* pool or tx */, userID string, keep []byte) (int64, error) // all but keep; the live ones' count
 func (s *Service) Require(next http.Handler) http.Handler         // one statement: live session of an enabled user,
     // touches users.last_active_at at most once per 5 min
 func (s *Service) RequireAdmin(next http.Handler) http.Handler    // Require + role 'admin' (403 "Admins only."),

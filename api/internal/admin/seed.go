@@ -38,7 +38,11 @@ const (
 // an unknown email is a 400 naming field.
 func showcaseSource(ctx context.Context, tx pgx.Tx, field, email string) (id, normalized string, err error) {
 	normalized = strings.ToLower(strings.TrimSpace(email))
-	err = tx.QueryRow(ctx, "select id from users where email = $1", normalized).Scan(&id)
+	if strings.ContainsRune(normalized, 0) { // Postgres refuses the byte
+		err = pgx.ErrNoRows
+	} else {
+		err = tx.QueryRow(ctx, "select id from users where email = $1", normalized).Scan(&id)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", &app.BadRequest{Msg: field + ": no account with that email."}
 	}
