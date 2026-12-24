@@ -457,7 +457,7 @@ func (h *handler) start(w http.ResponseWriter, ctx context.Context, user string,
 	}
 	var m *materialRun
 	if len(mats) > 0 {
-		m = &materialRun{id: f.ID, stored: slices.Clone(mats), files: files, charge: charge}
+		m = &materialRun{id: f.ID, stored: slices.Clone(mats), files: files}
 	}
 	if parent != nil {
 		f.History = parent.History // the same lineage; the new run joins it when it completes
@@ -856,14 +856,70 @@ func (h *handler) complete(ctx context.Context, id string, res Result) error {
 	return err
 }
 
+// interrupted is the error Recover stores on a run it fails.
+const interrupted = "interrupted by restart"
+
+// chargeSQL is what a forecast row's run cost: 5 plus 1 per new file (a kept
+// or reused material names the forecast that first read it).
+var chargeSQL = fmt.Sprintf(`%d + %d * (select count(*) from jsonb_array_elements(materials) m where m->>'reusedFrom' is null)`,
+	usage.CostForecast, usage.CostMaterial)
+
+// fail stores a run's failure and refunds its charge, to the UTC day it was
+// spent on, in one transaction. An archived run is refunded too; one that
+// Recover already failed (a suspended machine woke up) was refunded there.
 func (h *handler) fail(ctx context.Context, id, msg string) error {
-	_, err := h.d.DB.Exec(ctx, `
-		update forecasts set status = 'failed', error = $2 where id = $1 and status = 'running'`, id, msg)
-	return err
+	return pgx.BeginFunc(ctx, h.d.DB, func(tx pgx.Tx) error {
+		var user string
+		var at time.Time
+		var charge int
+		err := tx.QueryRow(ctx, `select user_id, created_at, `+chargeSQL+` from forecasts
+			where id = $1 and error is distinct from $2 for update`, id, interrupted).Scan(&user, &at, &charge)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			update forecasts set status = 'failed', error = $2 where id = $1 and status = 'running'`, id, msg); err != nil {
+			return err
+		}
+		return h.d.Usage.RefundTx(ctx, tx, user, at, charge)
+	})
 }
 
-// Recover fails runs orphaned by a restart. A run times out after 8 minutes,
-// so one still running after 10 is dead. The sweep runs at boot and then every
+// failOrphans fails and refunds the runs still running after 10 minutes.
+func failOrphans(ctx context.Context, d *app.Deps) (n int, err error) {
+	type orphan struct {
+		User   string
+		At     time.Time
+		Charge int
+	}
+	err = pgx.BeginFunc(ctx, d.DB, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			update forecasts set status = 'failed', error = $1
+			where status = 'running' and created_at < now() - interval '10 minutes'
+			returning user_id, created_at, `+chargeSQL, interrupted)
+		if err != nil {
+			return err
+		}
+		orphans, err := pgx.CollectRows(rows, pgx.RowToStructByPos[orphan])
+		if err != nil {
+			return err
+		}
+		for _, o := range orphans {
+			if err := d.Usage.RefundTx(ctx, tx, o.User, o.At, o.Charge); err != nil {
+				return err
+			}
+		}
+		n = len(orphans)
+		return nil
+	})
+	return n, err
+}
+
+// Recover fails and refunds runs orphaned by a restart. A run times out after
+// 8 minutes, so one still running after 10 is dead. The sweep runs at boot and then every
 // 5 minutes, which also catches runs that were only minutes old at boot. At
 // boot it also adds the embedded replay rows that are missing; the resolver
 // (which calls Binance, so it stays off the boot path) runs right after boot
@@ -871,16 +927,14 @@ func (h *handler) fail(ctx context.Context, id, msg string) error {
 // The boot sweep and seed are synchronous; the caller owns the returned loop.
 func Recover(ctx context.Context, d *app.Deps) func() {
 	sweep := func() {
-		tag, err := d.DB.Exec(ctx, `
-			update forecasts set status = 'failed', error = 'interrupted by restart'
-			where status = 'running' and created_at < now() - interval '10 minutes'`)
+		n, err := failOrphans(ctx, d)
 		if err != nil {
 			if ctx.Err() == nil {
 				slog.Error("forecast recover", "err", err)
 			}
 			return
 		}
-		if n := tag.RowsAffected(); n > 0 {
+		if n > 0 {
 			slog.Info("forecasts interrupted by restart marked failed", "count", n)
 		}
 	}

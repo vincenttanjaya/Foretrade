@@ -2019,8 +2019,8 @@ by hand otherwise) and resolved ones are scored (Brier, log loss, hit rate, reli
 below), with a no-look-ahead historical replay so the desk has a record from day one. Limitation: the replay is
 n = 24 two-week crypto threshold questions; a small sample, indicative only. The aggregator writes `summary` in
 the desk's voice ("we", never "I").
-Failures set `status: "failed"` and `error`. On boot and then every 5 minutes, forecasts stuck `running` > 10 min
-become `failed`.
+Failures set `status: "failed"` and `error` and refund the charge, in one transaction and once, to the UTC day it was
+spent on. On boot and then every 5 minutes, forecasts stuck `running` > 10 min become `failed`, refunded the same way.
 
 `GET /api/forecasts?status=running|completed|failed|archived&shape=binary|ordered|categorical` →
 `200 { "forecasts": ForecastSummary[] }` newest first. With no status filter, archives are excluded;
