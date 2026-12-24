@@ -26,4 +26,5 @@ owner.
 ## Done
 
 - Verified 2027 calendars for SSE, SET and TWSE, and two special SET holidays added during 2026.
-- The Go fixtures no longer expire: the suite passes with the clock 30 and 400 days ahead.
+- The Go fixtures no longer expire: the unit suite passes with the clock 30 and 400 days ahead, the integration suite at
+  30. (At 400 days, in 2028, two integration tests need the 2028 exchange calendars, which are not published yet.)
