@@ -112,10 +112,12 @@ var newYork = zone("America/New_York")
 // and 9 November; a Saturday holiday (1 May and 25 December 2027) closes
 // nothing. Half-days trade to 12:00 on 16 February, 24 December and
 // 31 December 2026 (sgx.com/stock-exchange/trading, via the api2.sgx.com
-// content API, read 2026-10-13; it lists 2025 and 2026 only). Its 2027
-// half-days are not verified (on 2026-12-24 only secondary pages named any), so
-// the session is unknown from the first 2027 eve, the Lunar New Year eve on
-// 2027-02-05.
+// content API, read 2026-10-13; it lists 2025 and 2026 only) and on 5 February,
+// 24 December and 31 December 2027, the same three eves. Those come from
+// secondary pages that agree (State Street's holiday schedule for its
+// SGX-listed ETFs, tickerlayer.com and worldclock.pro, read 2026-12-24 as search
+// extracts; the last two also give the eight closures below): check them
+// against SGX's own page once it lists 2027.
 //
 // SET (10:00–12:30 and 14:00–16:30 ICT, the continuous sessions after the
 // random opens; set.or.th trading-hours page): SET's 2026 holidays from its
@@ -177,11 +179,10 @@ var calendars = map[string]*calendar{
 			"2027-05-03", "2027-05-04", "2027-05-05", "2027-06-09", "2027-09-15", "2027-10-01", "2027-10-04", "2027-10-05",
 			"2027-10-06", "2027-10-07")},
 	SGX: {loc: zone("Asia/Singapore"), hours: hours{clock(9, 0), clock(17, 0)}, lunch: hours{clock(12, 0), clock(13, 0)}, from: 2026, to: 2027,
-		until: "2027-02-05",
 		holidays: dates("2026-01-01", "2026-02-17", "2026-02-18", "2026-04-03", "2026-05-01", "2026-05-27", "2026-06-01", "2026-08-10",
 			"2026-11-09", "2026-12-25",
 			"2027-01-01", "2027-02-08", "2027-03-10", "2027-03-26", "2027-05-17", "2027-05-20", "2027-08-09", "2027-10-28"),
-		short: closesAt(clock(12, 0), "2026-02-16", "2026-12-24", "2026-12-31")},
+		short: closesAt(clock(12, 0), "2026-02-16", "2026-12-24", "2026-12-31", "2027-02-05", "2027-12-24", "2027-12-31")},
 	SET: {loc: zone("Asia/Bangkok"), hours: hours{clock(10, 0), clock(16, 30)}, lunch: hours{clock(12, 30), clock(14, 0)}, from: 2026, to: 2027,
 		holidays: dates("2026-01-01", "2026-01-02", "2026-03-03", "2026-04-06", "2026-04-13", "2026-04-14", "2026-04-15", "2026-05-01",
 			"2026-05-04", "2026-06-01", "2026-06-03", "2026-07-28", "2026-07-29", "2026-08-12", "2026-10-13", "2026-10-16", "2026-10-23", "2026-12-07",

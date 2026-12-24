@@ -501,8 +501,8 @@ it is degraded in favour of the fresher Yahoo Taiwan.
   hours), the first unpaused source of the chain is polled at its interval, never two requests closer than its floor
   (fill re-reads included); after the final close (not a lunch break) one settled read, then nothing until the next
   open (a boot after a close makes that one read; a settled read the chain's first source refused is made by its
-  next). No poll at night, on a weekend, a holiday or in a lunch break, nor past a venue's verified calendar (SGX's
-  ends on 2027-02-05, KRX's, HKEX's and TWSE's with 2027): Yahoo then serves the venue and `/healthz` reads
+  next). No poll at night, on a weekend, a holiday or in a lunch break, nor past a venue's verified calendar (SGX's,
+  KRX's, HKEX's and TWSE's end with 2027): Yahoo then serves the venue and `/healthz` reads
   `<venue>=yahoo fallback` until the calendar is extended. HOSE has no verified calendar: it runs on
   Vietcap's hours (weekdays 09:15-11:30 and 13:00-14:45 Asia/Ho_Chi_Minh, from the opening auction's match to the
   closing auction's) and finds a holiday from the board's answer (every row ENDED). A source that answers that the

@@ -400,9 +400,12 @@ func TestQuoteFeedVenueSessions(t *testing.T) {
 		{SGX, at("Asia/Singapore", 2026, 12, 24, 13, 30), false, at("Asia/Singapore", 2026, 12, 28, 9, 0), true}, // then Christmas and the weekend
 		{SGX, at("Asia/Singapore", 2026, 12, 31, 12, 30), false, at("Asia/Singapore", 2027, 1, 4, 9, 0), true},   // New Year's Eve half-day, then 1 January
 		{SGX, at("Asia/Singapore", 2027, 1, 1, 10, 0), false, at("Asia/Singapore", 2027, 1, 4, 9, 0), true},
-		{SGX, at("Asia/Singapore", 2027, 2, 4, 18, 0), false, time.Time{}, true},                               // the next open is past the horizon
-		{SGX, at("Asia/Singapore", 2027, 2, 5, 10, 0), false, time.Time{}, false},                              // the unpublished Lunar New Year eve
-		{SGX, at("Asia/Singapore", 2026, 2, 16, 12, 30), false, at("Asia/Singapore", 2026, 2, 19, 9, 0), true}, // the 2026 eve half-day
+		{SGX, at("Asia/Singapore", 2027, 2, 4, 18, 0), false, at("Asia/Singapore", 2027, 2, 5, 9, 0), true},
+		{SGX, at("Asia/Singapore", 2027, 2, 5, 10, 0), true, at("Asia/Singapore", 2027, 2, 5, 12, 0), true},      // Lunar New Year's Eve half-day
+		{SGX, at("Asia/Singapore", 2027, 2, 5, 13, 30), false, at("Asia/Singapore", 2027, 2, 9, 9, 0), true},     // then the weekend and the observed Monday
+		{SGX, at("Asia/Singapore", 2027, 12, 24, 12, 30), false, at("Asia/Singapore", 2027, 12, 27, 9, 0), true}, // Christmas falls on the Saturday
+		{SGX, at("Asia/Singapore", 2027, 12, 31, 12, 30), false, time.Time{}, true},                              // the next open is past the horizon
+		{SGX, at("Asia/Singapore", 2026, 2, 16, 12, 30), false, at("Asia/Singapore", 2026, 2, 19, 9, 0), true},   // the 2026 eve half-day
 		{SET, at("Asia/Bangkok", 2026, 10, 6, 13, 0), false, at("Asia/Bangkok", 2026, 10, 6, 14, 0), true},
 		{SET, at("Asia/Bangkok", 2026, 10, 12, 16, 0), true, at("Asia/Bangkok", 2026, 10, 12, 16, 30), true},
 		{SET, at("Asia/Bangkok", 2026, 10, 12, 17, 0), false, at("Asia/Bangkok", 2026, 10, 14, 10, 0), true}, // the Great Memorial Day

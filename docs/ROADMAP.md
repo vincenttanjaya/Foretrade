@@ -17,9 +17,6 @@ owner.
 
 ## Next
 
-- *Needs you, before 5 February 2027:* SGX's 2027 half-days (5 February, 24 and 31 December are expected) from
-  <https://www.sgx.com/stock-exchange/trading>. Add them to SGX's `short` list and remove its `until` in
-  `api/internal/market/session.go`. Until then SGX's session is "unknown" from that day.
 - Forecast desk leftovers from the jobs audit: a forecast resolved by hand and archived with an open stake keeps that
   cash locked; one database error in `resolveDue` skips the rest until the next pass; a run archived while running and
   then lost to a crash is not refunded.
@@ -28,7 +25,8 @@ owner.
 
 ## Done
 
-- Verified 2027 calendars for SSE, SET and TWSE, and two special SET holidays added during 2026.
+- 2027 calendars for SSE, SET, TWSE and SGX, and two special SET holidays added during 2026. (SGX's three half-days come
+  from secondary sources that agree; compare them with SGX's own page once it lists 2027.)
 - The Go fixtures no longer expire: the unit suite passes with the clock 30 and 400 days ahead, the integration suite at
   30. (At 400 days, in 2028, two integration tests need the 2028 exchange calendars, which are not published yet.)
 - Users change their own password and sign out their other sessions (Account > Security). The audit behind it fixed a
