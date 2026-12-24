@@ -49,6 +49,7 @@ function PasswordForm({ email }: { email: string }) {
   const [errors, setErrors] = useState<Partial<Record<Field | 'form', string>>>({})
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
+  const [changes, setChanges] = useState(0)
 
   /** Shows the errors and moves to the first field that has one. */
   function refuse(found: typeof errors) {
@@ -73,6 +74,7 @@ function PasswordForm({ email }: { email: string }) {
     try {
       const { revoked } = await api.changePassword(current, next)
       setValues(empty)
+      setChanges((n) => n + 1)
       setNotice(`Password changed. You're still signed in here${revoked ? `, and ${sessions(revoked)} ${revoked === 1 ? 'was' : 'were'} signed out` : ''}.`)
     } catch (err) {
       const code = err instanceof ApiError ? err.code : ''
@@ -99,7 +101,7 @@ function PasswordForm({ email }: { email: string }) {
     <form ref={form} onSubmit={submit} noValidate aria-label="Change password" className="space-y-4">
       <p className="text-[13px] leading-relaxed text-muted">Changing your password keeps you signed in here and signs out every other session.</p>
       <input type="email" name="username" autoComplete="username" value={email} readOnly hidden /> {/* tells a password manager which login to update */}
-      <div className="grid gap-4 md:grid-cols-3">
+      <div key={changes} className="grid gap-4 md:grid-cols-3"> {/* a new key after a change: shown passwords are hidden again */}
         <PasswordField label="Current password" autoComplete="current-password" {...field('current')} />
         <PasswordField label="New password" autoComplete="new-password" hint="12 to 72 characters." {...field('next')} />
         <PasswordField label="Confirm new password" autoComplete="new-password" {...field('confirm')} />
@@ -186,7 +188,7 @@ function OtherSessions() {
 
   return (
     <section aria-label="Other sessions" className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
-      <p className="max-w-xl text-[13px] leading-relaxed text-muted">
+      <p className="max-w-xl text-[13px] leading-relaxed text-pretty text-muted">
         Signed in on a phone, browser or computer you no longer use? End every session but this one.
       </p>
       <Button

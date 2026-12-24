@@ -30,10 +30,12 @@ describe('Account security', () => {
   it('changes the password, clears the form and says how many sessions ended', async () => {
     const change = vi.spyOn(api, 'changePassword').mockResolvedValue({ revoked: 2 })
     const { user, container } = open()
+    await user.click(await screen.findByRole('button', { name: 'Show new password' }))
     await fill(user, [OLD, NEW, NEW])
     expect(change).toHaveBeenCalledExactlyOnceWith(OLD, NEW)
     expect(await screen.findByRole('status')).toHaveTextContent("Password changed. You're still signed in here, and 2 other sessions were signed out.")
     for (const field of [current(), next(), confirm()]) expect(field).toHaveValue('')
+    expect(next()).toHaveAttribute('type', 'password') // shown before, hidden again for the next one
 
     // What a password manager needs to update the right login.
     expect(current()).toHaveAttribute('autocomplete', 'current-password')
