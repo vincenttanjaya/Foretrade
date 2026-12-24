@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net"
 	"net/http"
@@ -43,6 +44,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/config"
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm/llmtest"
+	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market/markettest"
 	"github.com/vincenttanjaya/Foretrade/api/internal/store"
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo"
@@ -51,7 +53,40 @@ import (
 
 func TestMain(m *testing.M) {
 	time.Local = time.UTC // as main does, before any goroutine reads it
-	os.Exit(m.Run())
+	reached := loopbackOnly()
+	code := m.Run()
+	if hosts := reached(); len(hosts) > 0 {
+		fmt.Fprintln(os.Stderr, "FAIL: tests make no network calls, but these hosts were dialled (and refused):", hosts)
+		code = 1
+	}
+	os.Exit(code)
+}
+
+// loopbackOnly makes the default transport refuse every address that is not
+// this machine, and returns a func that lists the hosts it refused. The fear
+// and greed index has no base URL to fake, so its refusal is expected.
+func loopbackOnly() (reached func() []string) {
+	var mu sync.Mutex
+	refused := map[string]bool{}
+	t := http.DefaultTransport.(*http.Transport)
+	dial := t.DialContext
+	t.Proxy = nil
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, _, _ := net.SplitHostPort(addr)
+		if ip := net.ParseIP(host); host == "localhost" || ip != nil && ip.IsLoopback() {
+			return dial(ctx, network, addr)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		refused[host] = true
+		return nil, fmt.Errorf("integration tests do not dial %s", addr)
+	}
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		delete(refused, "api.alternative.me")
+		return slices.Sorted(maps.Keys(refused))
+	}
 }
 
 const (
@@ -140,7 +175,7 @@ func boot(t *testing.T, o options) *server {
 	isolateAWS(t, *s.bedrock.Config().BaseEndpoint)
 	env := map[string]string{
 		"DATABASE_URL": dsn, "PORT": "0", "ALLOWED_ORIGINS": origin + "," + adminOrigin, "ADMIN_ORIGINS": adminOrigin,
-		"AI_PROVIDER": "bedrock", "AI_MODEL": llmtest.Model, "AI_BASE_URL": "", "AI_API_KEY": "", "AI_EFFORT": "", "SECRET_KEY": "",
+		"AI_PROVIDER": "bedrock", "AI_MODEL": llmtest.Model, "AI_BASE_URL": "", "AI_API_KEY": "", "AI_EFFORT": "", "SECRET_KEY": "", "SECRET_KEY_PREVIOUS": "",
 		"COOKIE_SECURE": "false", "AI_DAILY_CREDITS": strconv.Itoa(cmp.Or(o.credits, 500)), "MODEL_KNOWLEDGE_CUTOFF": "2026-06-30",
 		"BINANCE_BASE": s.binance.URL, "HYPERLIQUID_BASE": s.binance.URL /* markettest answers Hyperliquid's /info */, "DEMO_EMAIL": "", "DEMO_PASSWORD": "", "DEMO_NAME": "",
 		"BRAVE_API_KEY": "", "BRAVE_BASE": "", "BRAVE_DAILY_LIMIT": "", "CRAWL_BASE": "http://127.0.0.1:1", "CRAWL_TOKEN": "",
@@ -639,7 +674,7 @@ func isTime(t *testing.T, v any, path string) time.Time {
 
 // Contract §3 field sets, for shape.
 const (
-	userKeys       = "id email name role profile"
+	userKeys       = "id email name role managed profile"
 	creditsKeys    = "used limit resetsAt"
 	assetKeys      = "symbol pair name price change24hPct high24h low24h volume24hUsd range24hSource class venue session sessionChangeAt region sessionVenue underlying localCurrency"
 	candleKeys     = "t o h l c v"
@@ -797,6 +832,13 @@ func (f *fakeWeb) queries() []url.Values {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.params)
+}
+
+// marketClient reads the fake exchange with a cold cache, so it sees a price just set.
+func (s *server) marketClient() *market.Client {
+	c := market.NewClient(s.binance.URL)
+	c.HyperliquidBase = s.binance.URL
+	return c
 }
 
 func (f *fakeWeb) seen() ([]search, []string) {

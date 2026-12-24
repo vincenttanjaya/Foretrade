@@ -13,7 +13,6 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/alerts"
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm/llmtest"
-	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 )
 
@@ -32,7 +31,7 @@ func TestIntegrationAlerts(t *testing.T) {
 	check := func(pair string, price float64) {
 		t.Helper()
 		s.binance.SetPrice(pair, price)
-		mkt := market.NewClient(s.binance.URL) // a cold cache sees the new price
+		mkt := s.marketClient()
 		if err := alerts.Check(context.Background(), &app.Deps{DB: s.db, Market: mkt, Paper: paper.NewEngine(s.db, mkt)}); err != nil {
 			t.Fatal(err)
 		}
@@ -217,7 +216,7 @@ func TestIntegrationOddsAlerts(t *testing.T) {
 
 	// The market moves to 72%: the 70% trigger fires once, the 80% one waits.
 	setYes("0.72")
-	deps := &app.Deps{DB: s.db, Market: market.NewClient(s.binance.URL), PolymarketBase: os.Getenv("POLYMARKET_BASE")}
+	deps := &app.Deps{DB: s.db, Market: s.marketClient(), PolymarketBase: os.Getenv("POLYMARKET_BASE")}
 	eventually(t, 75*time.Second, "the odds alert", func() bool { // the server's loop may have re-priced at 60% just before: a minute's throttle
 		if err := alerts.Check(context.Background(), deps); err != nil {
 			t.Fatal(err)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"html"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -86,6 +87,35 @@ func TestXlsxText(t *testing.T) {
 	got, err := docText(&Document{Format: "xlsx", Name: "Document 1", Bytes: book})
 	if want := "## Summary\nRich text\t3\t7\n## Data\n東京\t\t1.5\n\tinline\t\t1\t99\n"; err != nil || got != want {
 		t.Fatalf("%q %v\nwant %q", got, err, want)
+	}
+}
+
+// A small workbook can't cost much more than it inflates to: neither rows whose
+// only cell is an empty one in the last column, nor a row that repeats one
+// long shared string.
+func TestXlsxAmplification(t *testing.T) {
+	book := func(shared, rows string) []byte {
+		return zipOf(t,
+			[2]string{"xl/workbook.xml", `<workbook ` + sheetNS + `><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`},
+			[2]string{"xl/_rels/workbook.xml.rels", `<Relationships ` + relsNS + `><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`},
+			[2]string{"xl/sharedStrings.xml", `<sst ` + sheetNS + `><si><t>` + shared + `</t></si></sst>`},
+			[2]string{"xl/worksheets/sheet1.xml", `<worksheet ` + sheetNS + `><sheetData>` + rows + `</sheetData></worksheet>`})
+	}
+	for name, b := range map[string][]byte{
+		"empty last column":      book("x", strings.Repeat(`<row><c r="XFD1"/></row>`, 100_000)),
+		"repeated shared string": book(strings.Repeat("a", 4<<20), "<row>"+strings.Repeat(`<c t="s"><v>0</v></c>`, 200)+"</row>"),
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		start := time.Now()
+		text, err := docText(&Document{Format: "xlsx", Name: "Bomb", Bytes: b})
+		took := time.Since(start)
+		runtime.ReadMemStats(&after)
+		allocated := (after.TotalAlloc - before.TotalAlloc) >> 20
+		t.Logf("%s: %d bytes in, %d out, %v, %d MiB allocated", name, len(b), len(text), took, allocated)
+		if err != nil || allocated > 300 {
+			t.Errorf("%s: %v, %d MiB allocated", name, err, allocated)
+		}
 	}
 }
 

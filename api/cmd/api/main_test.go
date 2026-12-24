@@ -42,6 +42,14 @@ const (
 // The route table: every contract endpoint is mounted, and all but login and
 // healthz sit behind the session check (401 without a cookie, before any
 // database access). The middleware chain answers CORS and CSRF first.
+// deadlineRecorder notes that the chain bounded the request's body.
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	set bool
+}
+
+func (d *deadlineRecorder) SetReadDeadline(time.Time) error { d.set = true; return nil }
+
 func TestHandler(t *testing.T) {
 	h := handler([]string{origin, adminOrigin}, &app.Deps{Auth: auth.NewService(nil, nil, false), Market: market.NewClient("http://127.0.0.1:1"),
 		Paper: paper.NewEngine(nil, nil), Research: research.New(research.Config{}, nil, nil), AdminOrigins: []string{adminOrigin},
@@ -59,6 +67,12 @@ func TestHandler(t *testing.T) {
 		return w
 	}
 
+	timed := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	h.ServeHTTP(timed, httptest.NewRequest("POST", "/api/auth/login", strings.NewReader("{}")))
+	if !timed.set {
+		t.Fatal("a request body may take forever to arrive")
+	}
+
 	if w := do("GET", "/healthz", "", ""); w.Code != 200 || w.Body.String() != "ok" {
 		t.Fatalf("healthz: %d %q", w.Code, w.Body)
 	} else if h := w.Header().Get("X-Quote-Sources"); !quoteSourcesOff.MatchString(h) { // closed or not depends on the hour: both pass
@@ -66,7 +80,7 @@ func TestHandler(t *testing.T) {
 	}
 	id := "6f1c2c1e-0000-4000-8000-000000000000"
 	for _, route := range []string{
-		"GET /api/me", "POST /api/auth/logout",
+		"GET /api/me", "POST /api/auth/logout", "POST /api/me/password", "POST /api/me/sessions/revoke",
 		"GET /api/market/assets", "GET /api/market/candles", "GET /api/market/analysis", "GET /api/market/quote-sources",
 		"GET /api/portfolio", "GET /api/portfolio/trades", "POST /api/orders", "POST /api/portfolio/close", "POST /api/portfolio/reset",
 		"GET /api/chats", "GET /api/chats/" + id, "DELETE /api/chats/" + id, "POST /api/chat/stream",
@@ -307,8 +321,8 @@ func TestWarnCalendarHorizons(t *testing.T) {
 	if buf.Len() != 0 {
 		t.Fatalf("warned today: %s", buf.String())
 	}
-	warnCalendarHorizons(time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC))
-	if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, `lastVerified="SET 2026-12-31, SSE 2026-12-31, TWSE 2026-12-31"`) {
+	warnCalendarHorizons(time.Date(2027, 12, 15, 0, 0, 0, 0, time.UTC))
+	if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, `lastVerified="SGX 2027-02-04, HKEX 2027-12-31, KRX 2027-12-31, SET 2027-12-31, SSE 2027-12-31, TSE 2027-12-31, TWSE 2027-12-31"`) {
 		t.Fatalf("boot warning: %s", out)
 	}
 }

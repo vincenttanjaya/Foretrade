@@ -102,12 +102,16 @@ func TestCompleteRequestShape(t *testing.T) {
 
 func TestCompleteErrors(t *testing.T) {
 	ctx := context.Background()
-	c, _ := llmtest.New(t, llmtest.Queue(t, llmtest.Reply{Status: 400}, llmtest.Reply{Text: "cut", Stop: "max_tokens"}))
+	c, _ := llmtest.New(t, llmtest.Queue(t, llmtest.Reply{Status: 400}, llmtest.Reply{Text: "cut", Stop: "max_tokens"},
+		llmtest.Reply{Text: "cut", Stop: "model_context_window_exceeded"}))
 	if _, err := c.Complete(ctx, "", "x", llm.Low); !errors.Is(err, llm.ErrUpstream) {
 		t.Fatalf("HTTP 400: %v", err)
 	}
 	if _, err := c.Complete(ctx, "", "x", llm.Low); !errors.Is(err, llm.ErrUpstream) || !strings.Contains(err.Error(), "max_tokens") {
 		t.Fatalf("max_tokens: %v", err)
+	}
+	if text, err := c.Complete(ctx, "", "x", llm.Low); !errors.Is(err, llm.ErrUpstream) {
+		t.Fatalf("a reply cut at the context window passed as complete: %q %v", text, err)
 	}
 }
 

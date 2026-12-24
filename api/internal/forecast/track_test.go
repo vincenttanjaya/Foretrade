@@ -611,3 +611,35 @@ func TestResolveSettlesPositions(t *testing.T) {
 		t.Fatalf("auto-settled: %s %v, %+v → %+v", status, err, pre, post)
 	}
 }
+
+// Archiving a price-rule run does not strand the stake on it: the resolver
+// still settles it, once, and leaves the run archived. An archived run
+// without an open stake stays unresolved.
+func TestResolverSettlesAnArchivedRunsStake(t *testing.T) {
+	e := apptest.New(t, Register, apptest.Options{})
+	ctx := context.Background()
+	rule := Draft{Shape: "binary", Question: "Will SOL close below $1e9?", Outcomes: yesNo, ResolutionDate: "2099-01-01",
+		PriceRule: &PriceRule{"SOL", "below", 1e9, "by_date"}}
+	staked, plain := completed(t, e, e.User, rule, 0.4), completed(t, e, e.User, rule, 0.4)
+	stake(t, e, staked, "Yes", "yes", 0.5, 20)
+	for _, id := range []string{staked, plain} {
+		if w := e.Do("DELETE", "/api/forecasts/"+id, nil); w.Code != 204 {
+			t.Fatalf("archive: %d %s", w.Code, w.Body)
+		}
+	}
+	pre, _ := e.Paper.Portfolio(ctx, e.User)
+	h := &handler{e.Deps}
+	for range 2 {
+		if _, err := h.resolveDue(ctx, markettest.End.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if post, _ := e.Paper.Portfolio(ctx, e.User); !near(post.Cash, pre.Cash+40) || post.PredictionStakes != 0 {
+		t.Fatalf("the archived run's stake must settle once: %+v → %+v", pre, post)
+	}
+	for id, resolved := range map[string]bool{staked: true, plain: false} {
+		if f, err := h.get(ctx, e.User, id); err != nil || f.Status != "archived" || (f.Resolution != nil) != resolved {
+			t.Errorf("run %s: %s, resolution %+v, %v; want resolved %v", id, f.Status, f.Resolution, err, resolved)
+		}
+	}
+}

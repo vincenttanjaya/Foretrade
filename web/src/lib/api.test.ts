@@ -134,6 +134,8 @@ describe('api client', () => {
     fetchMock().mockImplementation(async () => json({}))
     const bodies: [() => Promise<unknown>, string, unknown][] = [
       [() => api.login('a@b.c', 'pw'), '/api/auth/login', { email: 'a@b.c', password: 'pw' }],
+      [() => api.changePassword('old', 'new'), '/api/me/password', { currentPassword: 'old', newPassword: 'new' }],
+      [() => api.revokeOtherSessions(), '/api/me/sessions/revoke', {}],
       [() => api.copilotPlan({ symbol: 'BTC', style: 'day', bias: 'auto' }), '/api/copilot/plan', { symbol: 'BTC', style: 'day', bias: 'auto' }],
       [() => api.draftForecast('btc 150k'), '/api/forecasts/draft', { idea: 'btc 150k' }],
       [() => api.buildPortfolio('l1s'), '/api/ai-portfolios/build', { prompt: 'l1s' }],
@@ -276,6 +278,12 @@ describe('api client', () => {
     it('does not treat bad login credentials as a lost session', async () => {
       fetchMock().mockResolvedValue(json({ error: { code: 'invalid_credentials', message: 'Wrong password' } }, 401))
       await expect(api.login('a@b.c', 'x')).rejects.toMatchObject({ code: 'invalid_credentials' })
+      expect(onUnauthorized).not.toHaveBeenCalled()
+    })
+
+    it('does not treat a wrong current password as a lost session', async () => {
+      fetchMock().mockResolvedValue(json({ error: { code: 'wrong_password', message: 'The current password is wrong.' } }, 400))
+      await expect(api.changePassword('x', 'y')).rejects.toMatchObject({ status: 400, code: 'wrong_password' })
       expect(onUnauthorized).not.toHaveBeenCalled()
     })
   })

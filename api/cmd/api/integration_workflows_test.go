@@ -9,7 +9,6 @@ import (
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/alerts"
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
-	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
 )
@@ -48,7 +47,7 @@ func TestIntegrationWorkflows(t *testing.T) {
 	if _, err := s.db.Exec(context.Background(), "update alerts set next_run_at = now() - interval '1 minute' where trigger = 'schedule'"); err != nil {
 		t.Fatal(err)
 	}
-	mkt := market.NewClient(s.binance.URL)
+	mkt := s.marketClient()
 	d := &app.Deps{DB: s.db, Market: mkt, Paper: paper.NewEngine(s.db, mkt), Research: research.New(research.Config{}, s.db, nil)}
 	if err := alerts.Check(context.Background(), d); err != nil {
 		t.Fatal(err)

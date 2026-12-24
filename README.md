@@ -30,7 +30,9 @@ What is in the app:
 - **Market views.** A news wire with an AI market brief, a momentum signals board, and an Asia stock screener.
 - **Admin console.** Accounts, daily AI credits, usage, system health, an audit log, and the AI provider settings.
 
-There is no public sign-up. The admin creates accounts in the admin console.
+There is no public sign-up. The admin creates accounts in the admin console. People change their own password, and
+sign out their other sessions, on the Account page. The two accounts set in `.env` (`ADMIN_EMAIL`, `DEMO_EMAIL`) are the
+exception: change their passwords there and restart.
 
 ## Disclaimer
 
@@ -169,7 +171,8 @@ reachable from the internet.
 | Variable | Default (compose) | Notes |
 |---|---|---|
 | `POSTGRES_PASSWORD` | set by `setup.sh` | Fixed when the database volume is first created. |
-| `SECRET_KEY` | set by `setup.sh` | 64 hex characters. Encrypts stored keys and the ChatGPT sign-in. If it changes, re-enter them. |
+| `SECRET_KEY` | set by `setup.sh` | 64 hex characters. Encrypts stored keys and the ChatGPT sign-in. If it changes, re-enter them, or rotate it with `SECRET_KEY_PREVIOUS`. |
+| `SECRET_KEY_PREVIOUS` | unset | Only to rotate `SECRET_KEY`: the old key. At start, what it opens is stored again under the new `SECRET_KEY`. Remove it afterwards. |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@example.com` / random | The bootstrap admin. The password must be 12 to 72 characters. |
 | `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`, ... | unset | Set to configure AI from the environment (see above). |
 | `WEB_PORT` | `8080` | Host port of the web app, on every interface. |

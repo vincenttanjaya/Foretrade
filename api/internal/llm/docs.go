@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -256,19 +257,26 @@ func (x *office) sharedStrings() ([]string, error) {
 	return list, err
 }
 
-// sheetRows writes a worksheet's rows, each cell in the column its reference names.
+// sheetRows writes a worksheet's rows, each cell in the column its reference
+// names. Only cells with text are held and written, straight into out: a
+// row's width and a repeated shared string are free in the file, so building
+// them would let a few KB cost seconds and gigabytes.
 func sheetRows(dec *xml.Decoder, shared []string, out *capped) error {
-	var row []string
+	type cell struct {
+		col  int
+		text string
+	}
+	var row []cell
 	var val strings.Builder
-	col, typ, inVal := 0, "", false
+	col, next, typ, inVal := 0, 0, "", false
 	return tokens(dec, out, func(tok xml.Token) {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			switch t.Name.Local {
 			case "row":
-				row = row[:0]
+				row, next = row[:0], 0
 			case "c":
-				col, typ = len(row), ""
+				col, typ = next, ""
 				for _, a := range t.Attr {
 					switch a.Name.Local {
 					case "r":
@@ -294,12 +302,20 @@ func sheetRows(dec *xml.Decoder, shared []string, out *capped) error {
 						v = shared[i]
 					}
 				}
-				for len(row) <= col {
-					row = append(row, "")
+				if next = max(next, col+1); v != "" {
+					row = append(row, cell{col, v})
 				}
-				row[col] = v
 			case "row":
-				out.WriteString(strings.TrimRight(strings.Join(row, "\t"), "\t") + "\n")
+				slices.SortStableFunc(row, func(a, b cell) int { return a.col - b.col }) // normally in order already
+				at := 0
+				for _, c := range row {
+					if out.cut {
+						break
+					}
+					out.WriteString(strings.Repeat("\t", c.col-at) + c.text)
+					at = c.col
+				}
+				out.WriteString("\n")
 			}
 		case xml.CharData:
 			if inVal {

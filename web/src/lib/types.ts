@@ -19,7 +19,14 @@ export type ProfilePreferences = Pick<Profile, 'enabled' | 'riskProfile' | 'styl
 export type UpdateProfileRequest = ProfilePreferences & { revision: number }
 export type MemoryProposal = { proposalId: string; text: string; status: 'open' | 'confirmed' | 'deleted'; memoryId?: string }
 export type ConfirmMemoryRequest = Pick<MemoryProposal, 'proposalId' | 'text'>
-export type User = { id: string; email: string; name: string; role: 'user' | 'admin'; profile: Profile }
+export type User = {
+  id: string
+  email: string
+  name: string
+  role: 'user' | 'admin'
+  managed: boolean // the server's environment sets this account's password; it can't be changed in the app
+  profile: Profile
+}
 export type Credits = { used: number; limit: number; resetsAt: string } // per user per UTC day
 
 // ── Market ──────────────────────────────────────────────────────────────────

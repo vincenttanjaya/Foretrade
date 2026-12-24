@@ -68,7 +68,13 @@ it (`172.16.0.0/12` for a proxy on the Docker host), or every sign-in shares one
 Brave key, crawl4ai token, ChatGPT sign-in) are stored in Postgres encrypted with AES-256-GCM under `SECRET_KEY`.
 The settings API returns only whether a key is set and a hint: the last 4 characters of a key at least 16
 characters long. The audit log records which fields changed, never their values. If `SECRET_KEY` changes, the stored
-secrets can no longer be decrypted and must be entered again.
+secrets can no longer be decrypted and must be entered again, unless you rotate it as below.
+
+**Rotating `SECRET_KEY`.** In `.env`, move the old value to `SECRET_KEY_PREVIOUS`, set `SECRET_KEY` to a new one
+(`openssl rand -hex 32`) and run `docker compose up -d`. At start the API stores every secret that only the old key
+opens again under the new one, in one transaction, and logs which. Then remove `SECRET_KEY_PREVIOUS` and run the
+command again. Old database backups still open with the old key: if it leaked, also replace the provider keys and sign
+in to ChatGPT again. To restore such a backup, set `SECRET_KEY_PREVIOUS` to the key it was made under.
 
 **Keys in the environment.** When `AI_PROVIDER` is set, the AI key comes from `.env`, and the console shows it
 read-only, with the same hint. Anyone who can read `.env` or the container's environment can read those keys.

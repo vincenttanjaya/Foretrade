@@ -9,7 +9,6 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/autopilot"
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm/llmtest"
-	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 )
 
@@ -78,7 +77,7 @@ func TestIntegrationAutopilot(t *testing.T) {
 	}
 	// SOL rises to 210 and the checker runs (here directly, not on the server's 30 s tick): the stop trails up to 210 × 0.97.
 	s.binance.SetPrice("SOLUSDT", 210)
-	mkt := market.NewClient(s.binance.URL) // a cold cache sees the new price
+	mkt := s.marketClient()
 	stop := func() float64 {
 		return num(t, c.call("GET", "/api/portfolio", nil, 200), "portfolio.positions.0.stopLoss")
 	}

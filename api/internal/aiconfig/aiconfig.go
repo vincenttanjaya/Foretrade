@@ -30,6 +30,8 @@ import (
 type Service struct {
 	db        *pgxpool.Pool
 	box       *box         // nil: SECRET_KEY unset or invalid
+	previous  *box         // the key SECRET_KEY replaced; nil: SECRET_KEY_PREVIOUS unset or invalid
+	badPrev   bool         // SECRET_KEY_PREVIOUS is set but invalid
 	env       llm.Settings // the AI_* environment; a Provider → env mode
 	envSearch search       // BRAVE_API_KEY, CRAWL_BASE, CRAWL_TOKEN
 	llm       *llm.Client
@@ -43,6 +45,7 @@ type Service struct {
 	http     *http.Client
 	keys     jwks
 
+	reloads sync.Mutex // held from reading the row to putting it in force, so an older row never lands last
 	mu      sync.Mutex
 	failure string             // the last Configure error, shown as ai.error
 	cred    *credential        // the stored ChatGPT credential as last read
@@ -53,7 +56,8 @@ type search struct{ brave, crawlBase, crawlToken string }
 
 // New builds the service; Load puts the stored settings in force.
 func New(db *pgxpool.Pool, cfg config.Config, ai *llm.Client, rs *research.Service) *Service {
-	return &Service{db: db, box: newBox(cfg.SecretKey), env: cfg.AI, envSearch: search{cfg.BraveAPIKey, cfg.CrawlBase, cfg.CrawlToken},
+	previous := newBox(cfg.SecretKeyPrevious)
+	return &Service{db: db, box: newBox(cfg.SecretKey), previous: previous, badPrev: previous == nil && cfg.SecretKeyPrevious != "", env: cfg.AI, envSearch: search{cfg.BraveAPIKey, cfg.CrawlBase, cfg.CrawlToken},
 		llm: ai, research: rs, test: testProvider, models: llm.ListModels,
 		authBase: "https://auth.openai.com", http: &http.Client{Timeout: 30 * time.Second}, pending: map[string]pending{}}
 }
@@ -70,12 +74,18 @@ func testProvider(ctx context.Context, s llm.Settings) error {
 // Load puts the stored settings in force at boot. A secret that can't be
 // decrypted or a provider that won't configure is logged, never fatal.
 func (s *Service) Load(ctx context.Context) error {
+	if err := s.reseal(ctx); err != nil {
+		return err
+	}
 	r, err := s.read(ctx)
 	if err != nil {
 		return err
 	}
 	if s.box == nil {
 		slog.Warn("SECRET_KEY is not 64 hex characters: AI and search keys can't be saved in the admin console")
+	}
+	if s.badPrev {
+		slog.Warn("SECRET_KEY_PREVIOUS is not 64 hex characters: it is ignored")
 	}
 	for name := range r.broken {
 		slog.Warn("settings: a stored secret can't be decrypted (SECRET_KEY changed?); it is ignored until entered again", "secret", name)
@@ -85,6 +95,52 @@ func (s *Service) Load(ctx context.Context) error {
 	slog.Info("settings", "ai", st.Provider, "model", st.Model, "envMode", s.envMode(), "search", k.brave != "",
 		"crawler", k.crawlBase != "" && k.crawlToken != "")
 	return nil
+}
+
+// reseal finishes a SECRET_KEY rotation: each stored secret that only the
+// previous key opens is stored again under SECRET_KEY, all in one transaction.
+// Anything else stays as it is, so a second boot changes nothing.
+func (s *Service) reseal(ctx context.Context) error {
+	if s.box == nil || s.previous == nil {
+		return nil
+	}
+	var moved []string
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		names := [...]string{"apiKey", "chatgpt", "braveApiKey", "crawlToken"}
+		var cols [len(names)][]byte
+		err := tx.QueryRow(ctx, "select secret, chatgpt, brave_api_key, crawl_token from ai_settings where id = 1 for update").Scan(
+			&cols[0], &cols[1], &cols[2], &cols[3])
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for i, sealed := range cols {
+			if _, err := s.box.open(sealed); sealed == nil || err == nil {
+				continue
+			}
+			plain, err := s.previous.open(sealed)
+			if err != nil {
+				continue // neither key: read reports it
+			}
+			if cols[i], err = s.box.seal(plain); err != nil {
+				return err
+			}
+			moved = append(moved, names[i])
+		}
+		if moved == nil {
+			return nil
+		}
+		// updated_at stays: no setting changed.
+		_, err = tx.Exec(ctx, "update ai_settings set secret = $1, chatgpt = $2, brave_api_key = $3, crawl_token = $4 where id = 1",
+			cols[0], cols[1], cols[2], cols[3])
+		return err
+	})
+	if err == nil && moved != nil {
+		slog.Info("settings: stored secrets moved from SECRET_KEY_PREVIOUS to SECRET_KEY", "secrets", moved)
+	}
+	return err
 }
 
 func (s *Service) envMode() bool { return s.env.Provider != "" }
@@ -97,8 +153,16 @@ type row struct {
 	hostID                        string
 	cred                          *credential
 	search                        search
+	aiAs, searchAs                string          // the row's aiCols and searchCols as read: put saves only over them
 	stored, broken                map[string]bool // by field name: apiKey, chatgpt, braveApiKey, crawlToken
 }
+
+// The columns a save of either section is merged with, as one value: a save
+// that finds its own changed was overtaken. A token refresh changes neither.
+const (
+	aiCols     = "row(provider, base_url, model, effort, aws_region, knowledge_cutoff, secret)::text"
+	searchCols = "row(brave_api_key, crawl_base, crawl_token)::text"
+)
 
 func (s *Service) read(ctx context.Context) (row, error) {
 	r := row{stored: map[string]bool{}, broken: map[string]bool{}}
@@ -106,9 +170,9 @@ func (s *Service) read(ctx context.Context) (row, error) {
 	var key, chat, brave, crawl []byte
 	scan := func() error {
 		return s.db.QueryRow(ctx, `select provider, base_url, model, effort, aws_region, knowledge_cutoff, secret, secret_hint, chatgpt,
-			host_id, brave_api_key, brave_hint, crawl_base, crawl_token, crawl_hint from ai_settings where id = 1`).Scan(
+			host_id, brave_api_key, brave_hint, crawl_base, crawl_token, crawl_hint, `+aiCols+`, `+searchCols+` from ai_settings where id = 1`).Scan(
 			&r.ai.Provider, &r.ai.BaseURL, &r.ai.Model, &r.ai.Effort, &r.ai.AWSRegion, &cutoff, &key, &r.keyHint, &chat,
-			&r.hostID, &brave, &r.braveHint, &r.search.crawlBase, &crawl, &r.crawlHint)
+			&r.hostID, &brave, &r.braveHint, &r.search.crawlBase, &crawl, &r.crawlHint, &r.aiAs, &r.searchAs)
 	}
 	err := scan()
 	if errors.Is(err, pgx.ErrNoRows) { // deleted to reset the settings: start again from the defaults

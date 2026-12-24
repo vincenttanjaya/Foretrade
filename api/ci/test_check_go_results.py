@@ -71,6 +71,7 @@ NAMES = (
     "TestIntegrationRealtimeVenues",
     "TestIntegrationListeners",
     "TestIntegrationHistory",
+    "TestIntegrationAccountSecurity",
 )
 
 

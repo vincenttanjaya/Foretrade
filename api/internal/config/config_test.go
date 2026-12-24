@@ -50,10 +50,10 @@ func TestKnowledgeCutoff(t *testing.T) {
 // deprecated alias for bedrock, and an effort other than on/off fails Load.
 func TestAIEnv(t *testing.T) {
 	for _, k := range []string{"AI_PROVIDER", "AI_MODEL", "AI_BASE_URL", "AI_API_KEY", "AI_EFFORT", "AWS_REGION", "MODEL_KNOWLEDGE_CUTOFF",
-		"BEDROCK_MODEL", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "SECRET_KEY"} {
+		"BEDROCK_MODEL", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "SECRET_KEY", "SECRET_KEY_PREVIOUS"} {
 		t.Setenv(k, "")
 	}
-	if c, err := Load(); err != nil || c.AI.Provider != "" || c.AI.APIKey != "" || c.SecretKey != "" {
+	if c, err := Load(); err != nil || c.AI.Provider != "" || c.AI.APIKey != "" || c.SecretKey != "" || c.SecretKeyPrevious != "" {
 		t.Fatalf("unset: %+v %v", c.AI, err)
 	}
 	t.Setenv("AI_PROVIDER", " Gemini ")
@@ -104,8 +104,9 @@ func TestAIEnv(t *testing.T) {
 	}
 	t.Setenv("AI_EFFORT", "")
 	t.Setenv("SECRET_KEY", " "+strings.Repeat("ab", 32)+" ")
-	if c := FromEnv(); c.SecretKey != strings.Repeat("ab", 32) {
-		t.Fatal("SECRET_KEY is trimmed")
+	t.Setenv("SECRET_KEY_PREVIOUS", strings.Repeat("cd", 32)+"\n")
+	if c := FromEnv(); c.SecretKey != strings.Repeat("ab", 32) || c.SecretKeyPrevious != strings.Repeat("cd", 32) {
+		t.Fatal("SECRET_KEY and SECRET_KEY_PREVIOUS are trimmed")
 	}
 }
 

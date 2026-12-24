@@ -29,6 +29,7 @@ React apps.
 - IDs are UUID strings.
 - Errors: HTTP status + body `{"error":{"code":"<snake_case>","message":"<human text>"}}`.
   Codes used: `unauthorized` (401), `invalid_credentials` (401), `bad_request` (400),
+  `wrong_password` (400, the current password given to change it is wrong; not a 401, which clients read as an ended session),
   `forbidden` (403, a cross-site request (CSRF rule below) or a non-admin calling `/api/admin/*`), `not_found` (404),
   `conflict` (409, the resource's state forbids the request, e.g. a second running arena run),
   `ai_quota` (429, daily AI credits exhausted), `ai_owner_only` (403, a non-admin's AI request while the server runs
@@ -50,7 +51,7 @@ React apps.
   `Origin` is also logged at warn level with the origin and path, so the operator sees which host to add.
 - JSON responses (errors included) carry `X-Content-Type-Options: nosniff`.
 - All `/api/*` routes except `POST /api/auth/login` require a session (401 `unauthorized`).
-- Request bodies are capped at 65,536 bytes, except chat streaming and forecast creation and update at 33,554,432 bytes (32 MiB) for file and image attachments (forecast creation was 524,288 bytes; a draft still obeys its own rune limits, so complete linked Unicode rules fit with room to spare). Bodies over 4 MiB share one process-wide upload budget across chat and forecasts (429 `rate_limited` when it stays full for 30 s, at no cost). Caps include trailing whitespace; a body must contain exactly one JSON value.
+- Request bodies are capped at 65,536 bytes, except chat streaming and forecast creation and update at 33,554,432 bytes (32 MiB) for file and image attachments (forecast creation was 524,288 bytes; a draft still obeys its own rune limits, so complete linked Unicode rules fit with room to spare). Bodies over 4 MiB share one process-wide upload budget across chat and forecasts (429 `rate_limited` when it stays full for 30 s, at no cost). Caps include trailing whitespace; a body must contain exactly one JSON value. A body has 30 s plus a second per 32 KiB of its declared size (of 32 MiB when chunked) to arrive; a slower one is a `400`, or the connection closes.
 
 ## 2. Asset universe
 
@@ -500,8 +501,8 @@ it is degraded in favour of the fresher Yahoo Taiwan.
   hours), the first unpaused source of the chain is polled at its interval, never two requests closer than its floor
   (fill re-reads included); after the final close (not a lunch break) one settled read, then nothing until the next
   open (a boot after a close makes that one read; a settled read the chain's first source refused is made by its
-  next). No poll at night, on a weekend, a holiday or in a lunch break, nor past a venue's verified calendar (TWSE's
-  ends with 2026, SGX's on 2027-02-05, KRX's and HKEX's with 2027): Yahoo then serves the venue and `/healthz` reads
+  next). No poll at night, on a weekend, a holiday or in a lunch break, nor past a venue's verified calendar (SGX's
+  ends on 2027-02-05, KRX's, HKEX's and TWSE's with 2027): Yahoo then serves the venue and `/healthz` reads
   `<venue>=yahoo fallback` until the calendar is extended. HOSE has no verified calendar: it runs on
   Vietcap's hours (weekdays 09:15-11:30 and 13:00-14:45 Asia/Ho_Chi_Minh, from the opening auction's match to the
   closing auction's) and finds a holiday from the board's answer (every row ENDED). A source that answers that the
@@ -610,18 +611,22 @@ closed and its end is a boundary; pre/after-market and auctions count as closed.
 - HKEX (Asia/Hong_Kong) 09:30–12:00 and 13:00–16:00; gazetted general holidays, and half-days closing at 12:00 on the
   eves of Christmas, New Year and Lunar New Year when they are weekdays, verified 2026–2027.
 - SSE (Asia/Shanghai, China A-shares) 09:30–11:30 and 13:00–15:00; weekday closures from the Shanghai Stock Exchange's
-  2026 holiday-closure notice (上证公告〔2025〕45号, 2025-12-22, following the State Council's 2026 schedule), whose
-  weekend make-up working days stay closed for the market; verified 2026 only (the 2027 notice is not yet published).
+  2026 and 2027 holiday-closure notices (上证公告〔2025〕45号, 2025-12-22, and the notice of 2026-12-23 as reported by the
+  financial press, following the State Council's schedules), whose weekend make-up working days stay closed for the
+  market; verified 2026–2027.
 - SGX (Asia/Singapore) 09:00–12:00 and 13:00–17:00 (SGX-ST Regulatory Notice 8.2.1); Singapore's gazetted 2026 and
   2027 public holidays (mom.gov.sg, the 2027 list as last updated 19 June 2026) with a Sunday holiday observed the
   Monday after, as SGX's "SGX Calendar 2026" marks (1 June, 10 August, 9 November); a Saturday holiday closes nothing.
   Half-days close at 12:00 on 16 February, 24 December and 31 December 2026 (sgx.com/stock-exchange/trading, read
-  2026-10-13, which lists 2025 and 2026 only). SGX has not published its 2027 half-days, so it is verified from
+  2026-10-13, which lists 2025 and 2026 only). Its 2027 half-days are not verified, so it is verified from
   2026-01-01 to 2027-02-04, the day before the Lunar New Year eve.
 - SET (Asia/Bangkok) 10:00–12:30 and 14:00–16:30 (the continuous sessions after the random opens); SET's official
-  "SET Calendar 2026" holidays, verified 2026.
-- TWSE (Asia/Taipei) 09:00–13:30, no lunch break; TWSE's 2026 holiday schedule incl. the 12–13 February no-trading
-  days (twse.com.tw holidaySchedule JSON, re-read 2026-10-06), verified 2026.
+  "SET Calendar 2026" holidays plus the special holidays it added on 16 October and 16 December 2026, and its 2027
+  holiday notification (September 2026) with the Thai SEC's matching list; verified 2026–2027. A special holiday added
+  during 2027 needs a new date here.
+- TWSE (Asia/Taipei) 09:00–13:30, no lunch break; TWSE's 2026 and 2027 holiday schedules (twse.com.tw
+  holidaySchedule, 2027 announced 2026-11-10) incl. the settlement-only no-trading days before Lunar New Year (12–13
+  February 2026, 2–3 February 2027), verified 2026–2027.
 - IDX, BURSA (Bursa Malaysia) and HOSE: no official calendar or trading-hours page could be read (closures are announced
   as notices, some with the moon sighting; idx.co.id and bursamalaysia.com refused automated reads with 403 on
   2026-10-06), so `session` and `sessionChangeAt` are always null there; their quote feeds' `marketState` comes from
@@ -682,10 +687,10 @@ age in whole seconds of the newest trade it holds for the venue (`-` when none y
 ### Auth
 `POST /api/auth/login` `{ "email": string, "password": string }`
 → `200 { "user": User }` + `Set-Cookie: tsid=…`. `401 invalid_credentials`. Login is rate-limited
-per client IP (10 attempts / 10 min → `429 rate_limited`). Client IP = `RemoteAddr`, unless that peer is a trusted
+per client IP, an IPv6 client by its /64 (10 attempts / 10 min → `429 rate_limited`). Client IP = `RemoteAddr`, unless that peer is a trusted
 proxy (a loopback address or one in `TRUSTED_PROXIES`, §5): then the rightmost `X-Forwarded-For` address (all the
-header's lines, joined) that is not itself a trusted proxy, else `RemoteAddr`. Hops left of it were written by the
-client and are never read.
+header's lines, joined; a port on it is dropped) that is not itself a trusted proxy, else `RemoteAddr`. Hops left of it
+were written by the client and are never read, also when the hop itself is no address.
 A **disabled** account gets the same `401 invalid_credentials` "Wrong email or password." as a wrong password (the
 bcrypt compare still runs first, so timing does not tell them apart). A successful login sets `last_login_at` (and
 `last_active_at`) to now.
@@ -695,13 +700,37 @@ bcrypt compare still runs first, so timing does not tell them apart). A successf
 `GET /api/me` → `200 { "user": User, "credits": Credits }`
 
 ```ts
-type User = { id: string; email: string; name: string; role: "user" | "admin"; profile: Profile }
+type User = {
+  id: string; email: string; name: string; role: "user" | "admin";
+  managed: boolean // the DEMO_EMAIL or ADMIN_EMAIL account: the server's environment sets its password, POST /api/me/password refuses
+  profile: Profile
+}
 type Credits = { used: number; limit: number; resetsAt: string } // per user per UTC day; limit = the user's own (see AI credits)
 ```
 
 Every session-authenticated request (the `Require` middleware) also rejects a session whose user is disabled
 (`401 unauthorized`; disabling deletes the sessions anyway, this closes the race) and records `users.last_active_at = now()`
 at most once per 5 minutes per user (so `lastActiveAt` is accurate to ±5 min).
+
+`POST /api/me/password` `{ "currentPassword": string, "newPassword": string }` → `200 { "revoked": number }`
+Changes the caller's own password. The new hash and the deletion of every **other** session of the account commit in one
+transaction; the calling session stays signed in. `revoked` counts the other sessions that were still live.
+`newPassword` follows the console's rule (12..72 bytes, not only whitespace) and must differ from `currentPassword`.
+
+| Refusal (checked in this order; nothing changes) | |
+|---|---|
+| malformed body, or over the 65,536-byte cap | `400 bad_request` |
+| a managed account (`User.managed`): the next boot would restore the environment's password | `409 conflict` "This account's password is set in the server's environment (.env). Change it there, then restart the server." |
+| `currentPassword` missing, `newPassword` breaks the rule or equals `currentPassword` | `400 bad_request` |
+| more than 10 attempts per user in 10 minutes (fixed window, in memory; right and wrong ones count) | `429 rate_limited` |
+| `currentPassword` is wrong | `400 wrong_password` |
+| an admin reset the password or disabled the account while the request ran | `409 conflict` |
+
+A wrong `currentPassword` never ends the session. Neither password is logged, and the change writes no `admin_audit` row
+(that log holds admins' actions).
+
+`POST /api/me/sessions/revoke` `{}` → `200 { "revoked": number }`. Deletes every session of the caller except this one, and
+returns how many were still live. Works for managed accounts too.
 
 ### Owned personalization (auth required, 0 credits)
 
@@ -2034,8 +2063,8 @@ by hand otherwise) and resolved ones are scored (Brier, log loss, hit rate, reli
 below), with a no-look-ahead historical replay so the desk has a record from day one. Limitation: the replay is
 n = 24 two-week crypto threshold questions; a small sample, indicative only. The aggregator writes `summary` in
 the desk's voice ("we", never "I").
-Failures set `status: "failed"` and `error`. On boot and then every 5 minutes, forecasts stuck `running` > 10 min
-become `failed`.
+Failures set `status: "failed"` and `error` and refund the charge, in one transaction and once, to the UTC day it was
+spent on. On boot and then every 5 minutes, forecasts stuck `running` > 10 min become `failed`, refunded the same way.
 
 `GET /api/forecasts?status=running|completed|failed|archived&shape=binary|ordered|categorical&limit=200&before=` →
 `200 { "forecasts": ForecastSummary[], "nextCursor": string | null }` newest first, ties by id (limit 1..200, default
@@ -2074,7 +2103,8 @@ type Forecast = ForecastDraft & { id: string; status: ForecastStatus; error: str
 
 `DELETE /api/forecasts/{id}` → `204` (sets status `archived`, preserving the previous state in
 `archivedFromStatus`). The saved report and resolution remain intact; archived runs cannot be updated or
-resolved. Any late worker result is discarded. Another user's row, a replay row or an already archived row → 404.
+resolved by hand; the price-rule resolver still resolves one with an open paper position, so its stake settles.
+Any late worker result is discarded. Another user's row, a replay row or an already archived row → 404.
 
 `POST /api/forecasts/{id}/restore` `{}` (0 credits, no model call) → `200 { "forecast": Forecast }`.
 Completed and failed runs return to their previous state, with `archivedFromStatus: null`. A run archived while
@@ -2387,7 +2417,8 @@ type MarketPosition = { id: string; forecastId: string; forecastQuestion: string
 ≤ 100; with `forecastId`, those on that run and the runs it updates (parent chain ≤ 20); an invalid uuid → 400.
 
 **Settlement.** A manual resolve (non-null outcome) and the price-rule resolver settle the open positions on the
-resolved run and its ancestors in the same transaction: a position wins iff (yes and outcome = its `outcome`) or (no
+resolved run and its ancestors in the same transaction, which locks the paper account before the forecast, as a stake
+does (one that waits behind a resolution gets the `409`): a position wins iff (yes and outcome = its `outcome`) or (no
 and outcome ≠ it); a win pays $1 a contract into cash; realized P&L += payout − cost; `revision` + 1 each. Settlement
 follows the desk's resolution, not Polymarket's. Once any position on the lineage has settled, clearing the resolution
 or changing it → `409` "Paper positions on this forecast have settled, so its resolution can't change." (confirming the
@@ -3607,7 +3638,8 @@ day or outside 0..6 ("weekday (0–6, 0 = Sunday) is required for a weekly sched
 `notional` ≥ 10 ("notional must be at least $10"); a stop or target ("A scheduled order takes no stopLoss or
 takeProfit."). The 20-active cap counts schedules; `DELETE` cancels one as above, and it stays `active` after each run.
 Every check (15 s) also runs the due schedules of enabled accounts (`nextRunAt ≤ now`), each claimed once (`nextRunAt`
-moves to the next slot after now and `firedAt` = now in one update, so concurrent checks run it once). Runs missed while
+moves to the next slot after now and `firedAt` = now) in the transaction that logs its run and books its order, so
+concurrent checks run it once and a crash before the commit leaves it due for the next check. Runs missed while
 the API was down are not replayed: a late check runs it once, then the next slot. A run makes no model call, costs 0
 credits and writes one `alert_runs` row:
 - notify (a brief), deterministic: "BTC $61,240.50 (+1.2% 24h)", then " · wire sentiment bullish: <reason, ≤ 140 chars>"
@@ -3672,10 +3704,13 @@ as above); labels and notes read "weekdays 08:00 UTC" ("Workflow: buy $100 BTC w
 none it makes no market call) against the cached marks: above fires at mark ≥ price, below at mark ≤ price (last price
 only: a wick between checks is missed). A level in a local `currency` is checked against that listing's local quote,
 real-time where the venue has a source, read at most a minute before (`market.FillAssets`); `firedPrice` is in it. Each alert is claimed once (`status` active → fired, `firedAt`, `firedPrice` =
-the mark) so concurrent checks never fire it twice. A buy/sell alert then places its paper market order (fills at the
+the mark) so concurrent checks never fire it twice. A buy/sell alert places its paper market order (fills at the
 mark ± 2 bps like any order) with its notional, stop and target, `source: "alert"`, note "Alert: SOL below $175.00", and
-stores `tradeId`; a refused order sets `status: "failed"` and `error` ("Not enough buying power when the alert fired.",
-the order's validation message, e.g. a stop the price has gapped through, or the halted-pair message of §2). A paper
+stores `tradeId` in the claim's own transaction, which locks the owner, then the paper account, then the alert: a crash
+or a database error before the commit leaves the alert active and unfilled, and the next check fires it if the mark is
+still past the level. A refused order sets `status: "failed"` and `error` ("Not enough buying power when the alert fired.",
+the order's validation message, e.g. a stop the price has gapped through, or the halted-pair message of §2). An order
+alert on a quote feed whose quote is stale (halted) is not fired until a fresh quote arrives. A paper
 reset leaves alerts alone (`tradeId` becomes null when the reset deletes the trade); deleting a user deletes them.
 
 `GET /api/notifications?limit=30` (1..50, else 400) → `200 { "items": Notification[], "unread": number }`: the bell's
@@ -3719,8 +3754,8 @@ type Notification = { id: string; // "<kind>:<row id>"
 Every bell item can also go out by **email** (Amazon SES, from `NOTIFY_EMAIL_FROM`) and to the user's own **Lark
 custom bot** (a group bot's webhook the user pastes in; Lark or Feishu). Each channel is off until the user turns it on
 and sends only items newer than the moment it was last turned on (or its Lark webhook changed), so enabling never
-replays the 14-day feed. A background pass every 15 s (after the alert checks) reads each enabled, not-disabled
-account's feed, oldest first, and sends each new item once per channel, at most 10 per user per channel per pass (the
+replays the 14-day feed. A background pass every 15 s (beside the alert checks, so a slow send never holds them) reads
+each enabled, not-disabled account's feed, oldest first, and sends each new item once per channel, at most 10 per user per channel per pass (the
 rest go next pass): the item is claimed in `notification_deliveries` before it is sent, so it is never sent twice, and a
 failed send keeps its error there and is not retried. The message is the item's title, body and absolute link (the web
 app's origin, `APP_URL`, + `link`). Lark posts are rich-text `post` messages, signed when the user saved the bot's
@@ -3823,7 +3858,7 @@ Ordinary forecast re-pricing retains the "below" price-rule flip; canonical link
 snapshot and use their own Yes. Fresh forecast odds/edge/asOf are stored in `result.market`, so Desk vs market and
 paper positions' `markPrice` show them. A trigger fires when yes ≥ price
 (above) or yes ≤ price (below), claimed once like a price alert (`status` fired, `firedAt`, `firedPrice` = yes). Direct snapshots update together from one fresh read per identity/minute; changed identity/rules remain dormant,
-without substituting a market. Claims briefly lock the enabled user before the alert in one transaction, so a committed disable wins before claim admission; locks release before any paper order. A
+without substituting a market. Claims briefly lock the enabled user before the alert in one transaction, so a committed disable wins before claim admission. A
 Gamma error skips that target for the check (logged at warn at most once an hour per forecast). A fired odds trigger
 is a bell item (`symbol` null):
 
@@ -4805,7 +4840,7 @@ are users with `role = 'admin'`; they sign in with `POST /api/auth/login` like a
 
 **Access.** Every `/api/admin/*` route: no live session → `401 unauthorized`; the user is not an admin →
 `403 forbidden` "Admins only.". The role is read on every request, so a demotion takes effect on the admin's next
-request. Before either check, a request whose `Origin` header is present but not in `ADMIN_ORIGINS` → `403 forbidden`
+request, and a change already under way is rolled back with the same 403. Before either check, a request whose `Origin` header is present but not in `ADMIN_ORIGINS` → `403 forbidden`
 "Cross-site request rejected." (the web app shares the cookie and `ALLOWED_ORIGINS`, so this keeps a script running there
 away from an admin's session; requests without `Origin`, e.g. curl, pass). Responses carry `Cache-Control: no-store`.
 Mutations (every non-GET admin route) are rate-limited per admin: 60 per 10 minutes, fixed window → `429 rate_limited`
@@ -4836,7 +4871,8 @@ exists, **only** the password hash is refreshed, and only when the password chan
 sessions, as before). Boot never touches an existing account's role, `disabled_at`, `credit_limit` or name, so console
 changes survive deploys: a disabled demo account stays disabled, a demoted bootstrap admin stays demoted (boot logs a
 warning, never the password). The config is the source of truth for these two passwords, so their rows read
-`managed: true` and the console cannot set their password (409 above). A deleted managed account is recreated with
+`managed: true`, the console cannot set their password (409 above) and the account cannot change its own
+(`POST /api/me/password`, 409). A deleted managed account is recreated with
 defaults at the next boot. Boot fails when `ADMIN_PASSWORD` is shorter than 12 or longer than 72 bytes (bcrypt's limit),
 `DEMO_PASSWORD` is longer than 72 bytes while `DEMO_EMAIL` is set, or `ADMIN_EMAIL` equals `DEMO_EMAIL`
 (case-insensitive). Break-glass when no admin can sign in: set `ADMIN_EMAIL` to a new address and restart.
@@ -5030,6 +5066,12 @@ longer decrypts (the key changed) counts as absent: boot logs a warning naming t
 so (`ai.error` "The stored API key can't be decrypted (did SECRET_KEY change?): enter it again.", `ai.chatgpt.error`,
 or `search.error` "A stored search key can't be decrypted …").
 
+To rotate the key, set `SECRET_KEY_PREVIOUS` to the old one: at boot, before the settings are read, every stored secret
+that `SECRET_KEY` does not open and the previous key does is stored again under `SECRET_KEY`, in one transaction
+(`updated_at` stays, no audit row; the log names the fields). What neither key opens is left as it is and counts as
+absent, as above. A second boot changes nothing, and the variable can go after the first. An invalid value is ignored
+with a warning; without a valid `SECRET_KEY` nothing is re-sealed.
+
 **Who rules.** When `AI_PROVIDER` is set, the environment controls the whole AI config (§5: `AI_PROVIDER`, `AI_MODEL`,
 `AI_BASE_URL`, `AI_API_KEY` and the vendor key fallbacks, `AI_EFFORT`, `AWS_REGION`, `MODEL_KNOWLEDGE_CUTOFF`):
 `ai.source` is `"env"`, `ai.readOnly` true, and any `ai` object in a PUT → `409 conflict` "AI settings are set by the
@@ -5087,7 +5129,7 @@ token goes nowhere else. Likewise a new `crawlBase` drops the stored crawl token
 | Endpoint | Request | Response | Errors (besides 401 / 403 / 429 rate_limited) |
 |---|---|---|---|
 | `GET /api/admin/settings` | — | `200 AISettingsView` | 500 |
-| `PUT /api/admin/settings` | `{ ai?: AIDraft, search?: SearchDraft }` | `200 AISettingsView` after the save. Any `ai` change with a provider other than "" is **tested before saving**: one `Test` of the merged draft (≤ 1 min); a failure → `400` with the provider's message and nothing saved. Provider "" turns AI off without a test. Only changed columns are written, in one transaction with a `settings.update` audit row; a request that changes nothing writes nothing. Then the model client and the search keys reload | 400 invalid field, test failed, SECRET_KEY not set; 409 `ai` in env mode |
+| `PUT /api/admin/settings` | `{ ai?: AIDraft, search?: SearchDraft }` | `200 AISettingsView` after the save. Any `ai` change with a provider other than "" is **tested before saving**: one `Test` of the merged draft (≤ 1 min); a failure → `400` with the provider's message and nothing saved. Provider "" turns AI off without a test. Only changed columns are written, in one transaction with a `settings.update` audit row; a request that changes nothing writes nothing. Then the model client and the search keys reload | 400 invalid field, test failed, SECRET_KEY not set; 409 `ai` in env mode, or another save changed the same section (`ai` or `search`) meanwhile (nothing saved: reload and save again) |
 | `POST /api/admin/settings/test` | `{ ai?: AIDraft }` merged over the current settings (the env in env mode) | always `200`: `{ ok: true, provider, model, latencyMs }` or `{ ok: false, error }` (provider "" → "Choose a provider first."). Saves nothing | 500 (a malformed body or an invalid field is `200 { ok: false, error }`) |
 | `POST /api/admin/settings/models` | `{ ai?: AIDraft }` as above | `200 { models: { id: string; label: string }[] }` (the console's model combo box also takes free text) | 400 with the provider's message |
 | `POST /api/admin/settings/chatgpt/start` | `{}` | `200 { url }`: the authorize URL the console opens in a new window | 400 the admin `Origin` is not loopback, SECRET_KEY not set; 409 another env provider |
@@ -5458,7 +5500,8 @@ create table ai_settings (id int primary key default 1 check (id = 1),
 | `WEB_DIR` | — | the built web app (`web/dist`) to serve on `PORT`; unset, no SPA. The Docker image sets `/web` |
 | `ADMIN_DIR` | — | the built admin console (`admin/dist`) to serve on `ADMIN_PORT`; unset, no SPA. The Docker image sets `/admin` |
 | `DATABASE_URL` | — | |
-| `SECRET_KEY` | — | 64 hex characters (`openssl rand -hex 32`) that encrypt the secrets saved in the admin console's Settings (§3). Missing or invalid: the API boots, logs a warning and refuses to save a secret (400). Changing it makes the stored secrets unreadable: enter them again |
+| `SECRET_KEY` | — | 64 hex characters (`openssl rand -hex 32`) that encrypt the secrets saved in the admin console's Settings (§3). Missing or invalid: the API boots, logs a warning and refuses to save a secret (400). Changing it makes the stored secrets unreadable: enter them again, or set `SECRET_KEY_PREVIOUS` |
+| `SECRET_KEY_PREVIOUS` | — | Optional, to rotate `SECRET_KEY`: the key it replaced. At boot the stored secrets that only it opens are stored again under `SECRET_KEY` (§3); remove it afterwards. Invalid: ignored with a warning |
 | `AI_PROVIDER` | — | when set, the environment controls the whole AI config and the console's AI settings are read-only (§3 "Settings"); unset, the console's saved settings rule (none = AI off). A provider id from the presets, lower-cased |
 | `AI_MODEL` | — (the preset's) | the model id. `BEDROCK_MODEL` is a deprecated alias, read only when `AI_PROVIDER=bedrock` and `AI_MODEL` is unset |
 | `AI_BASE_URL` | — (the preset's) | the provider's API base URL (self-hosted servers, proxies) |

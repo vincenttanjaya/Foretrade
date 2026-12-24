@@ -15,7 +15,7 @@ import type { ForecastShape, ForecastSummary } from '../../lib/types'
 import { useOlder, withNewest, type Paged } from '../../lib/paged'
 import { usePoll } from '../../lib/usePoll'
 import { errorMessage } from '../../lib/errors'
-import { CATEGORIES, categoryLabel, EXAMPLE_IDEAS, fmtDay, fmtQ, SHAPES, topOutcome, viewReading } from './forecast'
+import { CATEGORIES, categoryLabel, exampleIdeas, fmtDay, fmtQ, SHAPES, topOutcome, viewReading } from './forecast'
 import { PulseDot, ShapeBadge, StatusPill } from './parts'
 import { TrackRecordCard, type TrackRecords } from './TrackRecord'
 import { PredictionMarkets } from './PredictionMarkets'
@@ -549,7 +549,7 @@ function FirstRun() {
       action={
         <div className="flex flex-col items-center gap-5">
           <div className="flex max-w-2xl flex-wrap justify-center gap-2">
-            {EXAMPLE_IDEAS.slice(0, 4).map((ex) => (
+            {exampleIdeas().slice(0, 4).map((ex) => (
               <Link
                 key={ex.idea}
                 to="/forecasts/new"
