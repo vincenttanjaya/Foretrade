@@ -3379,7 +3379,8 @@ A deployed strategy (own or built-in; its spec is snapshotted) trades the paper 
 checks every running autopilot every 30 s (steps and stops are serialized across API instances by a Postgres advisory
 lock) and decides once per newly closed bar of the spec's interval, with the
 backtest's rules (signals on the close; an exit rule or the opposite entry closes; the opposite entry flips; long wins a
-tie). No model call, no credits. Entries buy/sell `allocationUsd × positionPct / 100` at market (under $10 is skipped and
+tie). Bars that closed while the API or the feed was down are decided on in order at the next check, which trades once,
+at the current price, to the side they end on. No model call, no credits. Entries buy/sell `allocationUsd × positionPct / 100` at market (under $10 is skipped and
 logged) with the spec's stop/target around the mark as the position's `stopLoss`/`takeProfit` (the paper watcher fills
 them); a flip is one atomic two-leg basket. Orders carry `source: "autopilot"`, note `Autopilot · <name>`. The autopilot
 keeps its own books (average cost, realized P&L net of fees): equity = allocation + realized + qty × (mark − avgPrice).

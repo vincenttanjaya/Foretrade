@@ -253,14 +253,20 @@ func backtestFrom(s Spec, candles []market.Candle, from int) (Result, error) {
 // indicator has a value it holds, as Backtest does. Stops and targets are
 // not part of it: the paper engine's watcher fills those.
 func Decide(s Spec, closed []market.Candle, pos string) string {
+	return DecideFrom(s, closed, pos, len(closed)-1)
+}
+
+// DecideFrom is Decide taken at every close from closed[from] on, each from
+// the side the one before left: what a run that slept through some of them
+// should hold now.
+func DecideFrom(s Spec, closed []market.Candle, pos string, from int) string {
 	ev := newEvaluator(closed)
 	sig := ev.signals(s)
-	i := len(closed) - 1
-	if i < 1 || i < ev.warmup {
-		return pos
-	}
 	side := map[string]int{"long": 1, "short": -1}[pos]
-	return [...]string{"short", "flat", "long"}[sig.next(side, i)+1]
+	for i := max(1, ev.warmup, from); i < len(closed); i++ {
+		side = sig.next(side, i)
+	}
+	return [...]string{"short", "flat", "long"}[side+1]
 }
 
 // windowDays is how many days bars of interval span around the clock (a

@@ -116,7 +116,13 @@ func step(ctx context.Context, d *app.Deps, p *pilot, now time.Time) (fills []pa
 		closed = closed[:len(closed)-1]
 	}
 	if n := len(closed); n > 0 && (p.LastBarT == nil || closed[n-1].T > *p.LastBarT) {
-		if want := strategy.Decide(s, closed, p.side()); want != p.side() {
+		from := n - 1 // a fresh autopilot starts on the last close
+		if p.LastBarT != nil {
+			for from > 0 && closed[from-1].T > *p.LastBarT { // closes missed while the API or the feed was down
+				from--
+			}
+		}
+		if want := strategy.DecideFrom(s, closed, p.side(), from); want != p.side() {
 			trades, after, err := p.trade(ctx, d, want, mark, now)
 			if err != nil {
 				return nil, pf, err // the bar is retried next tick
