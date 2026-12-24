@@ -61,6 +61,9 @@ import type {
   ProtectionRequest,
   ScreenerPage,
   ScreenerQuery,
+  ScriptAlertAddress,
+  ScriptAlerts,
+  ScriptSignal,
   ScreenerQuotes,
   SignalsResponse,
   SourcePnl,
@@ -309,6 +312,13 @@ export const api = {
 
   // Signals board
   signals: (signal?: AbortSignal) => get<SignalsResponse>('/api/signals', signal),
+
+  // Script alerts: the user's private address for chart scripts, and what arrived there (0 credits)
+  scriptAlerts: (limit?: number, signal?: AbortSignal) => get<ScriptAlerts>(`/api/script-alerts${qs({ limit })}`, signal),
+  createScriptAddress: () => post<{ url: string; address: ScriptAlertAddress }>('/api/script-alerts/address'), // replaces any earlier one
+  updateScriptAddress: (notify: boolean) => request<{ address: ScriptAlertAddress }>('PATCH', '/api/script-alerts/address', { notify }),
+  deleteScriptAddress: () => del('/api/script-alerts/address'),
+  testScriptAlert: (message: string) => post<{ signal: ScriptSignal }>('/api/script-alerts/test', { message }),
 
   // Asia screener (live prices on the latest run's averages, 0 credits)
   screener: (query: ScreenerQuery = {}, signal?: AbortSignal) => get<ScreenerPage>(`/api/screener/asia${qs(query)}`, signal),

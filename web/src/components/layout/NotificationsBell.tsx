@@ -1,5 +1,5 @@
 // The top bar's notifications bell: fired alerts (price, prediction-market odds and all-time-high drawdowns), scheduled briefs and orders, stop/target hits,
-// autopilot fills and forecast results (GET /api/notifications, derived server-side). Errors are swallowed so pages and tests
+// autopilot fills, forecast results and script alerts (GET /api/notifications, derived server-side). Errors are swallowed so pages and tests
 // without the route still work.
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
 import { Link, useNavigate } from 'react-router'
@@ -42,6 +42,9 @@ const ICONS: Record<NotificationKind, [ComponentType<{ size?: number }>, string]
   forecast_completed: [IconForecast, 'text-accent-ink'],
   forecast_failed: [IconForecast, 'text-down'],
   forecast_resolved: [IconForecast, 'text-muted'],
+  script_alert: [IconSignal, 'text-accent-ink'],
+  script_alert_unread: [IconAlert, 'text-muted'],
+  script_alert_more: [IconSignal, 'text-muted'],
 }
 
 /** "SOL fell below $175.00" + "Now $174.80 · note" → the agent prompt for a fired alert (a drawdown's reads the same). */

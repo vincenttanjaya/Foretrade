@@ -47,6 +47,8 @@ import type {
   ScreenerPage,
   ScreenerQuote,
   ScreenerRow,
+  ScriptAlerts,
+  ScriptSignal,
   SourceRef,
   Specialist,
   Strategy,
@@ -2614,6 +2616,18 @@ export const btcBucketForecast = (over: Partial<Forecast> = {}): Forecast =>
 /** A new draft of the same question: ranges at multiples of today's $485 (LadderEdges at σ√T 0.7) and the level they use. */
 export const tsmDraftBuckets = ['< $250', '$250 – $360', '$360 – $485', '$485 – $750', '$750 – $1,000', '$1,000 – $1,500', '≥ $1,500']
 export const tsmDraftReference = { value: 485.12, label: 'TSM, NYSE regular-market price', asOf: '2026-10-06T20:00:00Z', source: 'Yahoo Finance (delayed)' }
+
+/** A buy signal from a script on an NVDA perpetual's chart. */
+export const scriptSignal = (over: Partial<ScriptSignal> = {}): ScriptSignal => ({
+  id: 'sa-1', status: 'ok', symbol: 'NVDA', ticker: 'NVDAUSDT', action: 'buy', price: 180.5, interval: '60', note: '', sentAt: null, reason: '',
+  raw: '{"symbol":"NVDAUSDT","action":"buy","price":"180.5","interval":"60"}', test: false, count: 1,
+  receivedAt: '2026-10-20T10:00:00Z', lastAt: '2026-10-20T10:00:00Z', ...over,
+})
+export const scriptAlerts = (over: Partial<ScriptAlerts> = {}): ScriptAlerts => ({
+  address: { createdAt: '2026-10-19T08:00:00Z', notify: true },
+  server: { origin: 'https://trade.example.com', problem: '', https: true },
+  signals: [scriptSignal()], ...over,
+})
 
 export const notificationChannels = (over: Partial<NotificationChannels> = {}): NotificationChannels => ({
   email: { enabled: false, address: 'demo@example.com', available: true },
