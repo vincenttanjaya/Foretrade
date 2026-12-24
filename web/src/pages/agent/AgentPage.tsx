@@ -308,8 +308,9 @@ export function AgentPage() {
       setChats((cs) => cs && cs.filter((c) => c.id !== id))
       if (id === chatId || id === shown.current) newChat()
       toast('Chat deleted', 'success')
-    } catch (err) {
-      toast(asApiError(err, "Couldn't delete the chat.").message, 'error')
+      return true
+    } catch {
+      return false // the row says so: a toast would sit under the phone's history drawer
     }
   }
 

@@ -586,13 +586,14 @@ describe('AgentPage · stored chats', () => {
     await waitFor(() => expect(currentPath()).toBe('/')) // the open chat was the one deleted; navigations are transitions
   })
 
-  it('toasts when a delete fails and keeps the row', async () => {
+  it('says in the row that a delete failed: on a phone the history drawer covers a toast', async () => {
     vi.spyOn(api, 'deleteChat').mockRejectedValue(new ApiError(500, 'internal', "Couldn't delete the chat."))
     const { user } = open()
     const nav = screen.getAllByRole('navigation', { name: 'Chat history' })[0]
     await user.click(await within(nav).findByRole('button', { name: 'Delete chat: Older chat' }))
     await user.click(within(nav).getByRole('button', { name: 'Delete' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't delete the chat.")
+    expect(await within(nav).findByRole('alert')).toHaveTextContent("Couldn't delete it. Try again?")
+    await user.click(within(nav).getByRole('button', { name: 'Cancel' }))
     expect(within(nav).getByText('Older chat')).toBeInTheDocument()
   })
 
