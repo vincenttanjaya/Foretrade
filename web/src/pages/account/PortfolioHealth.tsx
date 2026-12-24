@@ -50,7 +50,7 @@ export function PortfolioHealth({ revision }: { revision: number | null }) {
         actions={level && <Badge tone={level.tone}>{level.label}</Badge>}
       />
       <div className="px-5 pb-5" aria-busy={busy}>
-        {review && <p className="mb-3 break-words font-mono text-[11px] text-muted">{error ? 'Stale · ' : busy ? 'Refreshing · ' : 'Reviewed · '}{review.asOf} · revision {review.revision} (request time, not a market observation)</p>}
+        {review && <p className="mb-3 break-words font-mono text-[11px] text-muted">{error ? 'Stale · ' : busy ? 'Refreshing · ' : 'Reviewed · '}{fmtDate(review.asOf, { time: true })} · revision {review.revision} (request time, not a market observation)</p>}
         {error ? (
           <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-muted">
             {error}
