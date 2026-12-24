@@ -11,6 +11,7 @@ import (
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app/apptest"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
+	"github.com/vincenttanjaya/Foretrade/api/internal/market/markettest"
 )
 
 // sessionRuns is one set of 2,000 hourly returns as 24/7 crypto bars and as
@@ -157,5 +158,21 @@ func TestCommunityOrdersSessionSharpe(t *testing.T) {
 	l := communityOf(t, e, e.Cookie)
 	if got := names(l); fmt.Sprint(got) != "[crypto taiwan]" || math.Abs(l[1].Metrics.Sharpe-2.11) > 0.02 {
 		t.Fatalf("order %v: %+v", got, l)
+	}
+}
+
+// The newest bar counts once it has closed (a stock after its session, a
+// halted pair): the fake market's last bar ended weeks ago, so a backtest
+// ends on it, over exactly the bars asked for.
+func TestBacktestEndsOnTheLastClosedBar(t *testing.T) {
+	e := apptest.New(t, Register, apptest.Options{})
+	s := alwaysLong
+	s.Symbol, s.Interval, s.Bars = "SOL", "4h", 300
+	w := e.Do("POST", "/api/strategies/backtest", map[string]any{"spec": s})
+	if w.Code != 200 {
+		t.Fatalf("backtest: %d %s", w.Code, w.Body)
+	}
+	if m := apptest.JSON[Result](t, w).Metrics; m.EndT != markettest.End.Unix() || m.Bars != 300 {
+		t.Fatalf("ends at %s over %d bars, want %s over 300", time.Unix(m.EndT, 0).UTC(), m.Bars, markettest.End)
 	}
 }

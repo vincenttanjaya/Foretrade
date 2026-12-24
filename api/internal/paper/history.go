@@ -228,7 +228,7 @@ func replay(startingBalance float64, trades []Trade, stakes []stake, grid []int6
 		for ; i < len(trades) && trades[i].CreatedAt.Unix() <= t; i++ {
 			q := signedQty(trades[i])
 			cash += -q*trades[i].Price - trades[i].Fee
-			if qty[trades[i].Symbol] += q; math.Abs(qty[trades[i].Symbol]) < dust {
+			if qty[trades[i].Symbol] += q; flat(qty[trades[i].Symbol], q) {
 				delete(qty, trades[i].Symbol)
 			}
 		}
@@ -254,7 +254,7 @@ func holdings(trades []Trade, at time.Time) map[string]float64 {
 			break
 		}
 		qty[t.Symbol] += signedQty(t)
-		if math.Abs(qty[t.Symbol]) < dust {
+		if flat(qty[t.Symbol], t.Qty) {
 			qty[t.Symbol] = 0
 		}
 	}
@@ -307,7 +307,7 @@ func attribute(trades []Trade, marks map[string]float64, key func(Trade) string)
 	for _, t := range trades {
 		q, left := signedQty(t), t.Qty
 		book := lots[t.Symbol]
-		for len(book) > 0 && left > dust && (book[0].qty > 0) != (q > 0) {
+		for len(book) > 0 && !flat(left, t.Qty) && (book[0].qty > 0) != (q > 0) {
 			l := &book[0]
 			take := min(math.Abs(l.qty), left)
 			s := src(l.source)
@@ -315,11 +315,11 @@ func attribute(trades []Trade, marks map[string]float64, key func(Trade) string)
 			s.Fees += t.Fee * take / t.Qty
 			l.qty -= take * sign(l.qty)
 			left -= take
-			if math.Abs(l.qty) < dust {
+			if flat(l.qty, t.Qty) {
 				book = book[1:]
 			}
 		}
-		if left > dust { // open, add, or the rest of a flip
+		if !flat(left, t.Qty) { // open, add, or the rest of a flip
 			s := src(key(t))
 			s.Trades++
 			s.Fees += t.Fee * left / t.Qty

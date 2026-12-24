@@ -340,11 +340,11 @@ func validate(req createRequest, today time.Time) (plan, error) {
 		row := agentRow{Name: per.Name, PersonaID: per.ID}
 		if per.ID == "custom" {
 			row.Instruction = strings.TrimSpace(a.Instruction)
-			if n := utf8.RuneCountInString(row.Instruction); n < 10 || n > 1000 {
+			if n := utf8.RuneCountInString(row.Instruction); n < 10 || n > 1000 || strings.ContainsRune(row.Instruction, 0) { // Postgres rejects NUL
 				return bad("A custom agent needs an instruction of 10–1,000 characters.")
 			}
 			name := strings.Join(strings.Fields(a.Name), " ")
-			if utf8.RuneCountInString(name) > 40 {
+			if utf8.RuneCountInString(name) > 40 || strings.ContainsRune(name, 0) {
 				return bad("An agent name is at most 40 characters.")
 			}
 			row.Name = cmp.Or(name, per.Name)
@@ -353,7 +353,7 @@ func validate(req createRequest, today time.Time) (plan, error) {
 		}
 		p.agents = append(p.agents, row)
 	}
-	if p.name = strings.Join(strings.Fields(req.Name), " "); utf8.RuneCountInString(p.name) > 80 {
+	if p.name = strings.Join(strings.Fields(req.Name), " "); utf8.RuneCountInString(p.name) > 80 || strings.ContainsRune(p.name, 0) {
 		return bad("name is at most 80 characters.")
 	}
 	if p.name == "" {

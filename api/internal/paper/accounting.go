@@ -44,11 +44,18 @@ func Book(qty, avg, tradeQty, price float64) Fill {
 		f.Realized = math.Abs(qty) * (price - avg) * sign(qty)
 		f.AvgPrice = price
 	}
-	if math.Abs(f.Qty) < dust {
+	if flat(f.Qty, tradeQty) {
 		f.Qty, f.AvgPrice = 0, 0
 	}
 	f.Realized -= f.Fee
 	return f
+}
+
+// flat reports that rest, what a fill of traded units left, is nothing: under
+// dust, or a float rounding error of a large fill (ten million units of a
+// one-cent coin round to more than dust).
+func flat(rest, traded float64) bool {
+	return math.Abs(rest) < max(dust, 1e-12*math.Abs(traded))
 }
 
 func sign(x float64) float64 {

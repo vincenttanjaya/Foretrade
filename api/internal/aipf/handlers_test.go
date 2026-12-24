@@ -53,7 +53,7 @@ func TestBuildListGet(t *testing.T) {
 			t.Errorf("%s %s without a session: %d", r[0], r[1], w.Code)
 		}
 	}
-	for _, body := range []string{`{"prompt":`, `{"prompt":" ab "}`, `{"prompt":"` + strings.Repeat("x", 501) + `"}`} {
+	for _, body := range []string{`{"prompt":`, `{"prompt":" ab "}`, `{"prompt":"steady \u0000 caps"}`, `{"prompt":"` + strings.Repeat("x", 501) + `"}`} {
 		if w := e.Do("POST", "/api/ai-portfolios/build", body); w.Code != 400 {
 			t.Errorf("%.30s: %d", body, w.Code)
 		}

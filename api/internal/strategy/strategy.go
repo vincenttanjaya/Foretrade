@@ -109,14 +109,19 @@ func Register(mux *http.ServeMux, d *app.Deps) {
 	mux.Handle("POST /api/strategies/{id}/copy", auth(h.copy))
 }
 
-// closed fetches the spec's candles without the still-open last one:
-// signals only read closed bars.
+// closed fetches the spec's last Bars closed candles: signals never read the
+// bar still open. The last one returned has often closed already (a stock out
+// of hours, a halted pair), and then it counts.
 func (h *handler) closed(ctx context.Context, s Spec) ([]market.Candle, error) {
 	candles, err := h.d.Market.Candles(ctx, s.Symbol, s.Interval, min(s.Bars+1, 3000))
 	if err != nil {
 		return nil, err
 	}
-	return candles[:len(candles)-1], nil
+	now, sec := time.Now().Unix(), market.BarSeconds(s.Interval)
+	for len(candles) > 0 && candles[len(candles)-1].T+sec > now {
+		candles = candles[:len(candles)-1]
+	}
+	return candles[max(0, len(candles)-s.Bars):], nil
 }
 
 // run fetches the spec's closed candles and backtests them.
@@ -263,7 +268,7 @@ func (h *handler) generate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prompt := strings.TrimSpace(req.Prompt)
-	if n := utf8.RuneCountInString(prompt); n < 5 || n > 1000 {
+	if n := utf8.RuneCountInString(prompt); n < 5 || n > 1000 || strings.ContainsRune(prompt, 0) { // Postgres rejects NUL
 		httpx.Error(w, http.StatusBadRequest, "bad_request", "prompt must be 5..1000 characters.")
 		return
 	}

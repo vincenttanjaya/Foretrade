@@ -1010,7 +1010,7 @@ Server-written dollar labels (alert notes, refs, bell copy) keep cents from $1,0
 `POST /api/orders`
 `{ "symbol": "BTC", "side": "buy"|"sell", "notional"?: number, "qty"?: number, "stopLoss"?: number,
    "takeProfit"?: number, "source"?: "manual"|"copilot"|"agent"|"portfolio"|"autopilot"|"alert"|"copy", "note"?: string }`
-Exactly one of `notional` (USD, ≥ 10) or `qty` (> 0). Stop/target sanity: for the resulting long,
+Exactly one of `notional` (USD, ≥ 10) or `qty` (> 0, and enough to leave a position: under 1e-9 with none open → 400). Stop/target sanity: for the resulting long,
 stopLoss < price < takeProfit; for a short the reverse (else 400).
 → `200 { "trade": Trade, "portfolio": Portfolio }`. In a halted pair (§2) only an order that shrinks the position fills;
 anything else is `409 conflict` "TON is halted on Binance, so new orders are paused; reducing or closing a position
@@ -3381,12 +3381,14 @@ A deployed strategy (own or built-in; its spec is snapshotted) trades the paper 
 checks every running autopilot every 30 s (steps and stops are serialized across API instances by a Postgres advisory
 lock) and decides once per newly closed bar of the spec's interval, with the
 backtest's rules (signals on the close; an exit rule or the opposite entry closes; the opposite entry flips; long wins a
-tie). No model call, no credits. Entries buy/sell `allocationUsd × positionPct / 100` at market (under $10 is skipped and
+tie). Bars that closed while the API or the feed was down are decided on in order at the next check, which trades once,
+at the current price, to the side they end on. No model call, no credits. Entries buy/sell `allocationUsd × positionPct / 100` at market (under $10 is skipped and
 logged) with the spec's stop/target around the mark as the position's `stopLoss`/`takeProfit` (the paper watcher fills
 them); a flip is one atomic two-leg basket. Orders carry `source: "autopilot"`, note `Autopilot · <name>`. The autopilot
 keeps its own books (average cost, realized P&L net of fees): equity = allocation + realized + qty × (mark − avgPrice).
-Its position is reconciled with the account on every check: closed outside it (a stop/target fill books that fill's
-P&L) or reduced by hand is logged as `sync`. When drawdown from its peak equity reaches `maxDrawdownPct` it closes at
+Its position is reconciled with the account on every check: closed or reduced outside it (a stop or target, a sale by hand)
+books each such fill's P&L on the part it took off, so the equity identity above holds, and is logged as `sync`; a
+portfolio reset deletes its trades, so that books nothing. When drawdown from its peak equity reaches `maxDrawdownPct` it closes at
 market and stops (`stopReason: "max_drawdown"`). One running autopilot per user; refused orders (buying power,
 validation, a halted pair: "Order refused: SOL is halted on Binance, …") are logged as `error` and the bar is skipped.
 An exit is logged as the round trip net of the entry and exit fees ("Closed Long 0.5 SOL at $150.20: +$12.30 net of
@@ -3419,6 +3421,9 @@ from startedAt to stoppedAt + 1 min, newest first, ≤ 50).
 `POST /api/autopilots/{id}/stop` `{ "closePosition": boolean }` → `200 { "autopilot": Autopilot, "trade": Trade | null,
 "portfolio": Portfolio }`: closes at market (`trade`), or keeps the position in the account and closes the autopilot's
 books at the mark. Not own → 404; not running → `409 conflict` "This autopilot is not running."
+Its closing orders are reduce-only: a stop, a reset or a sale by hand that lands first refuses them instead of leaving a
+reversed position (the checker syncs and tries again at the next check; `stop` answers `409 conflict` "The position just
+changed. Try again.").
 
 #### Guardrails and trailing stops
 **Trailing stop (backtest).** `StrategySpec.trailingStopPct` trails the stop behind the best price since entry: on bar

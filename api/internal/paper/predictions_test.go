@@ -188,3 +188,52 @@ func TestHistoryWithPredictions(t *testing.T) {
 		t.Fatalf("the curve ends at the live equity: %v vs %v", last.V, p.Equity)
 	}
 }
+
+// A resolution that settles a user's stake while that user resets waits for
+// the reset instead of deadlocking with it: both take the account lock first.
+func TestSettleDuringAReset(t *testing.T) {
+	pool := storetest.Pool(t)
+	user := storetest.User(t, pool)
+	e := NewEngine(pool, testMarketClient(markettest.New(t).URL))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	f := forecastRow(t, pool, user)
+	buy(t, e, user, f, "Nvidia", "yes", 0.5, 100)
+
+	resetting, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resetting.Rollback(context.Background())
+	if _, _, err := load(ctx, resetting, user, true); err != nil {
+		t.Fatal(err)
+	}
+	settling, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer settling.Rollback(context.Background())
+	pid := settling.Conn().PgConn().PID()
+	settled := make(chan error, 1)
+	go func() { settled <- SettleTx(ctx, settling, []string{f}, "Nvidia") }()
+	for blocked := false; !blocked; {
+		if err := pool.QueryRow(ctx, "select cardinality(pg_blocking_pids($1)) > 0", pid).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := reset(ctx, resetting, user); err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+	if err := resetting.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-settled; err != nil {
+		t.Fatalf("settle: %v", err)
+	}
+	if err := settling.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := e.Portfolio(ctx, user); err != nil || p.Cash != StartingBalance || p.RealizedPnl != 0 {
+		t.Fatalf("a stake the reset deleted paid out: %+v %v", p, err)
+	}
+}

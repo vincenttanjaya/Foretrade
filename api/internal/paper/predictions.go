@@ -60,6 +60,12 @@ func SettleTx(ctx context.Context, tx pgx.Tx, forecastIDs []string, outcome stri
 		id, user, outcome, side string
 		contracts, cost         float64
 	}
+	// The owners' accounts first, as orders, stakes and resets lock them: a
+	// reset deletes these rows under the account lock.
+	if _, err := tx.Exec(ctx, `select from accounts where user_id in (select user_id from market_positions
+		where forecast_id = any($1::uuid[]) and status = 'open') order by user_id for update`, forecastIDs); err != nil {
+		return err
+	}
 	rows, err := tx.Query(ctx, `select id, user_id, outcome, side, contracts, cost from market_positions
 		where forecast_id = any($1::uuid[]) and status = 'open' order by user_id, created_at for update`, forecastIDs)
 	if err != nil {
