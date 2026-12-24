@@ -20,7 +20,8 @@ What is in the app:
   into a probability with an audit trail, set next to Polymarket odds when a matching market exists.
 - **Strategy studio.** Describe a strategy in plain words. The AI writes it as a JSON rule spec (never code), Go
   backtests it on candles, tracks how it does going forward, and can run it on your paper account (autopilot).
-  Strategies can be shared with other users.
+  You can also paste the source of a free chart script (TradingView's Pine or OpenMarket's wrun): its buy and sell signals
+  become the same kind of rules, with a list of what could not be carried over. Strategies can be shared with other users.
 - **Arena.** AI personas trade a past window bar by bar, seeing only bars that had closed, and are scored against
   benchmarks. An optional live arena runs the personas on a shared paper desk, and users can copy them.
 - **AI portfolios.** Describe a portfolio in one sentence. The AI picks a weighted basket, Go backtests it against
