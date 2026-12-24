@@ -1309,3 +1309,35 @@ describe('mock signals board states', () => {
     expect(after.record).toMatchObject({ open: 4, all: { scored: 0 } })
   })
 })
+
+describe('mock history paging and export', () => {
+  let stop: () => Promise<void>
+  beforeAll(async () => { stop = await globalSetup() })
+  afterAll(() => stop())
+
+  it('walks trades and forecasts by cursor, refuses a bad one, and exports every fill', async () => {
+    vi.unstubAllGlobals() // the listener is real
+    const signed = await fetch(`${API_URL}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(DEMO) })
+    const headers = { cookie: signed.headers.get('set-cookie')!.split(';')[0], 'Content-Type': 'application/json' }
+    const get = (path: string) => fetch(API_URL + path, { headers })
+    const worth = async () => (await (await get('/api/portfolio')).json()).portfolio as Portfolio
+    await fetch(`${API_URL}/__e2e/history-fixture`, { method: 'POST', headers, body: JSON.stringify({ trades: 250, forecasts: 201 }) })
+    const book = await worth()
+    expect(book.equity).toBeCloseTo(book.startingBalance + book.unrealizedPnl + book.realizedPnl, 6)
+    for (const [path, key, total] of [['/api/portfolio/trades', 'trades', 251], ['/api/forecasts', 'forecasts', 202]] as const) {
+      const ids: string[] = []
+      let next: string | null = ''
+      while (next !== null) {
+        const page: { nextCursor: string | null } & Record<string, { id: string }[]> = await (await get(`${path}?limit=100${next && `&before=${next}`}`)).json()
+        ids.push(...page[key].map((r) => r.id))
+        next = page.nextCursor
+      }
+      expect(ids).toHaveLength(total)
+      expect(new Set(ids).size).toBe(total)
+      expect((await get(`${path}?before=nope`)).status).toBe(400)
+    }
+    const file = await get('/api/portfolio/trades.csv')
+    expect(file.headers.get('content-disposition')).toMatch(/^attachment; filename="foretrade-trades-\d{4}-\d\d-\d\d\.csv"$/)
+    expect((await file.text()).split('\r\n')).toHaveLength(253) // header, 251 fills, the last line's end
+  })
+})
