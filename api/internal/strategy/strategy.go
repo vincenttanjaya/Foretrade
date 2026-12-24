@@ -274,7 +274,7 @@ func (h *handler) generate(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	prompt := strings.TrimSpace(plain(req.Prompt))
+	prompt := strings.TrimSpace(req.Prompt)
 	var script string
 	var src *Imported // nil when the trader described an idea
 	if strings.TrimSpace(req.Script) != "" {
@@ -289,7 +289,7 @@ func (h *handler) generate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		prompt = src.line()
-	} else if n := utf8.RuneCountInString(prompt); n < 5 || n > 1000 {
+	} else if n := utf8.RuneCountInString(prompt); n < 5 || n > 1000 || strings.ContainsRune(prompt, 0) { // Postgres rejects NUL
 		httpx.Error(w, http.StatusBadRequest, "bad_request", "prompt must be 5..1000 characters.")
 		return
 	}

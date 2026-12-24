@@ -5519,7 +5519,7 @@ create table ai_settings (id int primary key default 1 check (id = 1),
   host_id text not null default 'urn:uuid:' || gen_random_uuid(),  -- ext_agent_host_id
   brave_api_key bytea, brave_hint text not null default '', crawl_base text not null default '', crawl_token bytea,
   crawl_hint text not null default '', updated_at timestamptz not null default now(), updated_by uuid);
--- 0041_strategy_import.sql: where a strategy read from a pasted script came from (StrategyImport, §3 "Strategy studio");
+-- 0042_strategy_import.sql: where a strategy read from a pasted script came from (StrategyImport, §3 "Strategy studio");
 -- null for every other one, and never the script itself
 alter table strategies add column imported jsonb;
 ```

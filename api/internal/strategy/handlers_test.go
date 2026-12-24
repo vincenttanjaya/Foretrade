@@ -78,7 +78,7 @@ func TestGenerate(t *testing.T) {
 	)})
 
 	for _, body := range []string{`{"prompt":`, `{"prompt":" hey "}`, `{"prompt":"` + strings.Repeat("x", 1001) + `"}`,
-		`{"prompt":"buy the dip","symbol":"SHIB"}`, `{"prompt":"buy the dip","interval":"5m"}`} {
+		`{"prompt":"buy the dip","symbol":"SHIB"}`, `{"prompt":"buy the dip","interval":"5m"}`, `{"prompt":"buy the \u0000 dip"}`} {
 		if w := e.Do("POST", "/api/strategies/generate", body); w.Code != 400 {
 			t.Errorf("%.40s: %d", body, w.Code)
 		}
