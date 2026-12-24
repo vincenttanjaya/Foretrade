@@ -44,6 +44,13 @@ test('a fired alert in the bell opens the agent with a prompt', async ({ page })
   await expect(page.getByText('SOL just fell below $145.00 (now $144.80). Should I act?', { exact: false }).first()).toBeVisible()
 })
 
+test('the asset picker is wide enough to read on a 360 px phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 })
+  await page.goto('/automations')
+  const box = await page.getByLabel('Asset').boundingBox()
+  expect(box!.width).toBeGreaterThan(140) // it shared a row with the condition tabs, which left 72 px and cut "BTC"
+})
+
 test('a daily brief scheduled from the form is listed with its next run', { tag: '@mobile' }, async ({ page }) => {
   await page.goto('/automations')
   await expect(page.getByRole('heading', { name: 'No automations yet' })).toBeVisible()

@@ -496,7 +496,7 @@ export function AutomationsPage() {
               <DrawdownFields form={form} set={set} symbols={tradeSymbols} read={athRead} level={level} past={past} withheld={withheld} />
             ) : (
               <>
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
+            <div className="grid min-[420px]:grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
               <div>
                 <Label htmlFor="auto-symbol">Asset</Label>
                 <Select id="auto-symbol" value={form.symbol} onChange={(e) => set({ symbol: e.target.value })}>
