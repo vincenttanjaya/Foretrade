@@ -97,6 +97,7 @@ type row struct {
 	hostID                        string
 	cred                          *credential
 	search                        search
+	updated                       time.Time       // updated_at: the save this row comes from
 	stored, broken                map[string]bool // by field name: apiKey, chatgpt, braveApiKey, crawlToken
 }
 
@@ -106,9 +107,9 @@ func (s *Service) read(ctx context.Context) (row, error) {
 	var key, chat, brave, crawl []byte
 	scan := func() error {
 		return s.db.QueryRow(ctx, `select provider, base_url, model, effort, aws_region, knowledge_cutoff, secret, secret_hint, chatgpt,
-			host_id, brave_api_key, brave_hint, crawl_base, crawl_token, crawl_hint from ai_settings where id = 1`).Scan(
+			host_id, brave_api_key, brave_hint, crawl_base, crawl_token, crawl_hint, updated_at from ai_settings where id = 1`).Scan(
 			&r.ai.Provider, &r.ai.BaseURL, &r.ai.Model, &r.ai.Effort, &r.ai.AWSRegion, &cutoff, &key, &r.keyHint, &chat,
-			&r.hostID, &brave, &r.braveHint, &r.search.crawlBase, &crawl, &r.crawlHint)
+			&r.hostID, &brave, &r.braveHint, &r.search.crawlBase, &crawl, &r.crawlHint, &r.updated)
 	}
 	err := scan()
 	if errors.Is(err, pgx.ErrNoRows) { // deleted to reset the settings: start again from the defaults

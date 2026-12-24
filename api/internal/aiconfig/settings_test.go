@@ -435,3 +435,27 @@ func TestMissingRowIsRecreated(t *testing.T) {
 		t.Fatalf("save after a reset: %+v", v.AI)
 	}
 }
+
+// Two admins saving at once: a key entered for one server is never stored
+// beside another base URL that landed while it was being tested.
+func TestConcurrentSavesDontMixAKeyWithAnotherServer(t *testing.T) {
+	e := newEnv(t, config.Config{SecretKey: keyA})
+	custom := map[string]any{"provider": "custom", "model": "m", "baseUrl": "https://one.example/v1", "apiKey": envAPIKey}
+	e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": custom}, ""))
+	test := e.Service.test
+	e.Service.test = func(ctx context.Context, s llm.Settings) error { // the other admin saves during this test
+		e.Service.test = test
+		e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"baseUrl": "https://two.example/v1"}}, ""))
+		return test(ctx, s)
+	}
+	w := e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"apiKey": apiKey}}, "")
+	if st := e.ai.Settings(); st.BaseURL == "https://two.example/v1" && st.APIKey != "" {
+		t.Errorf("the key for one.example is in force for %s", st.BaseURL)
+	}
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "changed") {
+		t.Errorf("the late save: %d %s", w.Code, w.Body)
+	}
+	if v := e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"apiKey": apiKey}}, "")); !v.AI.APIKey.Set {
+		t.Errorf("a save after it: %+v", v.AI)
+	}
+}

@@ -33,10 +33,11 @@ func (e invalid) Error() string { return string(e) }
 
 var (
 	errEnv       = errors.New("AI settings are set by the environment (AI_PROVIDER): change them there and restart.")
+	errMoved     = errors.New("The settings were changed meanwhile, so nothing was saved: check them and save again.")
 	errForbidden = errors.New("the acting admin no longer exists")
 )
 
-// fail writes err: an invalid → 400 with its text, errEnv → 409, else a logged 500.
+// fail writes err: an invalid → 400 with its text, errEnv and errMoved → 409, else a logged 500.
 func fail(w http.ResponseWriter, r *http.Request, err error) {
 	var bad invalid
 	switch {
@@ -44,6 +45,8 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, http.StatusBadRequest, "bad_request", string(bad))
 	case errors.Is(err, errEnv):
 		httpx.Error(w, http.StatusConflict, "conflict", errEnv.Error())
+	case errors.Is(err, errMoved):
+		httpx.Error(w, http.StatusConflict, "conflict", errMoved.Error())
 	case errors.Is(err, errForbidden):
 		httpx.Error(w, http.StatusForbidden, "forbidden", "Admins only.")
 	default:
@@ -203,7 +206,9 @@ func mergeSearch(cur search, stored map[string]bool, d *searchDraft) (search, []
 // put saves a partial change. Any AI change is tested first (one Test on
 // the merged draft): a failure saves nothing and returns the provider's
 // message. Only the changed columns are written, in one transaction with
-// the settings.update audit row naming them.
+// the settings.update audit row naming them, and only over the row they were
+// merged with: a save that landed during the test may have changed the base URL
+// a new key is for.
 func (s *Service) put(w http.ResponseWriter, r *http.Request) {
 	var b body
 	if err := httpx.Decode(w, r, &b); err != nil {
@@ -239,7 +244,12 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil && len(changed) > 0 {
 		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, "update ai_settings set "+strings.Join(sets, ", ")+" where id = 1", args...); err != nil {
+			tag, err := tx.Exec(ctx, fmt.Sprintf("update ai_settings set %s where id = 1 and updated_at = $%d", strings.Join(sets, ", "), len(args)+1),
+				append(args, cur.updated)...)
+			if err == nil && tag.RowsAffected() == 0 {
+				err = errMoved
+			}
+			if err != nil {
 				return err
 			}
 			return audit(ctx, tx, admin, "settings.update", changed)
