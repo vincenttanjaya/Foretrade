@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net"
 	"net/http"
@@ -43,6 +44,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/config"
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm/llmtest"
+	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market/markettest"
 	"github.com/vincenttanjaya/Foretrade/api/internal/store"
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo"
@@ -51,7 +53,40 @@ import (
 
 func TestMain(m *testing.M) {
 	time.Local = time.UTC // as main does, before any goroutine reads it
-	os.Exit(m.Run())
+	reached := loopbackOnly()
+	code := m.Run()
+	if hosts := reached(); len(hosts) > 0 {
+		fmt.Fprintln(os.Stderr, "FAIL: tests make no network calls, but these hosts were dialled (and refused):", hosts)
+		code = 1
+	}
+	os.Exit(code)
+}
+
+// loopbackOnly makes the default transport refuse every address that is not
+// this machine, and returns a func that lists the hosts it refused. The fear
+// and greed index has no base URL to fake, so its refusal is expected.
+func loopbackOnly() (reached func() []string) {
+	var mu sync.Mutex
+	refused := map[string]bool{}
+	t := http.DefaultTransport.(*http.Transport)
+	dial := t.DialContext
+	t.Proxy = nil
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, _, _ := net.SplitHostPort(addr)
+		if ip := net.ParseIP(host); host == "localhost" || ip != nil && ip.IsLoopback() {
+			return dial(ctx, network, addr)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		refused[host] = true
+		return nil, fmt.Errorf("integration tests do not dial %s", addr)
+	}
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		delete(refused, "api.alternative.me")
+		return slices.Sorted(maps.Keys(refused))
+	}
 }
 
 const (
@@ -797,6 +832,13 @@ func (f *fakeWeb) queries() []url.Values {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.params)
+}
+
+// marketClient reads the fake exchange with a cold cache, so it sees a price just set.
+func (s *server) marketClient() *market.Client {
+	c := market.NewClient(s.binance.URL)
+	c.HyperliquidBase = s.binance.URL
+	return c
 }
 
 func (f *fakeWeb) seen() ([]search, []string) {
