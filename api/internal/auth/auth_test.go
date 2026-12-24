@@ -250,6 +250,20 @@ func TestLoginRateLimitIPv6(t *testing.T) {
 	}
 }
 
+// Postgres refuses a NUL in text: an address holding one is no account, not a
+// server error anyone signed out can write into the log.
+func TestLoginNULEmail(t *testing.T) {
+	pool := storetest.Pool(t)
+	mux := http.NewServeMux()
+	NewService(pool, usage.NewMeter(pool, 500), false).Register(mux)
+	r := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"email":"a\u0000@example.test","password":"some-password"}`))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 401 || !strings.Contains(w.Body.String(), `"invalid_credentials"`) {
+		t.Fatalf("NUL in the email: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestLoginValidation(t *testing.T) {
 	s := NewService(nil, nil, false) // none of these reach the DB
 	mux := http.NewServeMux()

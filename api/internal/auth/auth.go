@@ -278,8 +278,8 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	var u User
 	var token string
-	err := errInvalidCredentials // bcrypt refuses passwords over 72 bytes, so none is stored
-	if len(req.Email) <= 254 && len(req.Password) <= 72 {
+	err := errInvalidCredentials // bcrypt refuses passwords over 72 bytes and Postgres a NUL, so none is stored
+	if len(req.Email) <= 254 && len(req.Password) <= 72 && !strings.ContainsRune(req.Email, 0) {
 		u, token, err = s.login(r.Context(), req.Email, req.Password)
 	}
 	if errors.Is(err, errInvalidCredentials) {
