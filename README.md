@@ -326,3 +326,6 @@ code style.
 ## License
 
 [MIT](LICENSE) © 2026 Vincent Tanjaya
+
+The apps bundle three fonts (Inter, JetBrains Mono and Newsreader) under the SIL Open Font License 1.1. Their notices
+are in [web/public/font-licenses.txt](web/public/font-licenses.txt) and are served by both apps at `/font-licenses.txt`.
