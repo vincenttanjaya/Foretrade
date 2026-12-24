@@ -14,6 +14,7 @@ import (
 func (e *Engine) Register(mux *http.ServeMux, require func(http.Handler) http.Handler) {
 	mux.Handle("GET /api/portfolio", require(http.HandlerFunc(e.handlePortfolio)))
 	mux.Handle("GET /api/portfolio/trades", require(http.HandlerFunc(e.handleTrades)))
+	mux.Handle("GET /api/portfolio/trades.csv", require(http.HandlerFunc(e.handleTradesCSV)))
 	mux.Handle("POST /api/orders", require(http.HandlerFunc(e.handleOrder)))
 	mux.Handle("POST /api/portfolio/close", require(http.HandlerFunc(e.handleClose)))
 	mux.Handle("POST /api/portfolio/reset", require(http.HandlerFunc(e.handleReset)))
