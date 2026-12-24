@@ -511,6 +511,15 @@ func TestRevokeCountsLiveSessions(t *testing.T) {
 	}
 }
 
+// Postgres refuses a NUL in text: such an email names no account.
+func TestSeedFromNULEmail(t *testing.T) {
+	e := setup(t, apptest.Options{})
+	uid, _, _ := account(t, e, "user")
+	if w := e.Do("POST", "/api/admin/users/"+uid+"/seed", `{"from":"a\u0000@example.test"}`); w.Code != 400 {
+		t.Fatalf("NUL in the source email: %d %s", w.Code, w.Body)
+	}
+}
+
 // An admin disabled or demoted after the gate let a request in is refused when
 // its change is written: a request held open could otherwise act long after the
 // account lost its rights.
