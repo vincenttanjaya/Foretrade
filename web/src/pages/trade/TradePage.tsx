@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Link, Navigate, useNavigate, useParams } from 'react-router'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { AssetIcon } from '../../components/ui/AssetIcon'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -558,8 +558,14 @@ function TradePanel({
   const { portfolio } = usePortfolio()
   const asset = useAssets().bySymbol[symbol]
   const listing = feedListing(symbol, asset, row)
-  const [tab, setTab] = useState<'copilot' | 'manual'>('copilot')
-  const [ticket, setTicket] = useState<Ticket>(() => blankTicket())
+  // ?side=buy|sell (a script alert's "Open ticket") opens the manual ticket on that side; the user still sizes and sends it.
+  const asked = useSearchParams()[0].get('side')
+  const side = asked === 'buy' || asked === 'sell' ? asked : null
+  const [tab, setTab] = useState<'copilot' | 'manual'>(side ? 'manual' : 'copilot')
+  const [ticket, setTicket] = useState<Ticket>(() => blankTicket(side ?? 'buy'))
+  useEffect(() => {
+    if (side) document.getElementById('order-ticket')?.scrollIntoView?.({ block: 'nearest' }) // under the chart on a phone
+  }, [side])
 
   // An entry away from the price (Copilot.limitGap) pre-fills a limit order at the entry; otherwise a market order.
   function applyPlan(p: Plan, mark: number) {
