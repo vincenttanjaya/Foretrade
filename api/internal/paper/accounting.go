@@ -32,7 +32,12 @@ type Fill struct {
 // reducing books P&L against it, and a flip opens the remainder at price.
 // The fee is FeeRate of the notional; price should already be a FillPrice.
 func Book(qty, avg, tradeQty, price float64) Fill {
-	f := Fill{Qty: qty + tradeQty, Fee: math.Abs(tradeQty) * price * FeeRate}
+	return BookAt(qty, avg, tradeQty, price, FeeRate)
+}
+
+// BookAt is Book at an account's own fee rate (Portfolio.FeeRate).
+func BookAt(qty, avg, tradeQty, price, feeRate float64) Fill {
+	f := Fill{Qty: qty + tradeQty, Fee: math.Abs(tradeQty) * price * feeRate}
 	f.CashDelta = -tradeQty*price - f.Fee
 	switch {
 	case qty == 0 || (qty > 0) == (tradeQty > 0): // open or add
@@ -111,7 +116,7 @@ func markOf(marks map[string]float64, sym string, p position) float64 {
 // ponytail: open stakes are valued at cost until settlement; mark-to-market from the refreshed yesPrice later
 func buildPortfolio(a account, positions map[string]position, marks map[string]float64) Portfolio {
 	p := Portfolio{Revision: a.Revision, Cash: a.Cash, StartingBalance: a.StartingBalance, RealizedPnl: a.RealizedPnl, Positions: []Position{},
-		PredictionStakes: a.Staked}
+		PredictionStakes: a.Staked, Mode: a.Mode}
 	for sym, pos := range positions {
 		mark := markOf(marks, sym, pos)
 		cost := math.Abs(pos.Qty) * pos.AvgPrice
@@ -131,5 +136,8 @@ func buildPortfolio(a account, positions map[string]position, marks map[string]f
 		p.TotalPnlPct = p.TotalPnl / a.StartingBalance * 100
 	}
 	p.BuyingPower = max(maxGross*p.Equity-p.GrossExposure, 0)
+	if a.Mode == ModePerp {
+		p.addMargin(a, positions, marks)
+	}
 	return p
 }

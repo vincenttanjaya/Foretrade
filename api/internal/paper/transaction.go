@@ -35,6 +35,11 @@ func (e *Engine) LockTx(ctx context.Context, tx pgx.Tx, userID string, quotes []
 
 func (l *Ledger) Portfolio() Portfolio { return buildPortfolio(l.acct, l.positions, l.marks) }
 
+// CheckAutomation is Engine.CheckAutomation under the retained account lock.
+func (l *Ledger) CheckAutomation(symbol string, leverage *int) error {
+	return l.acct.checkPerpOrder(symbol, leverage)
+}
+
 // Order fills with all paper validation under the retained account lock.
 func (l *Ledger) Order(ctx context.Context, req OrderRequest) (Trade, error) {
 	o, err := validateOrder(req)

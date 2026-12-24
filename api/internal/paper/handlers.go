@@ -17,6 +17,8 @@ func (e *Engine) Register(mux *http.ServeMux, require func(http.Handler) http.Ha
 	mux.Handle("POST /api/orders", require(http.HandlerFunc(e.handleOrder)))
 	mux.Handle("POST /api/portfolio/close", require(http.HandlerFunc(e.handleClose)))
 	mux.Handle("POST /api/portfolio/reset", require(http.HandlerFunc(e.handleReset)))
+	mux.Handle("GET /api/portfolio/funding", require(http.HandlerFunc(e.handleFunding)))
+	mux.Handle("GET /api/portfolio/perp-rules", require(http.HandlerFunc(e.handlePerpRules)))
 	mux.Handle("PATCH /api/portfolio/positions/{symbol}", require(http.HandlerFunc(e.handleProtect)))
 }
 
@@ -78,7 +80,16 @@ func (e *Engine) handleClose(w http.ResponseWriter, r *http.Request) {
 }
 
 func (e *Engine) handleReset(w http.ResponseWriter, r *http.Request) {
-	p, err := e.Reset(r.Context(), httpx.UserID(r.Context()))
+	var req struct {
+		Mode string `json:"mode"` // "" keeps the account's rules
+	}
+	if r.ContentLength != 0 { // a bare POST has always been a reset
+		if err := httpx.Decode(w, r, &req); err != nil {
+			httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+	}
+	p, err := e.ResetTo(r.Context(), httpx.UserID(r.Context()), req.Mode)
 	if err != nil {
 		writeErr(w, r, err)
 		return
@@ -95,8 +106,7 @@ func writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &halted):
 		httpx.Error(w, http.StatusConflict, "conflict", halted.Error())
 	case errors.Is(err, ErrInsufficient):
-		httpx.Error(w, http.StatusBadRequest, "insufficient_buying_power",
-			"Not enough buying power: gross exposure may not exceed 2× equity.")
+		httpx.Error(w, http.StatusBadRequest, "insufficient_buying_power", InsufficientMessage(err))
 	case errors.Is(err, ErrNoPosition):
 		httpx.Error(w, http.StatusNotFound, "not_found", "No open position in that symbol.")
 	case errors.Is(err, ErrProposalFilled):

@@ -50,7 +50,7 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 39 || !strings.HasSuffix(files[21], "0022_strategy_community.sql") {
+	if len(files) != 40 || !strings.HasSuffix(files[21], "0022_strategy_community.sql") {
 		t.Fatalf("immutable full-stem inventory %v", files)
 	}
 	if _, err := pool.Exec(ctx, "create table schema_migrations (version text primary key, applied_at timestamptz not null default now())"); err != nil {
@@ -121,6 +121,9 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 			if table == "users" {
 				projection += " - 'notify_email' - 'notify_email_since' - 'notify_lark' - 'notify_lark_since' - 'lark_webhook' - 'lark_secret'"
 			} // 0037's notification channels: off, null, or now() at the upgrade
+			if table == "accounts" || table == "positions" {
+				projection += " - 'mode' - 'funding' - 'funding_missed' - 'funded_to' - 'leverage'"
+			} // 0041's perp mode: every existing account stays 'standard' (checked below), the rest zero or null
 			rows, err := pool.Query(ctx, "select ("+projection+")::text from "+pgx.Identifier{table}.Sanitize()+" r order by ("+projection+")::text")
 			if err != nil {
 				t.Fatal(err)
@@ -146,7 +149,7 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 		}
 	}
 	after := ledger()
-	if len(after) != 39 {
+	if len(after) != 40 {
 		t.Fatalf("full final ledger %v", after)
 	}
 	for _, row := range before {
@@ -162,6 +165,11 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 		if !found {
 			t.Fatalf("historical stem disappeared %s", row.Version)
 		}
+	}
+	var perp int
+	if err := pool.QueryRow(ctx, `select (select count(*) from accounts where mode <> 'standard' or funding <> 0 or funding_missed <> 0 or funded_to is not null)
+		+ (select count(*) from positions where leverage is not null or funding <> 0) + (select count(*) from perp_cash)`).Scan(&perp); err != nil || perp != 0 {
+		t.Fatalf("the upgrade touched %d rows' trading mode (%v)", perp, err)
 	}
 	if got := snapshot(); !reflect.DeepEqual(got, owned) {
 		t.Fatalf("upgrade changed signed positions/ledger/owner/static JSON: before=%v after=%v", owned, got)

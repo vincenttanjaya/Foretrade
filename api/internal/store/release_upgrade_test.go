@@ -20,7 +20,7 @@ import (
 const mainRelease = "0031_forecast_materials"
 
 // A database the deployed release migrated (through 0031) takes this branch's
-// migrator to the exact schema a fresh database gets: 0032 to 0039 run after
+// migrator to the exact schema a fresh database gets: 0032 to 0041 run after
 // everything it already has, in name order, and nothing it holds is rerun or lost.
 func TestMigrateUpgradesDeployedRelease(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL_TEST")
@@ -48,7 +48,7 @@ func TestMigrateUpgradesDeployedRelease(t *testing.T) {
 		}
 		release[file] = &fstest.MapFile{Data: body}
 	}
-	if !slices.Equal(added, []string{"0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings"}) {
+	if !slices.Equal(added, []string{"0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings", "0041_perp_accounts"}) {
 		t.Fatalf("migrations after %s: %v", mainRelease, added)
 	}
 	if err := migrate(ctx, deployed, release); err != nil {
@@ -78,13 +78,13 @@ func TestMigrateUpgradesDeployedRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Applied after the release's last file, 0032 to 0039 in order.
+	// Applied after the release's last file, 0032 to 0041 in order.
 	rows, err := deployed.Query(ctx, "select version from schema_migrations order by applied_at, version")
 	if err != nil {
 		t.Fatal(err)
 	}
 	order, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil || len(order) != len(files) || !slices.Equal(order[len(order)-9:], []string{mainRelease, "0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings"}) {
+	if err != nil || len(order) != len(files) || !slices.Equal(order[len(order)-10:], []string{mainRelease, "0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings", "0041_perp_accounts"}) {
 		t.Fatalf("applied order %v %v", order, err)
 	}
 	if got, want := ledger(t, deployed), ledger(t, fresh); !slices.Equal(got, want) {

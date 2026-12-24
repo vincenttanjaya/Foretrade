@@ -71,11 +71,13 @@ type Binance struct {
 	contexts  map[string]map[string]any
 	retention map[string]int
 	rows      map[string][]map[string]any
+	funding   map[string]func(time.Time) (float64, bool)
 }
 
 func New(t testing.TB) *Binance {
 	t.Helper()
-	b := &Binance{down: map[string]bool{}, halted: map[string]bool{}, price: map[string]float64{}, delisted: map[string]bool{}, requests: map[string]int{}, contexts: map[string]map[string]any{}, retention: map[string]int{}, rows: map[string][]map[string]any{}}
+	b := &Binance{down: map[string]bool{}, halted: map[string]bool{}, price: map[string]float64{}, delisted: map[string]bool{}, requests: map[string]int{}, contexts: map[string]map[string]any{}, retention: map[string]int{}, rows: map[string][]map[string]any{},
+		funding: map[string]func(time.Time) (float64, bool){}}
 	srv := httptest.NewServer(http.HandlerFunc(b.serve))
 	t.Cleanup(srv.Close)
 	b.URL = srv.URL
@@ -131,6 +133,15 @@ func (b *Binance) SetCandleRows(pair string, rows []map[string]any) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.rows[pair] = rows
+}
+
+// SetFunding answers coin's fundingHistory ("BTC", "xyz:NVDA") with f's rate for
+// each hour, leaving out the ones f reports unpublished. The default is a rate
+// of 0.00001 for every hour up to now. Down("funding", true) fails them all.
+func (b *Binance) SetFunding(coin string, f func(hour time.Time) (rate float64, published bool)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.funding[coin] = f
 }
 func (b *Binance) Requests(key string) int { b.mu.Lock(); defer b.mu.Unlock(); return b.requests[key] }
 func (b *Binance) record(key string)       { b.mu.Lock(); defer b.mu.Unlock(); b.requests[key]++ }
@@ -210,8 +221,9 @@ func (b *Binance) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var in struct {
-			Type, Dex string
-			Req       struct {
+			Type, Dex, Coin    string
+			StartTime, EndTime int64
+			Req                struct {
 				Coin, Interval     string
 				StartTime, EndTime int64
 			}
@@ -264,6 +276,28 @@ func (b *Binance) serve(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 				out = append(out, map[string]any{"t": ms, "T": ms + iv*1000 - 1, "s": pair, "i": in.Req.Interval, "o": num(o), "h": num(max(o, c) * 1.005), "l": num(min(o, c) * .995), "c": num(c), "v": "1000"})
+			}
+			json.NewEncoder(w).Encode(out)
+			return
+		}
+		if in.Type == "fundingHistory" {
+			b.record("funding:" + in.Coin)
+			if b.isDown("funding") || b.isDown(in.Coin) {
+				http.Error(w, "down", 500)
+				return
+			}
+			b.mu.Lock()
+			rate := b.funding[in.Coin]
+			b.mu.Unlock()
+			out := []map[string]any{}
+			for h := time.UnixMilli(in.StartTime + 3_599_999).Truncate(time.Hour); h.UnixMilli() <= in.EndTime && !h.After(time.Now()) && len(out) < 500; h = h.Add(time.Hour) {
+				x, ok := 0.00001, true
+				if rate != nil {
+					x, ok = rate(h.UTC())
+				}
+				if ok {
+					out = append(out, map[string]any{"coin": in.Coin, "fundingRate": num(x), "premium": "0.0002", "time": h.UnixMilli() + 76})
+				}
 			}
 			json.NewEncoder(w).Encode(out)
 			return
