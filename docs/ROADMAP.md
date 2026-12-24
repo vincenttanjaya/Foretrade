@@ -7,7 +7,6 @@ owner.
 
 | Area | What | Why |
 |---|---|---|
-| Calendars | SGX's 2027 half-days (5 February, 24 and 31 December are expected) from sgx.com | SGX's verified calendar ends on 2027-02-05; after that its session is "unknown" |
 | Accounts | Users change their own password and sign out other sessions | Today only an admin can reset a password |
 | Delivery | Self-hosted fonts, compressed responses, a Content-Security-Policy, backup and restore scripts | A self-hosted app should not call Google Fonts; the README documents a backup but no restore |
 | History | Page past the newest 200 trades and forecasts, and export trades as CSV | Older rows are stored but unreachable |
@@ -18,8 +17,13 @@ owner.
 
 ## Next
 
+- *Needs you, before 5 February 2027:* SGX's 2027 half-days (5 February, 24 and 31 December are expected) from
+  <https://www.sgx.com/stock-exchange/trading>. Add them to SGX's `short` list and remove its `until` in
+  `api/internal/market/session.go`. Until then SGX's session is "unknown" from that day.
+- Forecast idea chips, placeholders and the draft prompt's example that name the end of 2026.
 - Encrypted settings: a key version prefix, so `SECRET_KEY` can be rotated without re-entering every key.
 
 ## Done
 
-Nothing yet.
+- Verified 2027 calendars for SSE, SET and TWSE, and two special SET holidays added during 2026.
+- The Go fixtures no longer expire: the suite passes with the clock 30 and 400 days ahead.
