@@ -200,10 +200,10 @@ Foretrade can receive alerts from a chart script on [OpenMarket](https://openmar
    for buy, sell and close.
 4. **Send a test** on the page checks your message. Then send one real alert and check that it arrives.
 
-**OpenMarket** sends only to `https://` addresses. Sources disagree on which plans can send a script's alerts to a webhook,
-so check yours in OpenMarket. It wraps your message in its own details, and does not publish their format. Foretrade
-looks for your message inside them; if it finds none, the signal shows up as "Not understood" with the full text, so
-you can see what was sent.
+**OpenMarket** sends only to `https://` addresses. Sources disagree on which plans can send a script's alerts to a
+webhook, so check yours in OpenMarket. It wraps your message in its own details, and does not publish their format.
+Foretrade looks for your message inside them; if it finds none, the signal shows up as "Not understood" with the full
+text, so you can see what was sent.
 
 **TradingView** needs a plan that includes webhooks and two-factor authentication on your account. It sends only to
 ports 80 and 443, not to IPv6 addresses, waits about 3 seconds for an answer, and does not reliably try again, so an
