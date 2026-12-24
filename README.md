@@ -161,7 +161,7 @@ in to. Foretrade uses it only as a model: Codex's own shell, file, web and MCP t
 [SECURITY.md](SECURITY.md)). It needs Codex 0.180.0 or newer; an older one is refused.
 
 **With Docker.** The default image has no Codex in it. `compose.codex.yaml` builds one that does (about 317 MB more) and
-keeps the sign-in in a volume of its own. Add this line to `.env`:
+keeps the sign-in in a volume of its own. Add this line to `.env` (on Windows, with `;` instead of `:`):
 
 ```bash
 COMPOSE_FILE=compose.yaml:compose.codex.yaml
@@ -343,7 +343,7 @@ web/                    the trading app
 admin/                  the admin console
 docs/                   API contract and code layout
 scripts/setup.sh        writes .env for Docker Compose
-Dockerfile, compose.yaml, compose.codex.yaml (optional)
+Dockerfile, compose.yaml
 .github/workflows/      CI, and a release workflow that publishes ghcr.io/vincenttanjaya/foretrade on v* tags
 ```
 
