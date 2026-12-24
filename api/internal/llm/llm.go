@@ -1,8 +1,8 @@
 // Package llm calls the app's AI provider: one-shot completions, JSON
 // completions, and a streaming tool-use agent. The provider is a preset
-// (settings.go) on one of four wires: Bedrock Converse (converse.go), OpenAI
-// Chat Completions (chat.go), Anthropic Messages (messages.go) or OpenAI
-// Responses (responses.go).
+// (settings.go) on one of five wires: Bedrock Converse (converse.go), OpenAI
+// Chat Completions (chat.go), Anthropic Messages (messages.go), OpenAI
+// Responses (responses.go) or the Codex command-line tool (codex.go).
 //
 // Rules every wire keeps: effort is sent only when the preset or settings ask
 // for it; no temperature/top_p/thinking budget/forced tool choice; assistant
