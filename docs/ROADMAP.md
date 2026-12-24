@@ -11,7 +11,6 @@ owner.
 | History | Page past the newest 200 trades and forecasts, and export trades as CSV | Older rows are stored but unreachable |
 | Audit: ledger | paper, strategy, autopilot, aipf, arena | Correctness review with a failing test per fix |
 | Audit: web | web and admin in a real browser: phone, dark theme, keyboard, error states | Fix what a user would hit |
-
 | TradingView scripts | Paste a free, open-source Pine script and get a strategy Foretrade can backtest and run; SuperTrend and ATR-stop indicators | Owner's request |
 | TradingView alerts | A private webhook address that turns a TradingView alert into a signal in the app | Owner's request; for scripts whose source is hidden (needs a TradingView plan with webhooks) |
 | Codex CLI | The Codex command-line tool as an AI provider | Owner's request |
