@@ -25,7 +25,7 @@ import (
 // forecast results and received script alerts; there is no notifications table and no hook in other packages.
 type Notification struct {
 	ID     string    `json:"id"`   // "<kind>:<row id>"
-	Kind   string    `json:"kind"` // alert | alert_order | alert_failed | odds_alert | drawdown_alert | drawdown_order | drawdown_failed | workflow | workflow_order | workflow_failed | stop_loss | take_profit | autopilot | copy_order | copy_stopped | forecast_completed | forecast_failed | forecast_resolved | script_alert | script_alert_unread | script_alert_more
+	Kind   string    `json:"kind"` // alert | alert_order | alert_failed | odds_alert | drawdown_alert | drawdown_order | drawdown_failed | workflow | workflow_order | workflow_failed | stop_loss | take_profit | liquidation | autopilot | copy_order | copy_stopped | forecast_completed | forecast_failed | forecast_resolved | script_alert | script_alert_unread | script_alert_more
 	Title  string    `json:"title"`
 	Body   string    `json:"body"`
 	Symbol *string   `json:"symbol"`
@@ -152,7 +152,7 @@ func feed(ctx context.Context, db *pgxpool.Pool, userID string) ([]Notification,
 
 	var tradeNotional float64
 	rows, _ = db.Query(ctx, `select id::text, symbol, side, qty, price, notional, realized_pnl, source, note, created_at from trades
-		where user_id = $1 and source in ('stop_loss', 'take_profit', 'autopilot', 'copy') and created_at > now() - interval '14 days'
+		where user_id = $1 and source in ('stop_loss', 'take_profit', 'liquidation', 'autopilot', 'copy') and created_at > now() - interval '14 days'
 		order by created_at desc limit 50`, userID)
 	if _, err := pgx.ForEachRow(rows, []any{&id, &symbol, &side, &qty, &price, &tradeNotional, &realized, &source, &note, &at}, func() error {
 		sym, verb := symbol, map[string]string{"buy": "Bought", "sell": "Sold"}[side]
@@ -166,6 +166,8 @@ func feed(ctx context.Context, db *pgxpool.Pool, userID string) ([]Notification,
 			title := "Stop loss hit · " + symbol
 			if source == "take_profit" {
 				title = "Target hit · " + symbol
+			} else if source == "liquidation" {
+				title = "Liquidated · " + symbol
 			}
 			add(source, id, title, fmt.Sprintf("%s %s %s at %s · realized %s", verb, fmtQty(qty), symbol, paper.Money(price), signed(realized)),
 				&sym, "/account", at)

@@ -311,7 +311,11 @@ func (h *handler) deploy(w http.ResponseWriter, r *http.Request) {
 		if disabled {
 			return app.ErrNotFound
 		}
-		if _, err := h.d.Paper.LockTx(ctx, tx, uid, nil); err != nil {
+		ledger, err := h.d.Paper.LockTx(ctx, tx, uid, nil)
+		if err != nil {
+			return err
+		}
+		if err := ledger.CheckAutomation(spec.Symbol, nil); err != nil { // an account on perp rules trades perps only
 			return err
 		}
 		if slices.ContainsFunc(market.Core, func(a market.AssetInfo) bool { return a.Symbol == spec.Symbol }) {
@@ -323,7 +327,6 @@ func (h *handler) deploy(w http.ResponseWriter, r *http.Request) {
 				return &app.Conflict{Msg: "Stop your copy plans before deploying a core-asset autopilot."}
 			}
 		}
-		var err error
 		p, err = scan(tx.QueryRow(ctx, `insert into autopilots(user_id,strategy_id,name,spec,allocation_usd,max_drawdown_pct,status,peak_equity)
    values($1,$2,$3,$4,$5,$6,'running',$5) on conflict(user_id) where status='running' do nothing returning `+columns, uid, st.ID, st.Name, spec, req.AllocationUsd, req.MaxDrawdownPct))
 		return err

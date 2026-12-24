@@ -37,6 +37,7 @@ import type {
   MarketOdds,
   NewsItem,
   OutcomeP,
+  PerpRules,
   Plan,
   Point,
   Portfolio,
@@ -280,6 +281,39 @@ export const emptyPortfolio: Portfolio = {
   grossExposure: 0,
   buyingPower: 200000,
   positions: [],
+}
+
+/** An account on perp exchange rules: $100,000 bought $1,000,000 of NVDA at a $200 mark, 20× (worked by hand in perp_test.go). */
+export const perpPosition: Position = {
+  symbol: 'NVDA', qty: 4999.0002, avgPrice: 200.04, markPrice: 200, marketValue: 999_800.04, unrealizedPnl: -199.96, unrealizedPnlPct: -0.02,
+  stopLoss: null, takeProfit: null,
+  perp: { leverage: 20, maxLeverage: 20, marginUsed: 49_990.002, maintenanceMargin: 24_995.001, liquidationPrice: 184.718, funding: -12.5 },
+}
+export const perpPortfolio: Portfolio = {
+  ...portfolio,
+  mode: 'perp',
+  cash: -900_320, equity: 99_480.04, unrealizedPnl: -199.96, realizedPnl: -320, totalPnl: -519.96, totalPnlPct: -0.52, grossExposure: 999_800.04,
+  buyingPower: 247_450.19,
+  positions: [perpPosition],
+  perp: { feeRate: 0.00032, marginEquity: 99_480.04, marginUsed: 49_990.002, freeMargin: 49_490.038, maintenanceMargin: 24_995.001, marginRatioPct: 25.1256,
+    funding: -12.5, fundingMissedHours: 0, unpriced: [] },
+}
+export const flatPerpPortfolio: Portfolio = {
+  ...emptyPortfolio,
+  mode: 'perp',
+  buyingPower: 500_000,
+  perp: { feeRate: 0.00032, marginEquity: 100_000, marginUsed: 0, freeMargin: 100_000, maintenanceMargin: 0, marginRatioPct: null, funding: 0, fundingMissedHours: 0, unpriced: [] },
+}
+export const perpRules: PerpRules = {
+  asOf: '2026-12-24', feeRate: 0.00032, slippage: 0.0002,
+  symbols: {
+    NVDA: { maxLeverage: 20, maintenanceRate: 0.025, reported: true },
+    AAPL: { maxLeverage: 10, maintenanceRate: 0.05, reported: false },
+    BTC: { maxLeverage: 20, maintenanceRate: 0.025, reported: false },
+    ETH: { maxLeverage: 20, maintenanceRate: 0.025, reported: false },
+    SOL: { maxLeverage: 5, maintenanceRate: 0.1, reported: false },
+  },
+  estimates: ['Funding uses Hyperliquid’s hourly rate as an estimate.', 'Maintenance margin is our estimate.'],
 }
 
 export const trade = (over: Partial<Trade> = {}): Trade => ({

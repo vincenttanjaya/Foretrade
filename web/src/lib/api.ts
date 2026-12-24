@@ -1,5 +1,6 @@
 // Typed client for the Go API. Every function returns the exact JSON body from API-CONTRACT.md.
 import type {
+  AccountMode,
   AIPortfolio,
   AttachmentInput,
   Alert,
@@ -50,6 +51,8 @@ import type {
   Interval,
   OptimizeResult,
   OrderRequest,
+  PerpCashEntry,
+  PerpRules,
   Plan,
   Portfolio,
   PortfolioReview,
@@ -202,7 +205,10 @@ export const api = {
   tradesCsv: async (): Promise<Blob> => (await send('GET', '/api/portfolio/trades.csv')).blob(),
   placeOrder: (order: OrderRequest) => post<{ trade: Trade; portfolio: Portfolio }>('/api/orders', order),
   closePosition: (symbol: string) => post<{ trade: Trade; portfolio: Portfolio }>('/api/portfolio/close', { symbol }),
-  resetPortfolio: () => post<{ portfolio: Portfolio }>('/api/portfolio/reset'),
+  /** `mode` absent keeps the account's rules. */
+  resetPortfolio: (mode?: AccountMode) => post<{ portfolio: Portfolio }>('/api/portfolio/reset', mode ? { mode } : {}),
+  perpRules: (signal?: AbortSignal) => get<PerpRules>('/api/portfolio/perp-rules', signal),
+  perpFunding: (limit?: number, signal?: AbortSignal) => get<{ entries: PerpCashEntry[] }>(`/api/portfolio/funding${qs({ limit })}`, signal),
   portfolioEquity: (range: EquityRange, signal?: AbortSignal) =>
     get<EquityCurve>(`/api/portfolio/equity${qs({ range })}`, signal),
   portfolioAttribution: (signal?: AbortSignal) =>

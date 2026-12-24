@@ -1,0 +1,73 @@
+import { API_URL } from './mock-api'
+import { expect, expectAccessible, expectNoHorizontalScroll, test, type Page } from './fixtures'
+
+const row = (page: Page, label: string) => page.locator('dt', { hasText: label }).locator('xpath=following-sibling::dd')
+
+/** Puts the signed-in account on perp exchange rules without the dialog. */
+async function perpAccount(page: Page) {
+  expect((await page.request.post(`${API_URL}/api/portfolio/reset`, { data: { mode: 'perp' } })).ok()).toBe(true)
+}
+
+test('a reset switches to perp exchange rules, and a 20× stock order shows its cost before it fills', { tag: '@mobile' }, async ({ page }) => {
+  await page.goto('/account')
+  await page.getByRole('button', { name: 'Reset portfolio' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Reset to a fresh $100,000?' })
+  await expect(dialog.getByRole('radio', { name: /^Standard/ })).toBeChecked()
+  await dialog.getByRole('radio', { name: /^Perp exchange rules/ }).check()
+  await dialog.getByRole('button', { name: 'Reset portfolio' }).click()
+  await expect(page.getByRole('heading', { name: 'Margin and funding' })).toBeVisible()
+  await expect(page.getByRole('meter', { name: 'Margin ratio' })).toHaveAttribute('aria-valuenow', '0')
+
+  await page.goto('/trade/NVDA')
+  await page.getByRole('button', { name: 'Manual', exact: true }).click()
+  const slider = page.getByRole('slider', { name: 'Leverage' })
+  await expect(slider).toHaveValue('5')
+  await slider.focus()
+  await page.keyboard.press('End') // to the cap, from the keyboard
+  await expect(slider).toHaveValue('20')
+
+  await page.getByLabel('Order size (USD)').fill('1000000')
+  await expect(row(page, 'Margin needed')).toHaveText('$49,990.00')
+  await expect(row(page, 'Est. fee (0.032%)')).toHaveText('$320.00')
+  await expect(row(page, 'Est. funding per day')).toHaveText(/^You pay \$/)
+  await expect(row(page, 'Account liquidated at')).toHaveText(/^NVDA \$[\d,.]+ \(-7\.6%\)$/)
+  await expect(page.getByText(/A real venue checks all the time/)).toBeVisible()
+  await expectNoHorizontalScroll(page)
+  await page.getByRole('button', { name: 'Confirm buy (paper)' }).click()
+  await expect(page.getByRole('status').filter({ hasText: /^Bought [\d,.]+ NVDA/ })).toBeVisible()
+  await expect(page.getByText('Long · 20×')).toBeVisible()
+
+  await page.goto('/account')
+  await expect(page.getByRole('meter', { name: 'Margin ratio' })).toHaveAttribute('aria-valuenow', '25')
+  await expectAccessible(page)
+  await expectNoHorizontalScroll(page)
+})
+
+test('funding shows in the total, the payments and P&L by source', async ({ page }) => {
+  await perpAccount(page)
+  expect((await page.request.post(`${API_URL}/api/orders`, { data: { symbol: 'NVDA', side: 'buy', notional: 100_000, leverage: 10 } })).ok()).toBe(true)
+  expect((await page.request.post(`${API_URL}/__e2e/funding`, { data: { rate: 0.0001 } })).ok()).toBe(true) // $99,980.00 × 0.01%
+  await page.goto('/account')
+  const card = page.locator('.card', { has: page.getByRole('heading', { name: 'Margin and funding' }) })
+  await expect(card).toContainText('$10.00')
+  await card.getByText('Latest funding payments').click()
+  await expect(card.getByRole('list', { name: 'Funding payments' }).getByRole('listitem')).toHaveCount(1)
+  await expect(page.getByText('Funding', { exact: true }).first()).toBeVisible()
+})
+
+test('the ticket refuses an order past the margin, and a stock without a perpetual says why', async ({ page }) => {
+  await perpAccount(page)
+  const order = (data: object) => page.request.post(`${API_URL}/api/orders`, { data })
+  expect((await order({ symbol: 'NVDA', side: 'buy', notional: 600_000, leverage: 5 })).status()).toBe(400)
+
+  await page.goto('/trade/NVDA')
+  await page.getByRole('button', { name: 'Manual', exact: true }).click()
+  await page.getByLabel('Order size (USD)').fill('600000')
+  await expect(page.getByText(/^Not enough margin\. The most you can buy at 5× is about \$/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Confirm buy (paper)' })).toBeDisabled()
+
+  await page.goto('/trade/6501.T')
+  await page.getByRole('button', { name: 'Manual', exact: true }).click()
+  await expect(page.getByText(/^6501\.T has no perpetual here/)).toBeVisible()
+  await expect(page.getByRole('slider', { name: 'Leverage' })).toHaveCount(0)
+})

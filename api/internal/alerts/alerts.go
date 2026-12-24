@@ -68,8 +68,9 @@ type Alert struct {
 	MarketSlug   *string                `json:"marketSlug"`
 	MarketID     *string                `json:"marketId"`
 	LinkedMarket *forecast.LinkedMarket `json:"linkedMarket"`
-	Market       *OddsMarket            `json:"market"`   // odds: the forecast's stored market, read on list and create
-	Drawdown     *Drawdown              `json:"drawdown"` // drawdown triggers only (drawdown.go)
+	Market       *OddsMarket            `json:"market"`             // odds: the forecast's stored market, read on list and create
+	Drawdown     *Drawdown              `json:"drawdown"`           // drawdown triggers only (drawdown.go)
+	Leverage     *int                   `json:"leverage,omitempty"` // a buy/sell in a perp account: the position's margin setting once it fills
 }
 
 // RunLog is one run of a schedule (alert_runs).
@@ -109,6 +110,7 @@ type Input struct {
 	MarketID     string              `json:"marketId"`
 	DrawdownPct  float64             `json:"drawdownPct"` // drawdown only: fire this many % below the all-time high
 	SellPct      *float64            `json:"sellPct"`     // drawdown sell only: the share of the paper long sold, 1..100
+	Leverage     *int                `json:"leverage"`    // a price or schedule buy/sell in a perp account only; Create checks it against the account
 	Currency     string              `json:"currency"`    // price notify: ""/USD input is converted to a quote-feed stock's native currency
 	linkedMarket *forecast.LinkedMarket
 	ath          *ATH // drawdown: the resolved high (ValidateDrawdown)
@@ -117,7 +119,7 @@ type Input struct {
 const (
 	columns = `id::text, symbol, trigger, op, price, every, at_minute, weekday, next_run_at, action, notional, stop_loss, take_profit,
 		note, source, proposal_id::text, status, trade_id::text, error, fired_price, created_at, fired_at, forecast_id::text, market_slug, market_id, linked_market, prompt, thesis, notify_when, quota_streak,
-		drawdown_bps, sell_pct, ath, ath_at, ath_from, ath_source, ath_ticker, ath_currency, ath_live, outcome, currency`
+		drawdown_bps, sell_pct, ath, ath_at, ath_from, ath_source, ath_ticker, ath_currency, ath_live, outcome, currency, leverage`
 	maxActive = 20
 )
 
@@ -128,7 +130,7 @@ func scan(row pgx.Row, extra ...any) (Alert, error) {
 	err := row.Scan(append([]any{&a.ID, &a.Symbol, &a.Trigger, &a.Op, &a.Price, &a.Every, &at, &a.Weekday, &a.NextRunAt, &a.Action,
 		&a.Notional, &a.StopLoss, &a.TakeProfit, &a.Note, &a.Source, &a.ProposalID, &a.Status, &a.TradeID, &a.Error, &a.FiredPrice,
 		&a.CreatedAt, &a.FiredAt, &a.ForecastID, &a.MarketSlug, &a.MarketID, &a.LinkedMarket, &a.Prompt, &a.Thesis, &a.NotifyWhen, &a.QuotaStreak,
-		&dd.bps, &dd.sellPct, &dd.ath, &dd.at, &dd.from, &dd.source, &dd.ticker, &dd.currency, &dd.live, &dd.outcome, &a.Currency}, extra...)...)
+		&dd.bps, &dd.sellPct, &dd.ath, &dd.at, &dd.from, &dd.source, &dd.ticker, &dd.currency, &dd.live, &dd.outcome, &a.Currency, &a.Leverage}, extra...)...)
 	if at != nil {
 		a.At = new(fmt.Sprintf("%02d:%02d", *at/60, *at%60))
 	}
@@ -276,6 +278,8 @@ func validCommon(in Input, order bool) error {
 		return bad("note must be at most 200 characters.")
 	case in.ProposalID != nil && !canonical(*in.ProposalID):
 		return bad("proposalId must be a UUID.")
+	case in.Leverage != nil && !order:
+		return bad("leverage is only for a buy or sell.")
 	case in.Action != "research" && (in.Prompt != "" || in.Thesis != nil || in.NotifyWhen != ""):
 		return bad("Research fields require action research.")
 	}
@@ -345,6 +349,11 @@ func Create(ctx context.Context, d *app.Deps, userID string, in Input) (Alert, e
 	if err != nil {
 		return Alert{}, err
 	}
+	if in.Action == "buy" || in.Action == "sell" { // an order the account's rules could never fill is refused now, not when it fires
+		if err := d.Paper.CheckAutomation(ctx, userID, in.Symbol, in.Leverage); err != nil {
+			return Alert{}, err
+		}
+	}
 	var op, every, forecastID, marketSlug, marketID *string // nil: the columns the other triggers leave null
 	var directOdds *OddsMarket
 	var level *float64
@@ -401,15 +410,15 @@ func Create(ctx context.Context, d *app.Deps, userID string, in Input) (Alert, e
 	a, err := scan(tx.QueryRow(ctx, `
 insert into alerts (user_id, symbol, trigger, op, price, every, at_minute, weekday, next_run_at, action, notional, stop_loss,
 			take_profit, note, source, proposal_id, forecast_id, market_slug, market_id, linked_market, market_odds, prompt, thesis, notify_when,
-			drawdown_bps, sell_pct, ath, ath_at, ath_from, ath_source, ath_ticker, ath_currency, ath_live, currency)
+			drawdown_bps, sell_pct, ath, ath_at, ath_from, ath_source, ath_ticker, ath_currency, ath_live, currency, leverage)
 		select $1::uuid, $2::text, $3::text, $4::text, $5::float8, $6::text, $7::int, $8::int, $9::timestamptz, $10::text, $11::float8,
 			$12::float8, $13::float8, $14::text, $15::text, $16::uuid, $18::uuid, $19::text, $20::text, $21::jsonb, $22::jsonb, $23::text, $24::jsonb, $25::text,
-			$26::int, $27::int, $28::float8, $29::timestamptz, $30::timestamptz, $31::text, $32::text, $33::text, $34::bool, nullif($35::text, '')
+			$26::int, $27::int, $28::float8, $29::timestamptz, $30::timestamptz, $31::text, $32::text, $33::text, $34::bool, nullif($35::text, ''), $36::int
 		where (select count(*) from alerts where user_id = $1 and status = 'active') < $17
 		returning `+columns,
 		userID, in.Symbol, in.Trigger, op, level, every, minute, in.Weekday, next, in.Action, in.Notional, in.StopLoss, in.TakeProfit,
 		in.Note, in.Source, in.ProposalID, maxActive, forecastID, marketSlug, marketID, in.linkedMarket, directOdds, prompt, in.Thesis, notify,
-		dd.bps, dd.sellPct, dd.ath, dd.at, dd.from, dd.source, dd.ticker, dd.currency, dd.live, priceCurrency(in)))
+		dd.bps, dd.sellPct, dd.ath, dd.at, dd.from, dd.source, dd.ticker, dd.currency, dd.live, priceCurrency(in), in.Leverage))
 	if m != nil {
 		a.Market = oddsMarket(m)
 	}
@@ -580,7 +589,7 @@ func fire(ctx context.Context, d *app.Deps, id string, mark float64) error {
 			return err
 		}
 		t, err := ledger.Order(ctx, paper.OrderRequest{Symbol: a.Symbol, Side: a.Action, Notional: a.Notional,
-			StopLoss: a.StopLoss, TakeProfit: a.TakeProfit, Source: "alert", Note: Label(a.Symbol, *a.Op, *a.Price), RefID: &a.ID})
+			StopLoss: a.StopLoss, TakeProfit: a.TakeProfit, Leverage: a.Leverage, Source: "alert", Note: Label(a.Symbol, *a.Op, *a.Price), RefID: &a.ID})
 		switch {
 		case refused(err):
 			_, err = tx.Exec(ctx, "update alerts set status = 'failed', error = $2 where id = $1", a.ID, orderError(a.ID, err))
@@ -628,6 +637,8 @@ func orderError(id string, err error) string {
 	var ve *paper.ValidationError
 	var halted *paper.HaltedError
 	switch {
+	case errors.As(err, new(*paper.MarginError)):
+		return "Not enough margin when the alert fired."
 	case errors.Is(err, paper.ErrInsufficient):
 		return "Not enough buying power when the alert fired."
 	case errors.As(err, &ve):

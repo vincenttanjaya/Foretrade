@@ -2,6 +2,7 @@ import { useCallback, useState, type ReactNode } from 'react'
 import { IconInfo } from '../../components/ui/icons'
 import { api } from '../../lib/api'
 import { fmtPct, fmtUsd } from '../../lib/format'
+import { usePortfolio } from '../../lib/portfolio'
 import type { Derivatives } from '../../lib/types'
 import { usePoll } from '../../lib/usePoll'
 import { isStockPerp } from '../strategies/strategy'
@@ -10,7 +11,8 @@ const ABOUT = 'Perpetual-futures data from Hyperliquid, for context. Paper trade
 
 /** Perps positioning under the price header: funding, open interest, premium. Hidden when Hyperliquid has nothing. */
 export function DerivativesRow({ symbol }: { symbol: string }) {
-  const about = isStockPerp(symbol) ? 'Hyperliquid perp context. Paper fills use its mark; no funding accrual, dividends or split adjustment.' : ABOUT
+  const perp = usePortfolio().portfolio?.mode === 'perp'
+  const about = perp ? 'Hyperliquid perp context. Your account pays or receives this funding every hour, as an estimate.' : isStockPerp(symbol) ? 'Hyperliquid perp context. Paper fills use its mark; no funding accrual, dividends or split adjustment.' : ABOUT
   const [d, setD] = useState<Derivatives | null>(null)
   const load = useCallback(() => {
     api.derivatives(symbol).then(

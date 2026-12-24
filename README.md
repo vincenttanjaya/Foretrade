@@ -16,6 +16,9 @@ What is in the app:
   backtest or a portfolio.
 - **Trade terminal.** Charts, an order ticket, positions and open orders, and an AI copilot that drafts a trade plan.
   Go computes the analysis and checks the levels; the model picks the direction and writes the plan.
+- **Perp exchange rules (opt-in).** Reset your paper account into this mode to practise leveraged stock perpetuals on
+  rules modelled on PopDEX: its taker fee, a leverage cap per symbol, cross margin, liquidation and hourly funding.
+  Nothing connects to the venue, and the app lists which figures are estimates.
 - **Forecast desk.** A rough question becomes a resolvable one. Three specialist agents and an aggregator turn it
   into a probability with an audit trail, set next to Polymarket odds when a matching market exists.
 - **Strategy studio.** Describe a strategy in plain words. The AI writes it as a JSON rule spec (never code), Go

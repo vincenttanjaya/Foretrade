@@ -33,6 +33,7 @@ type agentRun struct {
 	withAttach bool            // files or images: this message cannot invoke the extra-paid forecast drafter
 	userText   string          // this message; read_page may open URLs it contains
 	profile    profile.Profile // one immutable owned snapshot for this turn
+	mode       string          // the paper account's rules (paper.ModePerp); "" reads as standard
 	summary    string
 	card       *Card
 	src        sources        // web sources shown to the model, numbered [n]
@@ -72,6 +73,10 @@ type tradeProposal struct {
 }
 
 func (a *agentRun) tools() []llm.Tool {
+	buying := "(2x equity minus gross exposure)"
+	if a.mode == paper.ModePerp {
+		buying = "(the size any symbol can still take on perp exchange rules), margin, margin ratio, funding, liquidation prices"
+	}
 	symbol := map[string]any{"type": "string", "enum": symbols(), "description": "Ticker from the universe, e.g. BTC."}
 	tools := append(a.tradeTools(), []llm.Tool{
 		{
@@ -97,7 +102,7 @@ func (a *agentRun) tools() []llm.Tool {
 		{
 			Name: "get_portfolio",
 			Description: "The user's paper-trading account: cash, equity, P&L, gross exposure, buying power " +
-				"(2x equity minus gross exposure) and open positions with their stops and targets.",
+				buying + " and open positions with their stops and targets.",
 			Schema: schema(map[string]any{}),
 			Run:    a.portfolio,
 		},
@@ -421,6 +426,9 @@ func (a *agentRun) proposeTrade(ctx context.Context, input json.RawMessage) (str
 		if p.Symbol == in.Symbol {
 			held = p.Qty
 		}
+	}
+	if reason := pf.Untradable(in.Symbol); reason != "" {
+		return "", errors.New(reason)
 	}
 	next := after(held, in.Side, in.Notional, price)
 	// The paper engine would refuse it at Confirm: say so now, so no card offers it.

@@ -36,6 +36,7 @@ const ICONS: Record<NotificationKind, [ComponentType<{ size?: number }>, string]
   workflow_research: [IconAgent, 'text-accent-ink'],
   stop_loss: [IconArrowDown, 'text-down'],
   take_profit: [IconArrowUp, 'text-up'],
+  liquidation: [IconAlert, 'text-down'],
   autopilot: [IconAutopilot, 'text-accent-ink'],
   copy_order: [IconCheck, 'text-accent-ink'],
   copy_stopped: [IconAutopilot, 'text-muted'],

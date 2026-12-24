@@ -22,6 +22,8 @@ import { useInstruments } from '../../lib/instruments'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
 import { fmtPct } from '../../lib/format'
+import { feeText } from '../../lib/perp'
+import { usePortfolio } from '../../lib/portfolio'
 import type { Alert, AlertAction, AlertEvery, AlertOp, AlertTrigger, AthQuote, MarketOdds, NotifyWhen } from '../../lib/types'
 import { usePoll } from '../../lib/usePoll'
 import { useUnsent } from '../../lib/unsent'
@@ -154,6 +156,7 @@ export function AutomationsPage() {
   const { assets, bySymbol } = useAssets()
   const catalogue = useInstruments()
   const { toast } = useToast()
+  const { portfolio } = usePortfolio()
   const [alerts, setAlerts] = useState<Alert[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const tab = params.get('tab') === 'history' ? 'history' : 'active'
@@ -625,7 +628,7 @@ export function AutomationsPage() {
                 />
                 <p id="auto-sell-hint" className={cx('mt-1.5 text-[12px]', validSell ? 'text-muted' : 'text-down')}>
                   {validSell
-                    ? `Sells ${sellPct}% of your paper ${form.symbol} long at market when it fires (± 2 bps, 0.1% fee). It never opens or adds to a short: with no long, you're only notified.`
+                    ? `Sells ${sellPct}% of your paper ${form.symbol} long at market when it fires (± 2 bps, ${feeText(portfolio)} fee). It never opens or adds to a short: with no long, you're only notified.`
                     : 'A whole number from 1 to 100.'}
                 </p>
               </div>

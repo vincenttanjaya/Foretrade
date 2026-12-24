@@ -399,8 +399,15 @@ func (h handler) stream(w http.ResponseWriter, r *http.Request) {
 	answered := inflight.start(chatID)
 	defer answered() // a panic too; the normal path deletes right after the save
 
-	run := &agentRun{d: h.d, userID: user, userText: text, withAttach: attached, forecasts: map[string]forecastRef{}, profile: owned}
+	mode, err := h.d.Paper.Mode(ctx, user)
+	if err != nil {
+		slog.Warn("chat: paper account mode unavailable; answering with the standard rules", "err", err)
+	}
+	run := &agentRun{d: h.d, userID: user, userText: text, withAttach: attached, forecasts: map[string]forecastRef{}, profile: owned, mode: mode}
 	system := profileRules(systemPrompt(time.Now().UTC(), focus), owned)
+	if mode == paper.ModePerp {
+		system += "\n\n## The user's paper account\n" + paper.PerpRulesText()
+	}
 	if attached {
 		system += attachmentRules
 	}

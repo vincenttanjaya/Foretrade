@@ -15,11 +15,12 @@ import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { fmtPct, fmtUsd } from '../../lib/format'
 import { usePortfolio } from '../../lib/portfolio'
-import type { EquityCurve, EquityRange, MarketPosition, Portfolio, SourcePnl, Trade, TradeSource } from '../../lib/types'
+import type { AccountMode, EquityCurve, EquityRange, MarketPosition, Portfolio, SourcePnl, Trade, TradeSource } from '../../lib/types'
 import { PositionsTable, SourceBadge, TradesTable, useClosePosition, useTrades } from '../trade/tables'
 import { errorMessage } from '../../lib/errors'
 import { AccountCopyPlans } from '../arena/copy'
 import { PortfolioHealth } from './PortfolioHealth'
+import { MarginRatio, ModeChoice, PerpAccountCard } from './PerpAccountCard'
 import { Personalization } from './Personalization'
 import { NotificationSettings } from './NotificationSettings'
 import { Security } from './Security'
@@ -48,12 +49,14 @@ export function AccountPage() {
   const [resetting, setResetting] = useState(false)
   const [resetError, setResetError] = useState('') // shown in the dialog: a toast would sit behind its backdrop
   const count = portfolio?.positions.length ?? 0
+  const current = portfolio?.mode ?? 'standard'
+  const [mode, setMode] = useState<AccountMode | null>(null) // the rules picked in the dialog; null = the current ones
 
   async function reset() {
     setResetting(true)
     setResetError('')
     try {
-      const res = await api.resetPortfolio()
+      const res = await api.resetPortfolio(mode && mode !== current ? mode : undefined)
       setPortfolio(res.portfolio)
       dialog.current?.close()
       toast(`Paper account reset. Cash is back to ${fmtUsd(res.portfolio.cash)}.`)
@@ -82,13 +85,14 @@ export function AccountPage() {
         title="Paper account"
         subtitle="Equity, open positions and every simulated fill."
         actions={
-          <Button variant="danger" disabled={!portfolio} onClick={() => { setResetError(''); dialog.current?.showModal() }}>
+          <Button variant="danger" disabled={!portfolio} onClick={() => { setMode(null); setResetError(''); dialog.current?.showModal() }}>
             Reset portfolio
           </Button>
         }
       />
 
       <Hero portfolio={portfolio} />
+      {portfolio?.perp && <PerpAccountCard portfolio={portfolio} />}
       <Personalization />
       <NotificationSettings />
       <Security />
@@ -156,6 +160,7 @@ export function AccountPage() {
           This deletes {count === 0 ? '' : count === 1 ? 'your open position and ' : `all ${count} open positions and `}
           your whole trade history, and restores the starting cash. It can't be undone.
         </p>
+        <ModeChoice value={mode ?? current} onChange={setMode} disabled={resetting} />
         {resetError && <p role="alert" className="mt-3 text-[13px] text-down">{resetError}</p>}
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="secondary" disabled={resetting} onClick={() => dialog.current?.close()}>
@@ -387,8 +392,17 @@ function Hero({ portfolio: p }: { portfolio: Portfolio | null }) {
         </div>
 
         <dl className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3 lg:grid-cols-2">
-          <HeroStat label="Cash" value={p && fmtUsd(p.cash)} />
-          <HeroStat label="Buying power" value={p && fmtUsd(p.buyingPower)} />
+          {p?.perp ? ( // leveraged cash is mostly borrowed, so the margin says more
+            <>
+              <HeroStat label="Margin used" value={fmtUsd(p.perp.marginUsed)} />
+              <HeroStat label="Free margin" value={fmtUsd(p.perp.freeMargin)} />
+            </>
+          ) : (
+            <>
+              <HeroStat label="Cash" value={p && fmtUsd(p.cash)} />
+              <HeroStat label="Buying power" value={p && fmtUsd(p.buyingPower)} />
+            </>
+          )}
           <HeroStat label="Gross exposure" value={p && fmtUsd(p.grossExposure)} />
           <HeroStat label="Open positions" value={p && String(p.positions.length)} />
           <HeroStat label="Unrealized P&L" value={p && fmtUsd(p.unrealizedPnl, { sign: true })} tone={p && heroTone(p.unrealizedPnl)} />
@@ -398,13 +412,19 @@ function Hero({ portfolio: p }: { portfolio: Portfolio | null }) {
       </div>
 
       <div className="relative mt-7 border-t border-ink-fg/15 pt-4">
-        <div className="flex items-baseline justify-between gap-3 text-[12.5px]">
-          <span className="label text-ink-fg/60">Exposure used</span>
-          <span className="font-mono text-ink-fg/80 tabular-nums">{p ? `${Math.round(used * 100)}% of the 2× limit` : '—'}</span>
-        </div>
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink-fg/12">
-          <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${used * 100}%` }} />
-        </div>
+        {p?.perp ? (
+          <MarginRatio perp={p.perp} />
+        ) : (
+          <>
+            <div className="flex items-baseline justify-between gap-3 text-[12.5px]">
+              <span className="label text-ink-fg/60">Exposure used</span>
+              <span className="font-mono text-ink-fg/80 tabular-nums">{p ? `${Math.round(used * 100)}% of the 2× limit` : '—'}</span>
+            </div>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink-fg/12">
+              <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${used * 100}%` }} />
+            </div>
+          </>
+        )}
       </div>
     </section>
   )

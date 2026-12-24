@@ -131,7 +131,7 @@ func WriteError(w http.ResponseWriter, err error) {
 	case errors.Is(err, usage.ErrQuota):
 		httpx.Error(w, http.StatusTooManyRequests, "ai_quota", "You have used today's AI credits. They reset at 00:00 UTC.")
 	case errors.Is(err, paper.ErrInsufficient):
-		httpx.Error(w, http.StatusBadRequest, "insufficient_buying_power", "Not enough buying power: gross exposure may not exceed 2× equity.")
+		httpx.Error(w, http.StatusBadRequest, "insufficient_buying_power", paper.InsufficientMessage(err))
 	case errors.Is(err, ErrForbidden):
 		httpx.Error(w, http.StatusForbidden, "forbidden", "Admins only.")
 	case errors.Is(err, ErrNotFound), errors.Is(err, pgx.ErrNoRows), errors.Is(err, paper.ErrNoPosition), yahoo.IsNotFound(err):

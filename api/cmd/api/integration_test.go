@@ -684,7 +684,7 @@ const (
 	bucketKeys     = "label lo hi p"
 	tradeKeys      = "id symbol side qty price notional fee realizedPnl source note createdAt ref"
 	positionKeys   = "symbol qty avgPrice markPrice marketValue unrealizedPnl unrealizedPnlPct stopLoss takeProfit"
-	portfolioKeys  = "revision cash equity startingBalance unrealizedPnl realizedPnl totalPnl totalPnlPct grossExposure buyingPower positions predictionStakes"
+	portfolioKeys  = "revision cash equity startingBalance unrealizedPnl realizedPnl totalPnl totalPnlPct grossExposure buyingPower positions predictionStakes mode"
 	planKeys       = "symbol style direction entry stopLoss takeProfit riskReward confidence horizon rationale invalidation catalysts suggestedNotional interval higherTrend desk generatedAt"
 	newsKeys       = "id title url source description publishedAt symbols topic regions hasContent"
 	briefKeys      = "id headline summary bullets sentiment articleCount window createdAt"

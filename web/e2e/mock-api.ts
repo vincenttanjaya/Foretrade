@@ -47,6 +47,7 @@ import type {
   PredictionDraft,
   NewsItem,
   OrderRequest,
+  PerpCashEntry,
   UpdateNotificationChannels,
   Point,
   Portfolio,
@@ -188,7 +189,7 @@ export function portfolioOf(s: State): Portfolio {
   const equity = s.cash + positions.reduce((a, p) => a + p.marketValue, 0)
   const grossExposure = positions.reduce((a, p) => a + Math.abs(p.marketValue), 0)
   const unrealizedPnl = positions.reduce((a, p) => a + p.unrealizedPnl, 0)
-  return {
+  const p: Portfolio = {
     revision: s.revision,
     cash: s.cash,
     equity,
@@ -200,16 +201,79 @@ export function portfolioOf(s: State): Portfolio {
     grossExposure,
     buyingPower: Math.max(0, 2 * equity - grossExposure),
     positions,
+    mode: 'standard',
+  }
+  const perp = perpOf.get(s)
+  return perp ? withMargin(p, perp) : p
+}
+
+// Perp accounts (contract "Perp accounts"): each position's leverage, and the cash funding moved. A standard account has no entry.
+type PerpState = { leverage: Map<string, number>; funding: Map<string, number>; entries: PerpCashEntry[] }
+const perpOf = new WeakMap<State, PerpState>()
+const PERP_FEE = 0.00032
+const perpTerms = (symbol: string) => {
+  const reported = ['NVDA', 'TSLA', 'GOOGL', 'META', 'COIN', 'MSTR'].includes(symbol)
+  const maxLeverage = reported || ['BTC', 'ETH'].includes(symbol) ? 20 : isStockPerp(symbol) ? 10 : 5
+  return { maxLeverage, maintenanceRate: 0.5 / maxLeverage, reported }
+}
+const hasPerp = (symbol: string) => !tradable.find((a) => a.symbol === symbol)?.quoteFeed
+
+function withMargin(p: Portfolio, x: PerpState): Portfolio {
+  const rows = p.positions.map((pos) => {
+    const value = Math.abs(pos.marketValue)
+    const terms = perpTerms(pos.symbol)
+    const leverage = x.leverage.get(pos.symbol) ?? terms.maxLeverage
+    return { pos, terms, leverage, marginUsed: value / leverage, maintenanceMargin: value * terms.maintenanceRate }
+  })
+  const marginUsed = rows.reduce((a, r) => a + r.marginUsed, 0)
+  const maintenanceMargin = rows.reduce((a, r) => a + r.maintenanceMargin, 0)
+  const freeMargin = Math.max(0, p.equity - marginUsed)
+  return {
+    ...p,
+    mode: 'perp',
+    buyingPower: freeMargin * 5,
+    perp: {
+      feeRate: PERP_FEE,
+      marginEquity: p.equity,
+      marginUsed,
+      freeMargin,
+      maintenanceMargin,
+      marginRatioPct: rows.length ? Math.min(1000, p.equity > 0 ? (maintenanceMargin / p.equity) * 100 : 1000) : null,
+      funding: x.entries.reduce((a, e) => a + e.amount, 0),
+      fundingMissedHours: 0,
+      unpriced: [],
+    },
+    positions: rows.map(({ pos, terms, leverage, marginUsed: used, maintenanceMargin: own }) => {
+      const at = (pos.marketValue - (p.equity - (maintenanceMargin - own))) / (pos.qty - Math.abs(pos.qty) * terms.maintenanceRate)
+      return {
+        ...pos,
+        perp: { leverage, maxLeverage: terms.maxLeverage, marginUsed: used, maintenanceMargin: own, liquidationPrice: at > 0 ? at : null, funding: x.funding.get(pos.symbol) ?? 0 },
+      }
+    }),
   }
 }
 
-/** Fills a market order at the mark ± 2 bps with a 0.1% fee; average-cost accounting, signed positions. */
+/** What an account's rules refuse about an order before its size: the instrument, and the leverage it asks for. */
+function checkPerpOrder(s: State, symbol: string, leverage: number | undefined) {
+  if (!perpOf.has(s)) {
+    if (leverage != null) throw new Fail(400, 'bad_request', 'leverage needs an account on perp exchange rules; this one uses standard rules')
+    return
+  }
+  if (!hasPerp(symbol)) throw new Fail(400, 'bad_request', `${symbol} has no perpetual here, so an account on perp exchange rules can't trade it`)
+  const { maxLeverage } = perpTerms(symbol)
+  if (leverage != null && !(Number.isInteger(leverage) && leverage >= 1 && leverage <= maxLeverage))
+    throw new Fail(400, 'bad_request', `leverage for ${symbol} must be a whole number from 1 to ${maxLeverage}`)
+}
+
+/** Fills a market order at the mark ± 2 bps with the account's fee; average-cost accounting, signed positions. */
 export function placeOrder(s: State, o: OrderRequest): Trade {
   const price = mark(o.symbol)
   if (o.side !== 'buy' && o.side !== 'sell') throw new Fail(400, 'bad_request', 'side must be buy or sell')
   if ((o.notional == null) === (o.qty == null)) throw new Fail(400, 'bad_request', 'send exactly one of notional or qty')
   if (o.notional != null && !(o.notional >= 10)) throw new Fail(400, 'bad_request', 'the minimum order is $10')
   if (o.qty != null && !(o.qty > 0)) throw new Fail(400, 'bad_request', 'qty must be positive')
+  checkPerpOrder(s, o.symbol, o.leverage)
+  const perp = perpOf.get(s)
 
   const px = price * (o.side === 'buy' ? 1 + SLIPPAGE : 1 - SLIPPAGE)
   const qty = o.qty ?? o.notional! / px
@@ -225,7 +289,7 @@ export function placeOrder(s: State, o: OrderRequest): Trade {
   const closed = reducing ? Math.min(Math.abs(dq), Math.abs(lot.qty)) : 0
   const realized = closed * (px - lot.avgPrice) * Math.sign(lot.qty)
   const notional = qty * px
-  const fee = notional * FEE
+  const fee = notional * (perp ? PERP_FEE : FEE)
   const next: Lot = {
     qty: after,
     avgPrice: !reducing ? (Math.abs(lot.qty) * lot.avgPrice + qty * px) / Math.abs(after) : Math.sign(after) === Math.sign(lot.qty) ? lot.avgPrice : px,
@@ -239,15 +303,21 @@ export function placeOrder(s: State, o: OrderRequest): Trade {
   if (Math.abs(after * px) < 0.01) s.positions.delete(o.symbol)
   else s.positions.set(o.symbol, next)
   if (Math.abs(after) > Math.abs(lot.qty)) {
+    const held = perp?.leverage.get(o.symbol)
+    perp?.leverage.set(o.symbol, o.leverage ?? (lot.qty && held ? held : perpTerms(o.symbol).maxLeverage))
     const p = portfolioOf(s)
-    if (p.grossExposure > 2 * p.equity || p.equity <= 0) {
+    if (p.equity <= 0 || (p.perp ? p.perp.marginUsed > p.equity : p.grossExposure > 2 * p.equity)) {
       s.cash = before.cash
       s.realized = before.realized
       if (before.lot) s.positions.set(o.symbol, before.lot)
       else s.positions.delete(o.symbol)
+      if (held) perp?.leverage.set(o.symbol, held)
+      if (p.perp)
+        throw new Fail(400, 'insufficient_buying_power', `Not enough margin: open positions would need $${p.perp.marginUsed.toFixed(2)} of initial margin after this order and the account would have $${Math.max(0, p.equity).toFixed(2)}.`)
       throw new Fail(400, 'insufficient_buying_power', 'This order would take gross exposure above 2× equity.')
     }
   }
+  if (after * lot.qty <= 0) perp?.funding.set(o.symbol, 0) // funding is counted per position
 
   const trade: Trade = {
     id: randomUUID(),
@@ -1164,7 +1234,39 @@ function investedIn(s: State, p: AIPortfolio): AIPortfolio {
 }
 // ── Trade desk ── end
 
-on('POST', '/api/portfolio/reset', ({ s }): Res<'resetPortfolio'> => {
+on('GET', '/api/portfolio/perp-rules', (): Res<'perpRules'> => ({
+  asOf: '2026-12-24',
+  feeRate: PERP_FEE,
+  slippage: SLIPPAGE,
+  symbols: Object.fromEntries(tradable.filter((a) => hasPerp(a.symbol)).map((a) => [a.symbol, perpTerms(a.symbol)])),
+  estimates: fx.perpRules.estimates,
+}))
+on('GET', '/api/portfolio/funding', ({ s, q }): Res<'perpFunding'> => {
+  const limit = Number(q.get('limit') ?? 100)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Fail(400, 'bad_request', 'limit must be 1..500')
+  return { entries: (perpOf.get(s)?.entries ?? []).slice(0, limit) }
+})
+/** Test control: another hour passes, and every position of a perp account pays or receives funding at `rate`. */
+on('POST', '/__e2e/funding', ({ s, body }) => {
+  const perp = perpOf.get(s)
+  if (!perp) throw new Fail(400, 'bad_request', 'funding needs a perp account')
+  const last = perp.entries[0]?.at
+  const at = last ? new Date(Date.parse(last) + 3600_000).toISOString() : now()
+  for (const { symbol, qty, markPrice: price } of portfolioOf(s).positions) {
+    const amount = -qty * price * body.rate
+    perp.entries.unshift({ kind: 'funding', symbol, at, qty, price, rate: body.rate, amount })
+    perp.funding.set(symbol, (perp.funding.get(symbol) ?? 0) + amount)
+    s.cash += amount
+    s.realized += amount
+  }
+  s.revision++
+  return { portfolio: portfolioOf(s) }
+})
+on('POST', '/api/portfolio/reset', ({ s, body }): Res<'resetPortfolio'> => {
+  const mode = body?.mode || (perpOf.has(s) ? 'perp' : 'standard') // none keeps the account's rules
+  if (mode !== 'standard' && mode !== 'perp') throw new Fail(400, 'bad_request', 'mode must be standard or perp')
+  if (mode === 'perp') perpOf.set(s, { leverage: new Map(), funding: new Map(), entries: [] })
+  else perpOf.delete(s)
   Object.assign(s, { cash: START, realized: 0, positions: new Map(), trades: [] })
   s.revision++
   for (const p of liveState(s).plans) { p.positions = []; p.log.unshift({ t: now(), kind: 'sync', text: 'Account reset; reconciled holdings and attribution cleared.' }); valueCopyPlan(s, p) }
@@ -2166,6 +2268,11 @@ on('GET', '/api/portfolio/equity', ({ s, q }): Res<'portfolioEquity'> => {
 
 export function attributionOf(s: State): Res<'portfolioAttribution'> {
   const sources = attributeLots(orderedTrades(s), mark)
+  const paid = perpOf.get(s)?.entries ?? []
+  if (paid.length) {
+    const realizedPnl = paid.reduce((sum, e) => sum + e.amount, 0)
+    sources.push({ source: 'funding', trades: 0, realizedPnl, unrealizedPnl: 0, fees: 0, totalPnl: realizedPnl })
+  }
   if (stakes(s).length) {
     const realizedPnl = stakes(s).reduce((sum, p) => sum + (p.pnl ?? 0), 0)
     sources.push({ source: 'prediction', trades: stakes(s).length, realizedPnl, unrealizedPnl: 0, fees: 0, totalPnl: realizedPnl })
@@ -2234,6 +2341,7 @@ on(
     if (r.op === 'above' ? !(price > px) : !(price < px))
       throw new Fail(400, 'bad_request', `${r.symbol} is already ${r.op} ${money(price)} (now ${money(px)}).`)
     if (action !== 'notify' && !((r.notional ?? 0) >= 10)) throw new Fail(400, 'bad_request', 'notional must be at least $10')
+    if (action !== 'notify') checkPerpOrder(s, r.symbol ?? '', r.leverage)
     if (r.proposalId && myAlerts(s).some((a) => a.proposalId === r.proposalId)) throw new Fail(409, 'conflict', 'This alert was already set.')
     validateAlertReceipt(s, r)
     const alert: Alert = {
@@ -2256,6 +2364,7 @@ on(
       createdAt: now(),
       firedAt: null,
       currency: ccy,
+      ...(r.leverage != null && { leverage: r.leverage }),
     }
     myAlerts(s).unshift(alert)
     return { alert }
@@ -2832,7 +2941,7 @@ for (const r of routes) {
     if (!p || !('cash' in p)) return out
     const staked = openStakes(c.s)
     const equity = p.equity + staked
-    return { ...out, portfolio: { ...p, equity, totalPnl: equity - START, totalPnlPct: ((equity - START) / START) * 100, buyingPower: Math.max(0, 2 * equity - p.grossExposure), predictionStakes: staked } }
+    return { ...out, portfolio: { ...p, equity, totalPnl: equity - START, totalPnlPct: ((equity - START) / START) * 100, buyingPower: p.perp ? p.buyingPower : Math.max(0, 2 * equity - p.grossExposure), predictionStakes: staked } }
   }
 }
 // ── Prediction markets ── end

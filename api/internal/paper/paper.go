@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math"
 	"strings"
+	"sync"
 	"time"
 	"uuid"
 
@@ -29,6 +30,7 @@ type OrderRequest struct {
 	Qty        *float64 `json:"qty"`
 	StopLoss   *float64 `json:"stopLoss"`
 	TakeProfit *float64 `json:"takeProfit"`
+	Leverage   *int     `json:"leverage"` // perp accounts only: the position's margin setting after an order that grows it (perp.go)
 	Source     string   `json:"source"`
 	Note       string   `json:"note"`
 	ProposalID *string  `json:"proposalId"` // the agent card being confirmed: a second fill is ErrProposalFilled
@@ -70,6 +72,8 @@ type Position struct {
 	UnrealizedPnlPct float64  `json:"unrealizedPnlPct"`
 	StopLoss         *float64 `json:"stopLoss"`
 	TakeProfit       *float64 `json:"takeProfit"`
+
+	Perp *PerpPosition `json:"perp,omitempty"` // perp accounts only
 }
 
 type Portfolio struct {
@@ -87,7 +91,12 @@ type Portfolio struct {
 	BuyingPower      float64         `json:"buyingPower"`
 	Positions        []Position      `json:"positions"`
 	PredictionStakes float64         `json:"predictionStakes"` // Σ cost of the open prediction-market positions (predictions.go); in equity at cost
+	Mode             string          `json:"mode"`             // "standard" or "perp" (perp.go): the rules it trades under since its last reset
+	Perp             *PerpAccount    `json:"perp,omitempty"`   // margin and funding; perp accounts only
 }
+
+// FeeRate is what the account pays on every fill, as a share of notional.
+func (p Portfolio) FeeRate() float64 { return account{Mode: p.Mode}.feeRate() }
 
 type ValidationError struct{ Msg string }
 
@@ -130,16 +139,24 @@ type account struct {
 	Cash, StartingBalance, RealizedPnl float64
 	Revision                           int64
 	Staked                             float64 // Σ cost of the open market_positions
+	Mode                               string  // ModeStandard or ModePerp
+	Funding                            float64 // perp: net funding since the reset
+	FundingMissed                      int
 }
 
 type position struct {
 	Qty, AvgPrice        float64
 	StopLoss, TakeProfit *float64
+	Leverage             int     // perp: 1 and up; 0 in a standard account
+	Funding              float64 // perp: net funding since the position opened
 }
 
 type Engine struct {
 	db     *pgxpool.Pool
 	market *market.Client
+
+	fundingMu sync.Mutex // one funding pass at a time (funding.go)
+	funding   map[string]*fundingSeries
 }
 
 func NewEngine(db *pgxpool.Pool, m *market.Client) *Engine {
@@ -154,6 +171,7 @@ type order struct {
 	reduceOnly           bool    // qty orders: only take off what the position still has
 	trigger              string  // watcher closes: only if this trigger still holds
 	stopLoss, takeProfit *float64
+	leverage             *int
 	source, note         string
 	proposalID, refID    *string
 }
@@ -173,7 +191,7 @@ func validateOrder(req OrderRequest) (order, error) {
 	if !ok {
 		return order{}, invalid("unknown symbol %q", req.Symbol)
 	}
-	o := order{symbol: info.Symbol, side: req.Side, stopLoss: req.StopLoss, takeProfit: req.TakeProfit,
+	o := order{symbol: info.Symbol, side: req.Side, stopLoss: req.StopLoss, takeProfit: req.TakeProfit, leverage: req.Leverage,
 		source: cmp.Or(req.Source, "manual"), note: strings.TrimSpace(req.Note), refID: req.RefID, reduceOnly: req.ReduceOnly}
 	switch {
 	case o.side != "buy" && o.side != "sell":
@@ -277,6 +295,9 @@ func (e *Engine) execute(ctx context.Context, userID string, orders ...order) ([
 // snapshot, so subsequent legs use the resulting exposure and buying power.
 func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *account, positions map[string]position,
 	marks map[string]float64, halted map[string]bool) (Trade, error) {
+	if err := acct.checkPerpOrder(o.symbol, o.leverage); err != nil {
+		return Trade{}, err
+	}
 	mark, ok := marks[o.symbol]
 	if !ok { // Binance stopped quoting the pair (market.Assets dropped it)
 		return Trade{}, fmt.Errorf("%w: no live price for %s", market.ErrUpstream, o.symbol)
@@ -311,7 +332,7 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 			qty, signed = math.Abs(pos.Qty), -pos.Qty
 		}
 	}
-	f := Book(pos.Qty, pos.AvgPrice, signed, price)
+	f := BookAt(pos.Qty, pos.AvgPrice, signed, price, acct.feeRate())
 	if pos.Qty == 0 && f.Qty == 0 {
 		return Trade{}, invalid("qty is too small to trade")
 	}
@@ -330,6 +351,14 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 	next := position{Qty: f.Qty, AvgPrice: f.AvgPrice}
 	if f.Qty != 0 && (f.Qty > 0) == (pos.Qty > 0) {
 		next.StopLoss, next.TakeProfit = pos.StopLoss, pos.TakeProfit
+		next.Funding = pos.Funding
+	}
+	grows := math.Abs(f.Qty) > math.Abs(pos.Qty)
+	if acct.Mode == ModePerp {
+		next.Leverage = cmp.Or(pos.Leverage, perpTermsFor(o.symbol).MaxLeverage)
+		if o.leverage != nil && grows {
+			next.Leverage = *o.leverage
+		}
 	}
 	if o.stopLoss != nil || o.takeProfit != nil {
 		long := f.Qty > 0
@@ -352,14 +381,18 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 	// Risk: trades that grow exposure must leave gross ≤ 2 × equity and
 	// equity > 0. Reducing and closing are always allowed, so stops can fire.
 	// Written to fail closed: a qty that overflows makes equity NaN.
-	if math.Abs(f.Qty) > math.Abs(pos.Qty) {
+	// A perp account's rule is margin instead: equity ≥ Σ initial margin.
+	if grows {
 		after := make(map[string]position, len(positions)+1)
 		for sym, p := range positions {
 			after[sym] = p
 		}
 		after[o.symbol] = next
-		equity, gross := exposure(acct.Cash+acct.Staked+f.CashDelta, after, marks)
-		if !(equity > 0 && gross <= maxGross*equity) {
+		if acct.Mode == ModePerp {
+			if equity, initial, _ := margin(acct.Cash+f.CashDelta, after, marks); !(equity > 0 && equity >= initial) {
+				return Trade{}, &MarginError{Need: initial, Have: equity}
+			}
+		} else if equity, gross := exposure(acct.Cash+acct.Staked+f.CashDelta, after, marks); !(equity > 0 && gross <= maxGross*equity) {
 			return Trade{}, ErrInsufficient
 		}
 	}
@@ -369,10 +402,12 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 		_, err = tx.Exec(ctx, "delete from positions where user_id = $1 and symbol = $2", userID, o.symbol)
 	} else {
 		_, err = tx.Exec(ctx, `
-			insert into positions (user_id, symbol, qty, avg_price, stop_loss, take_profit) values ($1, $2, $3, $4, $5, $6)
+			insert into positions (user_id, symbol, qty, avg_price, stop_loss, take_profit, leverage, funding)
+			values ($1, $2, $3, $4, $5, $6, nullif($7::int, 0), $8)
 			on conflict (user_id, symbol) do update set qty = excluded.qty, avg_price = excluded.avg_price,
-				stop_loss = excluded.stop_loss, take_profit = excluded.take_profit, updated_at = now()`,
-			userID, o.symbol, next.Qty, next.AvgPrice, next.StopLoss, next.TakeProfit)
+				stop_loss = excluded.stop_loss, take_profit = excluded.take_profit, leverage = excluded.leverage,
+				funding = excluded.funding, updated_at = now()`,
+			userID, o.symbol, next.Qty, next.AvgPrice, next.StopLoss, next.TakeProfit, next.Leverage, next.Funding)
 	}
 	if err != nil {
 		return Trade{}, err
@@ -403,6 +438,9 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 	} else {
 		positions[o.symbol] = next
 	}
+	if err := coverShortfall(ctx, tx, userID, acct, positions); err != nil {
+		return Trade{}, err
+	}
 	return t, nil
 }
 
@@ -424,9 +462,10 @@ func load(ctx context.Context, q pgx.Tx, userID string, forUpdate bool) (account
 // absent account is its default empty view, never a lazy write on that path.
 func loadAccount(ctx context.Context, q pgx.Tx, userID, lock string) (account, map[string]position, error) {
 	var a account
-	err := q.QueryRow(ctx, "select cash, starting_balance, realized_pnl, revision from accounts where user_id = $1"+lock, userID).Scan(&a.Cash, &a.StartingBalance, &a.RealizedPnl, &a.Revision)
+	err := q.QueryRow(ctx, "select cash, starting_balance, realized_pnl, revision, mode, funding, funding_missed from accounts where user_id = $1"+lock, userID).
+		Scan(&a.Cash, &a.StartingBalance, &a.RealizedPnl, &a.Revision, &a.Mode, &a.Funding, &a.FundingMissed)
 	if errors.Is(err, pgx.ErrNoRows) && lock == "" {
-		return account{Cash: StartingBalance, StartingBalance: StartingBalance}, map[string]position{}, nil
+		return account{Cash: StartingBalance, StartingBalance: StartingBalance, Mode: ModeStandard}, map[string]position{}, nil
 	}
 	if err != nil {
 		return a, nil, err
@@ -436,7 +475,7 @@ func loadAccount(ctx context.Context, q pgx.Tx, userID, lock string) (account, m
 	if err := q.QueryRow(ctx, "select coalesce(sum(cost), 0) from market_positions where user_id = $1 and status = 'open'", userID).Scan(&a.Staked); err != nil {
 		return a, nil, err
 	}
-	rows, err := q.Query(ctx, "select symbol, qty, avg_price, stop_loss, take_profit from positions where user_id = $1", userID)
+	rows, err := q.Query(ctx, "select symbol, qty, avg_price, stop_loss, take_profit, coalesce(leverage, 0), funding from positions where user_id = $1", userID)
 	if err != nil {
 		return a, nil, err
 	}
@@ -445,7 +484,7 @@ func loadAccount(ctx context.Context, q pgx.Tx, userID, lock string) (account, m
 	for rows.Next() {
 		var sym string
 		var p position
-		if err := rows.Scan(&sym, &p.Qty, &p.AvgPrice, &p.StopLoss, &p.TakeProfit); err != nil {
+		if err := rows.Scan(&sym, &p.Qty, &p.AvgPrice, &p.StopLoss, &p.TakeProfit, &p.Leverage, &p.Funding); err != nil {
 			return a, nil, err
 		}
 		positions[sym] = p
@@ -519,11 +558,20 @@ func (e *Engine) TradesFiltered(ctx context.Context, userID string, filter Trade
 
 // Reset restores the starting balance and deletes positions, trades and
 // prediction-market positions. It needs no prices: with no positions left,
-// equity is the cash.
+// equity is the cash. The account keeps its mode.
 func (e *Engine) Reset(ctx context.Context, userID string) (Portfolio, error) {
+	return e.ResetTo(ctx, userID, "")
+}
+
+// ResetTo is Reset into mode, the only way an account changes its rules;
+// "" keeps the current one.
+func (e *Engine) ResetTo(ctx context.Context, userID, mode string) (Portfolio, error) {
+	if mode != "" && mode != ModeStandard && mode != ModePerp {
+		return Portfolio{}, invalid("mode must be standard or perp")
+	}
 	var a account
 	if err := pgx.BeginFunc(ctx, e.db, func(tx pgx.Tx) (err error) {
-		a, err = reset(ctx, tx, userID)
+		a, err = resetTo(ctx, tx, userID, mode)
 		return err
 	}); err != nil {
 		return Portfolio{}, err
@@ -538,29 +586,39 @@ func ResetTx(ctx context.Context, tx pgx.Tx, userID string) error {
 	return err
 }
 
-// reset does the work under the account lock and returns the reset account,
-// its revision bumped like every other account mutation.
 func reset(ctx context.Context, tx pgx.Tx, userID string) (account, error) {
+	return resetTo(ctx, tx, userID, "")
+}
+
+// resetTo does the work under the account lock and returns the reset account,
+// its revision bumped like every other account mutation.
+func resetTo(ctx context.Context, tx pgx.Tx, userID, mode string) (account, error) {
 	var a account
 	if _, _, err := load(ctx, tx, userID, true); err != nil {
 		return a, err
 	}
 	for _, sql := range []string{"delete from positions where user_id = $1", "delete from trades where user_id = $1",
-		"delete from market_positions where user_id = $1"} {
+		"delete from market_positions where user_id = $1", "delete from perp_cash where user_id = $1"} {
 		if _, err := tx.Exec(ctx, sql, userID); err != nil {
 			return a, err
 		}
 	}
 	err := tx.QueryRow(ctx, `update accounts set cash = starting_balance, realized_pnl = 0, revision = revision + 1,
-		updated_at = now() where user_id = $1 returning cash, starting_balance, realized_pnl, revision`, userID,
-	).Scan(&a.Cash, &a.StartingBalance, &a.RealizedPnl, &a.Revision)
+		mode = coalesce(nullif($2, ''), mode), funding = 0, funding_missed = 0, funded_to = date_trunc('hour', clock_timestamp(), 'UTC'),
+		updated_at = now() where user_id = $1 returning cash, starting_balance, realized_pnl, revision, mode`, userID, mode,
+	).Scan(&a.Cash, &a.StartingBalance, &a.RealizedPnl, &a.Revision, &a.Mode)
 	return a, err
 }
 
-// RunWatcher closes positions whose stop or target the mark has touched,
-// every 15 s, until ctx ends. Marks come from the market cache.
+// RunWatcher closes positions whose stop or target the mark has touched, then
+// liquidates the perp accounts in breach of their margin (perp.go), every
+// 15 s, until ctx ends. Marks come from the market cache. Beside it, funding
+// is settled every minute, where a slow rate read cannot hold up a stop.
 // ponytail: checks the last price only, so a wick between ticks is missed.
 func (e *Engine) RunWatcher(ctx context.Context) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { e.runFunding(ctx) })
 	t := time.NewTicker(15 * time.Second)
 	defer t.Stop()
 	e.watch(ctx, t.C)
@@ -576,6 +634,10 @@ func (e *Engine) watch(ctx context.Context, tick <-chan time.Time) {
 		case <-tick:
 			if err := e.checkStops(ctx); err != nil && ctx.Err() == nil {
 				slog.Error("paper watcher", "err", err)
+			}
+			// After the stops: one short of the liquidation price would have closed first.
+			if err := e.checkLiquidations(ctx); err != nil && ctx.Err() == nil {
+				slog.Error("paper liquidation check", "err", err)
 			}
 		}
 	}

@@ -51,6 +51,7 @@ export function OpenOrders({ symbol, version }: { symbol: string; version: numbe
             <span className="min-w-0 flex-1 truncate font-mono text-text tabular-nums">
               <span className={a.action === 'buy' ? 'text-up' : 'text-down'}>{a.action === 'buy' ? 'Buy' : 'Sell'}</span>{' '}
               {fmtUsd(a.notional, { decimals: 0 })} at {a.op === 'below' ? '≤' : '≥'} {fmtPrice(a.price)}
+              {a.leverage != null && <span className="text-muted"> · {a.leverage}×</span>}
               {a.stopLoss != null && <span className="text-muted"> · SL {fmtPrice(a.stopLoss)}</span>}
               {a.takeProfit != null && <span className="text-muted"> · TP {fmtPrice(a.takeProfit)}</span>}
             </span>

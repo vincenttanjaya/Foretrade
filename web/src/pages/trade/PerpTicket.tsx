@@ -1,0 +1,137 @@
+// The order ticket's parts for an account on perp exchange rules (contract "Perp accounts").
+import { useCallback, useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
+import { api } from '../../lib/api'
+import { cx } from '../../lib/cx'
+import { fmtPct, fmtPrice, fmtUsd } from '../../lib/format'
+import { feeText, fundingPerDay, type PerpPreview } from '../../lib/perp'
+import type { PerpRules, Portfolio } from '../../lib/types'
+import { usePoll } from '../../lib/usePoll'
+
+/** The size's margin setting: 1× to the symbol's cap. */
+export function LeverageSlider({ value, max, reported, onChange }: { value: number; max: number; reported: boolean; onChange: (v: number) => void }) {
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-3">
+        <label htmlFor="ticket-leverage" className="label">
+          Leverage
+        </label>
+        <output htmlFor="ticket-leverage" className="font-mono text-[15px] font-medium tabular-nums">
+          {value}×
+        </output>
+      </div>
+      <input
+        id="ticket-leverage"
+        type="range"
+        min={1}
+        max={max}
+        step={1}
+        value={value}
+        aria-valuetext={`${value}×`}
+        aria-describedby="ticket-leverage-hint"
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="mt-1.5 block h-6 w-full cursor-pointer accent-accent"
+      />
+      <div id="ticket-leverage-hint" className="flex justify-between gap-3 text-[11.5px] text-muted">
+        <span>1×</span>
+        <span>
+          up to {max}×{!reported && ' (our estimate)'}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+/** Hyperliquid's current hourly funding rate in percent, polled; null until known. */
+function useFundingPct(symbol: string) {
+  const [at, setAt] = useState<{ symbol: string; pct: number | null } | null>(null)
+  const load = useCallback(() => {
+    api.derivatives(symbol).then(
+      (r) => setAt({ symbol, pct: r.derivatives?.fundingRatePct ?? null }),
+      () => {}, // the last rate stays; the next poll retries
+    )
+  }, [symbol])
+  usePoll(load, 60_000, true, symbol)
+  return at?.symbol === symbol ? at.pct : null
+}
+
+/** What the order does to the account, updated as it is typed. */
+export function PerpSummary({
+  symbol,
+  price,
+  portfolio,
+  preview,
+  row: Row,
+}: {
+  symbol: string
+  price: number
+  portfolio: Portfolio
+  preview: PerpPreview | null
+  row: (p: { label: string; children: ReactNode }) => ReactNode
+}) {
+  const rate = useFundingPct(symbol)
+  const perDay = preview && rate != null ? fundingPerDay(preview.qty, price, rate) : null
+  const liq = preview?.liquidationPrice
+  return (
+    <>
+      <Row label="Margin needed">{!preview ? '—' : preview.margin > 0.005 ? fmtUsd(preview.margin) : `None, frees ${fmtUsd(-preview.margin)}`}</Row>
+      <Row label={`Est. fee (${feeText(portfolio)})`}>{preview ? fmtUsd(preview.fee) : '—'}</Row>
+      <Row label="Est. funding per day">
+        {perDay == null ? '—' : Math.abs(perDay) < 0.005 ? fmtUsd(0) : `You ${perDay < 0 ? 'pay' : 'receive'} ${fmtUsd(Math.abs(perDay))}`}
+      </Row>
+      <Row label="Margin ratio after">{!preview ? '—' : preview.ratioPct == null ? 'Nothing open' : fmtPct(preview.ratioPct, { decimals: 1 })}</Row>
+      <Row label="Account liquidated at">
+        {!preview ? (
+          '—'
+        ) : liq == null ? (
+          preview.qty ? `No ${symbol} price alone` : 'Nothing open'
+        ) : (
+          <span className={cx(Math.abs(liq / price - 1) < 0.05 && 'text-down')}>
+            {symbol} {fmtPrice(liq)} ({fmtPct((liq / price - 1) * 100, { sign: true, decimals: 1 })})
+          </span>
+        )}
+      </Row>
+    </>
+  )
+}
+
+/** What the figures above rest on, in plain words. */
+export function PerpNotes({ rules, leverage }: { rules: PerpRules; leverage: number }) {
+  const move = 100 / leverage
+  return (
+    <div className="space-y-2 text-[11.5px] leading-snug text-muted">
+      <p>
+        At {leverage}×, a {fmtPct(move, { decimals: Number.isInteger(move) ? 0 : 1 })} move against you is the whole margin of this order, and a full-size
+        account is liquidated before that. The liquidation price covers every position together and assumes your other prices don’t move.
+      </p>
+      <p>Margin is checked every 15 s here. A real venue checks all the time, so a fast move can end worse than the price shown.</p>
+      <PerpEstimates rules={rules} />
+    </div>
+  )
+}
+
+export function PerpEstimates({ rules }: { rules: PerpRules }) {
+  return (
+    <details>
+      <summary className="cursor-pointer text-accent-ink hover:underline">Which figures are estimates</summary>
+      <ul className="mt-1.5 list-disc space-y-1 pl-4">
+        {rules.estimates.map((e) => (
+          <li key={e}>{e}</li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+/** In place of the order button for an instrument the account's rules leave out. */
+export function NoPerp({ symbol }: { symbol: string }) {
+  return (
+    <p role="note" className="rounded-lg bg-surface-2 px-3 py-2.5 text-[12.5px] leading-relaxed text-muted">
+      {symbol} has no perpetual here, so your account can’t trade it on perp exchange rules. To trade it, reset to standard rules on the{' '}
+      <Link to="/account" className="text-accent-ink hover:underline">
+        Account page
+      </Link>
+      .
+    </p>
+  )
+}

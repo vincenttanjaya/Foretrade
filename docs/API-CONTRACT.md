@@ -979,18 +979,23 @@ Optional `stopLoss` / `takeProfit` are stored on the resulting position; a serve
 every 15 s and fully closes the position when touched (trade `source: "stop_loss" | "take_profit"`).
 Leverage is web-side only: the trade ticket's 2×–10× control sends `notional` = margin × leverage and a
 `stopLoss` no further than the estimated liquidation price; the API, positions and the 2× gross rule are unchanged.
+Everything in this section up to here is the `standard` account mode. An account reset into `perp` mode follows
+**Perp accounts** below instead.
 
 `GET /api/portfolio` → `200 { "portfolio": Portfolio }`
 
 ```ts
 type Position = { symbol: string; qty: number; avgPrice: number; markPrice: number; marketValue: number;
-                  unrealizedPnl: number; unrealizedPnlPct: number; stopLoss: number | null; takeProfit: number | null }
+                  unrealizedPnl: number; unrealizedPnlPct: number; stopLoss: number | null; takeProfit: number | null;
+                  perp?: PerpPosition }  // perp accounts only
 type Portfolio = { revision: number; // account mutation count, see below
                    cash: number; equity: number; startingBalance: number; unrealizedPnl: number;
                    realizedPnl: number; totalPnl: number; totalPnlPct: number; grossExposure: number;
                    buyingPower: number; // 2*equity - grossExposure, floored at 0
                    positions: Position[];
-                   predictionStakes: number } // Σ cost of the open paper prediction positions (Forecast desk)
+                   predictionStakes: number;  // Σ cost of the open paper prediction positions (Forecast desk)
+                   mode: "standard" | "perp"; // the rules the account trades under, chosen at a reset
+                   perp?: PerpAccount }       // perp accounts only
 ```
 equity = cash + predictionStakes + Σ qty × mark: open prediction stakes count at cost until their forecast resolves
 (positions are not trades, so `TradeSource` is unchanged).
@@ -1010,7 +1015,8 @@ limit or cursor → 400; a cursor from before a reset reads an empty page.
 ```ts
 type Trade = { id: string; symbol: string; side: "buy" | "sell"; qty: number; price: number; notional: number;
                fee: number; realizedPnl: number; // net of fee: opening trades show −fee
-               source: "manual" | "copilot" | "agent" | "portfolio" | "stop_loss" | "take_profit" | "autopilot" | "alert" | "copy";
+               source: "manual" | "copilot" | "agent" | "portfolio" | "stop_loss" | "take_profit" | "autopilot" | "alert" | "copy"
+                     | "liquidation";     // perp accounts only
                note: string; createdAt: string;
                ref: TradeRef | null }   // filled by GET /api/portfolio/trades only; every other response sends null
 type TradeRef = { kind: "chat" | "portfolio" | "autopilot" | "alert" | "copy"; id: string; label: string }
@@ -1082,7 +1088,8 @@ non-null keys plus `expect` = the card's `current`, so a card confirmed again af
         rationale: string } }
 ```
 
-`POST /api/portfolio/reset` `{}` → cash = starting balance, deletes positions, trades and prediction positions →
+`POST /api/portfolio/reset` `{ "mode"?: "standard" | "perp" }` (an absent mode or body keeps the account's current
+one; any other value is 400) → cash = starting balance, deletes positions, trades and prediction positions →
 `200 { "portfolio": Portfolio }`, the committed state (no positions, equity = cash); needs no market data.
 
 `GET /api/portfolio/equity?range=7d` → `200 { "range": "1d" | "7d" | "30d", "interval": "15m" | "1h" | "4h",
@@ -1115,6 +1122,76 @@ fills only reduce, so their P&L lands on the source that opened the position. Σ
 the portfolio's `totalPnl` (to rounding); sorted by |totalPnl|, largest first; no trades → `[]`.
 When the user has prediction positions (since the reset), a `{ source: "prediction", trades: <positions opened>,
 realizedPnl: Σ settled payout − cost, unrealizedPnl: 0, fees: 0, totalPnl }` row joins the sort; the sum still holds.
+A perp account's cash entries join it the same way as `source: "funding"` and `source: "insurance"` with `trades: 0`.
+
+#### Perp accounts (exchange rules, opt-in)
+
+`POST /api/portfolio/reset` `{ "mode": "perp" }` starts an account on rules modelled on PopDEX's stock perpetuals. It is
+paper like everything else: no venue is connected, no key or wallet exists. The mode changes only at a reset, so one
+history never mixes two. The rules apply in the engine, so to every order source (ticket, agent, alerts, schedules,
+autopilots, copy plans, AI portfolios, stops).
+
+Every venue number is in one table in `api/internal/paper/perp.go` with its source. The venue's own pages could not be read
+when it was written, so what is not marked "reported" there is Foretrade's estimate. The API says which:
+
+`GET /api/portfolio/perp-rules` → `200 PerpRules`, the same for every user
+
+```ts
+type PerpRules = { asOf: string;       // "YYYY-MM-DD", when the figures were collected
+                   feeRate: number;    // taker fee as a fraction: 0.00032
+                   slippage: number;   // 0.0002 each way
+                   symbols: Record<string, { maxLeverage: number; maintenanceRate: number; // of the position's value
+                                             reported: boolean }>; // false: the cap is our estimate
+                   estimates: string[] }  // plain sentences to show the user
+type PerpAccount = { feeRate: number;
+                     marginEquity: number;       // cash + Σ qty × mark: equity without prediction stakes
+                     marginUsed: number;         // Σ initial margin
+                     freeMargin: number;         // marginEquity − marginUsed, floored at 0
+                     maintenanceMargin: number;  // Σ maintenance margin
+                     marginRatioPct: number | null; // maintenanceMargin / marginEquity × 100, capped at 1000; null = no position
+                     funding: number;            // net funding since the reset, < 0 = paid (already in cash and realizedPnl)
+                     fundingMissedHours: number; // position-hours no rate could be had for: nothing was charged
+                     unpriced: string[] }        // positions with no live mark: liquidation waits while there are any
+type PerpPosition = { leverage: number; maxLeverage: number; marginUsed: number; maintenanceMargin: number;
+                      liquidationPrice: number | null; // this symbol's mark at which the account is liquidated, every
+                                                       // other mark unchanged; null = no price of it alone does that
+                      funding: number }          // net, since this position opened
+```
+
+- **What trades.** Every instrument except the listed stocks priced from Yahoo (`quoteFeed`): those are `400` "KIA has no
+  perpetual here, so an account on perp exchange rules can't trade it. Reset to standard rules to trade it", at
+  the order, at the creation of an alert, schedule or autopilot, and as a `skipped` reason in an AI-portfolio invest.
+- **Fee** 0.032% of notional on every fill (all fills take). Slippage is unchanged.
+- **Leverage.** `POST /api/orders` and buy/sell alerts and schedules take an optional `"leverage": number`, a whole number
+  from 1 to the symbol's cap (else `400`; in a standard account any value is `400`). It sets the whole position's
+  leverage when the order grows it. Absent: the position's current leverage, or the cap for a new one. An order that only
+  reduces keeps it.
+- **Cross margin**, instead of the 2× gross rule. Initial margin = |qty × mark| / leverage; maintenance margin =
+  |qty × mark| × `maintenanceRate`. An order that grows a position fills only if, after it, `marginEquity` ≥ `marginUsed`,
+  else `400 insufficient_buying_power` "Not enough margin: open positions would need $120,000 of initial margin after this
+  order and the account would have $99,480.04." Reducing and closing always fill. `buyingPower` = `freeMargin` × 5, the
+  lowest cap, so it fits in any symbol. A prediction position can be bought with `freeMargin` only.
+- **Liquidation.** The 15 s watcher, after the stops, closes every position of an account whose `maintenanceMargin` has
+  reached its `marginEquity`: at the mark with slippage and the fee, trade `source: "liquidation"`, a `liquidation`
+  notification each. It rechecks under the account lock, and does nothing while any position has no live mark or its
+  pair is halted. A venue checks continuously, so between two checks a fast move can end below the price shown. What
+  is lost beyond the account's equity is written off (an `insurance` entry): once it holds nothing, equity is at least 0.
+- **Funding.** At every full hour each position moves cash by −qty × price × rate: longs pay when the rate is positive. The
+  rate is Hyperliquid's settled hourly rate for the contract, used as an estimate, and the price its hourly candle's close.
+  The quantity is the one held at the hour. Hours are booked in order, one transaction per account and hour, from a minute
+  after the hour, so a restart or a second server charges none twice; missed hours are made up for 7 days back. An hour with
+  no published rate within 10 minutes, or older than 7 days, is not charged and is counted in `fundingMissedHours`.
+- The equity curve, drawdown, attribution and portfolio health include funding and write-offs.
+
+`GET /api/portfolio/funding?limit=100` (1..500, else 400) → `200 { "entries": CashEntry[] }`, newest first; empty in a standard account
+
+```ts
+type CashEntry = { kind: "funding" | "insurance"; symbol: string; // "" for insurance
+                   at: string; qty: number; price: number; rate: number; // signed qty and hourly rate (a fraction)
+                   amount: number }                                      // the change in cash: < 0 = paid
+```
+
+Not simulated: isolated margin, leverage tiers by position size, an order book, maker fills, leverage in backtests.
 
 #### Portfolio health
 
@@ -3665,7 +3742,8 @@ type Alert = { id: string; symbol: string; // optional (empty) for general resea
                note: string; source: "manual" | "ticket" | "agent"; proposalId: string | null;
                status: "active" | "fired" | "failed" | "cancelled" | "paused"; tradeId: string | null; error: string | null;
                firedPrice: number | null; createdAt: string; firedAt: string | null;
-               currency: string | null }  // price triggers: the level's currency when not USD (price, firedPrice in it); null is USD
+               currency: string | null;   // price triggers: the level's currency when not USD (price, firedPrice in it); null is USD
+               leverage?: number }        // a buy/sell in a perp account that asked for one (Paper trading, "Perp accounts")
 ```
 
 `GET /api/alerts?status=active|all` (default `all`; anything else 400) → `200 { "alerts": Alert[] }`: active first, then
@@ -3688,7 +3766,8 @@ least $10"); notify with a notional, stop or target; a stop or target on the wro
 stopLoss < price < takeProfit; sell the reverse; "For a long, the stop must be below the price ($175.00)."); a
 `proposalId` that is not a canonical UUID. `409 conflict`: 20 active alerts already ("You have 20 active alerts. Cancel
 one first."); a `proposalId` already used ("This alert was already set."). Buying power is not reserved: it is
-checked when the order fires.
+checked when the order fires. A buy/sell, scheduled or not, also takes `leverage?` in a perp account ("Perp accounts" above);
+there a refused fill reads "Not enough margin when the alert fired.".
 
 **Schedules.** `POST /api/alerts` `{ symbol, trigger: "schedule", every: "day" | "weekdays" | "week", at: "HH:MM" (UTC), weekday?: 0..6
 (week only, 0 = Sunday), action?: "notify" (a brief, default) | "buy" | "sell", notional? (buy/sell, ≥ 10), note?, source?,
@@ -3776,15 +3855,15 @@ reset leaves alerts alone (`tradeId` becomes null when the reset deletes the tra
 
 `GET /api/notifications?limit=30` (1..50, else 400) → `200 { "items": Notification[], "unread": number }`: the bell's
 feed of the last 14 days, newest first, derived on read (no notifications table) from fired and failed alerts, schedule
-runs (`alert_runs`), trades with source `stop_loss` / `take_profit` / `autopilot`, the user's forecasts completed or
-failed and resolved, and received script alerts (§3 "Script alerts").
+runs (`alert_runs`), trades with source `stop_loss` / `take_profit` / `liquidation` / `autopilot`, the user's forecasts
+completed or failed and resolved, and received script alerts (§3 "Script alerts").
 `unread` counts items newer than `users.notifications_seen_at`, capped at 99.
 
 ```ts
 type Notification = { id: string; // "<kind>:<row id>"
                       kind: "alert" | "alert_order" | "alert_failed" | "odds_alert" | "drawdown_alert" | "drawdown_order" | "drawdown_failed"
                           | "workflow" | "workflow_order" | "workflow_failed" | "workflow_research"
-                          | "stop_loss" | "take_profit" | "autopilot" | "copy_order" | "copy_stopped"
+                          | "stop_loss" | "take_profit" | "liquidation" | "autopilot" | "copy_order" | "copy_stopped"
                           | "forecast_completed" | "forecast_failed" | "forecast_resolved"
                           | "script_alert" | "script_alert_unread" | "script_alert_more";
                       title: string; body: string; symbol: string | null; link: string; at: string }
@@ -3802,6 +3881,7 @@ type Notification = { id: string; // "<kind>:<row id>"
 | `workflow_failed` | "Scheduled order not filled · BTC" | the run's error | `/automations` |
 | `stop_loss` | "Stop loss hit · SOL" | "Sold 12.4 SOL at $118.20 · realized −$84.10" | `/account` |
 | `take_profit` | "Target hit · SOL" | as `stop_loss` | `/account` |
+| `liquidation` (perp accounts) | "Liquidated · NVDA" | as `stop_loss` | `/account` |
 | `autopilot` | "Autopilot bought SOL" / "Autopilot sold SOL" | the trade's note | `/account` |
 | `copy_stopped` | "Stopped copying Trend Rider" | "Stopped by you; positions kept or closed." / "Account disabled by an admin; positions kept." | `/account` |
 | `copy_order` | "Copied Trend Rider · bought BTC" / "… sold BTC" | "$1,000 at $64,120.50" (the fill's notional and price) | `/account` |
@@ -4094,7 +4174,8 @@ not replayed: units are the invest legs' buys.
 `notional = amount × weight` via the paper engine (`source: "portfolio"`, note = portfolio name) →
 `200 { "trades": Trade[], "portfolio": Portfolio, "skipped": { symbol: string; reason: string }[] }`
 (skipped, with `reason`: a holding whose notional is below the $10 minimum order, "$9.00 is below the $10 minimum
-order", and a holding in a halted pair (§2), "TON is halted on Binance, so new orders are paused"). All remaining orders
+order", a holding in a halted pair (§2), "TON is halted on Binance, so new orders are paused", and in a perp account a
+holding without a perp). All remaining orders
 commit in one account transaction; if any leg fails, cash, positions and trade history remain unchanged.
 
 #### Forecast-driven baskets
@@ -5692,6 +5773,16 @@ create table script_signals (
   check ((status = 'ok') = (symbol is not null)),
   check (status = 'not_understood' or action is not null));
 create index script_signals_user on script_signals (user_id, received_at desc, id desc);
+-- 0041_perp_accounts.sql: §3 "Perp accounts"
+alter table accounts add column mode text not null default 'standard' check (mode in ('standard', 'perp')),
+  add column funding double precision not null default 0, add column funding_missed int not null default 0,
+  add column funded_to timestamptz;  -- the last hour whose funding is settled
+alter table positions add column leverage int, add column funding double precision not null default 0;
+alter table alerts add column leverage int;
+create table perp_cash (user_id uuid not null references users on delete cascade,
+  kind text not null check (kind in ('funding', 'insurance')), symbol text not null default '', at timestamptz not null,
+  qty double precision not null default 0, price double precision not null default 0, rate double precision not null default 0,
+  amount double precision not null, primary key (user_id, at, kind, symbol));
 -- 0042_strategy_import.sql: where a strategy read from a pasted script came from (StrategyImport, §3 "Strategy studio");
 -- null for every other one, and never the script itself
 alter table strategies add column imported jsonb;

@@ -17,6 +17,7 @@ import { useAuth } from '../../lib/auth'
 import { usePrivateSnapshot } from '../../lib/usePrivateSnapshot'
 import { cx } from '../../lib/cx'
 import { fmtDate, fmtPct, fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
+import { feeText } from '../../lib/perp'
 import { usePortfolio } from '../../lib/portfolio'
 import type { AIPortfolio, AIPortfolioInvested, HoldingDriver, Trade } from '../../lib/types'
 import { BackLink, LoadError } from '../strategies/parts'
@@ -457,7 +458,7 @@ function Invest({ p, onInvested }: { p: AIPortfolio; onInvested: () => void }) {
           {busy ? 'Placing paper orders…' : `Invest ${problem ? '' : fmtUsd(amount, { decimals: amount % 1 ? 2 : 0 })} (paper)`}
         </Button>
         <p className="mt-2.5 text-center text-[11.5px] leading-relaxed text-muted">
-          Market buys at the live price ± 2 bps, 0.1% fee. Simulated, nothing leaves this demo.
+          Market buys at the live price ± 2 bps, {feeText(portfolio)} fee. Simulated, nothing leaves this demo.
         </p>
       </form>
     </Card>

@@ -150,7 +150,7 @@ func runSchedule(ctx context.Context, d *app.Deps, s dueSchedule) error {
 		status := "ok"
 		var tradeID, msg *string
 		if order {
-			t, err := ledger.Order(ctx, paper.OrderRequest{Symbol: a.Symbol, Side: a.Action, Notional: a.Notional, Source: "alert",
+			t, err := ledger.Order(ctx, paper.OrderRequest{Symbol: a.Symbol, Side: a.Action, Notional: a.Notional, Leverage: a.Leverage, Source: "alert",
 				Note: fmt.Sprintf("Workflow: %s %s %s %s", a.Action, dollars(*a.Notional), a.Symbol, ScheduleLabel(*a.Every, *a.At, a.Weekday)), RefID: &a.ID})
 			switch {
 			case refused(err) || errors.Is(err, market.ErrUpstream):

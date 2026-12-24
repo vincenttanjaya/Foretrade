@@ -273,7 +273,7 @@ export type OutlookLongHorizon = {
 
 // ── Paper trading ───────────────────────────────────────────────────────────
 export type Side = 'buy' | 'sell'
-export type TradeSource = 'manual' | 'copilot' | 'agent' | 'portfolio' | 'stop_loss' | 'take_profit' | 'autopilot' | 'alert' | 'copy'
+export type TradeSource = 'manual' | 'copilot' | 'agent' | 'portfolio' | 'stop_loss' | 'take_profit' | 'autopilot' | 'alert' | 'copy' | 'liquidation'
 
 export type Position = {
   symbol: string
@@ -285,6 +285,7 @@ export type Position = {
   unrealizedPnlPct: number
   stopLoss: number | null
   takeProfit: number | null
+  perp?: PerpPosition // accounts on perp exchange rules only
 }
 
 export type Portfolio = {
@@ -300,7 +301,41 @@ export type Portfolio = {
   positions: Position[]
   revision?: number // bumps on every committed account change; absent from APIs that predate it
   predictionStakes?: number // Σ cost of open paper prediction positions; in equity at cost (absent on older accounts)
+  mode?: AccountMode // absent reads as standard
+  perp?: PerpAccount // accounts on perp exchange rules only
 }
+
+/** The rules a paper account trades under, chosen when it is reset (contract "Perp accounts"). */
+export type AccountMode = 'standard' | 'perp'
+export type PerpAccount = {
+  feeRate: number // taker fee, a fraction
+  marginEquity: number // equity without open prediction stakes
+  marginUsed: number // Σ initial margin
+  freeMargin: number
+  maintenanceMargin: number
+  marginRatioPct: number | null // maintenance / marginEquity; liquidated at 100, null with nothing open
+  funding: number // net since the reset, < 0 = paid
+  fundingMissedHours: number // position-hours with no rate: nothing was charged
+  unpriced: string[] // positions without a live mark: liquidation waits for them
+}
+export type PerpPosition = {
+  leverage: number
+  maxLeverage: number
+  marginUsed: number
+  maintenanceMargin: number
+  liquidationPrice: number | null // every other mark unchanged; null = no price of this one alone
+  funding: number // net since it opened
+}
+/** GET /api/portfolio/perp-rules. A symbol that is missing has no perpetual here. */
+export type PerpRules = {
+  asOf: string // YYYY-MM-DD
+  feeRate: number
+  slippage: number
+  symbols: Record<string, { maxLeverage: number; maintenanceRate: number; reported: boolean /* false: our estimate */ }>
+  estimates: string[] // plain sentences for the user
+}
+/** GET /api/portfolio/funding: cash a perp account moved without a trade. */
+export type PerpCashEntry = { kind: 'funding' | 'insurance'; symbol: string; at: string; qty: number; price: number; rate: number; amount: number }
 
 export type Trade = {
   id: string
@@ -336,8 +371,9 @@ export type OrderRequest = {
   qty?: number
   stopLoss?: number
   takeProfit?: number
-  source?: Exclude<TradeSource, 'stop_loss' | 'take_profit'>
+  source?: Exclude<TradeSource, 'stop_loss' | 'take_profit' | 'liquidation'>
   note?: string
+  leverage?: number // perp accounts only: 1..the symbol's cap, for the whole position
   proposalId?: string // the agent card being confirmed: a repeat is 409 conflict
 }
 
@@ -1774,6 +1810,7 @@ export type Alert = {
   linkedMarket?: LinkedMarket | null
   drawdown?: Drawdown | null // drawdown triggers only; the API sends null otherwise
   currency?: string | null // price triggers: the level's currency when not USD (price and firedPrice in it); null is USD
+  leverage?: number // a buy/sell of a perp account that set one
 }
 
 /**
@@ -1823,6 +1860,7 @@ export type AlertRequest = {
   weekday?: number // week only, 0 = Sunday
   action?: AlertAction // default notify
   notional?: number // buy/sell: ≥ 10
+  leverage?: number // buy/sell in a perp account
   stopLoss?: number
   takeProfit?: number
   note?: string // ≤ 200 chars
@@ -1882,6 +1920,7 @@ export type NotificationKind =
   | 'workflow_research'
   | 'stop_loss'
   | 'take_profit'
+  | 'liquidation' // an account on perp exchange rules ran out of margin
   | 'autopilot'
   | 'copy_order'
   | 'copy_stopped'

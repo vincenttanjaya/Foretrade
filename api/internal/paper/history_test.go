@@ -73,7 +73,7 @@ func TestReplay(t *testing.T) {
 // jumps the curve by payout − cost at its settledAt (a boundary included).
 func TestReplaySettlements(t *testing.T) {
 	won, lost := at(2000), at(3000)
-	stakes := []stake{{&won, 16.28}, {&lost, -50}, {nil, 0}}
+	stakes := []stake{{settledAt: &won, pnl: 16.28}, {settledAt: &lost, pnl: -50}, {}}
 	got := replay(100_000, nil, stakes, []int64{1000, 1999, 2000, 2999, 3500}, func(string, int64) float64 { return 0 })
 	for i, want := range []float64{100_000, 100_000, 100_016.28, 100_016.28, 99_966.28} {
 		if !approx(got[i].V, want) {

@@ -29,7 +29,11 @@ func (e *Engine) Stake(ctx context.Context, userID string, cost float64, insert 
 	if err != nil {
 		return Portfolio{}, err
 	}
-	if !(cost <= acct.Cash && cost <= buildPortfolio(acct, positions, marks).BuyingPower) {
+	if p := buildPortfolio(acct, positions, marks); acct.Mode == ModePerp { // leveraged cash is mostly borrowed: free margin is what a stake can spend
+		if !(cost <= p.Perp.FreeMargin) {
+			return Portfolio{}, &MarginError{Need: p.Perp.MarginUsed + cost, Have: p.Perp.MarginEquity}
+		}
+	} else if !(cost <= acct.Cash && cost <= p.BuyingPower) {
 		return Portfolio{}, ErrInsufficient
 	}
 	if _, err := tx.Exec(ctx, `update accounts set cash = cash - $2, revision = revision + 1, updated_at = now() where user_id = $1`,
