@@ -66,6 +66,10 @@ func TestClientIP(t *testing.T) {
 		{"172.18.0.1:5000", "6.6.6.6, 203.0.113.9, 172.18.0.5", bridge, "203.0.113.9"},
 		{"172.18.0.1:5000", "172.18.0.5", bridge, "172.18.0.1"}, // every hop a proxy
 		{"198.51.100.7:5000", "203.0.113.9", bridge, "198.51.100.7"},
+		// A hop the proxy wrote in another form must not hand the choice to the client's hops left of it.
+		{"127.0.0.1:5000", "6.6.6.6, 203.0.113.9:4711", nil, "203.0.113.9"}, // Azure's gateway and IIS append the port
+		{"127.0.0.1:5000", "6.6.6.6, [2001:db8::9]:4711", nil, "2001:db8::9"},
+		{"127.0.0.1:5000", "6.6.6.6, unknown", nil, "127.0.0.1"},
 	} {
 		r := httptest.NewRequest("POST", "/", nil)
 		r.RemoteAddr = tc.remote
@@ -212,6 +216,37 @@ func TestLoginRateLimit(t *testing.T) {
 	}
 	if code := attempt("127.0.0.1:4000", "203.0.113.6"); code != 400 {
 		t.Fatalf("another forwarded client: %d", code)
+	}
+}
+
+// One IPv6 customer holds at least a /64, so its addresses share one budget:
+// else each of them would buy ten more guesses.
+func TestLoginRateLimitIPv6(t *testing.T) {
+	s := NewService(nil, nil, false)
+	mux := http.NewServeMux()
+	s.Register(mux)
+	attempt := func(remote string) int {
+		r := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`not json`))
+		r.RemoteAddr = remote
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w.Code
+	}
+	for i := range 10 {
+		if code := attempt(fmt.Sprintf("[2001:db8:0:1::%x]:4000", i+1)); code != 400 {
+			t.Fatalf("attempt %d: %d", i+1, code)
+		}
+	}
+	if code := attempt("[2001:db8:0:1:ffff::1]:4000"); code != 429 {
+		t.Fatalf("an 11th attempt from the same /64: %d, want 429", code)
+	}
+	if code := attempt("[2001:db8:0:2::1]:4000"); code != 400 {
+		t.Fatalf("another /64: %d", code)
+	}
+	for i := range 11 { // IPv4-mapped addresses are IPv4 clients, not one /64
+		if code := attempt(fmt.Sprintf("[::ffff:198.51.100.%d]:4000", i+1)); code != 400 {
+			t.Fatalf("mapped IPv4 client %d: %d", i+1, code)
+		}
 	}
 }
 

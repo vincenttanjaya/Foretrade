@@ -683,10 +683,10 @@ age in whole seconds of the newest trade it holds for the venue (`-` when none y
 ### Auth
 `POST /api/auth/login` `{ "email": string, "password": string }`
 → `200 { "user": User }` + `Set-Cookie: tsid=…`. `401 invalid_credentials`. Login is rate-limited
-per client IP (10 attempts / 10 min → `429 rate_limited`). Client IP = `RemoteAddr`, unless that peer is a trusted
+per client IP, an IPv6 client by its /64 (10 attempts / 10 min → `429 rate_limited`). Client IP = `RemoteAddr`, unless that peer is a trusted
 proxy (a loopback address or one in `TRUSTED_PROXIES`, §5): then the rightmost `X-Forwarded-For` address (all the
-header's lines, joined) that is not itself a trusted proxy, else `RemoteAddr`. Hops left of it were written by the
-client and are never read.
+header's lines, joined; a port on it is dropped) that is not itself a trusted proxy, else `RemoteAddr`. Hops left of it
+were written by the client and are never read, also when the hop itself is no address.
 A **disabled** account gets the same `401 invalid_credentials` "Wrong email or password." as a wrong password (the
 bcrypt compare still runs first, so timing does not tell them apart). A successful login sets `last_login_at` (and
 `last_active_at`) to now.

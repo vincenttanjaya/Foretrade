@@ -58,7 +58,7 @@ type Service struct {
 	db      *pgxpool.Pool
 	usage   *usage.Meter
 	secure  bool
-	limiter *limiter // logins per client IP
+	limiter *limiter // logins per client network
 	admin   *limiter // admin mutations per admin
 	change  *limiter // attempts to change the own password, per user
 
@@ -260,7 +260,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 }
 
 func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
-	if !s.limiter.allow(clientIP(r, s.TrustedProxies), time.Now()) {
+	if !s.limiter.allow(network(clientIP(r, s.TrustedProxies)), time.Now()) {
 		httpx.Error(w, http.StatusTooManyRequests, "rate_limited", "Too many sign-in attempts. Try again in a few minutes.")
 		return
 	}
@@ -340,7 +340,8 @@ func normalizeEmail(email string) string { return strings.ToLower(strings.TrimSp
 
 // clientIP is the TCP peer, unless the peer is a trusted proxy (loopback or in
 // trusted): then it is the rightmost X-Forwarded-For hop that is not itself a
-// trusted proxy, since every hop left of it was written by the client.
+// trusted proxy, since every hop left of it was written by the client. A hop
+// that is no address ends the search at the peer for the same reason.
 func clientIP(r *http.Request, trusted []netip.Prefix) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -355,14 +356,36 @@ func clientIP(r *http.Request, trusted []netip.Prefix) string {
 	}
 	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 	for i := len(hops) - 1; i >= 0; i-- {
-		if a, err := netip.ParseAddr(strings.TrimSpace(hops[i])); err == nil && !proxy(a) {
+		hop := strings.TrimSpace(hops[i])
+		a, err := netip.ParseAddr(hop)
+		if err != nil { // some proxies append the client's port
+			ap, err := netip.ParseAddrPort(hop)
+			if err != nil {
+				return host
+			}
+			a = ap.Addr()
+		}
+		if !proxy(a) {
 			return a.String()
 		}
 	}
 	return host
 }
 
-// limiter is a fixed-window counter per key (client IP, admin id, user id).
+// network is the sign-in limiter's key for a client address: an IPv6 client
+// holds at least a /64, so its addresses count as one.
+func network(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	if a = a.Unmap(); a.Is4() {
+		return a.String()
+	}
+	return netip.PrefixFrom(a.WithZone(""), 64).Masked().String()
+}
+
+// limiter is a fixed-window counter per key (client network, admin id, user id).
 // ponytail: in-memory and per process; resets on restart. Move to Postgres or
 // Redis if the API ever runs on more than one instance.
 type limiter struct {
