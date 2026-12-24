@@ -511,7 +511,7 @@ export function CandleChart({
       {feed === 'stale' && <p role="status" className="px-4 py-2 text-[12px] text-muted">{error} Showing the last measured candles; retrying every 30 seconds.</p>}
       <div className="relative h-[320px] sm:h-[400px] xl:h-[460px]">
         {shown && (
-          <div className="pointer-events-none absolute top-2 left-3 z-10 flex flex-wrap gap-x-2.5 font-mono text-[11px] text-muted tabular-nums">
+          <div className="pointer-events-none absolute top-2 right-28 left-3 z-10 flex flex-wrap gap-x-2.5 font-mono text-[11px] text-muted tabular-nums">
             {(['o', 'h', 'l', 'c'] as const).map((k) => (
               <span key={k} className={k === 'c' ? undefined : 'hidden sm:inline'}>
                 {k.toUpperCase()} <span className="text-text">{num(shown[k])}</span>
