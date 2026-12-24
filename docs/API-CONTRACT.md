@@ -3586,7 +3586,8 @@ day or outside 0..6 ("weekday (0–6, 0 = Sunday) is required for a weekly sched
 `notional` ≥ 10 ("notional must be at least $10"); a stop or target ("A scheduled order takes no stopLoss or
 takeProfit."). The 20-active cap counts schedules; `DELETE` cancels one as above, and it stays `active` after each run.
 Every check (15 s) also runs the due schedules of enabled accounts (`nextRunAt ≤ now`), each claimed once (`nextRunAt`
-moves to the next slot after now and `firedAt` = now in one update, so concurrent checks run it once). Runs missed while
+moves to the next slot after now and `firedAt` = now) in the transaction that logs its run and books its order, so
+concurrent checks run it once and a crash before the commit leaves it due for the next check. Runs missed while
 the API was down are not replayed: a late check runs it once, then the next slot. A run makes no model call, costs 0
 credits and writes one `alert_runs` row:
 - notify (a brief), deterministic: "BTC $61,240.50 (+1.2% 24h)", then " · wire sentiment bullish: <reason, ≤ 140 chars>"

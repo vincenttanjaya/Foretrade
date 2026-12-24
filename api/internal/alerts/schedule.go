@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
+	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 )
 
@@ -63,21 +64,22 @@ func ScheduleLabel(every, at string, weekday *int) string {
 // dollars is an order size: "$100", "$1,000", "$250.50".
 func dollars(x float64) string { return strings.TrimSuffix(paper.Money(x), ".00") }
 
-// runSchedules runs each due schedule of an enabled account once: the claim
-// moves next_run_at on in one update, so concurrent checks never run it twice.
+// dueSchedule is a schedule whose slot has come.
+type dueSchedule struct {
+	id, every, symbol, action string
+	at, weekday               int
+	slot                      time.Time
+}
+
+// runSchedules runs each due schedule of an enabled account once (runSchedule).
 // ponytail: runs missed while the API was down are not replayed; a late check runs once, then the next slot.
 func runSchedules(ctx context.Context, d *app.Deps) error {
-	type due struct {
-		id, every   string
-		at, weekday int
-		next        time.Time
-	}
-	rows, _ := d.DB.Query(ctx, `select a.id::text, a.every, a.at_minute, coalesce(a.weekday, 0), a.next_run_at
+	rows, _ := d.DB.Query(ctx, `select a.id::text, a.every, a.symbol, a.action, a.at_minute, coalesce(a.weekday, 0), a.next_run_at
 		from alerts a join users u on u.id = a.user_id
 		where a.trigger = 'schedule' and a.action<>'research' and a.status = 'active' and a.next_run_at <= now() and u.disabled_at is null`)
-	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (due, error) {
-		var s due
-		return s, r.Scan(&s.id, &s.every, &s.at, &s.weekday, &s.next)
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (dueSchedule, error) {
+		var s dueSchedule
+		return s, r.Scan(&s.id, &s.every, &s.symbol, &s.action, &s.at, &s.weekday, &s.slot)
 	})
 	if err != nil {
 		return err
@@ -86,46 +88,80 @@ func runSchedules(ctx context.Context, d *app.Deps) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		var userID string
-		a, err := scan(d.DB.QueryRow(ctx, `update alerts set next_run_at = $3, fired_at = now()
-			where id = $1 and next_run_at = $2 and action<>'research' and status = 'active' returning `+columns+`, user_id::text`,
-			s.id, s.next, nextRun(s.every, s.at, s.weekday, time.Now())), &userID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue // claimed elsewhere or cancelled meanwhile
-		}
-		if err == nil {
-			err = runOnce(context.WithoutCancel(ctx), d, a, userID)
-		}
-		if err != nil {
+		if err := runSchedule(context.WithoutCancel(ctx), d, s); err != nil {
 			slog.Error("schedule run", "id", s.id, "err", err)
 		}
 	}
 	return nil
 }
 
-// runOnce posts a claimed schedule's brief, or places its paper order, and logs the run.
-func runOnce(ctx context.Context, d *app.Deps, a Alert, userID string) error {
-	if a.Action == "research" {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+// runSchedule posts a due schedule's brief, or places its paper order, and logs
+// the run in the transaction that moves next_run_at on: concurrent checks run
+// the slot once, and a crash or any other error before the commit leaves it due
+// for the next check. A refused order, or one the market is down for, is a
+// failed run.
+func runSchedule(ctx context.Context, d *app.Deps, s dueSchedule) error {
+	order := s.action != "notify"
+	// The market and the wire are read before the transaction, on a budget of their own.
+	read, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	logRun := func(status, body string, tradeID, msg *string) error {
-		_, err := d.DB.Exec(ctx, `insert into alert_runs (alert_id, user_id, status, body, trade_id, error) values ($1, $2, $3, $4, $5, $6)`,
+	body := ""
+	var quotes []market.Asset
+	if order {
+		var err error
+		if quotes, err = orderQuotes(read, d, s.symbol); err != nil {
+			slog.Warn("schedule run: no quotes", "id", s.id, "err", err)
+		}
+	} else {
+		body = brief(read, d, s.symbol)
+	}
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	return pgx.BeginFunc(ctx, d.DB, func(tx pgx.Tx) error {
+		var userID string
+		// The owner, the account, then the alert, as fire locks them.
+		err := tx.QueryRow(ctx, `select u.id::text from users u join alerts a on a.user_id = u.id
+			where a.id = $1 and a.status = 'active' and u.disabled_at is null for no key update of u`, s.id).Scan(&userID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var ledger *paper.Ledger
+		if order {
+			if ledger, err = d.Paper.LockTx(ctx, tx, userID, quotes); err != nil {
+				return err
+			}
+		}
+		a, err := scan(tx.QueryRow(ctx, `update alerts set next_run_at = $3, fired_at = now()
+			where id = $1 and next_run_at = $2 and action<>'research' and status = 'active' returning `+columns,
+			s.id, s.slot, nextRun(s.every, s.at, s.weekday, time.Now())))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // run elsewhere or cancelled meanwhile
+		}
+		if err != nil {
+			return err
+		}
+		status := "ok"
+		var tradeID, msg *string
+		if order {
+			t, err := ledger.Order(ctx, paper.OrderRequest{Symbol: a.Symbol, Side: a.Action, Notional: a.Notional, Source: "alert",
+				Note: fmt.Sprintf("Workflow: %s %s %s %s", a.Action, dollars(*a.Notional), a.Symbol, ScheduleLabel(*a.Every, *a.At, a.Weekday)), RefID: &a.ID})
+			switch {
+			case refused(err) || errors.Is(err, market.ErrUpstream):
+				status, msg = "failed", new(orderError(a.ID, err))
+			case err != nil:
+				return err
+			default:
+				verb := map[string]string{"buy": "Bought", "sell": "Sold"}[a.Action]
+				body, tradeID = fmt.Sprintf("%s %s %s at %s", verb, dollars(*a.Notional), a.Symbol, paper.Money(t.Price)), &t.ID
+			}
+		}
+		_, err = tx.Exec(ctx, `insert into alert_runs (alert_id, user_id, status, body, trade_id, error) values ($1, $2, $3, $4, $5, $6)`,
 			a.ID, userID, status, body, tradeID, msg)
 		return err
-	}
-	if a.Action == "notify" {
-		return logRun("ok", brief(ctx, d, a.Symbol), nil, nil)
-	}
-	t, _, err := d.Paper.Order(ctx, userID, paper.OrderRequest{Symbol: a.Symbol, Side: a.Action, Notional: a.Notional, Source: "alert",
-		Note: fmt.Sprintf("Workflow: %s %s %s %s", a.Action, dollars(*a.Notional), a.Symbol, ScheduleLabel(*a.Every, *a.At, a.Weekday)), RefID: &a.ID})
-	if err != nil {
-		msg := orderError(a.ID, err)
-		return logRun("failed", "", nil, &msg)
-	}
-	verb := map[string]string{"buy": "Bought", "sell": "Sold"}[a.Action]
-	return logRun("ok", fmt.Sprintf("%s %s %s at %s", verb, dollars(*a.Notional), a.Symbol, paper.Money(t.Price)), &t.ID, nil)
+	})
 }
 
 // brief is a schedule's deterministic brief, no model call: "BTC $61,240.50

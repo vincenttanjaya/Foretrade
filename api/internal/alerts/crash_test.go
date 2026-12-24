@@ -179,3 +179,52 @@ func TestTwoProcessesFillEachOrderOnce(t *testing.T) {
 		}
 	}
 }
+
+// A recurring buy survives a crash the same way: its slot is neither lost nor
+// bought twice, and the run is logged with its trade.
+func TestScheduledOrderSurvivesACrash(t *testing.T) {
+	setup := func(t *testing.T) (*apptest.Env, string) {
+		e := apptest.New(t, Register, apptest.Options{})
+		a := create(t, e, `{"symbol":"BTC","trigger":"schedule","every":"day","at":"08:00","action":"buy","notional":100}`)
+		if _, err := e.DB.Exec(ctx, "update alerts set next_run_at = now() - interval '1 minute' where id = $1", a.ID); err != nil {
+			t.Fatal(err)
+		}
+		return e, a.ID
+	}
+	restart := func(t *testing.T, e *apptest.Env, id string) {
+		t.Helper()
+		if n := len(tradeIDs(t, e)); n != 0 {
+			t.Fatalf("%d trades survived the crash without their run", n)
+		}
+		for range 2 {
+			if err := Check(ctx, e.Deps); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var runs, filled int
+		if err := e.DB.QueryRow(ctx, "select count(*), count(t.id) filter (where r.status = 'ok') from alert_runs r left join trades t on t.id = r.trade_id where r.alert_id = $1", id).
+			Scan(&runs, &filled); err != nil {
+			t.Fatal(err)
+		}
+		if trades := tradeIDs(t, e); runs != 1 || filled != 1 || len(trades) != 1 {
+			t.Fatalf("after the restart: %d runs, %d filled, %d trades", runs, filled, len(trades))
+		}
+		if a := load(t, e, id); a.Status != "active" || !a.NextRunAt.Equal(nextRun("day", 8*60, 0, time.Now())) {
+			t.Fatalf("after the restart: %+v next %v", a, a.NextRunAt)
+		}
+	}
+	t.Run("before the fill", func(t *testing.T) {
+		e, id := setup(t)
+		crashOnAccount(t, e, runSchedules)
+		restart(t, e, id)
+	})
+	t.Run("between the fill and its run", func(t *testing.T) {
+		e, id := setup(t)
+		restore := failWrites(t, e, "insert on alert_runs")
+		if err := runSchedules(ctx, e.Deps); err != nil {
+			t.Fatal(err)
+		}
+		restore()
+		restart(t, e, id)
+	})
+}
