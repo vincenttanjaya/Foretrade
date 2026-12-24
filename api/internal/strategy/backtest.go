@@ -359,7 +359,7 @@ func newEvaluator(c []market.Candle) *evaluator {
 }
 
 func (ev *evaluator) series(in Indicator) []float64 {
-	key := fmt.Sprintf("%s/%d/%g/%d/%d/%d", in.Kind, in.Period, in.StdDev, in.Fast, in.Slow, in.Signal)
+	key := fmt.Sprintf("%s/%d/%g/%d/%d/%d/%g/%d", in.Kind, in.Period, in.StdDev, in.Fast, in.Slow, in.Signal, in.Multiplier, in.Smooth)
 	if in.Value != nil {
 		key += fmt.Sprintf("/%g", *in.Value)
 	}
@@ -393,6 +393,20 @@ func (ev *evaluator) series(in Indicator) []float64 {
 		s = market.Lowest(ev.low, in.Period)
 	case "volume_sma":
 		s = market.SMA(ev.volume, in.Period)
+	case "wma":
+		s = market.WMA(ev.close, in.Period)
+	case "hma":
+		s = market.HMA(ev.close, in.Period)
+	case "adx":
+		s = market.ADX(ev.candles, in.Period)
+	case "supertrend":
+		s = market.SuperTrend(ev.candles, in.Period, in.Multiplier)
+	case "atr_stop":
+		s = market.ATRStop(ev.candles, in.Period, in.Multiplier)
+	case "stoch_k":
+		s, _ = market.Stochastic(ev.candles, in.Period, in.Smooth, 1)
+	case "stoch_d":
+		_, s = market.Stochastic(ev.candles, in.Period, in.Smooth, in.Signal)
 	case "bb_upper", "bb_lower":
 		upper, _, lower := market.Bollinger(ev.close, in.Period, in.StdDev)
 		s = lower

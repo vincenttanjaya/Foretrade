@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"slices"
 	"sort"
 	"strconv"
@@ -66,6 +67,24 @@ func sinceOf(s Strategy) (time.Time, string) {
 	return s.CreatedAt, "saved"
 }
 
+// reach is how many bars back an indicator reads. An ATR trail's state has no
+// fixed length, so its reach is the one that makes warmBars converge: 8 × the
+// period fades the ATR's seed to 0.03%, and 40 bars per multiple of the ATR
+// cover the turn or new extreme after which both histories hold the same band.
+func reach(in Indicator) int {
+	switch in.Kind {
+	case "supertrend", "atr_stop":
+		return 2*in.Period + int(math.Ceil(10*in.Multiplier))
+	case "hma":
+		return in.Period + int(math.Sqrt(float64(in.Period)))
+	case "stoch_k", "stoch_d":
+		return in.Period + in.Smooth + in.Signal
+	case "adx": // smoothed twice
+		return 2 * in.Period
+	}
+	return max(in.Period+1, in.Slow+in.Signal)
+}
+
 // lookback is the most bars back any of the spec's indicators reads.
 func lookback(s Spec) int {
 	n := 1
@@ -75,7 +94,7 @@ func lookback(s Spec) int {
 		}
 		for _, c := range slices.Concat(rs.All, rs.Any) {
 			for _, in := range []Indicator{c.Left, c.Right} {
-				n = max(n, in.Period+1, in.Slow+in.Signal)
+				n = max(n, reach(in))
 			}
 		}
 	}
