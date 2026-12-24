@@ -16,6 +16,7 @@ import { fmtPct, fmtUsd, timeAgo } from '../../lib/format'
 import type { AIPortfolio } from '../../lib/types'
 import { ExampleChips, PromptCard, PromptStatus, useAlive, useLoad, type Stage } from '../strategies/parts'
 import { errorMessage } from '../../lib/errors'
+import { useUnsent } from '../../lib/unsent'
 import { PALETTE } from '../strategies/strategy'
 import { comparison, measuredWindow, shares } from './portfolio'
 
@@ -45,7 +46,7 @@ export function PortfoliosPage() {
   const { setCredits, refresh } = useAuth()
   const alive = useAlive()
   const box = useRef<HTMLTextAreaElement>(null)
-  const [prompt, setPrompt] = useState('')
+  const [prompt, setPrompt] = useUnsent('prompt', '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const list = useLoad((signal) => api.aiPortfolios(signal).then((r) => r.portfolios ?? []))

@@ -24,6 +24,7 @@ import { errorMessage } from '../../lib/errors'
 import { fmtPct } from '../../lib/format'
 import type { Alert, AlertAction, AlertEvery, AlertOp, AlertTrigger, AthQuote, MarketOdds, NotifyWhen } from '../../lib/types'
 import { usePoll } from '../../lib/usePoll'
+import { useUnsent } from '../../lib/unsent'
 import { ExternalLink } from '../forecasts/DeskVsMarket'
 import { fmtPts, httpUrl } from '../forecasts/forecast'
 import { deskOf, pctLabel } from '../forecasts/OddsAlertButton'
@@ -149,7 +150,7 @@ export function AutomationsPage() {
   const [params, setParams] = useSearchParams()
   const { state: entry } = useLocation()
   const navigate = useNavigate()
-  const [prompt, setPrompt] = useState('')
+  const [prompt, setPrompt] = useUnsent('prompt', '')
   const { assets, bySymbol } = useAssets()
   const catalogue = useInstruments()
   const { toast } = useToast()
@@ -169,7 +170,7 @@ export function AutomationsPage() {
   useEffect(() => {
     if (selected?.id) selectedRow.current?.focus()
   }, [selected?.id, tab])
-  const [form, setForm] = useState<Form>(() => entryForm(params.get('symbol')?.toUpperCase() || 'BTC', entry, params.get('create')))
+  const [form, setForm] = useUnsent<Form>('form', () => entryForm(params.get('symbol')?.toUpperCase() || 'BTC', entry, params.get('create')))
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
   const listGeneration = useRef(0)

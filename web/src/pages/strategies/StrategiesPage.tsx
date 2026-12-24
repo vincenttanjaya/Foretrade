@@ -20,6 +20,7 @@ import { timeAgo } from '../../lib/format'
 import type { Interval, Point, StrategySummary } from '../../lib/types'
 import { ExampleChips, PromptCard, PromptStatus, stageAt, useAlive, useElapsed, useLoad, type Stage } from './parts'
 import { errorMessage } from '../../lib/errors'
+import { useUnsent } from '../../lib/unsent'
 import { LiveArena } from '../arena/LiveArena'
 import { ArenaSetup } from '../arena/ArenaSetup'
 import { AutopilotCard } from './autopilot'
@@ -103,11 +104,11 @@ function Studio({ onBrowseTop }: { onBrowseTop: () => void }) {
   const { setCredits, refresh } = useAuth()
   const alive = useAlive()
   const box = useRef<HTMLTextAreaElement>(null)
-  const [prompt, setPrompt] = useState('')
+  const [prompt, setPrompt] = useUnsent('prompt', '')
   const [symbol, setSymbol] = useState('BTC')
   const [interval, setIv] = useState<Interval>('4h')
-  const [entryMode, setEntryMode] = useState<'text' | 'form'>('text')
-  const [form, setForm] = useState(defaultStrategyForm)
+  const [entryMode, setEntryMode] = useUnsent<'text' | 'form'>('entry', 'text')
+  const [form, setForm] = useUnsent('form', defaultStrategyForm)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const elapsed = useElapsed(busy)

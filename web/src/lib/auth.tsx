@@ -1,5 +1,6 @@
 import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, setUnauthorizedHandler } from './api'
+import { sessionExpired, sessionStarted } from './unsent'
 import type { ConfirmMemoryRequest, Credits, Memory, MemoryProposal, Profile, UpdateProfileRequest, User } from './types'
 
 type Receipt = MemoryProposal & { revision: number }
@@ -59,7 +60,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     publish(null)
     setCredits(null)
   }, [advance, publish])
-  signOutRef.current = signedOut
+  const expired = useCallback(() => {
+    if (current.current) sessionExpired(current.current.id)
+    signedOut()
+  }, [signedOut])
+  signOutRef.current = expired
 
   const acceptProfile = useCallback((owner: string, version: number, profile: Profile): Profile | null => {
     const previous = current.current
@@ -94,8 +99,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const version = generation.current
     if (ownerSignal.current.signal.aborted) ownerSignal.current = new AbortController()
-    setUnauthorizedHandler(() => { if (version === generation.current) signedOut() })
-  }, [session, signedOut])
+    setUnauthorizedHandler(() => { if (version === generation.current) expired() })
+  }, [session, expired])
 
   useEffect(() => {
     const version = generation.current
@@ -111,6 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const version = advance()
       const res = await api.login(email, password)
       if (version !== generation.current) return
+      sessionStarted(res.user.id)
       publish(res.user)
       await refresh().catch(() => {}) // credits only; the session is already valid
     },
