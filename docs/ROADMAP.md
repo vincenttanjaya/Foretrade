@@ -7,7 +7,6 @@ owner.
 
 | Area | What | Why |
 |---|---|---|
-| Accounts | Users change their own password and sign out other sessions | Today only an admin can reset a password |
 | Delivery | Self-hosted fonts, compressed responses, a Content-Security-Policy, backup and restore scripts | A self-hosted app should not call Google Fonts; the README documents a backup but no restore |
 | History | Page past the newest 200 trades and forecasts, and export trades as CSV | Older rows are stored but unreachable |
 | Audit: ledger | paper, strategy, autopilot, aipf, arena | Correctness review with a failing test per fix |
@@ -27,3 +26,6 @@ owner.
 - Verified 2027 calendars for SSE, SET and TWSE, and two special SET holidays added during 2026.
 - The Go fixtures no longer expire: the unit suite passes with the clock 30 and 400 days ahead, the integration suite at
   30. (At 400 days, in 2028, two integration tests need the 2028 exchange calendars, which are not published yet.)
+- Users change their own password and sign out their other sessions (Account > Security). The audit behind it fixed a
+  sign-in limit clients could dodge, changes a just-demoted admin could still finish, and stalled uploads that held
+  connections open.
