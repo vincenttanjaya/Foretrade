@@ -153,11 +153,13 @@ func (s *responsesStream) accept(event string, data []byte, onEvent func(Event) 
 		s.items = append(s.items, indexed{ev.OutputIndex, ev.Item})
 	case "response.completed":
 		s.done, s.stop = true, stopEnd
+		return errStreamEnd
 	case "response.incomplete":
 		if r := ev.Response.IncompleteDetails.Reason; r != "max_output_tokens" {
 			return errors.New("response incomplete: " + cmp.Or(r, "no reason given"))
 		}
 		s.done, s.stop = true, stopMaxTokens
+		return errStreamEnd
 	case "response.failed":
 		pe := errorFrom(ev.Response.Error)
 		pe.Msg = cmp.Or(pe.Msg, "response failed")

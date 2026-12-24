@@ -161,6 +161,7 @@ func (s *messagesStream) accept(event string, data []byte, onEvent func(Event) e
 		}
 	case "message_stop":
 		s.stopped = true
+		return errStreamEnd
 	case "error": // can follow HTTP 200
 		return errorFrom(data)
 	}

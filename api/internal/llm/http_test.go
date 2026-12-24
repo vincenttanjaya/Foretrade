@@ -15,7 +15,6 @@ func TestReadSSE(t *testing.T) {
 		"data: line one\ndata:line two\n\n" +
 		"event: ping\n\n" + // no data: skipped
 		"data: " + big + "\n\n" +
-		"data: [DONE]\n\n" +
 		"data: tail without blank line"
 	var got []string
 	err := readSSE(strings.NewReader(in), func(event string, data []byte) error {
@@ -30,6 +29,13 @@ func TestReadSSE(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("event %d: %.60q, want %.60q", i, got[i], want[i])
 		}
+	}
+	got = nil
+	if err := readSSE(strings.NewReader("data: a\n\ndata: [DONE]\n\ndata: b\n\n"), func(_ string, data []byte) error {
+		got = append(got, string(data))
+		return nil
+	}); err != nil || len(got) != 1 {
+		t.Fatalf("[DONE] ends the stream: %v %q", err, got)
 	}
 }
 

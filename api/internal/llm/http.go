@@ -215,9 +215,13 @@ func clip(s string) string {
 	return strings.ToValidUTF8(s, "") // a rune cut in two, or a page in another charset
 }
 
+// errStreamEnd from a readSSE callback marks the terminal event.
+var errStreamEnd = errors.New("end of stream")
+
 // readSSE calls fn for each event of a server-sent event stream: data-only
-// (Chat Completions) or event+data (Anthropic, Responses). Comments, pings
-// and the [DONE] marker are skipped.
+// (Chat Completions) or event+data (Anthropic, Responses). Comments and pings
+// are skipped. It ends at the [DONE] marker or errStreamEnd, not only when the
+// connection does: a server may hold that open or break it after the answer.
 func readSSE(r io.Reader, fn func(event string, data []byte) error) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), 32<<20) // a completed response or encrypted reasoning can pass 64 KiB
@@ -225,8 +229,11 @@ func readSSE(r io.Reader, fn func(event string, data []byte) error) error {
 	var data []byte
 	flush := func() error {
 		defer func() { ev, data = "", nil }()
-		if data == nil || string(data) == "[DONE]" {
+		switch {
+		case data == nil:
 			return nil
+		case string(data) == "[DONE]":
+			return errStreamEnd
 		}
 		return fn(ev, data)
 	}
@@ -234,7 +241,9 @@ func readSSE(r io.Reader, fn func(event string, data []byte) error) error {
 		line := sc.Bytes()
 		switch {
 		case len(line) == 0:
-			if err := flush(); err != nil {
+			if err := flush(); err == errStreamEnd {
+				return nil
+			} else if err != nil {
 				return err
 			}
 		case line[0] == ':': // comment or keep-alive
@@ -251,7 +260,10 @@ func readSSE(r io.Reader, fn func(event string, data []byte) error) error {
 	if err := sc.Err(); err != nil {
 		return err
 	}
-	return flush()
+	if err := flush(); err != errStreamEnd {
+		return err
+	}
+	return nil
 }
 
 // stream POSTs body to path and feeds each SSE event to fn, after onRaw.
