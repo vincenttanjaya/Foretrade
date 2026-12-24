@@ -33,7 +33,7 @@ export type Portfolio = {
   positions: Position[]
 }
 
-export type TradeSource = 'manual' | 'copilot' | 'agent' | 'portfolio' | 'stop_loss' | 'take_profit' | 'autopilot' | 'alert' | 'copy'
+export type TradeSource = 'manual' | 'copilot' | 'agent' | 'portfolio' | 'stop_loss' | 'take_profit' | 'autopilot' | 'alert' | 'copy' | 'liquidation'
 
 export type Trade = {
   id: string

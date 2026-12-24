@@ -131,6 +131,7 @@ export function PositionsTable({
   const navigate = useNavigate()
   const quotes = useAssetsIfAny()?.bySymbol // a quote feed's mark says how fresh it is, as the Trade page does
   if (positions && positions.length === 0) return <div className="p-4">{empty}</div>
+  const perp = positions?.some((p) => p.perp)
   return (
     <div className="relative overflow-x-auto">
       <table className="w-full min-w-[600px] text-[13px]">
@@ -140,6 +141,7 @@ export function PositionsTable({
             <th className={cx(th, 'text-right')}>Qty</th>
             <th className={cx(th, 'text-right')}>Avg / Mark</th>
             <th className={cx(th, 'text-right')}>Unrealized P&amp;L</th>
+            {perp && <th className={cx(th, 'text-right')}>Liq. / Funding</th>}
             <th className={cx(th, 'text-right')}>Stop / Target</th>
             <th className={th}>
               <span className="sr-only">Actions</span>
@@ -157,7 +159,7 @@ export function PositionsTable({
                 className={cx('cursor-pointer transition-colors hover:bg-surface-2/60', p.symbol === active && 'bg-accent-soft/40')}
               >
                 <td className={td}>
-                  <Market symbol={p.symbol} sub={<Direction long={p.qty > 0}>{p.qty > 0 ? 'Long' : 'Short'}</Direction>} />
+                  <Market symbol={p.symbol} sub={<Direction long={p.qty > 0}>{`${p.qty > 0 ? 'Long' : 'Short'}${p.perp ? ` · ${p.perp.leverage}×` : ''}`}</Direction>} />
                 </td>
                 <td className={cx(td, num)}>{fmtQty(Math.abs(p.qty))}</td>
                 <td className={cx(td, num)}>
@@ -172,6 +174,16 @@ export function PositionsTable({
                     {fmtPct(p.unrealizedPnlPct, { sign: true })}
                   </span>
                 </td>
+                {perp && (
+                  <td className={cx(td, num)}>
+                    <span className="block" title={p.perp?.liquidationPrice == null ? `No ${p.symbol} price alone liquidates the account` : `The account is liquidated at this ${p.symbol} price if your other prices don’t move`}>
+                      {fmtPrice(p.perp?.liquidationPrice)}
+                    </span>
+                    <span className="block text-[11.5px] text-muted" title="Funding since the position opened">
+                      {fmtUsd(p.perp?.funding, { sign: true })}
+                    </span>
+                  </td>
+                )}
                 <td className={cx(td, num, 'text-muted')}>
                   <LevelEdit position={p} level="stopLoss" />
                   <LevelEdit position={p} level="takeProfit" className="text-[11.5px]" />
@@ -292,7 +304,7 @@ function LevelEdit({ position: p, level, className }: { position: Position; leve
   )
 }
 
-const SOURCES: Record<TradeSource | 'prediction', [label: string, tone: BadgeTone]> = {
+const SOURCES: Record<TradeSource | 'prediction' | 'funding' | 'insurance', [label: string, tone: BadgeTone]> = {
   manual: ['Manual', 'neutral'],
   copilot: ['Copilot', 'accent'],
   agent: ['Agent', 'accent'],
@@ -302,6 +314,9 @@ const SOURCES: Record<TradeSource | 'prediction', [label: string, tone: BadgeTon
   autopilot: ['Autopilot', 'accent'],
   alert: ['Alert', 'outline'],
   copy: ['Copy', 'accent'],
+  liquidation: ['Liquidation', 'down'], // perp exchange rules only, as are the two cash movements at the end
+  funding: ['Funding', 'neutral'],
+  insurance: ['Loss written off', 'neutral'],
   prediction: ['Prediction', 'accent'], // P&L by source only (paper prediction positions are not trades)
 }
 

@@ -10,15 +10,18 @@ import { useAssets } from '../../lib/assets'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
 import { fmtPct, fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
+import { maxOrder, previewOrder, usePerpRules } from '../../lib/perp'
 import { usePortfolio } from '../../lib/portfolio'
 import type { Side } from '../../lib/types'
 import { feedPriceState } from '../strategies/quoteFeeds'
 import { OpenOrders } from './OpenOrders'
+import { LeverageSlider, NoPerp, PerpNotes, PerpSummary } from './PerpTicket'
 import { checkTicket, FEE_RATE, MAX_FILL, MIN_NOTIONAL, resultingQty, roundPrice } from './util'
 
 /**
  * Ticket fields as typed (strings), so the Copilot can pre-fill them. `limit` is a Copilot plan's entry ('' = market).
- * `leverage` (market orders only) makes `amount` the margin: the order's notional is margin × leverage.
+ * `leverage` (market orders only) makes `amount` the margin: the order's notional is margin × leverage. An account on
+ * perp exchange rules has real leverage instead (`perpLev` below), and there `amount` is always the notional.
  */
 export type Ticket = {
   side: Side
@@ -38,6 +41,9 @@ export const LEVERAGES = [1, 2, 3, 5, 10]
 /** Est. liquidation of simulated isolated margin opened at `price` (0.5% maintenance), rounded like a chart level. */
 export const liquidation = (side: Side, price: number, leverage: number) =>
   roundPrice(price * (side === 'buy' ? 1 - 1 / leverage + 0.005 : 1 + 1 / leverage - 0.005))
+
+/** Perp rules: a new position's leverage until the user picks one, the lowest cap of any symbol. */
+const DEFAULT_PERP_LEVERAGE = 5
 
 const optionalNum = (s: string) => (s.trim() ? Number(s) : null)
 const round2 = (x: number) => Math.round(x * 100) / 100
@@ -73,6 +79,7 @@ export function OrderTicket({
   const [busy, setBusy] = useState(false)
   const [mode, setMode] = useState<'market' | 'limit'>('market')
   const [trigger, setTrigger] = useState<string | null>(null) // null = the default: last price −1% for a buy, +1% for a sell
+  const [picked, setPicked] = useState<number | null>(null) // perp rules: null = the position's leverage, else the default
   const [placed, setPlaced] = useState(0) // bumps OpenOrders after a limit order
   const set = (patch: Partial<Ticket>) => onChange({ ...ticket, ...patch })
   useEffect(() => {
@@ -92,7 +99,11 @@ export function OrderTicket({
   const held = portfolio?.positions.find((p) => p.symbol === symbol)
   const posQty = held?.qty ?? 0
   const bp = portfolio?.buyingPower ?? 0
-  const lev = limit ? 1 : ticket.leverage // limit orders stay 1×
+  const perp = portfolio?.mode === 'perp'
+  const rules = usePerpRules(perp)
+  const terms = rules?.symbols[symbol]
+  const perpLev = Math.min(picked ?? held?.perp?.leverage ?? DEFAULT_PERP_LEVERAGE, terms?.maxLeverage ?? DEFAULT_PERP_LEVERAGE)
+  const lev = limit || perp ? 1 : ticket.leverage // limit orders stay 1×
   const margin = parseFloat(ticket.amount)
   const amount = lev > 1 ? round2(margin * lev) : margin // the order's notional
   // An order that only trims or closes the position leaves nothing on its side to liquidate (or to stop there).
@@ -107,12 +118,21 @@ export function OrderTicket({
   const keeps = liq != null && kept != null && (ticket.side === 'buy' ? kept >= liq : kept <= liq)
   const stopAtLiq = liq != null && !keeps && (stop == null || (ticket.side === 'buy' ? stop < liq : stop > liq))
   // A limit order's buying power is checked when it fills, so the ticket doesn't cap it.
-  const errors = checkTicket({ side: ticket.side, amount, price: fillPx, posQty, buyingPower: limit ? Infinity : bp, stop, take, leverage: lev })
-  const ready = portfolio != null && px > 0 && Object.keys(errors).length === 0 && !triggerError
+  const errors = checkTicket({ side: ticket.side, amount, price: fillPx, posQty, buyingPower: limit || perp ? Infinity : bp, stop, take, leverage: lev })
+  const order = { symbol, side: ticket.side, price: fillPx, leverage: perpLev }
+  const preview = perp && rules ? previewOrder(portfolio, rules, { ...order, notional: amount }) : null
+  const perpMax = perp && rules ? maxOrder(portfolio, rules, order) : 0
+  if (!limit && !errors.amount && preview && !preview.fits)
+    errors.amount = `Not enough margin. The most you can ${ticket.side} at ${perpLev}× is about ${fmtUsd(perpMax * MAX_FILL)}.`
+  // On perp rules nothing is moved for the user: a stop the liquidation would beat is only pointed out.
+  const perpLiq = preview && preview.qty * dir > 0 ? preview.liquidationPrice : null
+  const stopTooFar = perpLiq != null && stop != null && !errors.stop && (dir > 0 ? stop <= perpLiq : stop >= perpLiq)
+  const ready = portfolio != null && (!perp || terms != null) && px > 0 && Object.keys(errors).length === 0 && !triggerError
   const amountError = ticket.amount !== '' ? errors.amount : undefined
   const qty = fillPx > 0 && amount > 0 ? amount / fillPx : NaN
 
-  const chip = (pct: number) => String(Math.floor(((bp * (pct / 100) * (pct === 100 ? MAX_FILL : 1)) / lev) * 100) / 100)
+  const room = perp ? perpMax : bp // what the chips take a share of
+  const chip = (pct: number) => String(Math.floor(((room * (pct / 100) * (pct === 100 ? MAX_FILL : 1)) / lev) * 100) / 100)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -129,6 +149,7 @@ export function OrderTicket({
           stopLoss: stop ?? undefined,
           takeProfit: take ?? undefined,
           note: ticket.note || undefined,
+          leverage: perp ? perpLev : undefined,
           source: 'ticket',
         })
         toast(`Limit ${ticket.side} placed`)
@@ -144,6 +165,7 @@ export function OrderTicket({
         stopLoss: (stopAtLiq ? liq : stop) ?? undefined,
         takeProfit: take ?? undefined,
         source: ticket.source,
+        leverage: perp ? perpLev : undefined,
         note: ticket.note || (lev > 1 ? `${lev}× leverage (paper)` : undefined),
       })
       setPortfolio(next)
@@ -212,7 +234,8 @@ export function OrderTicket({
           })}
         </div>
 
-        {!limit && (
+        {perp && terms && <LeverageSlider value={perpLev} max={terms.maxLeverage} reported={terms.reported} onChange={setPicked} />}
+        {!limit && !perp && (
           <div className="flex items-center justify-between gap-3">
             <span className="label">Leverage</span>
             <Tabs
@@ -228,11 +251,11 @@ export function OrderTicket({
         <div>
           <div className="mb-1.5 flex items-baseline justify-between gap-2">
             <label htmlFor="ticket-amount" className="label">
-              {lev > 1 ? 'Margin (USD)' : 'Amount (USD)'}
+              {lev > 1 ? 'Margin (USD)' : perp ? 'Order size (USD)' : 'Amount (USD)'}
             </label>
             <span className="flex items-center gap-1.5 text-[11.5px] text-muted">
-              Buying power
-              {portfolio ? <span className="font-mono text-text tabular-nums">{fmtUsd(bp)}</span> : <Skeleton className="h-3 w-16" />}
+              {perp ? 'Free margin' : 'Buying power'}
+              {portfolio ? <span className="font-mono text-text tabular-nums">{fmtUsd(portfolio.perp?.freeMargin ?? bp)}</span> : <Skeleton className="h-3 w-16" />}
             </span>
           </div>
           <div className="relative">
@@ -258,7 +281,7 @@ export function OrderTicket({
               <button
                 key={p}
                 type="button"
-                disabled={!portfolio || bp < MIN_NOTIONAL}
+                disabled={!portfolio || room < MIN_NOTIONAL}
                 onClick={() => set({ amount: chip(p) })}
                 className="h-7 rounded-md border border-border font-mono text-[11.5px] text-muted transition-colors hover:border-muted/50 hover:bg-surface-2 hover:text-text disabled:pointer-events-none disabled:opacity-45"
               >
@@ -298,6 +321,11 @@ export function OrderTicket({
           <LevelInput id="ticket-stop" label="Stop loss" value={ticket.stop} error={errors.stop} onChange={(v) => set({ stop: v })} />
           <LevelInput id="ticket-take" label="Take profit" value={ticket.take} error={errors.take} onChange={(v) => set({ take: v })} />
         </div>
+        {stopTooFar && (
+          <p className="-mt-2 text-[12px] text-down">
+            This stop is past {fmtPrice(perpLiq)}, where the account is liquidated, so it would never fill.
+          </p>
+        )}
         {liq != null && <p className="-mt-2 text-[12px] text-muted">Empty or past liquidation → the stop is set at the est. liquidation (a tighter stop you already hold is kept).</p>}
 
         <dl className="space-y-1.5 rounded-lg bg-surface-2 px-3 py-2.5 text-[12.5px]">
@@ -308,12 +336,18 @@ export function OrderTicket({
             </Row>
           )}
           <Row label="Est. quantity">{Number.isFinite(qty) ? `${fmtQty(qty)} ${symbol}` : '—'}</Row>
-          <Row label="Est. fee (0.1%)">{amount > 0 ? fmtUsd(amount * FEE_RATE) : '—'}</Row>
+          {perp ? (
+            <PerpSummary symbol={symbol} price={fillPx} portfolio={portfolio} preview={preview} row={Row} />
+          ) : (
+            <Row label="Est. fee (0.1%)">{amount > 0 ? fmtUsd(amount * FEE_RATE) : '—'}</Row>
+          )}
           {posQty !== 0 && <Row label="Position now">{positionText(posQty, symbol)}</Row>}
           <Row label="Position after">
             {amount > 0 && fillPx > 0 ? positionText(resultingQty(posQty, ticket.side, amount, fillPx), symbol) : '—'}
           </Row>
         </dl>
+
+        {perp && rules && (terms ? <PerpNotes rules={rules} leverage={perpLev} /> : <NoPerp symbol={symbol} />)}
 
         <div>
           <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!ready}>
@@ -323,7 +357,7 @@ export function OrderTicket({
           </Button>
           <p className="mt-2 text-center text-[11.5px] leading-snug text-muted">
             {limit && trig > 0
-              ? `Fills at market (± 2 bps) once ${symbol} trades at or ${op} ${fmtPrice(trig)}, checked every 15 s. Buying power is checked when it fills.`
+              ? `Fills at market (± 2 bps) once ${symbol} trades at or ${op} ${fmtPrice(trig)}, checked every 15 s. ${perp ? 'Margin' : 'Buying power'} is checked when it fills.`
               : liq != null
                 ? 'Simulated leverage: the est. liquidation (0.5% maintenance) is an ordinary stop, checked every 15 s, so a gap can fill past it. No funding accrues. Paper only.'
                 : 'Simulated market order at the latest price ± 2 bps. Nothing reaches a real venue.'}
