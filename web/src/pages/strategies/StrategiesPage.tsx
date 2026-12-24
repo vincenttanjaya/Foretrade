@@ -176,7 +176,7 @@ function Studio({ onBrowseTop }: { onBrowseTop: () => void }) {
               {i < step ? (
                 <IconCheck size={12} strokeWidth={2.4} />
               ) : (
-                <span className="font-mono text-[10.5px] opacity-70">{i + 1}</span>
+                <span className="font-mono text-[10.5px]">{i + 1}</span>
               )}
               {s}
             </span>

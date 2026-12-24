@@ -376,7 +376,7 @@ function Chip({ active, onClick, count, children }: { active: boolean; onClick: 
       )}
     >
       {children}
-      {count != null && <span className={cx('font-mono text-[11px] tabular-nums', active ? 'text-ink-fg/65' : 'text-muted/80')}>{count}</span>}
+      {count != null && <span className={cx('font-mono text-[11px] tabular-nums', active ? 'text-ink-fg/65' : 'text-muted')}>{count}</span>}
     </button>
   )
 }

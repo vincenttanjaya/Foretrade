@@ -40,8 +40,8 @@ Tokens (CSS variables on `:root` / `[data-theme="dark"]`, exposed to Tailwind vi
 | `--accent` | `#C8962E` | `#E0B252` | gold accent fills |
 | `--accent-ink` | `#8A6516` | `#E0B252` | gold text, links, focus ring (AA on light surfaces) |
 | `--accent-soft` | `#F6ECD6` | `#2A2414` | accent backgrounds |
-| `--up` | `#15803D` | `#22C55E` | gains |
-| `--down` | `#DC2626` | `#EF4444` | losses |
+| `--up` | `#166534` | `#22C55E` | gains |
+| `--down` | `#B91C1C` | `#F87171` | losses |
 
 Tailwind utility names: `bg-bg bg-surface bg-surface-2 border-border text-text text-muted bg-ink text-ink-fg
 text-accent bg-accent-soft text-up text-down`. Fonts (Google Fonts in `index.html`): `font-display` =

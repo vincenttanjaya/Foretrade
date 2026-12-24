@@ -489,7 +489,7 @@ function MarketSearch({
           return items.length + folded > 0 && <li key={key}>
           <div className="label sticky top-0 z-10 flex items-baseline gap-1.5 bg-surface px-3 pt-3 pb-1">
             <span id={`${id}${key}`}>{label}</span>
-            {tag && <span className={cx('font-sans text-[10.5px] font-normal tracking-normal normal-case', tag.tag === 'real-time' ? 'text-up' : 'text-muted/75')} title={tag.title}>{tag.tag}</span>}
+            {tag && <span className={cx('font-sans text-[10.5px] font-normal tracking-normal normal-case', tag.tag === 'real-time' ? 'text-up' : 'text-muted')} title={tag.title}>{tag.tag}</span>}
           </div>
           <ul id={`${id}${key}-rows`} aria-labelledby={`${id}${key}`}>{items.map((a) => {
           const on = a.symbol === active

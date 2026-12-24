@@ -188,7 +188,7 @@ describe('Market list · by venue', () => {
     expect(hrefs(tse)).toEqual(['/trade/TOKYOELEC']) // the named row; Hitachi is folded
     expect(hrefs(within(markets()).getByRole('list', { name: 'South Korea · KRX' }))).toEqual([]) // only a listed row: just its toggle
     expect(within(markets()).getAllByText('delayed')).toHaveLength(4)
-    expect(within(markets()).getAllByText('delayed')[0]).toHaveClass('normal-case', 'text-muted/75')
+    expect(within(markets()).getAllByText('delayed')[0]).toHaveClass('normal-case', 'text-muted')
 
     const show = within(markets()).getByRole('button', { name: 'Show all 2' })
     expect(show).toHaveAttribute('aria-expanded', 'false')

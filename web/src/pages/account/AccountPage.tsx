@@ -27,7 +27,7 @@ import { cents, PositionChip } from '../forecasts/DeskVsMarket'
 // On the ink hero the regular --up/--down lack contrast, so it borrows the other theme's values
 // (ink is navy in light mode and near-white in dark mode).
 const heroTone = (n: number) =>
-  n > 0 ? 'text-[#4ADE80] dark:text-[#15803D]' : n < 0 ? 'text-[#F87171] dark:text-[#DC2626]' : 'text-ink-fg/70'
+  n > 0 ? 'text-[#4ADE80] dark:text-[#166534]' : n < 0 ? 'text-[#F87171] dark:text-[#B91C1C]' : 'text-ink-fg/70'
 
 /** /account — equity hero, open positions, fill history, reset. */
 export function AccountPage() {

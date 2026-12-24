@@ -105,7 +105,7 @@ function HistoryRow({
             setBusy(false)
             setConfirming(false)
           }}
-          className="h-7 rounded-md bg-down px-2.5 text-[12px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+          className="h-7 rounded-md bg-down px-2.5 text-[12px] font-medium text-bg transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           {busy ? 'Deleting…' : 'Delete'}
         </button>
