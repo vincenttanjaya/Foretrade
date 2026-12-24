@@ -28,6 +28,20 @@ describe('App routes', () => {
     expect(currentPath()).toBe('/news?f=SOL')
   })
 
+  it('does not sign anyone out when the API cannot be reached: Retry picks the session up again', async () => {
+    const { me } = stubSession()
+    me.mockRejectedValueOnce(new ApiError(503, 'internal', 'Unavailable'))
+    const { user } = renderPage(<App />, { route: '/nope' })
+    expect(await screen.findByRole('heading', { name: "Can't reach Foretrade." })).toBeInTheDocument()
+    expect(currentPath()).toBe('/nope')
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('heading', { name: "This page doesn't exist." }, lazyChunk)).toBeInTheDocument()
+    expect(me.mock.calls[1][0]!.aborted).toBe(false) // the retry is a live request, not the first one's aborted signal
+    vi.spyOn(api, 'logout').mockResolvedValue(undefined)
+    await user.click(screen.getByRole('button', { name: 'Log out', hidden: true }))
+    await waitFor(() => expect(currentPath()).toBe('/login'))
+  })
+
   it('redirects /trade to BTC', async () => {
     stubSession()
     vi.spyOn(api, 'candles').mockResolvedValue({ candles: [] })
