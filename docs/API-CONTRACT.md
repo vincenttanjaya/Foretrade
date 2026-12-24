@@ -51,7 +51,7 @@ React apps.
   `Origin` is also logged at warn level with the origin and path, so the operator sees which host to add.
 - JSON responses (errors included) carry `X-Content-Type-Options: nosniff`.
 - All `/api/*` routes except `POST /api/auth/login` require a session (401 `unauthorized`).
-- Request bodies are capped at 65,536 bytes, except chat streaming and forecast creation and update at 33,554,432 bytes (32 MiB) for file and image attachments (forecast creation was 524,288 bytes; a draft still obeys its own rune limits, so complete linked Unicode rules fit with room to spare). Bodies over 4 MiB share one process-wide upload budget across chat and forecasts (429 `rate_limited` when it stays full for 30 s, at no cost). Caps include trailing whitespace; a body must contain exactly one JSON value.
+- Request bodies are capped at 65,536 bytes, except chat streaming and forecast creation and update at 33,554,432 bytes (32 MiB) for file and image attachments (forecast creation was 524,288 bytes; a draft still obeys its own rune limits, so complete linked Unicode rules fit with room to spare). Bodies over 4 MiB share one process-wide upload budget across chat and forecasts (429 `rate_limited` when it stays full for 30 s, at no cost). Caps include trailing whitespace; a body must contain exactly one JSON value. A body has 30 s plus a second per 32 KiB of its declared size (of 32 MiB when chunked) to arrive; a slower one is a `400`, or the connection closes.
 
 ## 2. Asset universe
 

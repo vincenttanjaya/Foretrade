@@ -42,6 +42,14 @@ const (
 // The route table: every contract endpoint is mounted, and all but login and
 // healthz sit behind the session check (401 without a cookie, before any
 // database access). The middleware chain answers CORS and CSRF first.
+// deadlineRecorder notes that the chain bounded the request's body.
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	set bool
+}
+
+func (d *deadlineRecorder) SetReadDeadline(time.Time) error { d.set = true; return nil }
+
 func TestHandler(t *testing.T) {
 	h := handler([]string{origin, adminOrigin}, &app.Deps{Auth: auth.NewService(nil, nil, false), Market: market.NewClient("http://127.0.0.1:1"),
 		Paper: paper.NewEngine(nil, nil), Research: research.New(research.Config{}, nil, nil), AdminOrigins: []string{adminOrigin},
@@ -57,6 +65,12 @@ func TestHandler(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w
+	}
+
+	timed := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	h.ServeHTTP(timed, httptest.NewRequest("POST", "/api/auth/login", strings.NewReader("{}")))
+	if !timed.set {
+		t.Fatal("a request body may take forever to arrive")
 	}
 
 	if w := do("GET", "/healthz", "", ""); w.Code != 200 || w.Body.String() != "ok" {
