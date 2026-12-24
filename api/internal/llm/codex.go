@@ -103,6 +103,9 @@ enabled = false
 [history]
 persistence = "none"
 
+[agents]
+enabled = false
+
 [features]
 %s
 [model_providers.foretrade]
@@ -126,7 +129,7 @@ stream_max_retries = 0
 // the prompt, background work at start, and reconnecting without end.
 var codexOff = strings.Fields(`shell_tool unified_exec shell_snapshot code_mode_host view_image apps plugins remote_plugin
 	plugin_sharing browser_use browser_use_external browser_use_full_cdp_access in_app_browser computer_use
-	image_generation multi_agent hooks memories goals sleep_tool tool_suggest skill_mcp_dependency_install
+	image_generation hooks memories goals sleep_tool tool_suggest skill_mcp_dependency_install
 	workspace_dependencies daemon_auto_start daemon_updates statsig_gates unbounded_connection_retries
 	enable_request_compression`)
 
@@ -381,7 +384,7 @@ func (f *codexFailure) err() error {
 	case strings.HasSuffix(code, "LimitExceeded"):
 		return &ProviderError{Status: status, Code: code, Msg: "the account Codex is signed in with has reached its limit: " + msg}
 	case code == "modelNotFound" || strings.Contains(msg, "model is not supported"):
-		return &ProviderError{Status: status, Code: "modelNotFound", Msg: msg + " Choose another model, or leave it empty for Codex's own default."}
+		return &ProviderError{Status: status, Code: "modelNotFound", Msg: strings.TrimSuffix(msg, ".") + ". Choose another model, or leave it empty for Codex's own default."}
 	case rejected || code != "" && code != "other" && !strings.HasPrefix(code, "http") && !strings.HasPrefix(code, "response"):
 		return &ProviderError{Status: status, Code: strings.TrimPrefix(code, "other"), Msg: msg}
 	}
