@@ -24,7 +24,7 @@ In scope: the code in this repository.
 
 - the Go API (`api/`), including authentication, sessions, the admin API, the settings store and the ChatGPT sign-in
 - the web app (`web/`) and the admin console (`admin/`)
-- the `Dockerfile`, `compose.yaml` and `scripts/setup.sh` defaults
+- the `Dockerfile`, `compose.yaml` and the defaults and scripts in `scripts/`
 
 Out of scope:
 
@@ -96,8 +96,12 @@ authentication.
 **Page fetching.** When the AI reads a web page without crawl4ai, the server refuses private, loopback and other
 non-public addresses. A `CRAWL_TOKEN` from the environment is sent only to `CRAWL_BASE`.
 
-**Database.** `compose.yaml` does not publish the Postgres port. Keep it that way, and back up the `db` volume
-together with `.env`: the backup is useless for stored secrets without `SECRET_KEY`.
+**Database and backups.** `compose.yaml` does not publish the Postgres port. Keep it that way. A dump from
+`scripts/backup.sh` is readable by its owner only (mode 600) but is not encrypted as a whole: it holds every user's
+email, password hash, chats and portfolio, and notification webhooks, in the clear. Encrypt it before it leaves your
+machines. Provider keys and the ChatGPT sign-in inside it stay encrypted under `SECRET_KEY`, so back up `.env` too,
+and store the two apart: together they open everything. Restoring also brings back the passwords, accounts and
+sessions of the time of the backup, so disable again anyone you have removed since.
 
 **Rate limits.** Sign-in is limited to 10 attempts per client IP per 10 minutes, and admin changes to 60 per admin
 per 10 minutes. The counters live in memory, per process. The client IP is the TCP peer; behind a trusted proxy
