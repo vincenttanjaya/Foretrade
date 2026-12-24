@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 	"uuid"
@@ -426,22 +427,32 @@ insert into alerts (user_id, symbol, trigger, op, price, every, at_minute, weekd
 	return a, tx.Commit(ctx)
 }
 
-// Run checks the alerts every 15 s, then sends new bell items by email and
-// Lark (Deliver), until ctx ends; main starts it next to the paper watcher.
+// runEvery is the time between two passes (tests shorten it).
+var runEvery = 15 * time.Second
+
+// Run checks the alerts and sends new bell items by email and Lark (Deliver),
+// each every 15 s, until ctx ends; main starts it next to the paper watcher.
+// The two loops are separate: a mail server or webhook that hangs must not
+// hold up an order.
 // ponytail: checks the last price only, so a wick between ticks is missed (as the stop watcher does).
 func Run(ctx context.Context, d *app.Deps) {
-	t := time.NewTicker(15 * time.Second)
+	var sends sync.WaitGroup
+	sends.Go(func() { every(ctx, "notification delivery", func() error { return Deliver(ctx, d) }) })
+	every(ctx, "alerts check", func() error { return Check(ctx, d) })
+	sends.Wait()
+}
+
+// every runs pass each runEvery until ctx ends, logging its error as name.
+func every(ctx context.Context, name string, pass func() error) {
+	t := time.NewTicker(runEvery)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if err := Check(ctx, d); err != nil && ctx.Err() == nil {
-				slog.Error("alerts check", "err", err)
-			}
-			if err := Deliver(ctx, d); err != nil && ctx.Err() == nil {
-				slog.Error("notification delivery", "err", err)
+			if err := pass(); err != nil && ctx.Err() == nil {
+				slog.Error(name, "err", err)
 			}
 		}
 	}

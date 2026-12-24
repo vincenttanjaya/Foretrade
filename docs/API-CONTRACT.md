@@ -3707,8 +3707,8 @@ type Notification = { id: string; // "<kind>:<row id>"
 Every bell item can also go out by **email** (Amazon SES, from `NOTIFY_EMAIL_FROM`) and to the user's own **Lark
 custom bot** (a group bot's webhook the user pastes in; Lark or Feishu). Each channel is off until the user turns it on
 and sends only items newer than the moment it was last turned on (or its Lark webhook changed), so enabling never
-replays the 14-day feed. A background pass every 15 s (after the alert checks) reads each enabled, not-disabled
-account's feed, oldest first, and sends each new item once per channel, at most 10 per user per channel per pass (the
+replays the 14-day feed. A background pass every 15 s (beside the alert checks, so a slow send never holds them) reads
+each enabled, not-disabled account's feed, oldest first, and sends each new item once per channel, at most 10 per user per channel per pass (the
 rest go next pass): the item is claimed in `notification_deliveries` before it is sent, so it is never sent twice, and a
 failed send keeps its error there and is not retried. The message is the item's title, body and absolute link (the web
 app's origin, `APP_URL`, + `link`). Lark posts are rich-text `post` messages, signed when the user saved the bot's
