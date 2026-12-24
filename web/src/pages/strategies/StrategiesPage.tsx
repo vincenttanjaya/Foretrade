@@ -26,6 +26,7 @@ import { ArenaSetup } from '../arena/ArenaSetup'
 import { AutopilotCard } from './autopilot'
 import { CommunityBoard } from './Community'
 import { ForwardLine, ForwardSort } from './forward'
+import { MAX_SCRIPT, ScriptHelp, scriptProblem } from './imported'
 import { StrategyForm } from './StrategyForm'
 import { defaultStrategyForm } from './strategyFormModel'
 import { compareForward, dailyCloses, fmtDD, fmtIndex, fmtNum, fmtWindow, INTERVALS, LABS, MARKET_GROUPS, PALETTE, rebaseSince, symbolGroup, SYMBOLS } from './strategy'
@@ -95,6 +96,12 @@ const STAGES: (Stage & { step: number })[] = [
   { at: 20, step: 2, text: 'Writing a plain-English read of the results…' },
 ]
 
+const SCRIPT_STAGES: typeof STAGES = [
+  { at: 0, step: 1, text: 'Reading the script for its buy and sell signals…' },
+  { at: 10, step: 1, text: 'Writing them as rules and checking each one…' },
+  ...STAGES.slice(2).map((s) => ({ ...s, at: s.at + 8 })), // a script is longer to read than an idea
+]
+
 const MIN_PROMPT = 5
 const MAX_PROMPT = 1000
 
@@ -107,20 +114,33 @@ function Studio({ onBrowseTop }: { onBrowseTop: () => void }) {
   const [prompt, setPrompt] = useUnsent('prompt', '')
   const [symbol, setSymbol] = useState('BTC')
   const [interval, setIv] = useState<Interval>('4h')
-  const [entryMode, setEntryMode] = useUnsent<'text' | 'form'>('entry', 'text')
+  const [script, setScript] = useUnsent('script', '')
+  const [entryMode, setEntryMode] = useUnsent<'text' | 'form' | 'script'>('entry', 'text')
   const [form, setForm] = useUnsent('form', defaultStrategyForm)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const elapsed = useElapsed(busy)
-  const step = busy ? stageAt(STAGES, elapsed).step : 0 // lights the step chip matching the status line
+  const stages = entryMode === 'script' ? SCRIPT_STAGES : STAGES
+  const step = busy ? stageAt(stages, elapsed).step : 0 // lights the step chip matching the status line
 
   async function generate(value = prompt) {
     const text = value.trim()
-    if (text.length < MIN_PROMPT || text.length > MAX_PROMPT || busy) return
+    if (text.length < MIN_PROMPT || text.length > MAX_PROMPT) return
+    await create({ prompt: text })
+  }
+
+  async function importScript() {
+    const problem = scriptProblem(script)
+    if (problem) setError(problem)
+    else await create({ script })
+  }
+
+  async function create(from: { prompt: string } | { script: string }) {
+    if (busy) return
     setBusy(true)
     setError(null)
     try {
-      const res = await api.generateStrategy({ prompt: text, symbol, interval })
+      const res = await api.generateStrategy({ ...from, symbol, interval })
       if (res.credits) setCredits(res.credits)
       if (alive.current) navigate(`/strategies/${res.strategy.id}`, { state: { strategy: res.strategy } })
       else toast(`"${res.strategy.name}" is ready under My strategies.`)
@@ -156,7 +176,7 @@ function Studio({ onBrowseTop }: { onBrowseTop: () => void }) {
           Turn ideas into strategies.
         </h1>
         <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-pretty text-muted">
-          Describe a setup or build one with a form. The AI writes it as explicit rules, then the engine backtests them on real
+          Describe a setup, build one with a form or paste a chart script. The AI writes it as explicit rules, then the engine backtests them on real
           venue candles: Binance crypto or Hyperliquid stock and index perps. Every rule is readable and every number is computed. Deploy one
           to a paper autopilot and it trades by itself.
         </p>
@@ -193,7 +213,8 @@ function Studio({ onBrowseTop }: { onBrowseTop: () => void }) {
             value={entryMode}
             onChange={(mode) => { setEntryMode(mode); setError(null) }}
             aria-label="Strategy entry method"
-            items={[{ value: 'text', label: 'Describe in text' }, { value: 'form', label: 'Build with a form' }]}
+            className="max-w-full flex-wrap"
+            items={[{ value: 'text', label: 'Describe in text' }, { value: 'form', label: 'Build with a form' }, { value: 'script', label: 'Paste a script' }]}
           />
         </fieldset>
         {entryMode === 'form' ? (
@@ -206,6 +227,21 @@ function Studio({ onBrowseTop }: { onBrowseTop: () => void }) {
             busy={busy}
             onGenerate={(text) => void generate(text)}
             onEdit={(text) => { setPrompt(text); setEntryMode('text'); setError(null) }}
+          />
+        ) : entryMode === 'script' ? (
+          <PromptCard
+            code
+            label="Paste a script"
+            value={script}
+            onChange={(v) => { setScript(v); setError(null) }}
+            onSubmit={() => void importScript()}
+            busy={busy}
+            min={MIN_PROMPT}
+            max={MAX_SCRIPT}
+            placeholder="Paste the whole source code of a Pine or wrun script"
+            submitLabel="Import & backtest"
+            busyLabel="Importing…"
+            controls={marketControls}
           />
         ) : <PromptCard
           inputRef={box}
@@ -224,8 +260,8 @@ function Studio({ onBrowseTop }: { onBrowseTop: () => void }) {
         <PromptStatus
           error={error}
           busy={busy}
-          stages={STAGES}
-          hint={<p className="text-muted">{entryMode === 'text' ? "Market and interval apply when your idea doesn't name them." : 'Review the generated rules and backtest before deploying a paper autopilot.'}</p>}
+          stages={stages}
+          hint={<p className="text-muted">{entryMode === 'text' ? "Market and interval apply when your idea doesn't name them." : entryMode === 'script' ? 'A script trades whatever chart it is on: pick the market and interval to test it on.' : 'Review the generated rules and backtest before deploying a paper autopilot.'}</p>}
         />
       </div>
 
@@ -247,6 +283,8 @@ function Studio({ onBrowseTop }: { onBrowseTop: () => void }) {
           }}
         />
       </section>}
+
+      {entryMode === 'script' && <ScriptHelp />}
 
       <MyStrategies onBrowseTop={onBrowseTop} />
     </>
@@ -470,7 +508,7 @@ function TopStrategies() {
   return (
     <>
       <header className="max-w-3xl">
-        <div className="label">Foretrade Labs · {rows.length || 8} built-in strategies</div>
+        <div className="label">Foretrade Labs · {rows.length || 10} built-in strategies</div>
         <h1 className="mt-3 font-display text-[38px] leading-[1.04] font-medium tracking-[-0.02em] text-balance text-text md:text-[56px]">
           Top strategies, measured honestly.
         </h1>
@@ -590,7 +628,7 @@ function TopStrategies() {
                         <td className="py-3 pr-5 pl-3 text-right font-mono text-muted tabular-nums">{r.metrics?.trades ?? '—'}</td>
                       </tr>
                     ))
-                  : Array.from({ length: 8 }, (_, i) => (
+                  : Array.from({ length: 10 }, (_, i) => (
                       <tr key={i}>
                         <td colSpan={10} className="px-5 py-3">
                           <Skeleton className="h-5 w-full" />

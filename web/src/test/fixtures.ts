@@ -1243,6 +1243,28 @@ export const strategy = (over: Partial<Strategy> = {}): Strategy => ({
   ...over,
 })
 
+/** A SuperTrend script pasted from TradingView, on NVDA: always long or short. */
+export const importedStrategy = (over: Partial<Strategy> = {}): Strategy => {
+  const flip = (op: 'crosses_above' | 'crosses_below') => ({ all: [{ left: { kind: 'price' as const }, op, right: { kind: 'supertrend' as const, period: 10, multiplier: 3 } }] })
+  return strategy({
+    id: 'imp1',
+    name: 'SuperTrend Flip',
+    description: 'Goes long when the SuperTrend (10, 3) turns up and reverses to short when it turns down.',
+    prompt: 'Pine script “Trend Signals” by script_author',
+    spec: { name: 'SuperTrend Flip', symbol: 'NVDA', interval: '4h', bars: 1000, longEntry: flip('crosses_above'), shortEntry: flip('crosses_below'), positionPct: 100, feePct: 0.05 },
+    imported: {
+      language: 'pine',
+      title: 'Trend Signals',
+      author: 'script_author',
+      license: 'This source code is subject to the terms of the Mozilla Public License 2.0',
+      carried: ['Buy label when the SuperTrend turns up (opens a long)', 'Sell label when the SuperTrend turns down (opens a short)'],
+      left: ['The daily trend filter is dropped, because the rules read one interval'],
+    },
+    signal: { side: 'long', since: '2026-10-01T16:00:00Z', asOf: '2026-10-02T08:00:00Z' },
+    ...over,
+  })
+}
+
 export const strategySummary = (over: Partial<StrategySummary> = {}): StrategySummary => ({
   id: 's1',
   name: 'SOL EMA cross',

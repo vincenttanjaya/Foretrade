@@ -21,6 +21,9 @@ type Indicator struct {
 	Slow   int      `json:"slow,omitempty"`
 	Signal int      `json:"signal,omitempty"`
 	Value  *float64 `json:"value,omitempty"` // const; a pointer so 0 survives omitempty
+
+	Multiplier float64 `json:"multiplier,omitempty"` // supertrend, atr_stop: the distance in ATRs
+	Smooth     int     `json:"smooth,omitempty"`     // stoch_k, stoch_d: %K's SMA (1 = raw)
 }
 
 type Condition struct {
@@ -59,6 +62,7 @@ const (
 	defaultBars   = 1000
 	defaultFeePct = 0.05
 	maxPeriod     = 400
+	maxMultiplier = 10 // a wider ATR trail turns too rarely for autopilot's 1000-bar window to agree with a longer one
 	maxConditions = 8
 )
 
@@ -164,11 +168,32 @@ func (in *Indicator) validate() error {
 	switch in.Kind {
 	case "price", "volume":
 		*in = Indicator{Kind: in.Kind}
-	case "sma", "ema", "rsi", "roc", "atr", "highest", "lowest", "volume_sma":
+	case "sma", "ema", "wma", "hma", "rsi", "roc", "atr", "adx", "highest", "lowest", "volume_sma":
 		if err := inRange("period", in.Period); err != nil {
 			return err
 		}
+		if in.Kind == "hma" && in.Period < 2 {
+			return errors.New("hma period must be 2..400") // it averages half the period
+		}
 		*in = Indicator{Kind: in.Kind, Period: in.Period}
+	case "supertrend", "atr_stop":
+		if err := inRange("period", in.Period); err != nil {
+			return err
+		}
+		if !(in.Multiplier > 0 && in.Multiplier <= maxMultiplier) {
+			return fmt.Errorf("%s multiplier must be > 0 and <= %d", in.Kind, maxMultiplier)
+		}
+		*in = Indicator{Kind: in.Kind, Period: in.Period, Multiplier: in.Multiplier}
+	case "stoch_k":
+		if err := cmp.Or(inRange("period", in.Period), inRange("smooth", in.Smooth)); err != nil {
+			return err
+		}
+		*in = Indicator{Kind: in.Kind, Period: in.Period, Smooth: in.Smooth}
+	case "stoch_d":
+		if err := cmp.Or(inRange("period", in.Period), inRange("smooth", in.Smooth), inRange("signal", in.Signal)); err != nil {
+			return err
+		}
+		*in = Indicator{Kind: in.Kind, Period: in.Period, Smooth: in.Smooth, Signal: in.Signal}
 	case "bb_upper", "bb_lower":
 		if err := inRange("period", in.Period); err != nil {
 			return err

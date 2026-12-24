@@ -805,7 +805,8 @@ function savedBacktest(x: Strategy, savedAt: string): Strategy {
   const span = x.metrics.endT - x.metrics.startT
   const startT = endT - span
   const curve = (points: Point[]) => points.map((p, i) => ({ ...p, t: Math.floor((startT + span * i / Math.max(1, points.length - 1)) / step) * step }))
-  return { ...x, metrics: { ...x.metrics, startT, endT }, equity: curve(x.equity), benchmark: curve(x.benchmark),
+  const signal = x.signal ?? { side: 'long' as const, since: new Date((endT - 5 * step) * 1000).toISOString(), asOf: new Date((endT + step) * 1000).toISOString() }
+  return { ...x, imported: x.imported ?? null, signal, metrics: { ...x.metrics, startT, endT }, equity: curve(x.equity), benchmark: curve(x.benchmark),
     trades: x.trades.map((t) => ({ ...t, entryT: startT + (t.entryT - x.metrics.startT), exitT: startT + (t.exitT - x.metrics.startT) })) }
 }
 
@@ -1606,11 +1607,31 @@ on('POST', '/api/forecasts/:id/restore', ({ s, id }): Res<'restoreForecast'> => 
   return { forecast: f }
 })
 
+/** The import's own answers: a link, no script, one without rules (drawn boxes), else fx.importedStrategy on the chosen market. */
+function importScript(s: State, script: string, symbol: string, interval: Interval): Strategy {
+  const code = script.replace(/\/\/[^\n]*/g, '')
+  const wrun = /\bon(Bar|Start)\s*\(\s*\)/.test(code)
+  if (!wrun && !/\b(indicator|study|strategy)\s*\(/.test(code)) {
+    throw new Fail(400, 'bad_request', /https?:\/\//.test(script)
+      ? 'That is a link, and Foretrade does not open script pages. Open it yourself, copy the whole source code and paste that here. A protected or invite-only script shows no source, so it cannot be imported.'
+      : 'This does not look like a Pine or wrun script: there is no indicator(…), study(…) or strategy(…) line and no onBar() function. Paste the whole source code, or describe the idea in words instead.')
+  }
+  if (/box\.new/.test(code)) throw new Fail(400, 'bad_request', 'This script cannot become a Foretrade strategy. Its signals come from drawn zones. You can describe the idea in your own words instead.')
+  const from = fx.importedStrategy()
+  const createdAt = now()
+  const strategy = savedBacktest({ ...from, id: randomUUID(), createdAt, spec: { ...from.spec, symbol, interval },
+    prompt: wrun ? 'wrun script' : from.prompt,
+    imported: { ...from.imported!, language: wrun ? 'wrun' : 'pine', ...(wrun && { title: '', author: '', license: '' }) } }, createdAt)
+  s.strategies.set(strategy.id, strategy)
+  return strategy
+}
+
 on(
   'POST',
   '/api/strategies/generate',
   ({ s, body }): Res<'generateStrategy'> => {
-    const { prompt, symbol = 'SOL', interval = '4h' } = body as GenerateStrategyRequest
+    const { prompt, script, symbol = 'SOL', interval = '4h' } = body as GenerateStrategyRequest
+    if (script?.trim()) return { strategy: importScript(s, script, symbol, interval as Interval), credits: spend(s, 2) }
     if (!prompt || prompt.trim().length < 5) throw new Fail(400, 'bad_request', 'prompt must be 5..1000 characters')
     const name = `${symbol} EMA cross`
     const createdAt = now()
@@ -2923,7 +2944,7 @@ around<'generateStrategy'>('POST', '/api/strategies/generate', (out, { s }) => {
     ...detail,
     handler: async (c): Promise<Res<'strategy'>> => {
       const other = othersOf(c.s).get(c.id)
-      if (other) return { strategy: { ...other, prompt: '' } }
+      if (other) return { strategy: { ...other, prompt: '', imported: null } }
       const out = (await detail.handler(c)) as Res<'strategy'>
       return { strategy: c.s.strategies.has(c.id) ? own(out.strategy) : out.strategy } // Labs carry community null
     },
@@ -2956,7 +2977,7 @@ on(
     if (src.community && src.community.mine === false) src.community = { ...src.community, copies: src.community.copies + 1 }
     const copiedFrom = { id: src.id, name: src.name, owner: lab ? 'Foretrade Labs' : (src.community?.owner ?? fx.user.name) }
     const createdAt = now()
-    const copy = savedBacktest({ ...src, id: randomUUID(), author: fx.user.name, prompt: src.community?.mine === false ? '' : src.prompt,
+    const copy = savedBacktest({ ...src, id: randomUUID(), author: fx.user.name, prompt: src.community?.mine === false ? '' : src.prompt, imported: src.community?.mine === false ? null : src.imported,
       createdAt, forward: unavailableForward(createdAt, 'saved'), community: fx.community({ owner: fx.user.name, copiedFrom }) }, createdAt)
     s.strategies.set(copy.id, copy)
     return { strategy: copy }

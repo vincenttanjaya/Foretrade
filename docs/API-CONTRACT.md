@@ -3316,7 +3316,10 @@ Strategies are a JSON rule spec (no generated code). Go backtests them on Binanc
 ```ts
 type Indicator =
   | { kind: "price" }                                   // close
-  | { kind: "sma" | "ema" | "rsi" | "roc" | "atr" | "highest" | "lowest" | "volume_sma"; period: number }
+  | { kind: "sma" | "ema" | "wma" | "hma" | "rsi" | "roc" | "atr" | "adx" | "highest" | "lowest" | "volume_sma"; period: number } // hma from 2
+  | { kind: "supertrend" | "atr_stop"; period: number; multiplier: number } // the trailing line; multiplier > 0, ≤ 10 ATRs
+  | { kind: "stoch_k"; period: number; smooth: number }                  // 0..100; smooth: SMA of raw %K, 1 = none
+  | { kind: "stoch_d"; period: number; smooth: number; signal: number }  // SMA(signal) of that %K
   | { kind: "bb_upper" | "bb_lower"; period: number; stdDev: number }
   | { kind: "macd" | "macd_signal"; fast: number; slow: number; signal: number }
   | { kind: "volume" }
@@ -3334,6 +3337,13 @@ type StrategySpec = {
 }
 ```
 `highest`/`lowest` use the prior `period` bars **excluding** the current bar (Donchian breakout friendly).
+`supertrend` is the SuperTrend line (bands at the bar's midpoint ± `multiplier` × ATR, each carried while price stays inside
+it): under price in an uptrend, over it in a downtrend. `atr_stop` is an ATR trailing stop of the close: it ratchets
+behind price and jumps to the other side when a close passes it. `price crosses_above` either line is a script's Buy and
+`crosses_below` its Sell. On a bar so wide that the close is past one SuperTrend band but not the other, the rule fires a
+bar after the chart's flip: none to 2 in 5,000 flips at 3 ATRs, 0.4% at 1 ATR (synthetic candles); `atr_stop` fires on the
+flip bar. Both use Pine's ATR seed (the first bar's high − low counts), one bar earlier than the `atr` kind, which starts at
+the second bar's true range; the two agree once the seed has faded. `adx` smooths DI and DX with the one `period`.
 Signals evaluate on bar close; fills at the next bar's open. One position at a time. Every fill (entry and every exit:
 signal, stop, target, end) pays `feePct` plus the paper engine's 2 bps slippage against the position; trade `entry`/`exit`
 are the slipped prices.
@@ -3371,7 +3381,15 @@ type Point = { t: number; v: number }          // equity, starts at 100
 type Strategy = { id: string; name: string; description: string; author: string; prompt: string;
                   spec: StrategySpec; metrics: Metrics; equity: Point[]; benchmark: Point[]; // ≤ 400 points each, benchmark = buy & hold
                   trades: BacktestTrade[];       // last 100
-                  explanation: string; createdAt: string }
+                  explanation: string; createdAt: string;
+                  imported: StrategyImport | null;  // read from a pasted script (below); null for everyone but the owner
+                  signal: StrategySignal | null }   // null when the market has too few candles or cannot be read
+type StrategyImport = { language: "pine" | "wrun";
+                        title: string; author: string; license: string; // from the script's own header, "" when it has none
+                        carried: string[]; left: string[] }  // plain sentences: the signals kept; what was simplified or left out
+type StrategySignal = { side: "long" | "short" | "flat";     // the position the spec's backtest over its newest closed bars holds
+                        since: string | null;                // the close of the bar that gave it (a stop: the bar it hit); null = flat throughout
+                        asOf: string }                       // the last closed bar's close
 type StrategySummary = { id: string; name: string; author: string; symbol: string; interval: string;
                          metrics: Metrics; sparkline: number[] /* ≤ 60 equity values */; createdAt: string }
 ```
@@ -3383,6 +3401,24 @@ their own) — then validates and backtests; the model
 does **not** see results before saving — the `explanation` is a second short `low`-effort call that
 reads the metrics) → `201 { "strategy": Strategy, "credits": Credits }`. Invalid specs from the model
 are retried once with the validation error, then `502 upstream`.
+
+**Importing a script.** The same endpoint takes `{ "script": string, "symbol"?, "interval"? }`: the source of a Pine
+(TradingView) or wrun (OpenMarket) script, at most 40 KB, instead of `prompt`. Both → `400` "Send an idea or a script, not
+both.". Same cost, retry and response; the market is always the one sent, never one the script names. Before any model
+call or credit, each `400` with a message to show: over 40 KB; a link instead of code (no script page is ever fetched);
+and text with neither an `indicator(`/`study(`/`strategy(` call nor an `onBar()`. Those markers also tell the language,
+which picks the prompt. The script is only read, never run, and goes to the model as untrusted text. The model lists every
+signal it found with the spec field that carries it; Go rejects a spec whose fields and list differ (a retry, like an
+invalid spec). `strategy.imported` says what was carried over and left out; `strategy.prompt` is a line like
+`Pine script “Title” by author`. Two endings are `400` with the credits refunded: the rules cannot express the signals
+(pivots, drawn zones, learned scores, order flow…), with the reason and the advice to describe the idea instead; and a
+market with too little history for the script's periods, with the advice to pick a shorter interval. The source is not
+stored or logged, a description or note that repeats a line of it is replaced, and `imported` and `prompt` are never sent
+to another user, published or not.
+
+`signal` is on every full Strategy body (GET, generate, publish, copy) and not on summaries. It is the whole backtest's
+state, so it can say "long since Tuesday" for a strategy saved today, where `forward` starts flat; an autopilot also
+starts flat and acts on the next signal.
 
 `POST /api/strategies/backtest` `{ "spec": StrategySpec }` (0 credits, not saved) →
 `200 { "metrics": Metrics, "equity": Point[], "benchmark": Point[], "trades": BacktestTrade[] }`
@@ -3399,8 +3435,9 @@ type OptimizeCell = { stopLossPct: number | null; takeProfitPct: number | null; 
 ```
 
 `GET /api/strategies?scope=mine|top` → `200 { "strategies": StrategySummary[] }`.
-`top` = 8 built-in "Foretrade Labs" strategies (defined in Go, backtested lazily, cached 1 h, stable IDs
-derived from their names) sorted by Sharpe desc. `mine` = the user's, newest first.
+`top` = 10 built-in "Foretrade Labs" strategies (defined in Go, backtested lazily, cached 1 h, stable IDs
+derived from their names) sorted by Sharpe desc; one whose market cannot be read is left out until it can (`502` when none
+can, and for its own GET). `mine` = the user's, newest first.
 
 `GET /api/strategies/{id}` → `200 { "strategy": Strategy }` (built-in or own)
 `DELETE /api/strategies/{id}` → `204` (own only)
@@ -3530,7 +3567,7 @@ nobody could tune against. Go only: no model call, no credits, no table, and nev
 ```ts
 type ForwardSummary = {
   since: string;           // ISO: when the rules were fixed for this reader (below)
-  basis: "published" | "saved" | "launch"; // since = publishedAt | createdAt | the Labs launch
+  basis: "published" | "saved" | "launch"; // since = publishedAt | createdAt | the built-in's launch
   metrics: Metrics | null; // same definitions as the backtest's; null while too new or anchored history is unavailable
   early: boolean;          // metrics null, or the window (metrics.endT − startT) under 30 days, or under 3 trades
   asOf: string | null;     // close time of the newest observed closed candle; never the request's clock
@@ -3557,7 +3594,9 @@ Response metadata is a copy, so concurrent reads cannot change the cached run or
 in neither window; unpublishing moves it back to `createdAt`, re-publishing to the new `publishedAt`). An own unpublished
 one: its `createdAt` (its stored backtest ends at the last bar closed when it was saved; a copy's at copy time). Built-ins:
 the Labs launch, 2026-10-03T00:00:00Z, the first UTC day after their rules were committed (2026-10-02, unchanged since);
-it is also their `createdAt` (2026-09-01 before).
+it is also their `createdAt` (2026-09-01 before). A built-in added later carries its own date by the same rule:
+"NVDA SuperTrend" (10, 3) and "TSLA ATR Trailing Stop" (10, 1) 2026-12-25. Until that instant its backtest ends with the
+last closed bar and its forward is `too_new`.
 
 **The run.** `Backtest` with the spec unchanged (stops, trailing stop, fees, slippage, sizing, one position; its `bars`
 is not used) over the closed bars from the bar `since` falls in (or the bar ending at `since`) to the last closed bar. It
@@ -3566,7 +3605,8 @@ the exact `since` instant (subseconds included), so nothing before the rules wer
 same open. The initial 100 point on the preceding signal bar is a flat bookkeeping anchor, not pre-publication
 performance or a position carried from the backtest. A position still open on the
 last closed bar is marked out there (`reason: "end"`), as in the backtest. Indicators warm up on the bars before it:
-4 × the spec's longest lookback (period + 1; MACD slow + signal), at least 100 and at most 2000 bars, counted back from
+4 × the spec's longest lookback (period + 1; MACD slow + signal; hma period + √period; adx 2 × period; stochastic the sum of
+its lengths; the ATR trails, whose state has no fixed length, 2 × period + 10 × multiplier), at least 100 and at most 2000 bars, counted back from
 that bar. The warm-up is anchored to `since`, so a recompute on newer bars repeats every earlier bar exactly. A run reads
 at most 10,000 bars, warm-up included (15m: about 100 days). It must cover the anchored warm-up, the first eligible
 signal/fill and every closed bar through its source `asOf`. A cap, late listing, gap or non-progressing history page
@@ -3588,7 +3628,7 @@ snapshot's lifetime. Cache identities include id, basis and the microsecond `sin
 behind the newest expected close is visibly stale even when a fetch just succeeded.
 
 **Built-in backtests** (this supersedes "backtested lazily, cached 1 h" above): a built-in's backtest now ends at the
-launch, on the spec's `bars` bars that opened before it (cached 1 h), so the Labs board ranks on an in-sample window that
+launch (or its own later date), on the spec's `bars` bars that opened before it (cached 1 h), so the Labs board ranks on an in-sample window that
 never overlaps the forward one. `copy` of a built-in still backtests on fresh candles.
 
 **Ranking.** Unchanged: Top strategies and Community rank on the backtest as above, and the forward never enters the
@@ -5506,6 +5546,9 @@ create table ai_settings (id int primary key default 1 check (id = 1),
   host_id text not null default 'urn:uuid:' || gen_random_uuid(),  -- ext_agent_host_id
   brave_api_key bytea, brave_hint text not null default '', crawl_base text not null default '', crawl_token bytea,
   crawl_hint text not null default '', updated_at timestamptz not null default now(), updated_by uuid);
+-- 0042_strategy_import.sql: where a strategy read from a pasted script came from (StrategyImport, §3 "Strategy studio");
+-- null for every other one, and never the script itself
+alter table strategies add column imported jsonb;
 ```
 
 ## 5. Configuration (env)

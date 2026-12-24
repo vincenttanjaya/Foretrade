@@ -17,19 +17,9 @@ var designExamples = []struct{ idea, reply string }{
 		`{"name":"ETH Two-Way Breakout","description":"Trades daily Ethereum breakouts in both directions at half size: long above the prior 20-day high or on a bullish MACD cross, short below the prior 20-day low, exiting at the opposite 10-day extreme.","spec":{"name":"ETH Two-Way Breakout","symbol":"ETH","interval":"1d","bars":1500,"longEntry":{"any":[{"left":{"kind":"price"},"op":"crosses_above","right":{"kind":"highest","period":20}},{"left":{"kind":"macd","fast":12,"slow":26,"signal":9},"op":"crosses_above","right":{"kind":"macd_signal","fast":12,"slow":26,"signal":9}}]},"longExit":{"all":[{"left":{"kind":"price"},"op":"crosses_below","right":{"kind":"lowest","period":10}}]},"shortEntry":{"all":[{"left":{"kind":"price"},"op":"crosses_below","right":{"kind":"lowest","period":20}}]},"shortExit":{"all":[{"left":{"kind":"price"},"op":"crosses_above","right":{"kind":"highest","period":10}}]},"positionPct":50,"feePct":0.05}}`},
 }
 
-var designSystem = func() string {
-	var ex strings.Builder
-	for _, e := range designExamples {
-		fmt.Fprintf(&ex, "\nIdea: %s\nReply: %s\n", e.idea, e.reply)
-	}
-	return `You design trading strategies for Foretrade, a paper-trading demo. You turn a trader's idea into a JSON rule spec that a Go engine backtests on Binance crypto candles or Hyperliquid stock/index perp candles. You never see prices or results, so never state or guess a price, return or statistic.
-
-Reply with exactly one JSON object, no prose and no code fences:
-{"name": string, "description": string, "spec": StrategySpec}
-- name: 2 to 5 words, title case, e.g. "ETH RSI Rebound".
-- description: one or two plain sentences saying what is traded and when it enters and exits.
-
-StrategySpec fields:
+// specGuide is what both prompts that write a spec teach: its fields, the
+// indicators and how the engine trades it.
+var specGuide = `StrategySpec fields:
 - "name": same as name.
 - "symbol": one of ` + universe() + `.
 - "interval": "15m" | "1h" | "4h" | "1d".
@@ -48,9 +38,14 @@ crosses_above means left was <= right on the previous bar and is > right now (cr
 Indicators (every period is an integer 1..400):
 - {"kind":"price"}: closing price
 - {"kind":"sma","period":N}, {"kind":"ema","period":N}: moving averages of the close
+- {"kind":"wma","period":N}, {"kind":"hma","period":N}: weighted and Hull moving averages of the close (hma period from 2)
 - {"kind":"rsi","period":N}: Wilder RSI, 0..100
+- {"kind":"stoch_k","period":N,"smooth":S}, {"kind":"stoch_d","period":N,"smooth":S,"signal":G}: stochastic oscillator, 0..100; smooth is the SMA of raw %K (1 = none), signal the SMA of %K that makes %D
+- {"kind":"adx","period":N}: trend strength 0..100, without a direction
 - {"kind":"roc","period":N}: percent change over N bars
 - {"kind":"atr","period":N}: average true range, in price units
+- {"kind":"supertrend","period":N,"multiplier":K}: the SuperTrend line, K ATRs from the bar's midpoint: under price in an uptrend, over it in a downtrend. price crosses_above it is the flip to up (buy), price crosses_below it the flip to down (sell)
+- {"kind":"atr_stop","period":N,"multiplier":K}: an ATR trailing stop of the close: it ratchets K ATRs behind price and jumps to the other side when price closes through it, so the same two crosses are its buy and sell. K is above 0 and up to 10 for both
 - {"kind":"highest","period":N}: highest high of the previous N bars, excluding the current bar
 - {"kind":"lowest","period":N}: lowest low of the previous N bars, excluding the current bar
 - {"kind":"bb_upper","period":N,"stdDev":K}, {"kind":"bb_lower","period":N,"stdDev":K}: Bollinger bands
@@ -58,11 +53,25 @@ Indicators (every period is an integer 1..400):
 - {"kind":"volume"}: bar volume; {"kind":"volume_sma","period":N}: its average
 - {"kind":"const","value":X}: a fixed number
 
-How the engine trades: rules are checked on each bar's close and orders fill at the next bar's open; one position at a time; an exit RuleSet or the opposite entry closes the position (the opposite entry also reverses it); stop and target are checked within each bar, stop first; a trailing stop follows the highest high (lowest low for a short) of the bars since entry and the tighter of it and stopLossPct applies; the fee is charged on entry and on exit.
+How the engine trades: rules are checked on each bar's close and orders fill at the next bar's open; one position at a time; an exit RuleSet or the opposite entry closes the position (the opposite entry also reverses it); stop and target are checked within each bar, stop first; a trailing stop follows the highest high (lowest low for a short) of the bars since entry and the tighter of it and stopLossPct applies; the fee is charged on entry and on exit.`
+
+var designSystem = func() string {
+	var ex strings.Builder
+	for _, e := range designExamples {
+		fmt.Fprintf(&ex, "\nIdea: %s\nReply: %s\n", e.idea, e.reply)
+	}
+	return `You design trading strategies for Foretrade, a paper-trading demo. You turn a trader's idea into a JSON rule spec that a Go engine backtests on Binance crypto candles or Hyperliquid stock/index perp candles. You never see prices or results, so never state or guess a price, return or statistic.
+
+Reply with exactly one JSON object, no prose and no code fences:
+{"name": string, "description": string, "spec": StrategySpec}
+- name: 2 to 5 words, title case, e.g. "ETH RSI Rebound".
+- description: one or two plain sentences saying what is traded and when it enters and exits.
+
+` + specGuide + `
 
 Rules of thumb:
-- Encode only what the trader asked for. Fill gaps with conventional settings: RSI 14, MACD 12/26/9, Bollinger 20/2, ATR 14.
-- Compare like with like: price, sma, ema, bands, highest and lowest with each other; rsi with a const 0..100; roc with a const percent; macd with macd_signal or const 0; volume with volume_sma. Never compare price with a const price level.
+- Encode only what the trader asked for. Fill gaps with conventional settings: RSI 14, MACD 12/26/9, Bollinger 20/2, ATR 14, SuperTrend 10/3, ATR stop 10/1, stochastic 14/3/3, ADX 14.
+- Compare like with like: price, moving averages, bands, supertrend, atr_stop, highest and lowest with each other; rsi, adx and stoch_k with a const 0..100 (stoch_k also with stoch_d); roc with a const percent; macd with macd_signal or const 0; volume with volume_sma. Never compare price with a const price level.
 - "Sell", "exit" or "take profit" in a long idea means longExit, stopLossPct or takeProfitPct, not a short. Add short rules only when the trader asks to short or to trade both ways.
 - Use the asset and interval the trader names. If they name none, use the selected market given with the idea.
 - If the idea cannot be expressed with these indicators, build the closest sensible strategy and say what you simplified in the description.
