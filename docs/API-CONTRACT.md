@@ -1010,7 +1010,7 @@ Server-written dollar labels (alert notes, refs, bell copy) keep cents from $1,0
 `POST /api/orders`
 `{ "symbol": "BTC", "side": "buy"|"sell", "notional"?: number, "qty"?: number, "stopLoss"?: number,
    "takeProfit"?: number, "source"?: "manual"|"copilot"|"agent"|"portfolio"|"autopilot"|"alert"|"copy", "note"?: string }`
-Exactly one of `notional` (USD, ≥ 10) or `qty` (> 0). Stop/target sanity: for the resulting long,
+Exactly one of `notional` (USD, ≥ 10) or `qty` (> 0, and enough to leave a position: under 1e-9 with none open → 400). Stop/target sanity: for the resulting long,
 stopLoss < price < takeProfit; for a short the reverse (else 400).
 → `200 { "trade": Trade, "portfolio": Portfolio }`. In a halted pair (§2) only an order that shrinks the position fills;
 anything else is `409 conflict` "TON is halted on Binance, so new orders are paused; reducing or closing a position

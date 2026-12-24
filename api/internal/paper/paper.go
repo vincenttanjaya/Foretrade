@@ -188,6 +188,8 @@ func validateOrder(req OrderRequest) (order, error) {
 		return order{}, invalid("stopLoss and takeProfit must be positive prices")
 	case len(o.note) > 500:
 		return order{}, invalid("note is too long")
+	case strings.ContainsRune(o.note, 0): // Postgres rejects NUL
+		return order{}, invalid("note has an invalid character")
 	}
 	switch o.source {
 	case "manual", "copilot", "agent", "portfolio", "autopilot", "alert", "copy":
@@ -310,6 +312,9 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 		}
 	}
 	f := Book(pos.Qty, pos.AvgPrice, signed, price)
+	if pos.Qty == 0 && f.Qty == 0 {
+		return Trade{}, invalid("qty is too small to trade")
+	}
 	// A halted pair fills only what shrinks the position on its side. A flip
 	// that leaves under $10 (the minimum order) counts: "sell it all" by
 	// notional overshoots by the slippage. A stale quote feed fills nothing.
