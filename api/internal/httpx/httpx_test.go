@@ -1,14 +1,18 @@
 package httpx
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCORSAndCSRF(t *testing.T) {
@@ -255,5 +259,60 @@ func TestDecodeCompleteBodyLimit(t *testing.T) {
 	var v struct{ N int }
 	if err := Decode(httptest.NewRecorder(), httptest.NewRequest("POST", "/", strings.NewReader(`{"n":1} {"n":2}`)), &v); err == nil {
 		t.Fatal("multiple JSON values accepted")
+	}
+}
+
+// A body that stops arriving ends the request: without a deadline the
+// goroutine, the connection and the session check behind it were held for as
+// long as the client liked. A handler that goes on after its body (SSE) is not
+// cut off.
+func TestBodyDeadline(t *testing.T) {
+	old := bodyGrace
+	bodyGrace = 200 * time.Millisecond
+	defer func() { bodyGrace = old }()
+	srv := httptest.NewServer(Log(BodyDeadline(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/unread" {
+			Error(w, http.StatusUnauthorized, "unauthorized", "Sign in.")
+			return
+		}
+		var v map[string]any
+		if err := Decode(w, r, &v); err != nil {
+			Error(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+		select {
+		case <-r.Context().Done():
+			t.Error("the body's deadline cancelled the handler")
+		case <-time.After(3 * bodyGrace):
+			JSON(w, http.StatusOK, v)
+		}
+	}))))
+	defer srv.Close()
+	send := func(path, framing, body string) string {
+		t.Helper()
+		c, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: x\r\n%s\r\n\r\n%s", path, framing, body)
+		res, err := http.ReadResponse(bufio.NewReader(c), nil)
+		if err != nil {
+			t.Fatalf("%s %s: no answer: %v", path, framing, err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		return res.Status + " " + string(b)
+	}
+	if got := send("/", "Content-Length: 100", `{"a":1`); !strings.HasPrefix(got, "400") || !strings.Contains(got, "took too long") {
+		t.Errorf("stalled body: %q", got)
+	}
+	if got := send("/unread", "Content-Length: 100", `{"a":1`); !strings.HasPrefix(got, "401") {
+		t.Errorf("stalled body the handler never read: %q", got)
+	}
+	for framing, body := range map[string]string{"Content-Length: 7": `{"a":1}`, "Transfer-Encoding: chunked": "7\r\n{\"a\":1}\r\n0\r\n\r\n"} {
+		if got := send("/", framing, body); !strings.HasPrefix(got, "200") || !strings.Contains(got, `{"a":1}`) {
+			t.Errorf("%s, whole body, slow handler: %q", framing, got)
+		}
 	}
 }

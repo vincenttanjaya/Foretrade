@@ -29,6 +29,7 @@ React apps.
 - IDs are UUID strings.
 - Errors: HTTP status + body `{"error":{"code":"<snake_case>","message":"<human text>"}}`.
   Codes used: `unauthorized` (401), `invalid_credentials` (401), `bad_request` (400),
+  `wrong_password` (400, the current password given to change it is wrong; not a 401, which clients read as an ended session),
   `forbidden` (403, a cross-site request (CSRF rule below) or a non-admin calling `/api/admin/*`), `not_found` (404),
   `conflict` (409, the resource's state forbids the request, e.g. a second running arena run),
   `ai_quota` (429, daily AI credits exhausted), `ai_owner_only` (403, a non-admin's AI request while the server runs
@@ -50,7 +51,7 @@ React apps.
   `Origin` is also logged at warn level with the origin and path, so the operator sees which host to add.
 - JSON responses (errors included) carry `X-Content-Type-Options: nosniff`.
 - All `/api/*` routes except `POST /api/auth/login` require a session (401 `unauthorized`).
-- Request bodies are capped at 65,536 bytes, except chat streaming and forecast creation and update at 33,554,432 bytes (32 MiB) for file and image attachments (forecast creation was 524,288 bytes; a draft still obeys its own rune limits, so complete linked Unicode rules fit with room to spare). Bodies over 4 MiB share one process-wide upload budget across chat and forecasts (429 `rate_limited` when it stays full for 30 s, at no cost). Caps include trailing whitespace; a body must contain exactly one JSON value.
+- Request bodies are capped at 65,536 bytes, except chat streaming and forecast creation and update at 33,554,432 bytes (32 MiB) for file and image attachments (forecast creation was 524,288 bytes; a draft still obeys its own rune limits, so complete linked Unicode rules fit with room to spare). Bodies over 4 MiB share one process-wide upload budget across chat and forecasts (429 `rate_limited` when it stays full for 30 s, at no cost). Caps include trailing whitespace; a body must contain exactly one JSON value. A body has 30 s plus a second per 32 KiB of its declared size (of 32 MiB when chunked) to arrive; a slower one is a `400`, or the connection closes.
 
 ## 2. Asset universe
 
@@ -500,8 +501,8 @@ it is degraded in favour of the fresher Yahoo Taiwan.
   hours), the first unpaused source of the chain is polled at its interval, never two requests closer than its floor
   (fill re-reads included); after the final close (not a lunch break) one settled read, then nothing until the next
   open (a boot after a close makes that one read; a settled read the chain's first source refused is made by its
-  next). No poll at night, on a weekend, a holiday or in a lunch break, nor past a venue's verified calendar (TWSE's
-  ends with 2026, SGX's on 2027-02-05, KRX's and HKEX's with 2027): Yahoo then serves the venue and `/healthz` reads
+  next). No poll at night, on a weekend, a holiday or in a lunch break, nor past a venue's verified calendar (SGX's
+  ends on 2027-02-05, KRX's, HKEX's and TWSE's with 2027): Yahoo then serves the venue and `/healthz` reads
   `<venue>=yahoo fallback` until the calendar is extended. HOSE has no verified calendar: it runs on
   Vietcap's hours (weekdays 09:15-11:30 and 13:00-14:45 Asia/Ho_Chi_Minh, from the opening auction's match to the
   closing auction's) and finds a holiday from the board's answer (every row ENDED). A source that answers that the
@@ -610,18 +611,22 @@ closed and its end is a boundary; pre/after-market and auctions count as closed.
 - HKEX (Asia/Hong_Kong) 09:30–12:00 and 13:00–16:00; gazetted general holidays, and half-days closing at 12:00 on the
   eves of Christmas, New Year and Lunar New Year when they are weekdays, verified 2026–2027.
 - SSE (Asia/Shanghai, China A-shares) 09:30–11:30 and 13:00–15:00; weekday closures from the Shanghai Stock Exchange's
-  2026 holiday-closure notice (上证公告〔2025〕45号, 2025-12-22, following the State Council's 2026 schedule), whose
-  weekend make-up working days stay closed for the market; verified 2026 only (the 2027 notice is not yet published).
+  2026 and 2027 holiday-closure notices (上证公告〔2025〕45号, 2025-12-22, and the notice of 2026-12-23 as reported by the
+  financial press, following the State Council's schedules), whose weekend make-up working days stay closed for the
+  market; verified 2026–2027.
 - SGX (Asia/Singapore) 09:00–12:00 and 13:00–17:00 (SGX-ST Regulatory Notice 8.2.1); Singapore's gazetted 2026 and
   2027 public holidays (mom.gov.sg, the 2027 list as last updated 19 June 2026) with a Sunday holiday observed the
   Monday after, as SGX's "SGX Calendar 2026" marks (1 June, 10 August, 9 November); a Saturday holiday closes nothing.
   Half-days close at 12:00 on 16 February, 24 December and 31 December 2026 (sgx.com/stock-exchange/trading, read
-  2026-10-13, which lists 2025 and 2026 only). SGX has not published its 2027 half-days, so it is verified from
+  2026-10-13, which lists 2025 and 2026 only). Its 2027 half-days are not verified, so it is verified from
   2026-01-01 to 2027-02-04, the day before the Lunar New Year eve.
 - SET (Asia/Bangkok) 10:00–12:30 and 14:00–16:30 (the continuous sessions after the random opens); SET's official
-  "SET Calendar 2026" holidays, verified 2026.
-- TWSE (Asia/Taipei) 09:00–13:30, no lunch break; TWSE's 2026 holiday schedule incl. the 12–13 February no-trading
-  days (twse.com.tw holidaySchedule JSON, re-read 2026-10-06), verified 2026.
+  "SET Calendar 2026" holidays plus the special holidays it added on 16 October and 16 December 2026, and its 2027
+  holiday notification (September 2026) with the Thai SEC's matching list; verified 2026–2027. A special holiday added
+  during 2027 needs a new date here.
+- TWSE (Asia/Taipei) 09:00–13:30, no lunch break; TWSE's 2026 and 2027 holiday schedules (twse.com.tw
+  holidaySchedule, 2027 announced 2026-11-10) incl. the settlement-only no-trading days before Lunar New Year (12–13
+  February 2026, 2–3 February 2027), verified 2026–2027.
 - IDX, BURSA (Bursa Malaysia) and HOSE: no official calendar or trading-hours page could be read (closures are announced
   as notices, some with the moon sighting; idx.co.id and bursamalaysia.com refused automated reads with 403 on
   2026-10-06), so `session` and `sessionChangeAt` are always null there; their quote feeds' `marketState` comes from
@@ -682,10 +687,10 @@ age in whole seconds of the newest trade it holds for the venue (`-` when none y
 ### Auth
 `POST /api/auth/login` `{ "email": string, "password": string }`
 → `200 { "user": User }` + `Set-Cookie: tsid=…`. `401 invalid_credentials`. Login is rate-limited
-per client IP (10 attempts / 10 min → `429 rate_limited`). Client IP = `RemoteAddr`, unless that peer is a trusted
+per client IP, an IPv6 client by its /64 (10 attempts / 10 min → `429 rate_limited`). Client IP = `RemoteAddr`, unless that peer is a trusted
 proxy (a loopback address or one in `TRUSTED_PROXIES`, §5): then the rightmost `X-Forwarded-For` address (all the
-header's lines, joined) that is not itself a trusted proxy, else `RemoteAddr`. Hops left of it were written by the
-client and are never read.
+header's lines, joined; a port on it is dropped) that is not itself a trusted proxy, else `RemoteAddr`. Hops left of it
+were written by the client and are never read, also when the hop itself is no address.
 A **disabled** account gets the same `401 invalid_credentials` "Wrong email or password." as a wrong password (the
 bcrypt compare still runs first, so timing does not tell them apart). A successful login sets `last_login_at` (and
 `last_active_at`) to now.
@@ -695,13 +700,37 @@ bcrypt compare still runs first, so timing does not tell them apart). A successf
 `GET /api/me` → `200 { "user": User, "credits": Credits }`
 
 ```ts
-type User = { id: string; email: string; name: string; role: "user" | "admin"; profile: Profile }
+type User = {
+  id: string; email: string; name: string; role: "user" | "admin";
+  managed: boolean // the DEMO_EMAIL or ADMIN_EMAIL account: the server's environment sets its password, POST /api/me/password refuses
+  profile: Profile
+}
 type Credits = { used: number; limit: number; resetsAt: string } // per user per UTC day; limit = the user's own (see AI credits)
 ```
 
 Every session-authenticated request (the `Require` middleware) also rejects a session whose user is disabled
 (`401 unauthorized`; disabling deletes the sessions anyway, this closes the race) and records `users.last_active_at = now()`
 at most once per 5 minutes per user (so `lastActiveAt` is accurate to ±5 min).
+
+`POST /api/me/password` `{ "currentPassword": string, "newPassword": string }` → `200 { "revoked": number }`
+Changes the caller's own password. The new hash and the deletion of every **other** session of the account commit in one
+transaction; the calling session stays signed in. `revoked` counts the other sessions that were still live.
+`newPassword` follows the console's rule (12..72 bytes, not only whitespace) and must differ from `currentPassword`.
+
+| Refusal (checked in this order; nothing changes) | |
+|---|---|
+| malformed body, or over the 65,536-byte cap | `400 bad_request` |
+| a managed account (`User.managed`): the next boot would restore the environment's password | `409 conflict` "This account's password is set in the server's environment (.env). Change it there, then restart the server." |
+| `currentPassword` missing, `newPassword` breaks the rule or equals `currentPassword` | `400 bad_request` |
+| more than 10 attempts per user in 10 minutes (fixed window, in memory; right and wrong ones count) | `429 rate_limited` |
+| `currentPassword` is wrong | `400 wrong_password` |
+| an admin reset the password or disabled the account while the request ran | `409 conflict` |
+
+A wrong `currentPassword` never ends the session. Neither password is logged, and the change writes no `admin_audit` row
+(that log holds admins' actions).
+
+`POST /api/me/sessions/revoke` `{}` → `200 { "revoked": number }`. Deletes every session of the caller except this one, and
+returns how many were still live. Works for managed accounts too.
 
 ### Owned personalization (auth required, 0 credits)
 
@@ -4814,7 +4843,8 @@ exists, **only** the password hash is refreshed, and only when the password chan
 sessions, as before). Boot never touches an existing account's role, `disabled_at`, `credit_limit` or name, so console
 changes survive deploys: a disabled demo account stays disabled, a demoted bootstrap admin stays demoted (boot logs a
 warning, never the password). The config is the source of truth for these two passwords, so their rows read
-`managed: true` and the console cannot set their password (409 above). A deleted managed account is recreated with
+`managed: true`, the console cannot set their password (409 above) and the account cannot change its own
+(`POST /api/me/password`, 409). A deleted managed account is recreated with
 defaults at the next boot. Boot fails when `ADMIN_PASSWORD` is shorter than 12 or longer than 72 bytes (bcrypt's limit),
 `DEMO_PASSWORD` is longer than 72 bytes while `DEMO_EMAIL` is set, or `ADMIN_EMAIL` equals `DEMO_EMAIL`
 (case-insensitive). Break-glass when no admin can sign in: set `ADMIN_EMAIL` to a new address and restart.

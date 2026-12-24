@@ -406,9 +406,18 @@ func TestQuoteFeedVenueSessions(t *testing.T) {
 		{SET, at("Asia/Bangkok", 2026, 10, 6, 13, 0), false, at("Asia/Bangkok", 2026, 10, 6, 14, 0), true},
 		{SET, at("Asia/Bangkok", 2026, 10, 12, 16, 0), true, at("Asia/Bangkok", 2026, 10, 12, 16, 30), true},
 		{SET, at("Asia/Bangkok", 2026, 10, 12, 17, 0), false, at("Asia/Bangkok", 2026, 10, 14, 10, 0), true}, // the Great Memorial Day
+		{SET, at("Asia/Bangkok", 2026, 10, 15, 17, 0), false, at("Asia/Bangkok", 2026, 10, 19, 10, 0), true}, // the added special holiday (Fri)
+		{SET, at("Asia/Bangkok", 2026, 12, 15, 17, 0), false, at("Asia/Bangkok", 2026, 12, 17, 10, 0), true}, // the other one (Wed)
+		{SET, at("Asia/Bangkok", 2026, 12, 30, 17, 0), false, at("Asia/Bangkok", 2027, 1, 4, 10, 0), true},
+		{SET, at("Asia/Bangkok", 2027, 4, 12, 17, 0), false, at("Asia/Bangkok", 2027, 4, 16, 10, 0), true}, // Songkran
+		{SET, at("Asia/Bangkok", 2027, 12, 30, 17, 0), false, time.Time{}, true},                           // the next open is past the horizon
 		{TWSE, at("Asia/Taipei", 2026, 10, 8, 13, 0), true, at("Asia/Taipei", 2026, 10, 8, 13, 30), true},
 		{TWSE, at("Asia/Taipei", 2026, 10, 8, 14, 0), false, at("Asia/Taipei", 2026, 10, 12, 9, 0), true}, // 9 October adjusted holiday
-		{TWSE, at("Asia/Taipei", 2027, 1, 4, 10, 0), false, time.Time{}, false},
+		{TWSE, at("Asia/Taipei", 2027, 1, 4, 10, 0), true, at("Asia/Taipei", 2027, 1, 4, 13, 30), true},
+		{TWSE, at("Asia/Taipei", 2027, 2, 1, 14, 0), false, at("Asia/Taipei", 2027, 2, 11, 9, 0), true}, // two settlement-only days, then Lunar New Year
+		{TWSE, at("Asia/Taipei", 2027, 4, 29, 14, 0), false, at("Asia/Taipei", 2027, 5, 3, 9, 0), true}, // Labour Day, observed on the Friday
+		{TWSE, at("Asia/Taipei", 2027, 12, 30, 14, 0), false, time.Time{}, true},                        // 31 December observes New Year's Day 2028
+		{TWSE, at("Asia/Taipei", 2028, 1, 4, 10, 0), false, time.Time{}, false},
 		{IDX, at("Asia/Jakarta", 2026, 10, 6, 10, 0), false, time.Time{}, false},
 		{BURSA, at("Asia/Kuala_Lumpur", 2026, 10, 6, 10, 0), false, time.Time{}, false},
 		{HOSE, at("Asia/Ho_Chi_Minh", 2026, 10, 6, 10, 0), false, time.Time{}, false},

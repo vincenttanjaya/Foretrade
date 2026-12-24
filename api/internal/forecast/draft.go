@@ -42,11 +42,11 @@ Pick the shape:
 - "categorical": which of several named options wins or ranks first. 2-8 outcomes; add "Other" unless the named options are exhaustive.
 
 Write:
-- question: one sentence, 10-280 characters, naming the threshold or quantity with its unit, the source of truth and the date. Example: "Will the Binance BTC/USDT price be above $120,000 at 23:59 UTC on 2026-12-31?"
+- question: one sentence, 10-280 characters, naming the threshold or quantity with its unit, the source of truth and the date. Example: "Will the Binance BTC/USDT price be above $120,000 at 23:59 UTC on %[3]d-12-31?"
 - resolutionCriteria: 2-4 sentences: the source of truth (exchange and pair, official statistic, company filings, league results...), the exact time and timezone, and edge cases (a value exactly on a boundary, the source unavailable or revised, the event cancelled or postponed).
 - resolutionDate: YYYY-MM-DD, after today.
 - category: one of markets, crypto, macro, tech, politics, sports, other.
-- priceRule: only for a binary question about the Binance spot price of one universe asset (%[4]s): {"symbol": "...", "op": "above" | "below", "threshold": <number>, "mode": "on_date" | "by_date"} matching the question exactly (on_date = the daily close on the resolution date; by_date = any daily close up to it); otherwise null. Phrase such questions as daily closes, e.g. "Will the Binance SOL/USDT daily close on 2026-12-31 be above $130?"
+- priceRule: only for a binary question about the Binance spot price of one universe asset (%[4]s): {"symbol": "...", "op": "above" | "below", "threshold": <number>, "mode": "on_date" | "by_date"} matching the question exactly (on_date = the daily close on the resolution date; by_date = any daily close up to it); otherwise null. Phrase such questions as daily closes, e.g. "Will the Binance SOL/USDT daily close on %[3]d-12-31 be above $130?"
 
 Never state a current price or statistic unless it appears in the live data you are given. Do not answer the question.
 
@@ -91,7 +91,7 @@ func (h *handler) draftWith(ctx context.Context, idea string, today time.Time) (
 				fmtPrice(ref.Value, Unit{Prefix: cmp.Or(currencyMark(ccy), ccy+" ")}), at.UTC().Format("2006-01-02 15:04 UTC"))
 		}
 	}
-	system := fmt.Sprintf(draftSystem, today.Format(time.DateOnly), endOfQuarter(today).Format(time.DateOnly), today.Year(), market.CryptoSymbolList())
+	system := draftPrompt(today)
 	var raw Draft
 	if err := h.d.LLM.CompleteJSON(ctx, system, prompt, llm.Low, &raw); err != nil {
 		return Draft{}, nil, err
@@ -317,6 +317,12 @@ func validate(d *Draft, today time.Time) error {
 	}
 	d.ResolutionDate = date.Format(time.DateOnly)
 	return nil
+}
+
+// draftPrompt is draftSystem as of today. "The end of the year" is this year's
+// until its last day, when it is next year's (the date must be in the future).
+func draftPrompt(today time.Time) string {
+	return fmt.Sprintf(draftSystem, today.Format(time.DateOnly), endOfQuarter(today).Format(time.DateOnly), today.AddDate(0, 0, 1).Year(), market.CryptoSymbolList())
 }
 
 // endOfQuarter is the last day of today's quarter, or of the next quarter

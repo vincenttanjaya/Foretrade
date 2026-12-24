@@ -162,6 +162,10 @@ export const api = {
   login: (email: string, password: string) => post<{ user: User }>('/api/auth/login', { email, password }),
   logout: () => post<void>('/api/auth/logout'),
   me: (signal?: AbortSignal) => get<{ user: User; credits: Credits }>('/api/me', signal),
+  /** Signs out the account's other sessions; `revoked` is how many. A wrong current password is `wrong_password` (400). */
+  changePassword: (currentPassword: string, newPassword: string) =>
+    post<{ revoked: number }>('/api/me/password', { currentPassword, newPassword }),
+  revokeOtherSessions: () => post<{ revoked: number }>('/api/me/sessions/revoke'),
   profile: (signal?: AbortSignal) => get<{ profile: Profile }>('/api/me/profile', signal),
   updateProfile: (body: UpdateProfileRequest, signal?: AbortSignal) => request<{ profile: Profile }>('PUT', '/api/me/profile', body, signal),
   confirmMemory: (body: ConfirmMemoryRequest, signal?: AbortSignal) => request<{ memory: Memory; profile: Profile }>('POST', '/api/me/profile/memories', body, signal),

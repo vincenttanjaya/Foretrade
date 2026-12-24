@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"os"
 	"slices"
 	"time"
 )
@@ -73,6 +74,8 @@ func DecodeLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) err
 		return errors.New("request body must be a JSON object")
 	case errors.As(err, &tooBig):
 		return errors.New("request body is too large")
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		return errors.New("request body took too long to arrive")
 	case errors.As(err, &syntax), errors.Is(err, io.ErrUnexpectedEOF):
 		return errors.New("request body is not valid JSON")
 	case errors.As(err, &typ) && typ.Field != "":
@@ -177,6 +180,49 @@ func Recover(next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(w, r)
 	})
+}
+
+// A body gets bodyGrace plus a second per bodyRate bytes to arrive. The rate
+// lets the largest upload (32 MiB) through a slow phone's link.
+var bodyGrace = 30 * time.Second // a var for tests
+
+const (
+	bodyRate    = 32 << 10
+	largestBody = 32 << 20 // no endpoint reads more, and a chunked body names no length
+)
+
+// BodyDeadline bounds how long a request's body may take to arrive, whether or
+// not the handler reads it (the server drains an unread one before it answers).
+// http.Server.ReadTimeout would do it too, but it goes on after the body and
+// cuts off a long answer.
+func BodyDeadline(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n := r.ContentLength; n != 0 {
+			if n < 0 || n > largestBody {
+				n = largestBody
+			}
+			rc := http.NewResponseController(w)
+			if rc.SetReadDeadline(time.Now().Add(bodyGrace+time.Duration(n)*time.Second/bodyRate)) == nil {
+				r.Body = &timedBody{r.Body, rc}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// timedBody lifts the deadline once the whole body is in: from then on the
+// server reads the connection only to notice that the client left.
+type timedBody struct {
+	io.ReadCloser
+	rc *http.ResponseController
+}
+
+func (b *timedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF {
+		b.rc.SetReadDeadline(time.Time{})
+	}
+	return n, err
 }
 
 // CORS echoes an allowed Origin with credentials and answers preflights with 204.

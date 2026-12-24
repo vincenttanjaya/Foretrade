@@ -30,7 +30,9 @@ What is in the app:
 - **Market views.** A news wire with an AI market brief, a momentum signals board, and an Asia stock screener.
 - **Admin console.** Accounts, daily AI credits, usage, system health, an audit log, and the AI provider settings.
 
-There is no public sign-up. The admin creates accounts in the admin console.
+There is no public sign-up. The admin creates accounts in the admin console. People change their own password, and
+sign out their other sessions, on the Account page. The two accounts set in `.env` (`ADMIN_EMAIL`, `DEMO_EMAIL`) are the
+exception: change their passwords there and restart.
 
 ## Disclaimer
 

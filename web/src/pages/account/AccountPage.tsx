@@ -21,6 +21,7 @@ import { AccountCopyPlans } from '../arena/copy'
 import { PortfolioHealth } from './PortfolioHealth'
 import { Personalization } from './Personalization'
 import { NotificationSettings } from './NotificationSettings'
+import { Security } from './Security'
 import { cents, PositionChip } from '../forecasts/DeskVsMarket'
 
 // On the ink hero the regular --up/--down lack contrast, so it borrows the other theme's values
@@ -85,6 +86,7 @@ export function AccountPage() {
       <Hero portfolio={portfolio} />
       <Personalization />
       <NotificationSettings />
+      <Security />
       <PortfolioHealth revision={portfolio ? (portfolio.revision ?? 0) : null} />
       <Performance revision={portfolio ? (portfolio.revision ?? 0) : null} trades={trades.trades} tradesFailed={!!trades.error} />
 

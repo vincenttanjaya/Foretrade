@@ -59,7 +59,7 @@ import type {
 } from '../lib/types'
 
 export const profile = (over: Partial<Profile> = {}): Profile => ({ enabled: false, riskProfile: null, style: null, focusSymbols: [], customPrompt: '', memories: [], revision: 0, updatedAt: '2026-10-02T00:00:00Z', ...over })
-export const user: User = { id: 'u1', email: 'demo@example.com', name: 'Demo Trader', role: 'user', profile: profile() }
+export const user: User = { id: 'u1', email: 'demo@example.com', name: 'Demo Trader', role: 'user', managed: false, profile: profile() }
 export const credits: Credits = { used: 18, limit: 500, resetsAt: '2026-10-03T00:00:00Z' }
 
 const asset = (symbol: string, name: string, price: number, change24hPct: number): Asset => ({
