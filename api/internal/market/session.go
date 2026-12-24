@@ -99,10 +99,10 @@ var newYork = zone("America/New_York")
 // as reported by nbd.com.cn/articles/2026-12-23/4685537.html and
 // stcn.com/article/detail/4393234.html, which matches the State Council's 2027
 // schedule (国办发明电〔2026〕10号, gov.cn), all read 2026-12-24 as search
-// extracts. The market also stays shut on the weekend make-up
-// working days they name, so weekends stay closed. Opening and closing call
-// auctions outside 09:30–15:00 and STAR post-close fixed-price trading count
-// as closed. The 2028 notice is not published: unknown.
+// extracts. The market also stays shut on the weekend make-up working days
+// they name, so weekends stay closed. Opening and closing call auctions outside
+// 09:30–15:00 and STAR post-close fixed-price trading count as closed. The 2028
+// notice is not published: unknown.
 //
 // SGX (09:00–12:00 and 13:00–17:00 SGT; SGX-ST Regulatory Notice 8.2.1 on
 // rulebook.sgx.com): Singapore's gazetted public holidays for 2026 and 2027
@@ -132,10 +132,10 @@ var newYork = zone("America/New_York")
 //
 // TWSE (09:00–13:30 CST, no lunch break; twse.com.tw trading page): TWSE's 2026
 // and 2027 holiday schedules (twse.com.tw holidaySchedule, read 2026-10-06 and,
-// for 2027, announced 2026-11-10, on 2026-12-24 as search extracts), including the settlement-only
-// no-trading days before Lunar New Year, 12–13 February 2026 and 2–3 February
-// 2027. TAIFEX's 2027 schedule agrees on the holidays. The 2028 schedule is not
-// published: unknown.
+// for 2027, announced 2026-11-10, on 2026-12-24 as search extracts), including
+// the settlement-only no-trading days before Lunar New Year, 12–13 February
+// 2026 and 2–3 February 2027. TAIFEX's 2027 schedule agrees on the holidays.
+// The 2028 schedule is not published: unknown.
 //
 // IDX, Bursa Malaysia and HOSE publish their closures as notices (several move
 // with the moon sighting) that we could not read from an official source, so
