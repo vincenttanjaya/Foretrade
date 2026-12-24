@@ -44,6 +44,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/profile"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
 	"github.com/vincenttanjaya/Foretrade/api/internal/screener"
+	"github.com/vincenttanjaya/Foretrade/api/internal/scriptalerts"
 	"github.com/vincenttanjaya/Foretrade/api/internal/signals"
 	"github.com/vincenttanjaya/Foretrade/api/internal/store"
 	"github.com/vincenttanjaya/Foretrade/api/internal/strategy"
@@ -343,6 +344,8 @@ var apiVersion = sync.OnceValue(version)
 // handler mounts every route and wraps them in the middleware chain.
 func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	mux := http.NewServeMux()
+	public := http.NewServeMux() // scriptalerts' receiving route; every other request goes through the CSRF check to mux
+	public.Handle("/", httpx.CSRF(allowedOrigins, mux))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Api-Commit", apiVersion()) // the commit id only
 		if d.Market != nil {
@@ -360,6 +363,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	d.Paper.Register(mux, d.Auth.Require)
 	d.Research.Register(mux, d.Auth.Require)
 	signals.Register(mux, d)
+	scriptalerts.Register(mux, public, d)
 	d.Paper.RegisterHistory(mux, d.Auth.Require)
 	chat.Register(mux, d)
 	copilot.Register(mux, d)
@@ -371,5 +375,5 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	alerts.Register(mux, d)
 	screener.Register(mux, d)
 	admin.Register(mux, d)
-	return httpx.Log(httpx.Recover(httpx.BodyDeadline(httpx.Gzip(httpx.CORS(allowedOrigins, httpx.CSRF(allowedOrigins, mux))))))
+	return httpx.Log(httpx.Recover(httpx.BodyDeadline(httpx.Gzip(httpx.CORS(allowedOrigins, public)))))
 }

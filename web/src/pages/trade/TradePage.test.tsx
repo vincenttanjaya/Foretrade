@@ -377,6 +377,20 @@ describe('TradePage · copilot', () => {
     expect(screen.getByLabelText('Amount (USD)')).toHaveValue(Math.floor((fx.portfolio.buyingPower * 0.995) / 50) * 50) // capped at buying power, in $50s
   })
 
+  it("a script alert's link opens the manual ticket on its side, with nothing ordered", async () => {
+    const order = vi.spyOn(api, 'placeOrder')
+    for (const [query, side] of [['?side=sell', 'Sell'], ['?side=buy', 'Buy']] as const) {
+      const { unmount } = renderPage(<TradePage />, { route: `/trade/BTC${query}`, path: '/trade/:symbol' })
+      expect(within(panel()).getByRole('button', { name: 'Manual' })).toHaveAttribute('aria-pressed', 'true')
+      expect(within(screen.getByRole('group', { name: 'Side' })).getByRole('button', { name: side, pressed: true })).toBeInTheDocument()
+      expect(screen.getByLabelText('Amount (USD)')).toHaveValue(null) // the user sizes it
+      unmount()
+    }
+    renderPage(<TradePage />, { route: '/trade/BTC?side=all', path: '/trade/:symbol' })
+    expect(within(panel()).getByRole('button', { name: 'Manual' })).toHaveAttribute('aria-pressed', 'false')
+    expect(order).not.toHaveBeenCalled()
+  })
+
   it('a plan pre-fills a round amount at 1×, whatever leverage the ticket had', async () => {
     vi.spyOn(api, 'copilotPlan').mockResolvedValue(planRes(fx.plan({ suggestedNotional: 4999 })))
     const { user } = open()

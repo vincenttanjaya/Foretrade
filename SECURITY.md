@@ -109,6 +109,17 @@ machines. Provider keys and the ChatGPT sign-in inside it stay encrypted under `
 and store the two apart: together they open everything. Restoring also brings back the passwords, accounts and
 sessions of the time of the backup, so disable again anyone you have removed since.
 
+**Script alerts: one public route.** `POST /api/hooks/alerts/{token}` takes alerts from OpenMarket or TradingView
+without a session, and is the only route outside the `Origin` and JSON rule above. The token in the address stands in
+for a sign-in: 256 random bits, stored only as a SHA-256 hash, shown once, and replaced or deleted by its owner on the
+Signals page. An unknown, replaced or deleted token and one of a disabled account get the same 404. Whoever has the
+address can add signals to that user's list and set off notifications, and nothing more: a signal never places an
+order, its text is shown as text only, and it is never put in an AI prompt. A body is capped at 8 KB, a user at 60
+alerts a minute, a network address at 300 requests a minute, and a user's list at the newest 500.
+
+Foretrade's own log replaces the token with `[token]`. **Your reverse proxy does not**: its access log holds the full
+address. Leave `/api/hooks/alerts/` out of that log, or keep it as private as `.env`. If an address leaks, replace it.
+
 **Rate limits.** Sign-in is limited to 10 attempts per client IP per 10 minutes, and admin changes to 60 per admin
 per 10 minutes. The counters live in memory, per process. The client IP is the TCP peer; behind a trusted proxy
 (loopback or `TRUSTED_PROXIES`) it is the rightmost `X-Forwarded-For` address that is not a trusted proxy, so a

@@ -25,6 +25,18 @@ beforeEach(() => {
 })
 
 describe('NotificationsBell', () => {
+  it('opens a script alert where it was received', async () => {
+    const alert = fx.notification({
+      id: 'script_alert:sa-1', kind: 'script_alert', title: 'Script alert: buy NVDA', body: 'Price 180.5 · nothing is ordered until you confirm a ticket',
+      symbol: 'NVDA', link: '/signals?tab=alerts',
+    })
+    vi.spyOn(api, 'notifications').mockResolvedValue({ items: [alert], unread: 1 })
+    vi.spyOn(api, 'notificationsSeen').mockResolvedValue(undefined)
+    const { user } = renderPage(<NotificationsBell />)
+    await user.click(await screen.findByRole('button', { name: 'Notifications, 1 unread' }))
+    expect(screen.getByRole('link', { name: alert.title, ...menu })).toHaveAttribute('href', '/signals?tab=alerts')
+  })
+
   it('opens a successful research report in its owned chat with an AI icon and no action prompt', async () => {
     const research = fx.notification({
       id: 'workflow_research:run-owned', kind: 'workflow_research',

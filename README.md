@@ -28,6 +28,9 @@ What is in the app:
   BTC or the S&P 500, and you can invest it on paper.
 - **Automations.** Price, prediction-market odds and drawdown triggers; daily or weekly briefs and recurring buys;
   scheduled research. Notifications go to an in-app bell, and optionally to email or a Lark bot.
+- **Script alerts.** Give a chart script on OpenMarket or TradingView your private address, and each of its alerts
+  shows up as a buy, sell or close signal. Nothing is ordered until you confirm a paper ticket.
+  [How to set it up](#script-alerts).
 - **Market views.** A news wire with an AI market brief, a momentum signals board, and an Asia stock screener.
 - **Admin console.** Accounts, daily AI credits, usage, system health, an audit log, and the AI provider settings.
 
@@ -185,6 +188,32 @@ On Linux, the server must listen beyond 127.0.0.1 for the container to reach it.
 `OLLAMA_HOST=0.0.0.0`; in LM Studio, turn on serving on the local network. Firewall that port if the machine is
 reachable from the internet.
 
+## Script alerts
+
+Foretrade can receive alerts from a chart script on [OpenMarket](https://openmarket.xyz) or
+[TradingView](https://www.tradingview.com), also from a script whose code is hidden.
+
+1. Give Foretrade a public `https://` address (see [SECURITY.md](SECURITY.md#deploying-safely)), and set `APP_URL` to
+   it. The alert is sent by the script's site, not by your browser, so `localhost` or an address inside your own
+   network cannot work. The page tells you when `APP_URL` is one of those.
+2. In the web app, open **Signals > Script alerts**, create your address and copy it. It is shown once.
+3. In the alert, choose the webhook, paste the address, and paste the message the page gives you. Make one alert each
+   for buy, sell and close.
+4. **Send a test** on the page checks your message. Then send one real alert and check that it arrives.
+
+**OpenMarket** sends only to `https://` addresses. Sources disagree on which plans can send a script's alerts to a
+webhook, so check yours in OpenMarket. It wraps your message in its own details, and does not publish their format.
+Foretrade looks for your message inside them; if it finds none, the signal shows up as "Not understood" with the full
+text, so you can see what was sent.
+
+**TradingView** needs a plan that includes webhooks and two-factor authentication on your account. It sends only to
+ports 80 and 443, not to IPv6 addresses, waits about 3 seconds for an answer, and does not reliably try again, so an
+alert sent while Foretrade is down is lost. See TradingView's own help for the rest. With a free account, and a script
+whose source you can see, paste the source in the strategy studio instead.
+
+An alert names a symbol and buy, sell or close. Common spellings work: `NVDAUSDT`, `NASDAQ:NVDA`, `NVDA/USD` and
+`xyz:NVDA` are all NVDA. A symbol Foretrade does not list is kept and marked.
+
 ## Configuration
 
 `.env` holds the settings for Docker Compose. These are the main ones; `.env.example` documents them, and
@@ -314,7 +343,7 @@ api/
   internal/llm/         AI client, provider presets, agent loop
   internal/aiconfig/    AI and search settings, ChatGPT sign-in
   internal/...          features: paper, market, research, chat, copilot, forecast, strategy,
-                        arena, aipf, autopilot, alerts, signals, screener, admin, auth, usage
+                        arena, aipf, autopilot, alerts, scriptalerts, signals, screener, admin, auth, usage
   internal/store/       Postgres pool and embedded migrations
   ci/                   CI's Go test-result checker (REQUIRED_TESTS)
   scripts/              smoke.sh, seed-demo.py, eval-outlook.sh

@@ -48,7 +48,7 @@ func TestMigrateUpgradesDeployedRelease(t *testing.T) {
 		}
 		release[file] = &fstest.MapFile{Data: body}
 	}
-	if !slices.Equal(added, []string{"0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings", "0042_strategy_import"}) {
+	if !slices.Equal(added, []string{"0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings", "0040_script_alerts", "0042_strategy_import"}) {
 		t.Fatalf("migrations after %s: %v", mainRelease, added)
 	}
 	if err := migrate(ctx, deployed, release); err != nil {
@@ -84,7 +84,7 @@ func TestMigrateUpgradesDeployedRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	order, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil || len(order) != len(files) || !slices.Equal(order[len(order)-10:], []string{mainRelease, "0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings", "0042_strategy_import"}) {
+	if err != nil || len(order) != len(files) || !slices.Equal(order[len(order)-11:], []string{mainRelease, "0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings", "0040_script_alerts", "0042_strategy_import"}) {
 		t.Fatalf("applied order %v %v", order, err)
 	}
 	if got, want := ledger(t, deployed), ledger(t, fresh); !slices.Equal(got, want) {

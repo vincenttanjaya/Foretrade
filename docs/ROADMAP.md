@@ -7,7 +7,6 @@ owner.
 
 | Area | What | Why |
 |---|---|---|
-| Script alerts | A private webhook address that turns an alert from OpenMarket or TradingView into a signal in the app | Owner's request; also covers scripts whose source is hidden |
 | Leveraged stock perps | Fees, funding, cross-margin liquidation and leverage caps modelled on PopDEX, as an opt-in account mode | The owner trades stock perps there; today's paper trades use other fees, no funding and a ticket-side liquidation |
 | Codex CLI | The Codex command-line tool as an AI provider | Owner's request |
 
@@ -47,6 +46,8 @@ owner.
 - Script import: paste a Pine or wrun script and get a strategy that can be backtested and run, with a list of what was
   carried over and what was left out. New indicators: SuperTrend, ATR stop, WMA, HMA, stochastic, ADX. A strategy's page
   says where its rules stand now (long, short or flat).
+- Script alerts: a private webhook address turns an OpenMarket or TradingView alert into a buy, sell or close signal on the
+  Signals page and in the bell. A signal opens a ticket; it never places an order.
 - Web and admin in a real browser: text typed before a session expired comes back, an outage no longer signs people out,
   a failed reset or delete says so in its dialog, daily bars carry the right date west of UTC, and small text meets AA contrast.
 - Encrypted settings: `SECRET_KEY` rotates without re-entering every key (`SECRET_KEY_PREVIOUS`).

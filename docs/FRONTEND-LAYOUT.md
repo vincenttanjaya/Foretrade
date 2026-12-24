@@ -126,7 +126,7 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 |---|---|
 | `/login` | `LoginPage` (`src/pages/LoginPage.tsx`) |
 | `/`, `/chat/:chatId` | `AgentPage` (`src/pages/agent/AgentPage.tsx`) |
-| `/trade` → redirect `/trade/BTC`, `/trade/:symbol` | `TradePage` (`src/pages/trade/TradePage.tsx`) |
+| `/trade` → redirect `/trade/BTC`, `/trade/:symbol` (`?side=buy` or `sell` opens the manual ticket on that side) | `TradePage` (`src/pages/trade/TradePage.tsx`) |
 | `/account` | `AccountPage` (`src/pages/account/AccountPage.tsx`) |
 | `/forecasts`, `/forecasts/new`, `/forecasts/:id` | `ForecastsPage`, `NewForecastPage`, `ForecastDetailPage` (`src/pages/forecasts/*.tsx`) |
 | `/strategies`, `/strategies/:id` | `StrategiesPage`, `StrategyDetailPage` (`src/pages/strategies/*.tsx`) |
@@ -134,7 +134,7 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 | `/automations` (`?symbol=SOL` preselects; `?create=drawdown&symbol=SOL` opens the Drawdown form) | `AutomationsPage` (`src/pages/automations/AutomationsPage.tsx`) |
 | `/screener` (`?filter=&market=&q=&sort=`) | `ScreenerPage` (`src/pages/screener/ScreenerPage.tsx`) |
 | `/news` (the market wire and brief, by region) | `NewsPage` (`src/pages/news/NewsPage.tsx`) |
-| `/signals` (the shared signals board, a momentum screen: its exits and track record) | `SignalsPage` (`src/pages/signals/SignalsPage.tsx`) |
+| `/signals` (the shared signals board, a momentum screen: its exits and track record; `?tab=alerts` shows the user's script alerts, `ScriptAlerts.tsx`) | `SignalsPage` (`src/pages/signals/SignalsPage.tsx`) |
 | `/strategies/arena/:id` (one AI backtest arena run) | `ArenaRunPage` (`src/pages/arena/ArenaRunPage.tsx`) |
 
 Each area keeps its files in its own `src/pages/<area>/` folder and imports the shared code above.

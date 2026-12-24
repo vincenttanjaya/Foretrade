@@ -48,14 +48,16 @@ React apps.
   methods `GET,POST,PUT,PATCH,DELETE,OPTIONS`, headers `Content-Type`. Preflight → 204.
 - CSRF: every non-GET request (DELETE included) must have `Content-Type: application/json` (even with an empty `{}` body)
   and, when an `Origin` header is present, it must be in `ALLOWED_ORIGINS`; otherwise 403 `forbidden`. An unlisted
-  `Origin` is also logged at warn level with the origin and path, so the operator sees which host to add.
+  `Origin` is also logged at warn level with the origin and path, so the operator sees which host to add. The one
+  exception is `POST /api/hooks/alerts/{token}` (§3 "Script alerts"), which reads no session.
 - JSON responses (errors included) carry `X-Content-Type-Options: nosniff`.
 - Compression: a JSON body of 1 KiB or more is gzipped for a client whose `Accept-Encoding` takes it (`Vary:
   Accept-Encoding`; an `ETag` becomes weak, and either form revalidates). Never event streams, and never the paths
   whose replies hold credentials or identity: `/api/auth/*`, `/api/admin/*`, `/auth/*`, `/api/me*` and
   `/api/notifications/channels` (BREACH; `internal/httpx/gzip.go` has the reasoning).
-- All `/api/*` routes except `POST /api/auth/login` require a session (401 `unauthorized`).
-- Request bodies are capped at 65,536 bytes, except chat streaming and forecast creation and update at 33,554,432 bytes (32 MiB) for file and image attachments (forecast creation was 524,288 bytes; a draft still obeys its own rune limits, so complete linked Unicode rules fit with room to spare). Bodies over 4 MiB share one process-wide upload budget across chat and forecasts (429 `rate_limited` when it stays full for 30 s, at no cost). Caps include trailing whitespace; a body must contain exactly one JSON value. A body has 30 s plus a second per 32 KiB of its declared size (of 32 MiB when chunked) to arrive; a slower one is a `400`, or the connection closes.
+- All `/api/*` routes except `POST /api/auth/login` and `POST /api/hooks/alerts/{token}` (its token stands in for one)
+  require a session (401 `unauthorized`).
+- Request bodies are capped at 65,536 bytes, except a script alert at 8,192 and chat streaming and forecast creation and update at 33,554,432 bytes (32 MiB) for file and image attachments (forecast creation was 524,288 bytes; a draft still obeys its own rune limits, so complete linked Unicode rules fit with room to spare). Bodies over 4 MiB share one process-wide upload budget across chat and forecasts (429 `rate_limited` when it stays full for 30 s, at no cost). Caps include trailing whitespace; a body must contain exactly one JSON value. A body has 30 s plus a second per 32 KiB of its declared size (of 32 MiB when chunked) to arrive; a slower one is a `400`, or the connection closes.
 
 ## 2. Asset universe
 
@@ -3772,8 +3774,8 @@ reset leaves alerts alone (`tradeId` becomes null when the reset deletes the tra
 
 `GET /api/notifications?limit=30` (1..50, else 400) → `200 { "items": Notification[], "unread": number }`: the bell's
 feed of the last 14 days, newest first, derived on read (no notifications table) from fired and failed alerts, schedule
-runs (`alert_runs`), trades with source `stop_loss` / `take_profit` / `autopilot`, and the user's forecasts completed or
-failed and resolved.
+runs (`alert_runs`), trades with source `stop_loss` / `take_profit` / `autopilot`, the user's forecasts completed or
+failed and resolved, and received script alerts (§3 "Script alerts").
 `unread` counts items newer than `users.notifications_seen_at`, capped at 99.
 
 ```ts
@@ -3781,7 +3783,8 @@ type Notification = { id: string; // "<kind>:<row id>"
                       kind: "alert" | "alert_order" | "alert_failed" | "odds_alert" | "drawdown_alert" | "drawdown_order" | "drawdown_failed"
                           | "workflow" | "workflow_order" | "workflow_failed" | "workflow_research"
                           | "stop_loss" | "take_profit" | "autopilot" | "copy_order" | "copy_stopped"
-                          | "forecast_completed" | "forecast_failed" | "forecast_resolved";
+                          | "forecast_completed" | "forecast_failed" | "forecast_resolved"
+                          | "script_alert" | "script_alert_unread" | "script_alert_more";
                       title: string; body: string; symbol: string | null; link: string; at: string }
 ```
 
@@ -3803,6 +3806,9 @@ type Notification = { id: string; // "<kind>:<row id>"
 | `forecast_completed` | "Forecast ready · Yes 28%" (the headline); an ordered report whose stored view leads, "Forecast ready · median $611" or "Forecast ready · 80% range ≈$242–≈$1,480" | the question, clipped to 120 chars | `/forecasts/<id>` |
 | `forecast_failed` | "Forecast failed" (at its `createdAt`) | the question | `/forecasts/<id>` |
 | `forecast_resolved` | "Forecast resolved · <outcome>" | the question | `/forecasts/<id>` |
+| `script_alert` | "Script alert: buy NVDA" / "Script alert: sell a symbol not in Foretrade"; a test starts "Test · " | "Price 180.5 · interval 60 · nothing is ordered until you confirm a ticket" | `/signals?tab=alerts` |
+| `script_alert_unread` | "Script alert not understood" | "Open Signals to see what arrived" | `/signals?tab=alerts` |
+| `script_alert_more` (one per clock hour) | "More script alerts" | "They are arriving faster than Foretrade notifies one by one. Signals has them all." | `/signals?tab=alerts` |
 
 `POST /api/notifications/seen` `{}` → `204`; sets `users.notifications_seen_at = now()`.
 
@@ -4288,6 +4294,100 @@ scratch, and the 7-day cooldown reads them, so the switch cannot itself flip an 
 steady pick; until the legacy boards age out (7 days), `history` also lists how their picks left (`legacy: true`, the
 reasons above), after the ledger's exits. A build before steady-v1 ignores `_ledger`, `invalidation` and the ledger
 tables (left in place on a rollback).
+
+### Script alerts (OpenMarket and TradingView)
+A chart script's alert, from any script including one whose source is hidden, becomes a buy, sell or close signal in
+Foretrade: each user has one private address to paste into the alert's webhook field. Receiving makes no market or AI
+call, costs no credits and **never places an order**; the web app's "Open ticket" prefills the paper ticket and the user
+confirms it. Everything in a message is untrusted text: stored length-capped, shown as text only, never put in an AI
+prompt or a notification.
+
+**Receiving (public).** `POST /api/hooks/alerts/{token}` → `200 {"status":"ok"|"unknown_symbol"|"not_understood"}` once the
+alert is stored. It reads no cookie and is the only route outside the CSRF rule of §1: any `Content-Type`, any `Origin`.
+`{token}` is `fth_` and 256 random bits, base64url; the database keeps its SHA-256 only, and every log line shows
+`[token]` in its place. An unknown, replaced or deleted token and a disabled account's all answer the same 404
+`not_found` and store nothing. Other answers: 400 `bad_request` (an empty body), 408 (a body not in within 5 s), 413
+(over 8,192 bytes), 429 `rate_limited` with `Retry-After: 60` (over 60 alerts a minute for one address, or 300 requests a
+minute from one client network). One look-up and one short transaction; the write goes on when the sender hangs up.
+
+**What is read.** The JSON the setup panel gives, every value as text or a number, unknown fields ignored, names in any
+case:
+
+| field | also | meaning |
+|---|---|---|
+| `symbol` | `ticker` | the instrument, with or without its exchange: `NVDA`, `NASDAQ:NVDA`, `NVDAUSDT`, `xyz:NVDA` |
+| `exchange` | | the sender's name for the exchange, when `symbol` does not hold it |
+| `action` | `side` | `buy` or `long`, `sell` or `short`, `close` or `exit`; also `long entry`, `enter short`, `exit long`, `buy_to_cover`. Any unknown word: not understood |
+| `price` | `close` | in the chart's currency; anything but a positive number is no price |
+| `interval` | `timeframe` | the chart's interval, up to 10 letters and digits |
+| `time` | | RFC 3339 or Unix seconds or milliseconds |
+| `note` | | up to 200 characters |
+
+- **Inside a sender's own JSON.** OpenMarket sends its own alert details with every webhook and puts the text of the
+  alert's note inside them ([TradersPost's page on it](https://docs.traderspost.io/docs/learn/signal-sources/openmarket));
+  the names of those fields are not published anywhere we found. So the JSON above is also looked for inside: in nested
+  objects and lists, and in any string that is itself JSON, 5 levels and 200 values at most. When there is none, a string
+  that is one clear line of text (below) counts, unless its field's name says it describes the alert or its script (name,
+  title, script, indicator, strategy, condition, description, author). When the message names no symbol, the nearest
+  `symbol` or `ticker` around it is used. Two different signals, or anything else, is `not_understood`: no signal is ever
+  inferred from other fields.
+- **Plain text.** One line that names exactly one symbol and one action in whole words: `Buy NVDA`,
+  `exit long xyz:NVDA`. A bare ticker counts in capitals only. "Close" counts as an order, not as the bar's price
+  ("NVDA close above 180"); "don't", "if", "or", "squeeze" and the like make the line not understood.
+- A placeholder that arrives unfilled (`{{ticker}}`) in `symbol`, `exchange` or `action` is `not_understood`, with a
+  `reason` that says where that placeholder works.
+
+**Symbols** map to §2's instruments, and nothing is guessed:
+
+- Stock exchanges, by TradingView's prefixes: NASDAQ, NYSE, AMEX, ARCA, BATS, CBOE; TSE, KRX, HKEX, TWSE, TPEX, SGX, IDX,
+  SET, MYX (its short names too), HOSE, SSE, SZSE; also `POLYGON`, OpenMarket's for US stocks (`POLYGON:NVDA/USD`,
+  [its symbol format](https://openmarket.xyz/wrun/reference/symbol-format)).
+- A dollar pair or a perpetual is the coin, else the US stock, index or Hyperliquid stock perpetual of that name:
+  `BTCUSDT`, `BTCUSDT.P`, `BTC-USDT-SWAP`, `NVDAUSDT`, `NVDA-USDT`, `NVDA-PERP`, `xyz:NVDA`. `SAMSUNG` is SMSN, `SKHYNIX`
+  SKHX, `US500` and `SPX500` SP500. `TECH100`, `NAS100` and `US100` are **not** XYZ100, a different index: unknown.
+- A bare ticker that could mean two things is `not_understood` with a `reason` that asks for the exchange: a local
+  listing's code (`7203`), `DELTA` (Taiwan or Thailand), `LTC` or `LTC/USD` (the coin or LTC Properties).
+- Any other symbol is `unknown_symbol`: kept and shown as not in Foretrade.
+
+The signal is for Foretrade's instrument; the sender's `price` can differ from Foretrade's (another venue or currency).
+
+**Repeats and retention.** The same status, ticker, action, interval and note (for `not_understood`, the same text) as the
+user's last signal of that ticker, within 5 minutes of its first, adds to that row's `count` and moves `lastAt`; the first
+row's price and time stay. The newest 500 signals per user are kept, pruned on insert (the last hour's bell items may
+stay beyond that).
+
+**Notifications.** With `notify` on, a signal is a bell item, and so goes to the user's email and Lark channels (above):
+at most 10 in any 60 minutes per user, the rest of a clock hour as one `script_alert_more` item. They carry
+Foretrade's symbol, the action, price and interval only, never the message's own text or an unknown symbol's name.
+
+**The owner's routes** (auth required, 0 credits):
+
+- `GET /api/script-alerts?limit=100` (1..500, else 400) → `200 { "address": Address|null, "server": Server, "signals": ScriptSignal[] }`, newest first.
+- `POST /api/script-alerts/address` `{}` → `201 { "url": string, "address": Address }` (`Cache-Control: no-store`): makes
+  the address or replaces it, and the old one stops at once. The only answer that ever holds the `url`; `notify` is kept.
+- `PATCH /api/script-alerts/address` `{ "notify": boolean }` → `200 { "address": Address }`; 404 without an address.
+- `DELETE /api/script-alerts/address` → `204`, also when there is none. Received signals stay.
+- `POST /api/script-alerts/test` `{ "message": string }` (1..8,192 bytes) → `201 { "signal": ScriptSignal }`: fills in the
+  placeholders as an NVDA chart would (`{{symbol}}` NVDA/USD, `{{ticker}}` NVDA, `{{exchange}}` NASDAQ, `{{close}}` 180.5,
+  `{{interval}}` 60, `{{time}}` and `{{timenow}}` now, `{{strategy.order.action}}` buy), then reads and stores it like a real
+  one, marked `test`. It does not imitate the JSON OpenMarket puts around a message. 409 `conflict` without an address; it
+  shares the address's 60 a minute.
+
+```ts
+type Address = { createdAt: string; notify: boolean };
+// APP_URL's origin ("" when it is no web address) and what in the address itself keeps senders out, judged by its text
+// alone (no DNS look-up): unset | local (this machine) | private (a home or office network) stop every sender; ipv6 (an
+// IPv6 literal) | port (not 80 or 443) stop TradingView. OpenMarket asks for https.
+type Server = { origin: string; problem: "" | "unset" | "local" | "private" | "ipv6" | "port"; https: boolean };
+type ScriptSignal = { id: string; status: "ok" | "unknown_symbol" | "not_understood";
+  symbol: string | null;  // Foretrade's; null unless ok
+  ticker: string;         // the sender's, exchange included; "" when none was read
+  action: "buy" | "sell" | "close" | null;  // null only when not_understood
+  price: number | null; interval: string; note: string; sentAt: string | null;
+  reason: string;         // why it is not ok, for the user; may be "" for unknown_symbol
+  raw: string;            // the message as it arrived, without control characters, up to 4,000 characters
+  test: boolean; count: number; receivedAt: string; lastAt: string };
+```
 
 ### Asia screener — North Asia + SEA majors (auth required, 0 credits)
 One table shared by every user, computed by a background job with no user credits and never trading anything. The
@@ -5066,7 +5166,7 @@ type AuditEntry = { id: string; action: AuditAction;
 | `POST /api/admin/users/{id}/sessions/revoke` | `{}` | `200 { user: AdminUser, revoked: number }`. Deletes all their sessions except the caller's current one. Audit `user.sessions_revoke` (also when 0) | 404 |
 | `POST /api/admin/users/{id}/reset-portfolio` | `{}` | `200 { user: AdminUser, portfolio: Portfolio \| null }`. Same as `POST /api/portfolio/reset` for that user (cash = starting balance; positions and trades deleted). Audit `user.portfolio_reset` | 404 |
 | `POST /api/admin/users/{id}/reset-credits` | `{}` | `200 { user: AdminUser }`. Today's (UTC) usage → 0. A running arena run's later refund floors at 0. Audit `user.credits_reset` | 404 |
-| `DELETE /api/admin/users/{id}` | `{}` (the console asks the admin to type the user's email first; the server does not) | `204`. Deletes the account and everything that cascades from it (sessions, paper account, positions, trades, usage, chats, forecasts, strategies, AI portfolios, arena runs). A running forecast or arena run stops at its next write. Audit `user.delete` | 404, 409 self, last active admin |
+| `DELETE /api/admin/users/{id}` | `{}` (the console asks the admin to type the user's email first; the server does not) | `204`. Deletes the account and everything that cascades from it (sessions, paper account, positions, trades, usage, chats, forecasts, strategies, AI portfolios, arena runs, script alert address and signals). A running forecast or arena run stops at its next write. Audit `user.delete` | 404, 409 self, last active admin |
 | `GET /api/admin/audit` | query `page` (default 1), `limit` (default 50, ≤ 100) | `200 { entries: AuditEntry[], total: number, page: number, limit: number }`, newest first (ties by id) | 400 |
 
 #### Showcase content
@@ -5546,6 +5646,36 @@ create table ai_settings (id int primary key default 1 check (id = 1),
   host_id text not null default 'urn:uuid:' || gen_random_uuid(),  -- ext_agent_host_id
   brave_api_key bytea, brave_hint text not null default '', crawl_base text not null default '', crawl_token bytea,
   crawl_hint text not null default '', updated_at timestamptz not null default now(), updated_by uuid);
+-- 0040_script_alerts.sql: script alerts (§3 "Script alerts"); both go with their user
+create table script_webhooks (
+  user_id uuid primary key references users on delete cascade, -- one address per user
+  token_hash bytea not null unique check (octet_length(token_hash) = 32),
+  notify boolean not null default true, -- put received signals in the bell, and so in the user's channels
+  created_at timestamptz not null default now());
+
+-- What arrived: the newest 500 per user, pruned on insert. raw, note and ticker are text somebody else wrote.
+create table script_signals (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users on delete cascade,
+  status text not null check (status in ('ok', 'unknown_symbol', 'not_understood')),
+  symbol text, -- Foretrade's symbol, only when status is 'ok'
+  ticker text not null default '', -- the symbol as the sender names it: "BINANCE:BTCUSDT", "xyz:NVDA"
+  action text check (action in ('buy', 'sell', 'close')),
+  price double precision, -- in the chart's own currency
+  bar text not null default '', -- the chart's interval: "60", "1D"
+  note text not null default '',
+  sent_at timestamptz, -- the time the message states
+  reason text not null default '', -- why it is not 'ok', for the user
+  raw text not null,
+  test boolean not null default false, -- the user's own "Send a test"
+  key bytea not null, -- what makes two messages the same signal (SHA-256)
+  count int not null default 1, -- how often it came within the repeat window
+  bell text not null check (bell in ('off', 'item', 'held')), -- held: past the hourly cap, one summary item stands for all
+  received_at timestamptz not null default now(),
+  last_at timestamptz not null default now(),
+  check ((status = 'ok') = (symbol is not null)),
+  check (status = 'not_understood' or action is not null));
+create index script_signals_user on script_signals (user_id, received_at desc, id desc);
 -- 0042_strategy_import.sql: where a strategy read from a pasted script came from (StrategyImport, §3 "Strategy studio");
 -- null for every other one, and never the script itself
 alter table strategies add column imported jsonb;

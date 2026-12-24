@@ -64,6 +64,8 @@ import type {
   ScreenerFilter,
   ScreenerQuote,
   ScreenerRow,
+  ScriptAlerts,
+  ScriptSignal,
   User,
 } from '../src/lib/types'
 
@@ -1959,6 +1961,93 @@ on('GET', '/api/signals', ({ s }) => signalsFor(s))
 // Explicit authenticated mock-only control. Application flows never call it.
 on('POST', '/__e2e/signals-fixture', ({ s, body }) => setSignalsFixture(s, body.scenario))
 
+// Script alerts (contract "Script alerts"). The parser reads the documented JSON, also inside a string field, and knows
+// NVDA, TSLA, BTC and AAPL; the real one is api/internal/scriptalerts.
+type ScriptState = Omit<ScriptAlerts, 'server'> & { token: string }
+const scriptStates = new WeakMap<State, ScriptState>()
+const scriptTokens = new Map<string, State>()
+const scriptOf = (s: State): ScriptState => {
+  let x = scriptStates.get(s)
+  if (!x) scriptStates.set(s, (x = { token: '', address: null, signals: [] }))
+  return x
+}
+function readScriptAlert(raw: string, test: boolean): ScriptSignal {
+  const base = fx.scriptSignal({ id: randomUUID(), raw, test, receivedAt: now(), lastAt: now(), status: 'not_understood', symbol: null, ticker: '', action: null, price: null, interval: '' })
+  type Fields = Record<string, unknown>
+  let found: Fields | undefined
+  const look = (v: unknown, depth = 0): void => {
+    if (typeof v === 'string' && v.startsWith('{')) {
+      try {
+        look(JSON.parse(v), depth + 1)
+      } catch {
+        /* not JSON */
+      }
+    } else if (v && typeof v === 'object' && depth < 5) {
+      if ('action' in v) found = v as Fields
+      Object.values(v).forEach((x) => look(x, depth + 1))
+    }
+  }
+  look(raw)
+  if (!found) return { ...base, reason: "No signal found in this JSON. Put the JSON message from the setup steps in the alert's own message or note." }
+  const unfilled = /\{\{[^{}]+\}\}/.exec(`${found.symbol} ${found.action}`)
+  if (unfilled) return { ...base, reason: `${unfilled[0]} was not filled in. Check its spelling, and that the message is in the alert's own message or note.` }
+  const ticker = [found.exchange, found.symbol].filter(Boolean).join(':')
+  const symbol = ['NVDA', 'TSLA', 'BTC', 'AAPL'].find((x) => x === String(found!.symbol).replace(/^.*:/, '').replace(/([-/]?(USDT|USD))$/, '')) ?? null
+  return {
+    ...base, status: symbol ? 'ok' : 'unknown_symbol', symbol, ticker, action: found.action as ScriptSignal['action'],
+    price: Number(found.price) || null, interval: String(found.interval ?? ''), note: String(found.note ?? ''),
+  }
+}
+function keepScriptAlert(s: State, raw: string, test: boolean) {
+  const x = scriptOf(s)
+  const next = readScriptAlert(raw, test)
+  const last = x.signals.find((o) => o.ticker === next.ticker && o.test === test)
+  if (last && last.status === next.status && last.action === next.action && (next.status !== 'not_understood' || last.raw === raw)) {
+    last.count++
+    last.lastAt = next.lastAt
+    return last
+  }
+  x.signals.unshift(next)
+  return next
+}
+function receiveScriptAlert(token: string, raw: string) {
+  const s = scriptTokens.get(token)
+  if (!s) throw new Fail(404, 'not_found', 'Not found.')
+  if (!raw.trim()) throw new Fail(400, 'bad_request', 'The message is empty.')
+  return { status: keepScriptAlert(s, raw, false).status }
+}
+on('GET', '/api/script-alerts', ({ s, q }): Res<'scriptAlerts'> => ({
+  address: scriptOf(s).address, server: { origin: 'https://trade.example.com', problem: '', https: true },
+  signals: scriptOf(s).signals.slice(0, Number(q.get('limit') ?? 100)),
+}))
+on('POST', '/api/script-alerts/address', ({ s }): Res<'createScriptAddress'> => {
+  const x = scriptOf(s)
+  scriptTokens.delete(x.token)
+  x.token = `fth_${randomBytes(32).toString('base64url')}`
+  scriptTokens.set(x.token, s)
+  x.address = { createdAt: now(), notify: x.address?.notify ?? true }
+  return { url: `https://trade.example.com/api/hooks/alerts/${x.token}`, address: x.address }
+}, 201)
+on('PATCH', '/api/script-alerts/address', ({ s, body }): Res<'updateScriptAddress'> => {
+  const x = scriptOf(s)
+  if (typeof body.notify !== 'boolean') throw new Fail(400, 'bad_request', 'notify must be true or false.')
+  if (!x.address) throw new Fail(404, 'not_found', 'Not found.')
+  return { address: (x.address = { ...x.address, notify: body.notify }) }
+})
+on('DELETE', '/api/script-alerts/address', ({ s }) => {
+  const x = scriptOf(s)
+  scriptTokens.delete(x.token)
+  Object.assign(x, { token: '', address: null })
+}, 204)
+on('POST', '/api/script-alerts/test', ({ s, body }): Res<'testScriptAlert'> => {
+  if (!scriptOf(s).address) throw new Fail(409, 'conflict', 'Create your address first.')
+  if (typeof body.message !== 'string' || !body.message.trim()) throw new Fail(400, 'bad_request', 'The message is empty.')
+  const values: Record<string, string> = {
+    symbol: 'NVDA/USD', ticker: 'NVDA', exchange: 'NASDAQ', close: '180.5', interval: '60', time: now(), timenow: now(), 'strategy.order.action': 'buy',
+  }
+  return { signal: keepScriptAlert(s, body.message.replace(/\{\{([^{}]+)\}\}/g, (all: string, name: string) => values[name] ?? all), true) }
+}, 201)
+
 // Asia screener (contract "Asia screener"): the fixture rows filtered, sorted and paged as the API does. The
 // cursor is an offset here; the client treats it as opaque either way.
 const SCREENER_MARKETS = ['JP', 'KR', 'TW', 'HK', 'SG', 'ID', 'TH', 'MY', 'PH', 'VN'] as const
@@ -3035,6 +3124,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (size > bodyLimit) throw new Fail(400, 'bad_request', 'Request body too large.')
     raw += chunk
   }
+  // The one public route outside the CSRF rule: a script's alert, whose token stands in for a session.
+  const hook = /^\/api\/hooks\/alerts\/([^/]+)$/.exec(url.pathname)
+  if (method === 'POST' && hook) return json(res, 200, receiveScriptAlert(hook[1], raw))
   // CSRF rule: every non-GET carries a JSON content type, and a cross-origin request must come from the web origin.
   if (method !== 'GET' && (!req.headers['content-type']?.startsWith('application/json') || (req.headers.origin && req.headers.origin !== WEB_URL)))
     throw new Fail(403, 'forbidden', 'cross-site or non-JSON request')

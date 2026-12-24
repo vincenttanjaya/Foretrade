@@ -136,6 +136,8 @@ describe('api client', () => {
       [() => api.login('a@b.c', 'pw'), '/api/auth/login', { email: 'a@b.c', password: 'pw' }],
       [() => api.changePassword('old', 'new'), '/api/me/password', { currentPassword: 'old', newPassword: 'new' }],
       [() => api.revokeOtherSessions(), '/api/me/sessions/revoke', {}],
+      [() => api.createScriptAddress(), '/api/script-alerts/address', {}],
+      [() => api.testScriptAlert('Buy NVDA'), '/api/script-alerts/test', { message: 'Buy NVDA' }],
       [() => api.copilotPlan({ symbol: 'BTC', style: 'day', bias: 'auto' }), '/api/copilot/plan', { symbol: 'BTC', style: 'day', bias: 'auto' }],
       [() => api.draftForecast('btc 150k'), '/api/forecasts/draft', { idea: 'btc 150k' }],
       [() => api.buildPortfolio('l1s'), '/api/ai-portfolios/build', { prompt: 'l1s' }],
@@ -459,6 +461,16 @@ describe('api · signals history and optimize', () => {
     await api.signals()
     expect(lastCall().url).toBe(API_URL + '/api/signals')
     expect(lastCall().init.method).toBe('GET')
+  })
+
+  it('reads the script alerts and changes their address', async () => {
+    fetchMock().mockImplementation(async () => json({}))
+    await api.scriptAlerts(500)
+    expect(lastCall().url).toBe(API_URL + '/api/script-alerts?limit=500')
+    await api.updateScriptAddress(false)
+    expect([lastCall().url, lastCall().init.method, lastCall().init.body]).toEqual([API_URL + '/api/script-alerts/address', 'PATCH', '{"notify":false}'])
+    await api.deleteScriptAddress()
+    expect([lastCall().url, lastCall().init.method]).toEqual([API_URL + '/api/script-alerts/address', 'DELETE'])
   })
 })
 

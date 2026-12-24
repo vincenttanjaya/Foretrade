@@ -1888,9 +1888,36 @@ export type NotificationKind =
   | 'forecast_completed'
   | 'forecast_failed'
   | 'forecast_resolved'
+  | 'script_alert'
+  | 'script_alert_unread' // one that could not be read
+  | 'script_alert_more' // an hour's alerts past the ten announced one by one
 
 /** One bell item, derived on read from the last 14 days. */
 export type Notification = { id: string; kind: NotificationKind; title: string; body: string; symbol: string | null; link: string; at: string }
+
+// Alerts from chart scripts on OpenMarket and TradingView (contract "Script alerts").
+export type ScriptAlertAddress = { createdAt: string; notify: boolean } // the address itself is shown only when it is made
+/** Where addresses are served, and what in APP_URL itself keeps senders out ('' = nothing it can tell). */
+export type ScriptAlertServer = { origin: string; problem: '' | 'unset' | 'local' | 'private' | 'ipv6' | 'port'; https: boolean }
+/** One received alert. Everything the message said is untrusted text: render it as text only. */
+export type ScriptSignal = {
+  id: string
+  status: 'ok' | 'unknown_symbol' | 'not_understood'
+  symbol: string | null // Foretrade's; null unless ok
+  ticker: string // as the sender names it
+  action: 'buy' | 'sell' | 'close' | null
+  price: number | null // in the chart's currency
+  interval: string
+  note: string
+  sentAt: string | null
+  reason: string // why it is not ok
+  raw: string
+  test: boolean
+  count: number // times it came within 5 minutes
+  receivedAt: string
+  lastAt: string
+}
+export type ScriptAlerts = { address: ScriptAlertAddress | null; server: ScriptAlertServer; signals: ScriptSignal[] }
 
 // Bell items also sent by email (SES) and to the user's own Lark custom bot (contract "Notification channels").
 export type NotificationChannels = {
