@@ -260,6 +260,20 @@ describe('TradePage · chart', () => {
     expect(screen.queryByText('+5.00%')).toBeNull()
   })
 
+  it('goes back to the polled price when the chart that streamed it fails to load', async () => {
+    const { user } = open()
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1))
+    act(() => FakeWebSocket.instances[0].onmessage!({ data: JSON.stringify({ k: { t: lastT * 1000, o: '84059', h: '85100', l: '83959', c: '85000', v: '70' } }) }))
+    expect(screen.getAllByText('$85,000.00').length).toBeGreaterThan(0)
+
+    vi.mocked(api.candles).mockRejectedValueOnce(new ApiError(502, 'upstream', 'Binance is unavailable'))
+    await user.click(screen.getByRole('button', { name: '4h' }))
+    await screen.findByRole('alert')
+    // No stream any more: $85,000 would stay in the header and the ticket for good while the market moves on.
+    expect(screen.queryByText('$85,000.00')).toBeNull()
+    expect(screen.getAllByText('$84,213.20').length).toBeGreaterThan(0)
+  })
+
   it('shows a retry when candles fail to load', async () => {
     vi.mocked(api.candles).mockRejectedValueOnce(new ApiError(502, 'upstream', 'Binance is unavailable'))
     const { user } = open()

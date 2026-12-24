@@ -113,7 +113,7 @@ export function TradePage() {
               interval={interval}
               onInterval={setChartInterval}
               lines={lines}
-              onPrice={(p) => setLive({ symbol, price: p })}
+              onPrice={(p) => setLive(p == null ? null : { symbol, price: p })}
               tick={tick}
               priceScale={priceScale}
               currency={currency}

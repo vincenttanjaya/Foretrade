@@ -85,7 +85,7 @@ export function CandleChart({
   interval: ChartInterval
   onInterval: (iv: ChartInterval) => void
   lines: ChartLine[]
-  onPrice?: (price: number) => void
+  onPrice?: (price: number | null) => void // null: the chart has no current price any more (its reads fail)
   /** A quote fresher than the bars (a real-time source's): it moves the last bar, or opens the next, at its trade time. */
   tick?: Tick | null
   bars?: ChartBars
@@ -115,7 +115,7 @@ export function CandleChart({
     last: null,
     precision: 2,
   })
-  const emitPrice = useEffectEvent((p: number) => onPrice?.(p))
+  const emitPrice = useEffectEvent((p: number | null) => onPrice?.(p))
   const displayScale = currency === 'USD' ? 1 : priceScale
   const displayTick = useEffectEvent((k: Tick) => ({
     ...k,
@@ -344,7 +344,7 @@ export function CandleChart({
 
     const startPolling = () => {
       setFeed('delayed')
-      pollTimer ??= setInterval(() => load(false).catch(() => {}), 30_000)
+      pollTimer ??= setInterval(() => load(false).catch(() => !disposed && emitPrice(null)), 30_000)
     }
 
     const connect = () => {
@@ -409,6 +409,7 @@ export function CandleChart({
         })
         .catch((err) => {
           if (disposed) return
+          emitPrice(null)
           setFeed('error')
           setError(errorMessage(err, 'Could not load the chart.'))
         })
