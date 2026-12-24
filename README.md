@@ -101,8 +101,29 @@ docker compose logs -f app    # follow the server log
 docker compose down           # stop (the data volume stays)
 docker compose down -v        # stop and delete all data
 git pull && docker compose up -d --build --wait --wait-timeout 180   # update (migrations run at boot)
-docker compose exec -T db pg_dump -U trade trade > foretrade.sql     # back up; keep .env with it
+./scripts/backup.sh           # back up to backups/ (see below)
 ```
+
+### Back up and restore
+
+```bash
+./scripts/backup.sh [DIR]                              # writes DIR/foretrade-<UTC time>.dump (default: backups/)
+./scripts/restore.sh backups/foretrade-<UTC time>.dump # asks first; --yes skips the question
+```
+
+The backup is one consistent, compressed snapshot, taken while the app runs, readable by you only, and read back in
+full before it gets its name: a dump that was cut short fails and leaves no file. For a nightly one, add a cron line
+such as `0 3 * * * /path/to/Foretrade/scripts/backup.sh > /dev/null`; old files are yours to delete.
+
+**Keep a copy of `.env` with it**, on another machine. The dump holds the saved API keys and the ChatGPT sign-in
+encrypted under `SECRET_KEY`: restored next to a different key, they cannot be read and must be entered again.
+Everything else comes back either way.
+
+The restore loads the dump beside the running database first, then stops the app, swaps the two and starts the app
+again. If anything fails before the swap, your data is as it was. Afterwards the data it replaced is still in Postgres
+under another name; the script prints how to drop it or go back to it. On a new machine, put the old `.env` in place,
+run `docker compose up -d --build --wait --wait-timeout 180`, then restore. Use the version the backup came from or a
+newer one: the app brings an older database up to date when it starts, but cannot take a newer one back.
 
 ## AI providers
 
@@ -328,7 +349,7 @@ api/
 web/                    the trading app
 admin/                  the admin console
 docs/                   API contract and code layout
-scripts/setup.sh        writes .env for Docker Compose
+scripts/                setup.sh writes .env for Docker Compose; backup.sh and restore.sh
 Dockerfile, compose.yaml
 .github/workflows/      CI, and a release workflow that publishes ghcr.io/vincenttanjaya/foretrade on v* tags
 ```
@@ -358,3 +379,6 @@ code style.
 ## License
 
 [MIT](LICENSE) © 2026 Vincent Tanjaya
+
+The apps bundle three fonts (Inter, JetBrains Mono and Newsreader) under the SIL Open Font License 1.1. Their notices
+are in [web/public/font-licenses.txt](web/public/font-licenses.txt) and are served by both apps at `/font-licenses.txt`.

@@ -31,6 +31,9 @@ func TestIntegrationListed(t *testing.T) {
 	if resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "private, max-age=3600" || resp.Header.Get("ETag") == "" {
 		t.Fatalf("instruments: %d %v", resp.StatusCode, resp.Header)
 	}
+	if !resp.Uncompressed { // Go's client asks for gzip and undoes it
+		t.Fatalf("the longest list went out uncompressed: %v", resp.Header)
+	}
 	rows := list(t, decode(t, body), "instruments")
 	if len(rows) != len(market.Instruments()) || len(rows) != 849 {
 		t.Fatalf("%d instruments", len(rows))

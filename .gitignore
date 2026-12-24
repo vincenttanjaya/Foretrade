@@ -13,3 +13,4 @@ playwright-report/
 /api/api
 /api/forecast-replay
 /api/genlisted
+/backups/

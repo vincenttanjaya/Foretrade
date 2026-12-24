@@ -7,7 +7,6 @@ owner.
 
 | Area | What | Why |
 |---|---|---|
-| Delivery | Self-hosted fonts, compressed responses, a Content-Security-Policy, backup and restore scripts | A self-hosted app should not call Google Fonts; the README documents a backup but no restore |
 | History | Page past the newest 200 trades and forecasts, and export trades as CSV | Older rows are stored but unreachable |
 | Audit: ledger | paper, strategy, autopilot, aipf, arena | Correctness review with a failing test per fix |
 | Audit: web | web and admin in a real browser: phone, dark theme, keyboard, error states | Fix what a user would hit |
@@ -40,4 +39,7 @@ owner.
 - The integration suite makes no network calls, and fails if a test tries.
 - AI providers: an API key is never sent on to another host by a redirect, nor shown in an error. A refused answer says
   so instead of coming back empty, and a small spreadsheet can no longer exhaust the server's memory.
+- Delivery: fonts ship with the apps instead of coming from Google, pages and data go out compressed (the main script is
+  78 kB, from 254), and a Content-Security-Policy limits what a page may load. `scripts/backup.sh` and
+  `scripts/restore.sh` back up and restore the database; CI runs the round trip.
 - Encrypted settings: `SECRET_KEY` rotates without re-entering every key (`SECRET_KEY_PREVIOUS`).

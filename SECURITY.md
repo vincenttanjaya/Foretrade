@@ -24,7 +24,7 @@ In scope: the code in this repository.
 
 - the Go API (`api/`), including authentication, sessions, the admin API, the settings store and the ChatGPT sign-in
 - the web app (`web/`) and the admin console (`admin/`)
-- the `Dockerfile`, `compose.yaml` and `scripts/setup.sh` defaults
+- the `Dockerfile`, `compose.yaml` and the defaults and scripts in `scripts/`
 
 Out of scope:
 
@@ -64,6 +64,16 @@ a VPN or an authenticating reverse proxy.
 when they carry an `Origin`, come from an allowed origin. Set `TRUSTED_PROXIES` to the proxy's address as the API sees
 it (`172.16.0.0/12` for a proxy on the Docker host), or every sign-in shares one rate limit.
 
+**The browser is told what the apps may do.** The Go server sends each app a Content-Security-Policy: scripts only
+from its own origin (no `unsafe-inline`, no `unsafe-eval`), no framing, and no connection to another host except, in the
+web app, Binance's public price stream (`wss://data-stream.binance.vision`), which the trade chart opens for coins.
+That stream is the only third party a visitor's browser contacts by itself; it sees the visitor's address and the
+coin's name. If your reverse proxy adds a Content-Security-Policy of its own, both apply.
+
+**Compression.** Replies that hold credentials or identity (`/api/auth/*`, `/api/admin/*`, `/auth/*`, `/api/me*`,
+`/api/notifications/channels`) are never compressed, so their size says nothing about their content (BREACH). If a
+proxy in front compresses too, exclude those paths there.
+
 **Provider keys are encrypted and never returned.** Keys and tokens saved in the admin console (AI provider key,
 Brave key, crawl4ai token, ChatGPT sign-in) are stored in Postgres encrypted with AES-256-GCM under `SECRET_KEY`.
 The settings API returns only whether a key is set and a hint: the last 4 characters of a key at least 16
@@ -92,8 +102,12 @@ authentication.
 **Page fetching.** When the AI reads a web page without crawl4ai, the server refuses private, loopback and other
 non-public addresses. A `CRAWL_TOKEN` from the environment is sent only to `CRAWL_BASE`.
 
-**Database.** `compose.yaml` does not publish the Postgres port. Keep it that way, and back up the `db` volume
-together with `.env`: the backup is useless for stored secrets without `SECRET_KEY`.
+**Database and backups.** `compose.yaml` does not publish the Postgres port. Keep it that way. A dump from
+`scripts/backup.sh` is readable by its owner only (mode 600) but is not encrypted as a whole: it holds every user's
+email, password hash, chats and portfolio, and notification webhooks, in the clear. Encrypt it before it leaves your
+machines. Provider keys and the ChatGPT sign-in inside it stay encrypted under `SECRET_KEY`, so back up `.env` too,
+and store the two apart: together they open everything. Restoring also brings back the passwords, accounts and
+sessions of the time of the backup, so disable again anyone you have removed since.
 
 **Script alerts: one public route.** `POST /api/hooks/alerts/{token}` takes alerts from OpenMarket or TradingView
 without a session, and is the only route outside the `Origin` and JSON rule above. The token in the address stands in
