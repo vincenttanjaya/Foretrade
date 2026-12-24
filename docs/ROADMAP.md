@@ -10,7 +10,6 @@ owner.
 | Delivery | Self-hosted fonts, compressed responses, a Content-Security-Policy, backup and restore scripts | A self-hosted app should not call Google Fonts; the README documents a backup but no restore |
 | History | Page past the newest 200 trades and forecasts, and export trades as CSV | Older rows are stored but unreachable |
 | Audit: ledger | paper, strategy, autopilot, aipf, arena | Correctness review with a failing test per fix |
-| Audit: jobs | forecast, alerts, notify, signals, screener | Includes the fired-alert-without-trade crash gap and the resolve/stake deadlock |
 | Audit: AI | llm, chat, copilot, research, attach, aiconfig | Correctness review with a failing test per fix |
 | Audit: web | web and admin in a real browser: phone, dark theme, keyboard, error states | Fix what a user would hit |
 
@@ -19,6 +18,9 @@ owner.
 - *Needs you, before 5 February 2027:* SGX's 2027 half-days (5 February, 24 and 31 December are expected) from
   <https://www.sgx.com/stock-exchange/trading>. Add them to SGX's `short` list and remove its `until` in
   `api/internal/market/session.go`. Until then SGX's session is "unknown" from that day.
+- Forecast desk leftovers from the jobs audit: a forecast resolved by hand and archived with an open stake keeps that
+  cash locked; one database error in `resolveDue` skips the rest until the next pass; a run archived while running and
+  then lost to a crash is not refunded.
 - Encrypted settings: a key version prefix, so `SECRET_KEY` can be rotated without re-entering every key.
 
 ## Done
@@ -29,3 +31,7 @@ owner.
 - Users change their own password and sign out their other sessions (Account > Security). The audit behind it fixed a
   sign-in limit clients could dodge, changes a just-demoted admin could still finish, and stalled uploads that held
   connections open.
+- Alerts, scheduled orders and forecast stakes survive a crash: an order and the alert that fired it commit together,
+  so neither can vanish or double. Also fixed: a deadlock between resolving and staking, lost credits on interrupted
+  runs, order alerts that failed for good when a venue was closed, and a hung email that held up every alert.
+- The integration suite makes no network calls, and fails if a test tries.
