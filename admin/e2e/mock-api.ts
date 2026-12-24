@@ -414,7 +414,7 @@ export function overview(w: World): AdminOverview {
       startedAt,
       uptimeSec: Math.round((Date.now() - Date.parse(startedAt)) / 1000),
       db: { ok: true, latencyMs: 1 },
-      model: w.settings.ai.provider ? w.settings.ai.model || preset(w.settings.ai.provider)!.defaultModel : '',
+      model: w.settings.ai.provider ? w.settings.ai.model || preset(w.settings.ai.provider)!.defaultModel || 'default' : '',
       knowledgeCutoff: w.settings.ai.knowledgeCutoff,
       news: { enabled: true, lastIngestAt: ago(40 * 60_000), items: 412, briefAt: ago(40 * 60_000), briefAgeMin: 40 },
       brave: { used: 126, limit: 1500 },
@@ -582,7 +582,8 @@ const P = (id: string, label: string, wire: ProviderInfo['wire'], defaultBaseUrl
 })
 export const PRESETS: ProviderInfo[] = [
   P('openai', 'OpenAI', 'responses', 'https://api.openai.com/v1', { defaultModel: 'gpt-5.5', effortDefault: true, keyUrl: 'https://platform.openai.com/api-keys' }),
-  P('chatgpt', 'ChatGPT plan', 'responses', 'https://api.openai.com/v1', { needsKey: false, effortDefault: true }),
+  P('chatgpt', 'ChatGPT plan', 'responses', 'https://api.openai.com/v1', { needsKey: false, effortDefault: true, ownerOnly: true }),
+  P('codex', 'Codex CLI', 'codex', '', { needsKey: false, effortDefault: true, modelOptional: true, ownerOnly: true }),
   P('anthropic', 'Anthropic', 'messages', 'https://api.anthropic.com', { defaultModel: 'claude-sonnet-5-5', effortDefault: true, keyUrl: 'https://console.anthropic.com/settings/keys' }),
   P('bedrock', 'Amazon Bedrock', 'converse', '', { needsKey: false, defaultModel: 'global.anthropic.claude-sonnet-5-5', effortDefault: true }),
   P('openrouter', 'OpenRouter', 'chat', 'https://openrouter.ai/api/v1', { effortDefault: true, keyUrl: 'https://openrouter.ai/keys' }),
@@ -599,6 +600,7 @@ const preset = (id: string) => PRESETS.find((p) => p.id === id)
 const MODELS: Record<string, string[]> = {
   openrouter: ['openrouter/auto', 'qwen/qwen4-72b', 'deepseek/deepseek-v4'],
   chatgpt: ['gpt-5.5', 'gpt-5.5-mini'],
+  codex: ['gpt-5.5', 'gpt-5.5-mini'],
   ollama: ['llama4:8b', 'qwen4:14b'],
 }
 /** As if set in the server's .env. */
@@ -616,8 +618,8 @@ function problem(w: World, c: AIConfig, needModel = true) {
   if (p.id === 'chatgpt' && !w.settings.chatgpt) return 'Sign in with ChatGPT first.'
   if (p.needsKey && !c.key) return `${p.label} needs an API key.`
   if (c.key.startsWith('bad')) return `${p.label}: 401 Unauthorized (invalid API key).`
-  if (p.wire !== 'converse' && !p.defaultBaseUrl && !c.baseUrl) return 'Enter the base URL of your server.'
-  if (needModel && !p.defaultModel && !c.model) return 'Pick a model.'
+  if (p.wire !== 'converse' && p.wire !== 'codex' && !p.defaultBaseUrl && !c.baseUrl) return 'Enter the base URL of your server.'
+  if (needModel && !p.defaultModel && !p.modelOptional && !c.model) return 'Pick a model.'
   return ''
 }
 
@@ -655,6 +657,7 @@ export function settingsBody(w: World): Res<'settings'> {
       source: ai.provider ? 'db' : 'none',
       readOnly: false,
       chatgpt: { signedIn: !!chatgpt, email: chatgpt?.email ?? '', error: '' },
+      codex: { found: true, signedIn: true, error: '' },
       status: !ai.provider ? 'off' : issue ? 'error' : 'ready',
       error: issue,
     },

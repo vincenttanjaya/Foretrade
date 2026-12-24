@@ -109,6 +109,39 @@ describe('SettingsPage: states', () => {
     expect(within(screen.getByRole('region', { name: 'ChatGPT sign-in' })).getByRole('alert')).toHaveTextContent('Sign in again: the session expired.')
   })
 
+  it('says what the Codex CLI on the server still needs, and looks again without dropping the choice', async () => {
+    const missing = "The Codex CLI wasn't found. Install it on the server."
+    const { user, load } = open(fx.settings({ codex: { found: false, signedIn: false, error: missing } }))
+    await ready()
+    expect(screen.queryByText(missing)).not.toBeInTheDocument() // another provider is in use
+    await user.selectOptions(screen.getByLabelText('Provider'), 'codex')
+    const box = screen.getByRole('region', { name: 'Codex on the server' })
+    expect(within(box).getByRole('status')).toHaveTextContent('Codex is not installed.')
+    expect(within(box).getByRole('alert')).toHaveTextContent(missing)
+    expect(screen.queryByLabelText('API key')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Base URL')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Model')).not.toBeRequired() // empty is Codex's own default
+    await user.type(screen.getByLabelText('Model'), 'gpt-x')
+
+    load.mockResolvedValue(fx.settings({ codex: { found: true, signedIn: false, error: 'Codex isn\'t signed in. Run `codex login`.' } }))
+    await user.click(within(box).getByRole('button', { name: 'Check again' }))
+    await waitFor(() => expect(within(box).getByRole('status')).toHaveTextContent('Codex is installed.'))
+    load.mockResolvedValue(fx.settings({ codex: { found: true, signedIn: true, error: '' } }))
+    await user.click(within(box).getByRole('button', { name: 'Check again' }))
+    await waitFor(() => expect(within(box).getByRole('status')).toHaveTextContent('Codex is installed and signed in.'))
+    expect(within(box).queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Provider')).toHaveValue('codex')
+    expect(screen.getByLabelText('Model')).toHaveValue('gpt-x')
+  })
+
+  it('shows the error of a Codex in use once, in its box', async () => {
+    const msg = "Codex isn't signed in. Run `codex login` on the server."
+    open(fx.settings({ provider: 'codex', model: '', apiKey: NO_KEY, status: 'error', error: msg, codex: { found: true, signedIn: false, error: msg } }))
+    await ready()
+    expect(screen.getAllByRole('alert').filter((el) => el.textContent?.includes(msg))).toHaveLength(1)
+    expect(card('AI provider')).toHaveTextContent('AI status: Error')
+  })
+
   it('shows an expired ChatGPT sign-in once, and a search key that cannot be decrypted', async () => {
     const msg = 'The ChatGPT sign-in has ended: sign in again.'
     const base = fx.settings({ provider: 'chatgpt', model: '', apiKey: NO_KEY, status: 'error', error: msg, chatgpt: { signedIn: false, email: '', error: msg } })
@@ -147,6 +180,7 @@ describe('SettingsPage: AI provider', () => {
       ['Cloud APIs', ['Anthropic', 'OpenRouter']],
       ['Local', ['Ollama', 'Custom server']],
       ['ChatGPT plan', ['ChatGPT plan']],
+      ['Codex CLI', ['Codex CLI']],
       ['AWS', ['Amazon Bedrock']],
     ])
 

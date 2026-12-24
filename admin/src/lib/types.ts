@@ -214,15 +214,17 @@ export type AuditList = { entries: AuditEntry[]; total: number; page: number; li
 
 /** One provider preset (llm.ProviderInfo). */
 export type ProviderInfo = {
-  id: string // "openrouter", "ollama", "chatgpt", "bedrock", …
+  id: string // "openrouter", "ollama", "chatgpt", "codex", "bedrock", …
   label: string
-  wire: 'chat' | 'messages' | 'responses' | 'converse'
+  wire: 'chat' | 'messages' | 'responses' | 'converse' | 'codex'
   defaultBaseUrl: string
   defaultModel: string
   keyEnv?: string // vendor env fallback for AI_API_KEY
   needsKey: boolean
   effortDefault: boolean
   keyUrl?: string // where to get a key
+  modelOptional?: boolean // an empty model is the provider's own default
+  ownerOnly?: boolean // one person's sign-in: only admins may use AI
   note?: string
 }
 
@@ -244,6 +246,7 @@ export type AISettings = {
   source: 'db' | 'env' | 'none'
   readOnly: boolean // source == "env": AI_PROVIDER is set
   chatgpt: { signedIn: boolean; email: string; error: string }
+  codex: { found: boolean; signedIn: boolean; error: string } // the command-line tool on the server
   status: 'off' | 'ready' | 'error'
   error: string
 }

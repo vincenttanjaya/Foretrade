@@ -226,7 +226,7 @@ describe('mock API: settings', () => {
     const s: Settings = (await call('GET', '/api/admin/settings', { cookie })).body
     expect(s.ai).toMatchObject({ provider: '', status: 'off', source: 'none', readOnly: false, apiKey: { set: false, hint: '' } })
     expect(s.search.braveApiKey).toEqual({ set: true, hint: '…c0de', source: 'env' })
-    expect(s.providers.map((p) => p.id)).toEqual(['openai', 'chatgpt', 'anthropic', 'bedrock', 'openrouter', 'gemini', 'groq', 'deepseek', 'xai', 'mistral', 'ollama', 'lmstudio', 'custom'])
+    expect(s.providers.map((p) => p.id)).toEqual(['openai', 'chatgpt', 'codex', 'anthropic', 'bedrock', 'openrouter', 'gemini', 'groq', 'deepseek', 'xai', 'mistral', 'ollama', 'lmstudio', 'custom'])
     expect(s.providers).toEqual(PRESETS)
     expect((await call('GET', '/api/admin/overview', { cookie })).body.overview.system.model).toBe('')
     expect((await call('GET', '/api/admin/settings', { cookie: (await signIn(DEMO)) })).status).toBe(403)
