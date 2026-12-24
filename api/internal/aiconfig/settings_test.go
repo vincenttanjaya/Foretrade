@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -433,5 +434,72 @@ func TestMissingRowIsRecreated(t *testing.T) {
 	e.pool.Exec(context.Background(), "delete from ai_settings")
 	if v := e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"provider": "ollama"}}, "")); v.AI.Provider != "ollama" {
 		t.Fatalf("save after a reset: %+v", v.AI)
+	}
+}
+
+// Two admins saving at once: a key entered for one server is never stored
+// beside another base URL that landed while it was being tested.
+func TestConcurrentSavesDontMixAKeyWithAnotherServer(t *testing.T) {
+	e := newEnv(t, config.Config{SecretKey: keyA})
+	custom := map[string]any{"provider": "custom", "model": "m", "baseUrl": "https://one.example/v1", "apiKey": envAPIKey}
+	e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": custom}, ""))
+	test := e.Service.test
+	e.Service.test = func(ctx context.Context, s llm.Settings) error { // the other admin saves during this test
+		e.Service.test = test
+		e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"baseUrl": "https://two.example/v1"}}, ""))
+		return test(ctx, s)
+	}
+	w := e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"apiKey": apiKey}}, "")
+	if st := e.ai.Settings(); st.BaseURL == "https://two.example/v1" && st.APIKey != "" {
+		t.Errorf("the key for one.example is in force for %s", st.BaseURL)
+	}
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "changed") {
+		t.Errorf("the late save: %d %s", w.Code, w.Body)
+	}
+	if v := e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"apiKey": apiKey}}, "")); !v.AI.APIKey.Set {
+		t.Errorf("a save after it: %+v", v.AI)
+	}
+}
+
+// The console's two cards save on their own: search keys saved while the AI
+// save is still testing don't cost it.
+func TestSearchSaveDuringAnAITest(t *testing.T) {
+	e := newEnv(t, config.Config{SecretKey: keyA})
+	test := e.Service.test
+	e.Service.test = func(ctx context.Context, s llm.Settings) error {
+		e.Service.test = test
+		e.view(e.do("PUT", "/api/admin/settings", map[string]any{"search": map[string]any{"braveApiKey": braveKey}}, ""))
+		return test(ctx, s)
+	}
+	v := e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"provider": "anthropic", "model": "m", "apiKey": apiKey}}, ""))
+	if !v.AI.APIKey.Set || !v.Search.BraveAPIKey.Set {
+		t.Fatalf("both saves count: %+v %+v", v.AI, v.Search)
+	}
+}
+
+// Whatever order concurrent saves reload in, the row's settings end up in force.
+func TestConcurrentReloads(t *testing.T) {
+	e := newEnv(t, config.Config{SecretKey: keyA})
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, "update ai_settings set provider = 'ollama', model = 'm'"); err != nil {
+		t.Fatal(err)
+	}
+	for round := range 40 {
+		var wg sync.WaitGroup
+		for i := range 6 {
+			wg.Go(func() {
+				if _, err := e.pool.Exec(ctx, "update ai_settings set model = $1", fmt.Sprintf("m-%d-%d", round, i)); err != nil {
+					t.Error(err)
+				}
+				if err := e.reload(ctx); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		var model string
+		if err := e.pool.QueryRow(ctx, "select model from ai_settings").Scan(&model); err != nil || e.ai.Model() != model {
+			t.Fatalf("round %d: %q in force, the row says %q (%v)", round, e.ai.Model(), model, err)
+		}
 	}
 }

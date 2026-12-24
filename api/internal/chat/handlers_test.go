@@ -559,6 +559,41 @@ func TestStreamPendingWhileRunning(t *testing.T) {
 	}
 }
 
+// Two answers in one chat (two tabs): the first to finish leaves the chat
+// pending until the other is stored too.
+func TestStreamPendingUntilTheLastAnswer(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { close(release) }) })
+	e := apptest.New(t, Register, apptest.Options{Reply: func(r llmtest.Request) llmtest.Reply {
+		if strings.HasSuffix(r.Prompt, "slow") {
+			close(entered)
+			<-release
+		}
+		return llmtest.Reply{Text: "All cash. **View:** neutral."}
+	}})
+	var c struct{ ChatID string }
+	json.Unmarshal(parseSSE(t, e.Do("POST", "/api/chat/stream", `{"message":"first"}`).Body.String())[0].Data, &c)
+	pending := func() bool {
+		return apptest.JSON[struct{ Chat struct{ Pending bool } }](t, e.Do("GET", "/api/chats/"+c.ChatID, nil)).Chat.Pending
+	}
+	done := make(chan struct{})
+	go func() {
+		e.Do("POST", "/api/chat/stream", `{"chatId":"`+c.ChatID+`","message":"slow"}`)
+		close(done)
+	}()
+	<-entered
+	e.Do("POST", "/api/chat/stream", `{"chatId":"`+c.ChatID+`","message":"quick one"}`)
+	if !pending() {
+		t.Error("the chat reads finished while an answer is still being generated")
+	}
+	once.Do(func() { close(release) })
+	<-done
+	if pending() {
+		t.Error("still pending after both answers")
+	}
+}
+
 // A model that fails before producing anything refunds the message even when
 // the client is already gone.
 func TestStreamRefundsWhenNothingProduced(t *testing.T) {

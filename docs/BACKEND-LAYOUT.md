@@ -80,7 +80,7 @@ internal/aiconfig/          the AI provider and search settings the admin consol
                             reconfigures the llm client and the research service's keys at once.
   aiconfig.go               Service: Load at boot, the merged view, env mode (AI_PROVIDER set → the AI settings are
                             read-only in the console); search keys: the row's value where set, else the environment's
-  crypto.go                 AES-256-GCM sealing of stored secrets under SECRET_KEY; the "…a1b2" key hints
+  crypto.go                 AES-256-GCM sealing of stored secrets under SECRET_KEY (Load re-seals what SECRET_KEY_PREVIOUS opens); the "…a1b2" key hints
   http.go                   GET / PUT /api/admin/settings, POST /api/admin/settings/test, …/models,
                             …/chatgpt/start, …/chatgpt/signout (mounted by admin.Register behind its gate)
   chatgpt.go                "Sign in with ChatGPT" for open-source and self-hosted apps: OAuth 2 with PKCE and

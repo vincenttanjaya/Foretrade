@@ -38,6 +38,9 @@ type Config struct {
 	// SecretKey encrypts the stored AI and search secrets (SECRET_KEY, 64 hex
 	// characters); unset or invalid, they cannot be saved.
 	SecretKey string // never log
+	// SecretKeyPrevious is the SECRET_KEY it replaced (SECRET_KEY_PREVIOUS,
+	// optional): what only that key opens is stored again under SecretKey at boot.
+	SecretKeyPrevious string // never log
 
 	// Demo user and bootstrap admin, each ensured at boot when its email and
 	// password are both set (created when missing, else only the password is refreshed).
@@ -171,8 +174,9 @@ func FromEnv() Config {
 		CrawlBase:       os.Getenv("CRAWL_BASE"),
 		CrawlToken:      os.Getenv("CRAWL_TOKEN"),
 
-		AI:        aiFromEnv(),
-		SecretKey: strings.TrimSpace(os.Getenv("SECRET_KEY")),
+		AI:                aiFromEnv(),
+		SecretKey:         strings.TrimSpace(os.Getenv("SECRET_KEY")),
+		SecretKeyPrevious: strings.TrimSpace(os.Getenv("SECRET_KEY_PREVIOUS")),
 
 		ForecastDeepResearch: !strings.EqualFold(strings.TrimSpace(os.Getenv("FORECAST_RESEARCH_MODE")), "quick"),
 		ForecastSearches:     min(max(envInt("FORECAST_RESEARCH_SEARCHES", 18), 5), 40),

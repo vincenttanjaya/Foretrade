@@ -21,7 +21,20 @@ var httpClient = &http.Client{Transport: func() http.RoundTripper {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.ResponseHeaderTimeout = 5 * time.Minute // a local model may load and read a long prompt first
 	return t
-}()}
+}(), CheckRedirect: sameServer}
+
+// sameServer follows a redirect only when the request arrives whole at the
+// server the admin chose: net/http would take an x-api-key header, and on 307
+// and 308 the conversation, to any host, and turns a redirected POST into a GET.
+// Any other redirect is the response, a *ProviderError.
+func sameServer(req *http.Request, via []*http.Request) error {
+	from := via[len(via)-1]
+	if len(via) > 5 || req.Method != from.Method || req.URL.Hostname() != from.URL.Hostname() ||
+		from.URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return http.ErrUseLastResponse
+	}
+	return nil
+}
 
 const (
 	maxRetries    = 2
@@ -57,7 +70,7 @@ func (e *endpoint) send(ctx context.Context, method, path string, body []byte, n
 		case resp.StatusCode < 300:
 			return resp, nil
 		default:
-			pe := readError(resp, e.secret)
+			pe := e.readError(resp)
 			if pe.Status == http.StatusUnauthorized && e.tokens != nil && !refreshed {
 				refresh, refreshed = true, true // revoked or rotated elsewhere: one forced refresh
 				continue
@@ -143,16 +156,25 @@ func pause(ctx context.Context, d time.Duration) error {
 }
 
 // readError reads a non-2xx response (at most 64 KiB) as a *ProviderError.
-func readError(resp *http.Response, secret string) *ProviderError {
+func (e *endpoint) readError(resp *http.Response) *ProviderError {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	pe := errorFrom(b)
+	pe := errorFrom(e.redact(b))
 	pe.Status = resp.StatusCode
-	pe.Msg = cmp.Or(pe.Msg, http.StatusText(resp.StatusCode))
-	if len(secret) >= 8 { // real keys are long; a short one would garble the message
-		pe.Msg = strings.ReplaceAll(pe.Msg, secret, "[redacted]")
+	pe.Msg = cmp.Or(string(e.redact([]byte(pe.Msg))), http.StatusText(resp.StatusCode)) // again: JSON may have escaped it
+	if to, err := resp.Location(); err == nil && resp.StatusCode < 400 {
+		pe.Msg = "the server redirects to " + to.Scheme + "://" + to.Host + "; check the base URL"
 	}
 	return pe
+}
+
+// redact removes the API key from provider output. It runs before anything is
+// clipped, which could leave part of a key.
+func (e *endpoint) redact(b []byte) []byte {
+	if len(e.secret) < 8 || !bytes.Contains(b, []byte(e.secret)) { // real keys are long; a short one would garble the text
+		return b
+	}
+	return bytes.ReplaceAll(b, []byte(e.secret), []byte("[redacted]"))
 }
 
 // planMessages explain the ChatGPT plan errors an admin can act on.
@@ -188,14 +210,18 @@ func errorFrom(b []byte) *ProviderError {
 func clip(s string) string {
 	s = strings.TrimSpace(s)
 	if len(s) > 500 {
-		return s[:500] + "…"
+		s = s[:500] + "…"
 	}
-	return s
+	return strings.ToValidUTF8(s, "") // a rune cut in two, or a page in another charset
 }
 
+// errStreamEnd from a readSSE callback marks the terminal event.
+var errStreamEnd = errors.New("end of stream")
+
 // readSSE calls fn for each event of a server-sent event stream: data-only
-// (Chat Completions) or event+data (Anthropic, Responses). Comments, pings
-// and the [DONE] marker are skipped.
+// (Chat Completions) or event+data (Anthropic, Responses). Comments and pings
+// are skipped. It ends at the [DONE] marker or errStreamEnd, not only when the
+// connection does: a server may hold that open or break it after the answer.
 func readSSE(r io.Reader, fn func(event string, data []byte) error) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), 32<<20) // a completed response or encrypted reasoning can pass 64 KiB
@@ -203,8 +229,11 @@ func readSSE(r io.Reader, fn func(event string, data []byte) error) error {
 	var data []byte
 	flush := func() error {
 		defer func() { ev, data = "", nil }()
-		if data == nil || string(data) == "[DONE]" {
+		switch {
+		case data == nil:
 			return nil
+		case string(data) == "[DONE]":
+			return errStreamEnd
 		}
 		return fn(ev, data)
 	}
@@ -212,7 +241,9 @@ func readSSE(r io.Reader, fn func(event string, data []byte) error) error {
 		line := sc.Bytes()
 		switch {
 		case len(line) == 0:
-			if err := flush(); err != nil {
+			if err := flush(); err == errStreamEnd {
+				return nil
+			} else if err != nil {
 				return err
 			}
 		case line[0] == ':': // comment or keep-alive
@@ -229,7 +260,10 @@ func readSSE(r io.Reader, fn func(event string, data []byte) error) error {
 	if err := sc.Err(); err != nil {
 		return err
 	}
-	return flush()
+	if err := flush(); err != errStreamEnd {
+		return err
+	}
+	return nil
 }
 
 // stream POSTs body to path and feeds each SSE event to fn, after onRaw.
@@ -245,7 +279,7 @@ func (e *endpoint) stream(ctx context.Context, op, path string, body []byte, noR
 		if onRaw != nil {
 			onRaw() // admission to the stream precedes parsing or suppression
 		}
-		return fn(event, data)
+		return fn(event, e.redact(data))
 	})
 	var cb callbackError
 	if errors.As(err, &cb) {

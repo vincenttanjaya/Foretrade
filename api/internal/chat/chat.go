@@ -139,17 +139,42 @@ func (h handler) get(w http.ResponseWriter, r *http.Request) {
 		app.WriteError(w, err)
 		return
 	}
-	_, pending := inflight.Load(id)
+	pending := inflight.has(id)
 	httpx.JSON(w, http.StatusOK, map[string]any{"chat": map[string]any{"id": id, "title": title, "messages": msgs, "pending": pending}})
 }
 
-// inflight holds the chats (id → struct{}) whose answer is still being
-// generated, e.g. after the client left mid-stream.
+// inflight counts, by chat id, the answers still being generated, e.g. after
+// the client left mid-stream. Two tabs can each have one running in a chat.
 // ponytail: in-process map, correct for the single EC2 API process; a
 // chat_messages.status column is the upgrade if the API runs more than one
 // instance. A restart mid-run loses that answer (the user message stays and
 // pending reads false).
-var inflight sync.Map
+var inflight = answers{running: map[string]int{}}
+
+type answers struct {
+	mu      sync.Mutex
+	running map[string]int
+}
+
+func (a *answers) has(chatID string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.running[chatID] > 0
+}
+
+// start counts one answer until done is called; calling it again does nothing.
+func (a *answers) start(chatID string) (done func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.running[chatID]++
+	return sync.OnceFunc(func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.running[chatID]--; a.running[chatID] == 0 {
+			delete(a.running, chatID)
+		}
+	})
+}
 
 // proposalStatus marks each stored trade card "filled" with its trade, or
 // "open", from one trades query. Cards stored before proposal ids pass through
@@ -371,8 +396,8 @@ func (h handler) stream(w http.ResponseWriter, r *http.Request) {
 		h.d.Usage.Refund(ctx, user, chargedCost) // gone before the model ran
 		return
 	}
-	inflight.Store(chatID, struct{}{})
-	defer inflight.Delete(chatID) // a panic too; the normal path deletes right after the save
+	answered := inflight.start(chatID)
+	defer answered() // a panic too; the normal path deletes right after the save
 
 	run := &agentRun{d: h.d, userID: user, userText: text, withAttach: attached, forecasts: map[string]forecastRef{}, profile: owned}
 	system := profileRules(systemPrompt(time.Now().UTC(), focus), owned)
@@ -489,7 +514,7 @@ func (h handler) stream(w http.ResponseWriter, r *http.Request) {
 			slog.Error("chat: save assistant message", "chat", chatID, "err", saveErr)
 		}
 	}
-	inflight.Delete(chatID)
+	answered()
 	upstream := errors.Is(err, llm.ErrUpstream) // tool failures go back to the model, never here
 	if err != nil {
 		if upstream {

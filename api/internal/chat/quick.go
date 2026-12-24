@@ -157,8 +157,8 @@ func (h handler) streamQuick(ctx context.Context, w http.ResponseWriter, user, c
 		slog.Error("chat stream", "err", err)
 		return
 	}
-	inflight.Store(chatID, struct{}{})
-	defer inflight.Delete(chatID)
+	answered := inflight.start(chatID)
+	defer answered()
 	c := q.run.card.Data.(tradeProposal)
 	cards := []Card{*q.run.card, {Type: "followups", Data: map[string]any{"prompts": []string{
 		"Analyze " + c.Symbol + " before I confirm", "What would invalidate this?", "Size this for 1% account risk"}}}}
@@ -174,7 +174,7 @@ func (h handler) streamQuick(ctx context.Context, w http.ResponseWriter, user, c
 	saveCtx, cancel := app.Cleanup(ctx)
 	defer cancel()
 	msgID, err := h.add(saveCtx, user, chatID, "assistant", q.answer, cards, nil)
-	inflight.Delete(chatID)
+	answered()
 	if err != nil {
 		slog.Error("chat: save quick order", "chat", chatID, "err", err)
 		s.send("error", map[string]string{"code": "internal", "message": "The answer could not be saved."})

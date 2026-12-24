@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -94,7 +95,14 @@ func (b *converse) turn(ctx context.Context, c *call, onEvent func(Event) error,
 		return reply{}, err
 	}
 	r := reply{text: textOf(content), calls: calls, stop: converseStop(stop)}
-	if len(content) > 0 { // Bedrock rejects an empty assistant message
+	if err := withheld(stop, r); err != nil {
+		return reply{}, upstream("bedrock converse stream", err)
+	}
+	content = slices.DeleteFunc(content, func(b types.ContentBlock) bool { // Bedrock sends blank text blocks but refuses them in a request
+		t, ok := b.(*types.ContentBlockMemberText)
+		return ok && strings.TrimSpace(t.Value) == ""
+	})
+	if len(content) > 0 { // nor does it take an empty assistant message
 		r.native = content
 	}
 	return r, nil
@@ -111,14 +119,18 @@ func (b *converse) complete(ctx context.Context, c *call) (reply, error) {
 	if err != nil {
 		return reply{}, upstream("bedrock converse", rejected(err))
 	}
-	if out.StopReason == types.StopReasonMaxTokens {
+	if converseStop(out.StopReason) == stopMaxTokens {
 		return reply{stop: stopMaxTokens}, nil
 	}
 	msg, ok := out.Output.(*types.ConverseOutputMemberMessage)
 	if !ok {
 		return reply{}, upstream("bedrock converse", fmt.Errorf("unexpected output %T", out.Output))
 	}
-	return reply{text: textOf(msg.Value.Content), stop: converseStop(out.StopReason)}, nil
+	r := reply{text: textOf(msg.Value.Content), stop: converseStop(out.StopReason)}
+	if err := withheld(out.StopReason, r); err != nil {
+		return reply{}, upstream("bedrock converse", err)
+	}
+	return r, nil
 }
 
 // models: listing Bedrock models needs the bedrock control-plane SDK.
@@ -131,10 +143,24 @@ func converseStop(s types.StopReason) string {
 	switch s {
 	case types.StopReasonToolUse:
 		return stopTools
-	case types.StopReasonMaxTokens:
+	case types.StopReasonMaxTokens, types.StopReasonModelContextWindowExceeded:
 		return stopMaxTokens
 	}
 	return stopEnd
+}
+
+// withheld is the error for a stop that left nothing to answer with.
+func withheld(s types.StopReason, r reply) error {
+	if len(r.calls) > 0 || strings.TrimSpace(r.text) != "" {
+		return nil
+	}
+	switch s {
+	case types.StopReasonContentFiltered, types.StopReasonGuardrailIntervened:
+		return errRefused
+	case types.StopReasonMalformedModelOutput, types.StopReasonMalformedToolUse:
+		return errors.New("the model returned malformed output")
+	}
+	return nil
 }
 
 // fields carries the effort, when there is one to send.

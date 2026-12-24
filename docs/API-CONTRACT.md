@@ -4818,7 +4818,7 @@ are users with `role = 'admin'`; they sign in with `POST /api/auth/login` like a
 
 **Access.** Every `/api/admin/*` route: no live session → `401 unauthorized`; the user is not an admin →
 `403 forbidden` "Admins only.". The role is read on every request, so a demotion takes effect on the admin's next
-request. Before either check, a request whose `Origin` header is present but not in `ADMIN_ORIGINS` → `403 forbidden`
+request, and a change already under way is rolled back with the same 403. Before either check, a request whose `Origin` header is present but not in `ADMIN_ORIGINS` → `403 forbidden`
 "Cross-site request rejected." (the web app shares the cookie and `ALLOWED_ORIGINS`, so this keeps a script running there
 away from an admin's session; requests without `Origin`, e.g. curl, pass). Responses carry `Cache-Control: no-store`.
 Mutations (every non-GET admin route) are rate-limited per admin: 60 per 10 minutes, fixed window → `429 rate_limited`
@@ -5044,6 +5044,12 @@ longer decrypts (the key changed) counts as absent: boot logs a warning naming t
 so (`ai.error` "The stored API key can't be decrypted (did SECRET_KEY change?): enter it again.", `ai.chatgpt.error`,
 or `search.error` "A stored search key can't be decrypted …").
 
+To rotate the key, set `SECRET_KEY_PREVIOUS` to the old one: at boot, before the settings are read, every stored secret
+that `SECRET_KEY` does not open and the previous key does is stored again under `SECRET_KEY`, in one transaction
+(`updated_at` stays, no audit row; the log names the fields). What neither key opens is left as it is and counts as
+absent, as above. A second boot changes nothing, and the variable can go after the first. An invalid value is ignored
+with a warning; without a valid `SECRET_KEY` nothing is re-sealed.
+
 **Who rules.** When `AI_PROVIDER` is set, the environment controls the whole AI config (§5: `AI_PROVIDER`, `AI_MODEL`,
 `AI_BASE_URL`, `AI_API_KEY` and the vendor key fallbacks, `AI_EFFORT`, `AWS_REGION`, `MODEL_KNOWLEDGE_CUTOFF`):
 `ai.source` is `"env"`, `ai.readOnly` true, and any `ai` object in a PUT → `409 conflict` "AI settings are set by the
@@ -5101,7 +5107,7 @@ token goes nowhere else. Likewise a new `crawlBase` drops the stored crawl token
 | Endpoint | Request | Response | Errors (besides 401 / 403 / 429 rate_limited) |
 |---|---|---|---|
 | `GET /api/admin/settings` | — | `200 AISettingsView` | 500 |
-| `PUT /api/admin/settings` | `{ ai?: AIDraft, search?: SearchDraft }` | `200 AISettingsView` after the save. Any `ai` change with a provider other than "" is **tested before saving**: one `Test` of the merged draft (≤ 1 min); a failure → `400` with the provider's message and nothing saved. Provider "" turns AI off without a test. Only changed columns are written, in one transaction with a `settings.update` audit row; a request that changes nothing writes nothing. Then the model client and the search keys reload | 400 invalid field, test failed, SECRET_KEY not set; 409 `ai` in env mode |
+| `PUT /api/admin/settings` | `{ ai?: AIDraft, search?: SearchDraft }` | `200 AISettingsView` after the save. Any `ai` change with a provider other than "" is **tested before saving**: one `Test` of the merged draft (≤ 1 min); a failure → `400` with the provider's message and nothing saved. Provider "" turns AI off without a test. Only changed columns are written, in one transaction with a `settings.update` audit row; a request that changes nothing writes nothing. Then the model client and the search keys reload | 400 invalid field, test failed, SECRET_KEY not set; 409 `ai` in env mode, or another save changed the same section (`ai` or `search`) meanwhile (nothing saved: reload and save again) |
 | `POST /api/admin/settings/test` | `{ ai?: AIDraft }` merged over the current settings (the env in env mode) | always `200`: `{ ok: true, provider, model, latencyMs }` or `{ ok: false, error }` (provider "" → "Choose a provider first."). Saves nothing | 500 (a malformed body or an invalid field is `200 { ok: false, error }`) |
 | `POST /api/admin/settings/models` | `{ ai?: AIDraft }` as above | `200 { models: { id: string; label: string }[] }` (the console's model combo box also takes free text) | 400 with the provider's message |
 | `POST /api/admin/settings/chatgpt/start` | `{}` | `200 { url }`: the authorize URL the console opens in a new window | 400 the admin `Origin` is not loopback, SECRET_KEY not set; 409 another env provider |
@@ -5472,7 +5478,8 @@ create table ai_settings (id int primary key default 1 check (id = 1),
 | `WEB_DIR` | — | the built web app (`web/dist`) to serve on `PORT`; unset, no SPA. The Docker image sets `/web` |
 | `ADMIN_DIR` | — | the built admin console (`admin/dist`) to serve on `ADMIN_PORT`; unset, no SPA. The Docker image sets `/admin` |
 | `DATABASE_URL` | — | |
-| `SECRET_KEY` | — | 64 hex characters (`openssl rand -hex 32`) that encrypt the secrets saved in the admin console's Settings (§3). Missing or invalid: the API boots, logs a warning and refuses to save a secret (400). Changing it makes the stored secrets unreadable: enter them again |
+| `SECRET_KEY` | — | 64 hex characters (`openssl rand -hex 32`) that encrypt the secrets saved in the admin console's Settings (§3). Missing or invalid: the API boots, logs a warning and refuses to save a secret (400). Changing it makes the stored secrets unreadable: enter them again, or set `SECRET_KEY_PREVIOUS` |
+| `SECRET_KEY_PREVIOUS` | — | Optional, to rotate `SECRET_KEY`: the key it replaced. At boot the stored secrets that only it opens are stored again under `SECRET_KEY` (§3); remove it afterwards. Invalid: ignored with a warning |
 | `AI_PROVIDER` | — | when set, the environment controls the whole AI config and the console's AI settings are read-only (§3 "Settings"); unset, the console's saved settings rule (none = AI off). A provider id from the presets, lower-cased |
 | `AI_MODEL` | — (the preset's) | the model id. `BEDROCK_MODEL` is a deprecated alias, read only when `AI_PROVIDER=bedrock` and `AI_MODEL` is unset |
 | `AI_BASE_URL` | — (the preset's) | the provider's API base URL (self-hosted servers, proxies) |
