@@ -12,6 +12,7 @@ import { errorMessage } from '../../lib/errors'
 import { fmtPct, fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
 import { maxOrder, previewOrder, usePerpRules } from '../../lib/perp'
 import { usePortfolio } from '../../lib/portfolio'
+import { alreadySent, useRetryId } from '../../lib/retryId'
 import type { Side } from '../../lib/types'
 import { feedPriceState } from '../strategies/quoteFeeds'
 import { OpenOrders } from './OpenOrders'
@@ -77,6 +78,7 @@ export function OrderTicket({
   const livePrice = quote ? 'latest price' : 'live price'
   const { toast } = useToast()
   const [busy, setBusy] = useState(false)
+  const retry = useRetryId()
   const [mode, setMode] = useState<'market' | 'limit'>('market')
   const [trigger, setTrigger] = useState<string | null>(null) // null = the default: last price −1% for a buy, +1% for a sell
   const [picked, setPicked] = useState<number | null>(null) // perp rules: null = the position's leverage, else the default
@@ -138,6 +140,14 @@ export function OrderTicket({
     e.preventDefault()
     if (!ready || busy) return
     setBusy(true)
+    const proposalId = retry.next(`${mode} ${ticket.side} ${symbol}`)
+    const done = () => {
+      retry.answered()
+      onChange(limit ? blankTicket(ticket.side) : { ...blankTicket(ticket.side), leverage: ticket.leverage })
+      if (!limit) return onFilled()
+      setTrigger(null)
+      setPlaced((n) => n + 1)
+    }
     try {
       if (limit) {
         await api.createAlert({
@@ -151,11 +161,10 @@ export function OrderTicket({
           note: ticket.note || undefined,
           leverage: perp ? perpLev : undefined,
           source: 'ticket',
+          proposalId,
         })
         toast(`Limit ${ticket.side} placed`)
-        onChange(blankTicket(ticket.side))
-        setTrigger(null)
-        setPlaced((n) => n + 1)
+        done()
         return
       }
       const { trade, portfolio: next } = await api.placeOrder({
@@ -165,16 +174,22 @@ export function OrderTicket({
         stopLoss: (stopAtLiq ? liq : stop) ?? undefined,
         takeProfit: take ?? undefined,
         source: ticket.source,
+        proposalId,
         leverage: perp ? perpLev : undefined,
         note: ticket.note || (lev > 1 ? `${lev}× leverage (paper)` : undefined),
       })
       setPortfolio(next)
       const levText = lev > 1 ? ` · ${lev}×${stopAtLiq ? ` · stop at liquidation ${fmtPrice(liq)}` : ''}` : ''
       toast(`${trade.side === 'buy' ? 'Bought' : 'Sold'} ${fmtQty(trade.qty)} ${symbol} at ${fmtPrice(trade.price)}${levText} (paper).`)
-      onChange({ ...blankTicket(ticket.side), leverage: ticket.leverage })
-      onFilled()
+      done()
     } catch (err) {
-      toast(errorMessage(err, 'The order did not go through. Please try again.'), 'error')
+      if (alreadySent(err)) {
+        toast('Your first try did go through, so the order was not sent twice.')
+        done()
+      } else {
+        retry.answered(err)
+        toast(errorMessage(err, 'The order did not go through. Please try again.'), 'error')
+      }
       void refresh() // buying power may have moved since the last poll
     } finally {
       setBusy(false)

@@ -76,6 +76,12 @@ func TestRetryAfter(t *testing.T) {
 	if d, ok := retryAfter(h, 0); d != 3*time.Second || !ok {
 		t.Fatalf("seconds: %v %v", d, ok)
 	}
+	for _, huge := range []string{"9300000000", "99999999999999999999"} { // one overflows a Duration, the other an int
+		h.Set("Retry-After", huge)
+		if d, ok := retryAfter(h, 0); ok {
+			t.Fatalf("%s seconds: waits %v", huge, d)
+		}
+	}
 	h.Set("Retry-After", time.Now().Add(time.Hour).UTC().Format(http.TimeFormat))
 	if _, ok := retryAfter(h, 0); ok {
 		t.Fatal("an hour is too long to wait")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -641,5 +642,41 @@ func TestResolverSettlesAnArchivedRunsStake(t *testing.T) {
 		if f, err := h.get(ctx, e.User, id); err != nil || f.Status != "archived" || (f.Resolution != nil) != resolved {
 			t.Errorf("run %s: %s, resolution %+v, %v; want resolved %v", id, f.Status, f.Resolution, err, resolved)
 		}
+	}
+}
+
+// Only the user can settle a stake on a forecast without a price rule, so it
+// can't be archived away until they have resolved it.
+func TestArchiveKeepsAStakeOnlyTheUserCanSettle(t *testing.T) {
+	e := apptest.New(t, Register, apptest.Options{})
+	id := completed(t, e, e.User, Draft{Shape: "binary", Question: "Will the ECB cut rates in 2099?", Outcomes: yesNo, ResolutionDate: "2099-01-01"}, 0.6)
+	stake(t, e, id, "Yes", "yes", 0.5, 100)
+	if w := e.Do("DELETE", "/api/forecasts/"+id, nil); w.Code != 409 || !strings.Contains(w.Body.String(), "Resolve it first") {
+		t.Fatalf("archive with an open stake: %d %s", w.Code, w.Body)
+	}
+	if w := e.Do("POST", "/api/forecasts/"+id+"/resolve", map[string]any{"outcome": "Yes"}); w.Code != 200 {
+		t.Fatalf("resolve: %d %s", w.Code, w.Body)
+	}
+	if w := e.Do("DELETE", "/api/forecasts/"+id, nil); w.Code != 204 {
+		t.Fatalf("archive after resolving: %d %s", w.Code, w.Body)
+	}
+}
+
+// A database error on one due forecast is reported and leaves the others to resolve.
+func TestResolverGoesOnPastADatabaseError(t *testing.T) {
+	e := apptest.New(t, Register, apptest.Options{})
+	ctx := context.Background()
+	rule := Draft{Shape: "binary", Question: "Will SOL close below $1e9?", Outcomes: yesNo, ResolutionDate: "2099-01-01",
+		PriceRule: &PriceRule{"SOL", "below", 1e9, "by_date"}}
+	ids := []string{completed(t, e, e.User, rule, 0.4), completed(t, e, e.User, rule, 0.4), completed(t, e, e.User, rule, 0.4)}
+	if _, err := e.DB.Exec(ctx, fmt.Sprintf(`create function refuse_%[1]s() returns trigger language plpgsql as $$ begin raise exception 'disk full'; end $$;
+		create trigger refuse_%[1]s before update on forecasts for each row when (old.id = '%[2]s') execute function refuse_%[1]s()`,
+		ids[1][:8], ids[1])); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { e.DB.Exec(context.Background(), "drop function refuse_"+ids[1][:8]+"() cascade") })
+	n, err := (&handler{e.Deps}).resolveDue(ctx, markettest.End.Add(time.Hour))
+	if n != 2 || err == nil || !strings.Contains(err.Error(), ids[1]) {
+		t.Fatalf("resolved %d, err %v; want 2 and the error on %s", n, err, ids[1])
 	}
 }

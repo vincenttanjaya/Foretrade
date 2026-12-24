@@ -5,14 +5,6 @@ owner.
 
 ## Next
 
-- Forecast desk leftovers from the jobs audit: a forecast resolved by hand and archived with an open stake keeps that
-  cash locked; one database error in `resolveDue` skips the rest until the next pass; a run archived while running and
-  then lost to a crash is not refunded.
-- Ledger leftovers from its audit: a crash between an autopilot's fill and saving its books can enter twice on one bar;
-  portfolio review annualises volatility as if session-only stocks traded every day (about 20% too high); an autopilot
-  that meets the user's own opposite position in the same symbol logs "account reset".
-- AI leftovers from its audit: a NUL character in a chat message fails with a 500 (credits are refunded); an answer the
-  chat agent runs out of tokens on ends without saying so; a very large `Retry-After` overflows.
 - *Needs you:* PopDEX's own margin tables. Its site could not be opened from where this was built, so most leverage caps,
   the maintenance margin and the funding rate are estimates (`api/internal/paper/perp.go`, "PERP TERMS").
 - *Needs you:* a real alert from OpenMarket. Its message format is not published, so the reader was written from the
@@ -52,4 +44,8 @@ owner.
   and web tools are off, and it gets none of Foretrade's secrets.
 - Web and admin in a real browser: text typed before a session expired comes back, an outage no longer signs people out,
   a failed reset or delete says so in its dialog, daily bars carry the right date west of UTC, and small text meets AA contrast.
+- Audit leftovers: an autopilot's fill and its books commit together, so a crash can't enter twice, and it no longer trades
+  against a position you hold the other way. An order sent again after a lost answer fills once. A forecast only you can
+  resolve can't be archived with a stake on it. Portfolio volatility counts a stock's trading days, not the calendar's.
+  A chat answer that hits the length limit says so.
 - Encrypted settings: `SECRET_KEY` rotates without re-entering every key (`SECRET_KEY_PREVIOUS`).

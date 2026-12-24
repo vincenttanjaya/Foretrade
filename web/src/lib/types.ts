@@ -374,7 +374,7 @@ export type OrderRequest = {
   source?: Exclude<TradeSource, 'stop_loss' | 'take_profit' | 'liquidation'>
   note?: string
   leverage?: number // perp accounts only: 1..the symbol's cap, for the whole position
-  proposalId?: string // the agent card being confirmed: a repeat is 409 conflict
+  proposalId?: string // the agent card being confirmed, or a ticket's own id (lib/retryId.ts): a repeat is 409 conflict
 }
 
 // ── Agent chat ──────────────────────────────────────────────────────────────

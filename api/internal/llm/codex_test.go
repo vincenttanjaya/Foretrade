@@ -129,7 +129,10 @@ func fakeCodex() {
 		save()
 		if m.Method == sc.Die {
 			fmt.Fprintln(os.Stderr, "warming up\nfatal: could not start, last read "+string(line))
-			os.Exit(3)
+			if self, err := os.FindProcess(os.Getpid()); err == nil { // not Exit: with -cover that adds a line to stderr
+				self.Kill()
+			}
+			select {}
 		}
 		if m.Method == sc.Refuse {
 			say(fmt.Sprintf(`{"id":%s,"error":{"code":-32600,"message":"bad request near SECRET-PROMPT"}}`, m.ID))

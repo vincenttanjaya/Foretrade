@@ -44,6 +44,7 @@ describe('OrderTicket · Limit', () => {
     list.mockResolvedValue({ alerts: [fx.alert({ price: 148.5, stopLoss: 140 })] })
     await user.click(screen.getByRole('button', { name: 'Place limit buy · $1,000 at $148.50' }))
     expect(create).toHaveBeenCalledWith({
+      proposalId: expect.any(String),
       symbol: 'SOL',
       op: 'below',
       price: 148.5,

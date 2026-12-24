@@ -833,17 +833,35 @@ func (h *handler) list(ctx context.Context, user, status, shape string, replay b
 	return out, next, nil
 }
 
+// archive hides the user's own forecast. One they must resolve by hand stays
+// while a paper stake is open on it: nothing else would ever settle the stake.
 func (h *handler) archive(ctx context.Context, user, id string) error {
 	if !validID(id) {
 		return app.ErrNotFound
 	}
-	tag, err := h.d.DB.Exec(ctx, `
-		update forecasts set archived_from_status = status, status = 'archived'
-		where id = $1 and user_id = $2 and status <> 'archived'`, id, user)
-	if err == nil && tag.RowsAffected() == 0 {
-		err = app.ErrNotFound
-	}
-	return err
+	return pgx.BeginFunc(ctx, h.d.DB, func(tx pgx.Tx) error {
+		// The row lock first: a stake holds it shared until it commits.
+		var byHand bool
+		err := tx.QueryRow(ctx, `select price_rule is null and outcome is null from forecasts
+			where id = $1 and user_id = $2 and status <> 'archived' for update`, id, user).Scan(&byHand)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return app.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if byHand {
+			var staked bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from market_positions where forecast_id = $1 and status = 'open')`, id).Scan(&staked); err != nil {
+				return err
+			}
+			if staked {
+				return &app.Conflict{Msg: "You have an open paper stake on this forecast. Resolve it first, then archive it."}
+			}
+		}
+		_, err = tx.Exec(ctx, `update forecasts set archived_from_status = status, status = 'archived' where id = $1`, id)
+		return err
+	})
 }
 
 // restore never revives a background run. A forecast archived while running
@@ -856,11 +874,11 @@ func (h *handler) restore(ctx context.Context, user, id string) error {
 		update forecasts set
 		  status = case when archived_from_status = 'running' then 'failed'
 		    else coalesce(archived_from_status, case when result is not null then 'completed' else 'failed' end) end,
-		  error = case when archived_from_status = 'running' then 'Run interrupted when this forecast was archived. Create a new forecast to run it again.'
+		  error = case when archived_from_status = 'running' and error is distinct from $4 then $3
 		    when result is null then coalesce(error, 'No completed result was saved before this forecast was archived. Create a new forecast to run it again.')
 		    else error end,
 		  archived_from_status = null
-		where id = $1 and user_id = $2 and status = 'archived'`, id, user)
+		where id = $1 and user_id = $2 and status = 'archived'`, id, user, archivedRun, interrupted)
 	if err != nil || tag.RowsAffected() != 0 {
 		return err
 	}
@@ -876,20 +894,37 @@ func (h *handler) restore(ctx context.Context, user, id string) error {
 
 // complete and fail only touch running rows, so a forecast archived (or
 // recovered) mid-run stays that way. complete stores R1's P(Yes) as the
-// row's anchor_p (null without one), so the track record pairs it.
+// row's anchor_p (null without one), so the track record pairs it. On a run
+// archived meanwhile both leave archivedRun, which tells failOrphans that the
+// worker ended.
 func (h *handler) complete(ctx context.Context, id string, res Result) error {
 	var anchor *float64
 	if res.Reference != nil {
 		anchor = &res.Reference.PYes
 	}
-	_, err := h.d.DB.Exec(ctx, `
+	tag, err := h.d.DB.Exec(ctx, `
 		update forecasts set status = 'completed', result = $2, completed_at = now(), anchor_p = $3
 		where id = $1 and status = 'running'`, id, res, anchor)
+	if err != nil || tag.RowsAffected() != 0 {
+		return err
+	}
+	return endArchived(ctx, h.d.DB, id)
+}
+
+// endArchived notes that the worker of a run archived while running ended.
+func endArchived(ctx context.Context, db interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, id string) error {
+	_, err := db.Exec(ctx, `update forecasts set error = $2
+		where id = $1 and status = 'archived' and archived_from_status = 'running' and error is null`, id, archivedRun)
 	return err
 }
 
 // interrupted is the error Recover stores on a run it fails.
 const interrupted = "interrupted by restart"
+
+// archivedRun is the error of a run archived before it ended.
+const archivedRun = "Run interrupted when this forecast was archived. Create a new forecast to run it again."
 
 // chargeSQL is what a forecast row's run cost: 5 plus 1 per new file (a kept
 // or reused material names the forecast that first read it).
@@ -916,11 +951,16 @@ func (h *handler) fail(ctx context.Context, id, msg string) error {
 			update forecasts set status = 'failed', error = $2 where id = $1 and status = 'running'`, id, msg); err != nil {
 			return err
 		}
+		if err := endArchived(ctx, tx, id); err != nil {
+			return err
+		}
 		return h.d.Usage.RefundTx(ctx, tx, user, at, charge)
 	})
 }
 
-// failOrphans fails and refunds the runs still running after 10 minutes.
+// failOrphans fails and refunds the runs still running after 10 minutes, and
+// refunds those archived while running whose worker never reported back.
+// ponytail: one archived and restored within those minutes, then lost to a crash, is not refunded.
 func failOrphans(ctx context.Context, d *app.Deps) (n int, err error) {
 	type orphan struct {
 		User   string
@@ -929,8 +969,9 @@ func failOrphans(ctx context.Context, d *app.Deps) (n int, err error) {
 	}
 	err = pgx.BeginFunc(ctx, d.DB, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			update forecasts set status = 'failed', error = $1
-			where status = 'running' and created_at < now() - interval '10 minutes'
+			update forecasts set status = case when status = 'running' then 'failed' else status end, error = $1
+			where (status = 'running' or status = 'archived' and archived_from_status = 'running' and error is null)
+			  and created_at < now() - interval '10 minutes'
 			returning user_id, created_at, `+chargeSQL, interrupted)
 		if err != nil {
 			return err
@@ -971,9 +1012,11 @@ func Recover(ctx context.Context, d *app.Deps) func() {
 		}
 	}
 	resolve := func() {
-		if n, err := (&handler{d}).resolveDue(ctx, time.Now()); err != nil && ctx.Err() == nil {
+		n, err := (&handler{d}).resolveDue(ctx, time.Now())
+		if err != nil && ctx.Err() == nil {
 			slog.Error("forecast resolver", "err", err)
-		} else if n > 0 {
+		}
+		if n > 0 {
 			slog.Info("forecasts resolved from Binance data", "count", n)
 		}
 	}

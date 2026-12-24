@@ -131,6 +131,7 @@ var (
 	ErrProposalFilled  = errors.New("proposal already filled")
 	ErrLevelsChanged   = errors.New("position levels changed")
 	ErrPositionChanged = errors.New("position no longer covers the order") // a ReduceOnly order
+	ErrCommit          = errors.New("commit failed")                       // the fills may or may not have been stored
 	errStale           = errors.New("position no longer matches the trigger")
 )
 
@@ -231,6 +232,13 @@ func validateOrder(req OrderRequest) (order, error) {
 // Orders fills a basket atomically under one account lock and one price
 // snapshot. A failed leg rolls back all positions, cash and trade records.
 func (e *Engine) Orders(ctx context.Context, userID string, reqs []OrderRequest) ([]Trade, Portfolio, error) {
+	return e.OrdersTx(ctx, userID, reqs, nil)
+}
+
+// OrdersTx is Orders with book run on the fills, and the portfolio they leave,
+// just before the commit: what it writes on tx is stored with the fills, and
+// its error undoes them.
+func (e *Engine) OrdersTx(ctx context.Context, userID string, reqs []OrderRequest, book func(tx pgx.Tx, trades []Trade, p Portfolio) error) ([]Trade, Portfolio, error) {
 	orders := make([]order, len(reqs))
 	for i, req := range reqs {
 		o, err := validateOrder(req)
@@ -239,7 +247,7 @@ func (e *Engine) Orders(ctx context.Context, userID string, reqs []OrderRequest)
 		}
 		orders[i] = o
 	}
-	return e.execute(ctx, userID, orders...)
+	return e.executeTx(ctx, userID, book, orders...)
 }
 
 // Close flattens the whole position at market. source is "manual" from the
@@ -260,6 +268,11 @@ func (e *Engine) Close(ctx context.Context, userID, symbol, source string) (Trad
 // transaction that locks the user's account row, so a user's orders are
 // serialized. The portfolio is the state it commits.
 func (e *Engine) execute(ctx context.Context, userID string, orders ...order) ([]Trade, Portfolio, error) {
+	return e.executeTx(ctx, userID, nil, orders...)
+}
+
+// executeTx is execute with book run before the commit (nil: nothing).
+func (e *Engine) executeTx(ctx context.Context, userID string, book func(pgx.Tx, []Trade, Portfolio) error, orders ...order) ([]Trade, Portfolio, error) {
 	symbols := make([]string, len(orders))
 	for i, o := range orders {
 		symbols[i] = o.symbol
@@ -285,10 +298,16 @@ func (e *Engine) execute(ctx context.Context, userID string, orders ...order) ([
 		}
 		trades = append(trades, t)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, Portfolio{}, err
+	p := buildPortfolio(acct, positions, marks)
+	if book != nil {
+		if err := book(tx, trades, p); err != nil {
+			return nil, Portfolio{}, err
+		}
 	}
-	return trades, buildPortfolio(acct, positions, marks), nil
+	if err := tx.Commit(ctx); err != nil {
+		return nil, Portfolio{}, fmt.Errorf("%w: %w", ErrCommit, err)
+	}
+	return trades, p, nil
 }
 
 // fillOrder books one leg in the caller's transaction and updates its in-memory

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
+	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
@@ -275,6 +276,8 @@ func validate(d *Draft, today time.Time) error {
 		d.Outcomes[i] = strings.TrimSpace(d.Outcomes[i])
 	}
 	switch n := utf8.RuneCountInString(d.Question); {
+	case httpx.HasNUL(d):
+		return bad(httpx.ErrNUL.Error())
 	case !slices.Contains(shapes, d.Shape):
 		return bad("shape must be binary, ordered or categorical.")
 	case n < 10 || n > 280:

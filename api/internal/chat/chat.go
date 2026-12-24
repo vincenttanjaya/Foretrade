@@ -295,6 +295,10 @@ func (h handler) stream(w http.ResponseWriter, r *http.Request) {
 		app.WriteError(w, &app.BadRequest{Msg: "message must be 1..4000 characters."})
 		return
 	}
+	if httpx.HasNUL(text) {
+		app.WriteError(w, &app.BadRequest{Msg: httpx.ErrNUL.Error()})
+		return
+	}
 	if req.Mode != "" && req.Mode != "fast" && req.Mode != "quality" {
 		app.WriteError(w, &app.BadRequest{Msg: "mode must be fast or quality."})
 		return
@@ -439,7 +443,7 @@ func (h handler) stream(w http.ResponseWriter, r *http.Request) {
 	stopPing := s.keepalive(actx, pingEvery)
 	defer stopPing() // including panic; actual keepalive completion belongs to the handler
 	var answer strings.Builder
-	produced, afterTool := false, false
+	produced, afterTool, cutOff := false, false, false
 	emit := func(t string) { // the user sees t: it joins the answer
 		answer.WriteString(t)
 		run.wrote += utf8.RuneCountInString(t)
@@ -457,6 +461,7 @@ func (h handler) stream(w http.ResponseWriter, r *http.Request) {
 		MaxTokens:       maxTokens,
 		Flatten:         true, // Bedrock holds back the whole of a turn after toolResult blocks, and answers follow tools
 		OnProviderEvent: func() { produced = true },
+		OnCutOff:        func() { cutOff = true },
 		Visible:         answer.String, // what the guard let through, not what the model wrote
 		Nudge: func() string {
 			g.end() // a held last turn may still reach the user
@@ -504,6 +509,9 @@ func (h handler) stream(w http.ResponseWriter, r *http.Request) {
 	})
 	stopPing()
 	g.end()
+	if cutOff && err == nil && !run.followed {
+		emit(cutOffNote)
+	}
 
 	// Persist the whole answer, even if the client left or the model failed midway.
 	// The sources card goes last so its numbers match the [n] in the answer.
@@ -658,6 +666,9 @@ func (s *stream) keepalive(ctx context.Context, every time.Duration) (stop func(
 	stopOnce := sync.OnceFunc(func() { close(done) })
 	return func() { stopOnce(); wg.Wait() }
 }
+
+// cutOffNote ends an answer the model's token limit cut short.
+const cutOffNote = "\n\n*This answer reached the length limit and stops here. Ask me to go on.*"
 
 // emptyAnswer is the Nudge for a run that would end with no visible answer,
 // e.g. the model drafted it in its thinking, called suggest_followups and

@@ -115,6 +115,9 @@ type AgentRequest struct {
 	// turn with the note as the last user text. It does not reset or consume
 	// the tool budget. At most once per run; called on the Agent's goroutine.
 	Nudge func() string
+	// OnCutOff runs when the model's last turn hit its token limit, so the
+	// returned text stops mid-answer.
+	OnCutOff func()
 	// OnProviderEvent observes every raw event before parsing, including private or malformed content.
 	// It runs on the Agent goroutine, and can track whether an errored run produced anything.
 	OnProviderEvent func()
@@ -387,6 +390,9 @@ func (c *Client) Agent(ctx context.Context, req AgentRequest, onEvent func(Event
 			if note == "" {
 				if r.stop == stopTools && r.text == "" {
 					return "", upstream(a.id+" agent", errors.New("model kept calling tools past its budget"))
+				}
+				if r.stop == stopMaxTokens && req.OnCutOff != nil {
+					req.OnCutOff()
 				}
 				return r.text, nil
 			}

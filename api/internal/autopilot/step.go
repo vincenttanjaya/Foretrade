@@ -87,6 +87,9 @@ func load(ctx context.Context, d *app.Deps, id string, now time.Time) error {
 // the latest portfolio it saw. The caller holds the autopilot lock (hold).
 func step(ctx context.Context, d *app.Deps, p *pilot, now time.Time) (fills []paper.Trade, pf *paper.Portfolio, err error) {
 	defer func() {
+		if errors.Is(err, paper.ErrCommit) {
+			return // the fills and the books after them may be stored: the next tick reads which
+		}
 		saveCtx, cancel := app.Cleanup(ctx)
 		defer cancel()
 		if serr := p.save(saveCtx, d.DB); err == nil {
@@ -122,18 +125,19 @@ func step(ctx context.Context, d *app.Deps, p *pilot, now time.Time) (fills []pa
 				from--
 			}
 		}
-		if want := strategy.DecideFrom(s, closed, p.side(), from); want != p.side() {
+		want, prev, t := strategy.DecideFrom(s, closed, p.side(), from), p.LastBarT, closed[n-1].T
+		p.LastBarT = &t // stored with the fills, so a crash never decides the bar twice
+		if want != p.side() {
 			trades, after, err := p.trade(ctx, d, want, mark, now)
 			if err != nil {
-				return nil, pf, err // the bar is retried next tick
+				p.LastBarT = prev // the bar is retried next tick
+				return nil, pf, err
 			}
 			fills = append(fills, trades...)
 			if after != nil {
 				pf = after
 			}
 		}
-		t := closed[n-1].T
-		p.LastBarT = &t
 	}
 
 	if t := s.TrailingStopPct; t > 0 && p.Qty != 0 {
@@ -171,10 +175,12 @@ func step(ctx context.Context, d *app.Deps, p *pilot, now time.Time) (fills []pa
 
 // trade moves the autopilot from its side to want in one atomic basket:
 // close what it holds, then open the new side with allocation × positionPct
-// and the spec's stop and target around mark. A refusal (buying power,
-// validation, a halted pair) is logged and returns no error; err is a market
-// or database failure, or paper.ErrPositionChanged when the position moved
-// since sync: nothing filled, and the next check syncs and tries again.
+// and the spec's stop and target around mark. The fills and p's books after
+// them are stored in one transaction. A refusal (buying power, validation, a
+// halted pair, a position the user holds the other way) is logged and returns
+// no error; err is a market or database failure, or paper.ErrPositionChanged
+// when the position moved since sync: nothing filled, and the next check syncs
+// and tries again.
 func (p *pilot) trade(ctx context.Context, d *app.Deps, want string, mark float64, now time.Time) ([]paper.Trade, *paper.Portfolio, error) {
 	s := p.Spec
 	note := "Autopilot · " + p.Name
@@ -213,7 +219,18 @@ func (p *pilot) trade(ctx context.Context, d *app.Deps, want string, mark float6
 	if len(legs) == 0 {
 		return nil, nil, nil
 	}
-	trades, pf, err := d.Paper.Orders(ctx, p.UserID, legs)
+	before := *p
+	trades, pf, err := d.Paper.OrdersTx(ctx, p.UserID, legs, func(tx pgx.Tx, trades []paper.Trade, pf paper.Portfolio) error {
+		p.book(trades, pf, now)
+		// The account nets both: entering against the user's own position would only shrink theirs.
+		if pos := position(pf, s.Symbol); p.Qty != 0 && (pos == nil || pos.Qty/p.Qty < 1-1e-9) {
+			return errOpposed
+		}
+		return p.save(ctx, tx)
+	})
+	if err != nil {
+		*p = before
+	}
 	var invalid *paper.ValidationError
 	var halted *paper.HaltedError
 	switch {
@@ -226,9 +243,24 @@ func (p *pilot) trade(ctx context.Context, d *app.Deps, want string, mark float6
 	case errors.As(err, &halted):
 		p.log(now, "error", "Order refused: "+halted.Error())
 		return nil, nil, nil
+	case errors.Is(err, errOpposed):
+		p.log(now, "error", fmt.Sprintf("Entry skipped: your account already holds %s the other way.", s.Symbol))
+		if p.Qty != 0 {
+			return p.trade(ctx, d, "flat", mark, now) // the close still stands
+		}
+		return nil, nil, nil
 	case err != nil:
 		return nil, nil, err
 	}
+	return trades, &pf, nil
+}
+
+// errOpposed refuses an entry against a position the user holds the other way.
+var errOpposed = errors.New("the account holds the other side")
+
+// book takes the autopilot's own fills into its books and its log.
+func (p *pilot) book(trades []paper.Trade, pf paper.Portfolio, now time.Time) {
+	s := p.Spec
 	for _, t := range trades {
 		was, wasAvg := p.Qty, p.Avg
 		signed := t.Qty
@@ -252,7 +284,6 @@ func (p *pilot) trade(ctx context.Context, d *app.Deps, want string, mark float6
 			p.log(now, "entry", text+".")
 		}
 	}
-	return trades, &pf, nil
 }
 
 // sync reconciles the autopilot with the account's position in its symbol.

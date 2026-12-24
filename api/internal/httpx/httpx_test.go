@@ -96,12 +96,15 @@ func TestDecode(t *testing.T) {
 		N int `json:"n"`
 	}
 	for body, want := range map[string]string{
-		`{"n": 3}`:   "",
-		``:           "request body must be a JSON object",
-		`{"n": 3`:    "request body is not valid JSON",
-		`{n: 3}`:     "request body is not valid JSON",
-		`{"n": "3"}`: `field "n" has the wrong type`,
-		`[1]`:        "request body is not valid JSON",
+		`{"n": 3}`:                   "",
+		``:                           "request body must be a JSON object",
+		`{"n": 3`:                    "request body is not valid JSON",
+		`{n: 3}`:                     "request body is not valid JSON",
+		`{"n": "3"}`:                 `field "n" has the wrong type`,
+		`[1]`:                        "request body is not valid JSON",
+		`{"n": 3, "s": "a\\u0000"}`:  "", // a backslash the user typed
+		`{"n": 3, "s": "\u0000"}`:    "text can't contain a NUL character",
+		`{"n": 3, "s": "a\\\u0000"}`: "text can't contain a NUL character",
 		`{"n": 1, "pad": "` + strings.Repeat("x", 64<<10) + `"}`: "request body is too large",
 	} {
 		var v in

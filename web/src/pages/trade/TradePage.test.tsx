@@ -350,6 +350,7 @@ describe('TradePage · copilot', () => {
 
     await user.click(screen.getByRole('button', { name: 'Confirm buy (paper)' }))
     expect(order).toHaveBeenCalledWith({
+      proposalId: expect.any(String),
       symbol: 'BTC',
       side: 'buy',
       notional: 2500,
@@ -423,6 +424,7 @@ describe('TradePage · copilot', () => {
     expect(screen.getByLabelText('Take profit')).toHaveValue(85600)
     await user.click(screen.getByRole('button', { name: 'Place limit buy · $2,500 at $82,950.00' }))
     expect(create).toHaveBeenCalledWith({
+      proposalId: expect.any(String),
       symbol: 'BTC',
       op: 'below',
       price: 82950,
@@ -538,6 +540,33 @@ describe('TradePage · manual ticket', () => {
     expect(screen.getByLabelText('Amount (USD)')).toHaveValue(100) // kept for another try
   })
 
+  it('sends an order again with the same id when its answer never came, and says so when the first one had filled', async () => {
+    const order = vi
+      .spyOn(api, 'placeOrder')
+      .mockRejectedValueOnce(new ApiError(0, 'network', 'Cannot reach the server.'))
+      .mockRejectedValueOnce(new ApiError(409, 'conflict', 'This proposal was already filled.'))
+      .mockRejectedValueOnce(new ApiError(400, 'insufficient_buying_power', 'Not enough buying power'))
+      .mockResolvedValue({ trade: fx.trade(), portfolio: fx.portfolio })
+    const { user } = await manual()
+    const submit = async (amount?: string) => {
+      if (amount) await user.type(screen.getByLabelText('Amount (USD)'), amount)
+      await user.click(screen.getByRole('button', { name: 'Confirm buy (paper)' }))
+    }
+    await submit('100')
+    expect(await screen.findByText('Cannot reach the server.')).toBeInTheDocument()
+    await submit()
+    expect(await screen.findByText('Your first try did go through, so the order was not sent twice.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Amount (USD)')).toHaveValue(null)
+    await submit('200')
+    expect(await screen.findByText('Not enough buying power')).toBeInTheDocument()
+    await submit()
+    const ids = order.mock.calls.map(([o]) => o.proposalId)
+    expect(ids).toHaveLength(4)
+    expect(ids[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(ids[1]).toBe(ids[0]) // unanswered: the same order
+    expect(new Set(ids).size).toBe(3) // answered, filled or refused: a new one
+  })
+
   // SOL at $100 on the chart: 5× = 20% to liquidation, less the 0.5% maintenance margin.
   const at100 = () => vi.mocked(api.candles).mockResolvedValue({ candles: [{ t: T0, o: 100, h: 100, l: 100, c: 100, v: 1 }] })
   const row = (label: string) => screen.getByText(label).nextSibling
@@ -559,7 +588,7 @@ describe('TradePage · manual ticket', () => {
     expect(screen.getByText(/^Simulated leverage: the est\. liquidation \(0\.5% maintenance\) is an ordinary stop, checked every 15 s/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Confirm buy (paper)' }))
-    expect(order).toHaveBeenLastCalledWith({ symbol: 'SOL', side: 'buy', notional: 5000, stopLoss: 80.5, takeProfit: undefined, source: 'manual', note: '5× leverage (paper)' })
+    expect(order).toHaveBeenLastCalledWith({ proposalId: expect.any(String), symbol: 'SOL', side: 'buy', notional: 5000, stopLoss: 80.5, takeProfit: undefined, source: 'manual', note: '5× leverage (paper)' })
     expect(await screen.findByText('Bought 50 SOL at $100.00 · 5× · stop at liquidation $80.50 (paper).')).toBeInTheDocument()
     expect(within(screen.getByRole('group', { name: 'Leverage' })).getByRole('button', { name: '5×' })).toHaveAttribute('aria-pressed', 'true') // kept
 

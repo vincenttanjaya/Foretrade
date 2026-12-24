@@ -290,6 +290,7 @@ func TestValidate(t *testing.T) {
 		"bad date":        func(d *Draft) { d.ResolutionDate = "31/12/2026" },
 		"short question":  func(d *Draft) { d.Question = "BTC up?" },
 		"shape":           func(d *Draft) { d.Shape = "range" },
+		"NUL":             func(d *Draft) { d.Context = "a\x00b" },
 		"category":        func(d *Draft) { d.Category = "finance" },
 	} {
 		d := ok()
@@ -422,6 +423,29 @@ func TestStore(t *testing.T) {
 	fresh, _ := h.insert(ctx, alice, draft, nil, nil)
 	if _, err := pool.Exec(ctx, "update forecasts set created_at = now() - interval '11 minutes' where id = $1", stale.ID); err != nil {
 		t.Fatal(err)
+	}
+	// Runs archived while running: the crash lost one's worker, the other's finished.
+	lost, _ := h.insert(ctx, alice, draft, nil, nil)
+	ended, _ := h.insert(ctx, alice, draft, nil, nil)
+	for _, f := range []Forecast{lost, ended} {
+		if err := h.archive(ctx, alice, f.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.complete(ctx, ended.ID, res); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "update forecasts set created_at = now() - interval '11 minutes' where id = any($1::uuid[])", []string{lost.ID, ended.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := failOrphans(ctx, d); err != nil || n != 2 { // stale and lost
+		t.Fatalf("orphans: %d %v", n, err)
+	}
+	if n, err := failOrphans(ctx, d); err != nil || n != 0 { // never refunded twice
+		t.Fatalf("orphans again: %d %v", n, err)
+	}
+	if got, _ := h.get(ctx, alice, lost.ID); got.Status != "archived" {
+		t.Fatalf("archived orphan: %+v", got)
 	}
 	Recover(ctx, d)
 	if got, _ := h.get(ctx, alice, stale.ID); got.Status != "failed" || got.Error == nil || *got.Error != "interrupted by restart" {

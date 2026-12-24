@@ -271,3 +271,26 @@ func TestAnswerAbove(t *testing.T) {
 		t.Fatalf("answer %q", out.String())
 	}
 }
+
+// An answer the token limit cut short says so, in the stream and in the history.
+func TestStreamSaysWhenTheAnswerIsCutShort(t *testing.T) {
+	e := apptest.New(t, Register, apptest.Options{Reply: llmtest.Queue(t, llmtest.Reply{Text: "BTC rose because", Stop: "max_tokens"})})
+	evs := parseSSE(t, e.Do("POST", "/api/chat/stream", `{"message":"Why is BTC up?"}`).Body.String())
+	const want = "BTC rose because" + cutOffNote
+	if joined(evs) != want || len(find(evs, "done")) != 1 {
+		t.Fatalf("events %v, answer %q", names(evs), joined(evs))
+	}
+	var c struct{ ChatID string }
+	json.Unmarshal(evs[0].Data, &c)
+	if m := apptest.JSON[storedChat](t, e.Do("GET", "/api/chats/"+c.ChatID, nil)).Chat.Messages; len(m) != 2 || m[1].Content != want {
+		t.Fatalf("stored %+v", m)
+	}
+}
+
+// Postgres can't store a NUL: such a message is refused before it is charged.
+func TestStreamRefusesNUL(t *testing.T) {
+	e := apptest.New(t, Register, apptest.Options{})
+	if w := e.Do("POST", "/api/chat/stream", `{"message":"What is \u0000 BTC?"}`); w.Code != 400 || !strings.Contains(w.Body.String(), "NUL") || spent(t, e) != 0 {
+		t.Fatalf("%d %s, credits %d", w.Code, w.Body, spent(t, e))
+	}
+}

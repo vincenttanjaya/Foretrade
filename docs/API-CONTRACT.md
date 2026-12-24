@@ -1060,7 +1060,9 @@ Optional `"proposalId"?: string` (canonical UUID, else `400 bad_request` "propos
 `trade_proposal` card being confirmed. It is stored on the trade (`trades.proposal_id`, unique), so a card fills
 once: a repeat with the same id, concurrent or later, is `409 conflict` "This proposal was already filled." and
 changes nothing. `Trade` JSON is unchanged. A portfolio reset deletes trades, so its proposals become
-confirmable (and read `open`) again.
+confirmable (and read `open`) again. A client may send its own random UUID with any other order (the ticket does):
+an order sent again because its answer never arrived then can't fill twice. `POST /api/alerts` takes `proposalId` the
+same way ("This alert was already set.").
 
 `POST /api/portfolio/close` `{ "symbol": "BTC" }` → closes the whole position at market →
 `200 { "trade": Trade, "portfolio": Portfolio }` (404 if no position).
@@ -2198,6 +2200,8 @@ type Forecast = ForecastDraft & { id: string; status: ForecastStatus; error: str
 `archivedFromStatus`). The saved report and resolution remain intact; archived runs cannot be updated or
 resolved by hand; the price-rule resolver still resolves one with an open paper position, so its stake settles.
 Any late worker result is discarded. Another user's row, a replay row or an already archived row → 404.
+A forecast without a price rule that still has an open paper position → `409 conflict` "You have an open paper stake on
+this forecast. Resolve it first, then archive it.", since only its owner can settle that stake.
 
 `POST /api/forecasts/{id}/restore` `{}` (0 credits, no model call) → `200 { "forecast": Forecast }`.
 Completed and failed runs return to their previous state, with `archivedFromStatus: null`. A run archived while

@@ -49,6 +49,7 @@ describe('the ticket on perp exchange rules', () => {
 
     await user.click(confirm())
     expect(order).toHaveBeenCalledWith({
+      proposalId: expect.any(String),
       symbol: 'BTC', side: 'buy', notional: 1_000_000, leverage: 20, stopLoss: undefined, takeProfit: undefined, source: 'manual', note: undefined,
     })
   })

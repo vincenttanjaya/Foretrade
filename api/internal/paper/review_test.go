@@ -60,6 +60,25 @@ func TestReview(t *testing.T) {
 	}
 }
 
+// A stock that follows its exchange moves on about 252 days a year, a coin on
+// 365: the same daily returns annualise to less for the stock.
+func TestReviewVolatilityCountsTradingDays(t *testing.T) {
+	r := thirtyDays()
+	r.bySymbol["SE"] = r.bySymbol["ETH"]
+	vol := func(ps ...Position) float64 {
+		return *review(Portfolio{Equity: 1000, GrossExposure: 1000, Positions: ps}, nil, r, nil, 0, time.Now()).VolAnnPct
+	}
+	coin := vol(pos("ETH", 1, 1000, nil))
+	for want, got := range map[float64]float64{
+		coin * math.Sqrt(252.0/365): vol(pos("SE", 1, 1000, nil)),
+		coin * math.Sqrt(308.5/365): vol(pos("ETH", 1, 500, nil), pos("SE", 1, 500, nil)),
+	} {
+		if math.Abs(got-want) > 0.1 {
+			t.Errorf("volatility %v, want %v (coin %v)", got, want, coin)
+		}
+	}
+}
+
 func TestReviewEdges(t *testing.T) {
 	now := time.Now()
 	t.Run("no positions", func(t *testing.T) {

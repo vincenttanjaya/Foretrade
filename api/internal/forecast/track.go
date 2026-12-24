@@ -8,6 +8,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -89,7 +90,8 @@ const resolvable = `outcome is null and (status = 'completed' or status = 'archi
 // resolveDue resolves the users' price-rule forecasts (resolvable) that can be
 // decided now (on_date: the resolution date has passed; by_date: any time),
 // settling the paper positions on each (and the runs it updates) in the same
-// transaction. A forecast whose candles are not in yet waits for the next call.
+// transaction. A forecast whose candles are not in yet, or whose write failed,
+// waits for the next call.
 func (h *handler) resolveDue(ctx context.Context, now time.Time) (int, error) {
 	rows, err := h.d.DB.Query(ctx, `
 		select id, user_id, price_rule, created_at, resolution_date from forecasts f
@@ -116,6 +118,7 @@ func (h *handler) resolveDue(ctx context.Context, now time.Time) (int, error) {
 		return 0, rows.Err()
 	}
 	n := 0
+	var failed error // one forecast's database error leaves the others to resolve
 	for _, d := range dues {
 		if cleanRule(&d.rule, "binary") == nil {
 			continue
@@ -143,13 +146,17 @@ func (h *handler) resolveDue(ctx context.Context, now time.Time) (int, error) {
 			resolved = true
 			return settle(ctx, tx, d.id, outcome)
 		}); err != nil {
-			return n, err
+			failed = errors.Join(failed, fmt.Errorf("forecast %s: %w", d.id, err))
+			if ctx.Err() != nil {
+				break
+			}
+			continue
 		}
 		if resolved {
 			n++
 		}
 	}
-	return n, nil
+	return n, failed
 }
 
 // settle settles the open paper positions on id and the runs it updates at outcome.

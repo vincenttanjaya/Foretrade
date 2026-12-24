@@ -135,8 +135,8 @@ func retryable(pe *ProviderError) bool {
 func retryAfter(h http.Header, attempt int) (time.Duration, bool) {
 	d := 500 * time.Millisecond << attempt
 	if v := h.Get("Retry-After"); v != "" {
-		if s, err := strconv.Atoi(v); err == nil {
-			d = time.Duration(s) * time.Second
+		if s, err := strconv.Atoi(v); err == nil || errors.Is(err, strconv.ErrRange) {
+			d = time.Duration(min(s, 3600)) * time.Second // any longer is as much too long, and would overflow
 		} else if t, err := http.ParseTime(v); err == nil {
 			d = time.Until(t)
 		}

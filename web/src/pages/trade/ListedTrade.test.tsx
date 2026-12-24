@@ -105,7 +105,7 @@ describe('Trade page · a listed stock', () => {
     expect(screen.queryByText(/6501\.T at .* · live/)).toBeNull()
     expect(screen.getByText(/^Paper fills use the USD price/)).toHaveTextContent('JPY→USD at Yahoo FX: 1 JPY = $0.006321')
     await user.click(screen.getByRole('button', { name: 'Confirm buy (paper)' }))
-    expect(order).toHaveBeenCalledWith({ symbol: '6501.T', side: 'buy', notional: 500, stopLoss: undefined, takeProfit: undefined, source: 'manual', note: undefined })
+    expect(order).toHaveBeenCalledWith({ proposalId: expect.any(String), symbol: '6501.T', side: 'buy', notional: 500, stopLoss: undefined, takeProfit: undefined, source: 'manual', note: undefined })
     expect(await screen.findByText('Bought 16.74 6501.T at $29.87 (paper).')).toBeInTheDocument()
   })
 

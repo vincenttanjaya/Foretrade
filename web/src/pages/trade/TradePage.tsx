@@ -17,6 +17,7 @@ import { isListedIn, useInstruments } from '../../lib/instruments'
 import { fmtCompact, fmtPrice, fmtUsd } from '../../lib/format'
 import { feeText } from '../../lib/perp'
 import { usePortfolio } from '../../lib/portfolio'
+import { useUnsent } from '../../lib/unsent'
 import type { Asset, ChartInterval, Instrument, Interval, Plan } from '../../lib/types'
 import { CandleChart, type ChartLine } from './CandleChart'
 import { DerivativesRow } from './Derivatives'
@@ -563,8 +564,8 @@ function TradePanel({
   // ?side=buy|sell (a script alert's "Open ticket") opens the manual ticket on that side; the user still sizes and sends it.
   const asked = useSearchParams()[0].get('side')
   const side = asked === 'buy' || asked === 'sell' ? asked : null
-  const [tab, setTab] = useState<'copilot' | 'manual'>(side ? 'manual' : 'copilot')
-  const [ticket, setTicket] = useState<Ticket>(() => blankTicket(side ?? 'buy'))
+  const [tab, setTab] = useUnsent<'copilot' | 'manual'>('tab', side ? 'manual' : 'copilot')
+  const [ticket, setTicket] = useUnsent<Ticket>('ticket', () => blankTicket(side ?? 'buy'))
   useEffect(() => {
     if (side) document.getElementById('order-ticket')?.scrollIntoView?.({ block: 'nearest' }) // under the chart on a phone
   }, [side])

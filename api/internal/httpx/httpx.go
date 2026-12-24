@@ -3,6 +3,7 @@
 package httpx
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"regexp"
 	"slices"
 	"time"
 )
@@ -45,15 +47,40 @@ func ServerError(w http.ResponseWriter, r *http.Request, err error) {
 	Error(w, http.StatusInternalServerError, "internal", "Something went wrong.")
 }
 
-// Decode reads a JSON body capped at 64 KiB. Its error text is safe to show the client.
+// Decode reads a JSON body capped at 64 KiB, without NUL characters. Its error text is safe to show the client.
 func Decode(w http.ResponseWriter, r *http.Request, v any) error {
-	return DecodeLimit(w, r, v, maxBody)
+	return decode(w, r, v, maxBody, false)
 }
 
-// DecodeLimit preserves Decode's safe errors with an endpoint-specific wire cap.
+// escapedNUL is a JSON \u0000 escape, not an escaped backslash before "u0000".
+var escapedNUL = regexp.MustCompile(`(^|[^\\])(\\\\)*\\u0000`)
+
+// HasNUL reports whether any text in v (a value encoding/json accepts) holds a
+// NUL character, which Postgres can't store.
+func HasNUL(v any) bool {
+	b, err := json.Marshal(v)
+	return err == nil && escapedNUL.Match(b)
+}
+
+// ErrNUL refuses text HasNUL finds.
+var ErrNUL = errors.New("text can't contain a NUL character")
+
+// DecodeLimit preserves Decode's safe errors with an endpoint-specific wire
+// cap. It lets a NUL through, since attachments clean their own names: the
+// caller checks its other text with HasNUL.
 func DecodeLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) error {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
-	err := dec.Decode(v)
+	return decode(w, r, v, limit, true)
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any, limit int64, nul bool) error {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err == nil && !nul && escapedNUL.Match(body) {
+		return ErrNUL
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if err == nil {
+		err = dec.Decode(v)
+	}
 	if err == nil {
 		var extra any
 		err = dec.Decode(&extra)

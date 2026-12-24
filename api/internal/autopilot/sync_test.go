@@ -139,3 +139,67 @@ func TestSignedUSD(t *testing.T) {
 		}
 	}
 }
+
+// The fills and the autopilot's books commit together: a crash between them
+// used to leave a position the restarted autopilot did not know, and entered again.
+func TestTradeStoresTheBooksWithTheFills(t *testing.T) {
+	e := apptest.New(t, Register, apptest.Options{})
+	p := deployed(t, e, spec(nil), 10_000, 20)
+	mark := markettest.Price("SOLUSDT")
+	if _, err := e.DB.Exec(ctx, `create function refuse_books() returns trigger language plpgsql as $$ begin raise exception 'disk full'; end $$;
+		create trigger refuse_books before update on autopilots for each row when (new.position_qty <> 0) execute function refuse_books()`); err != nil {
+		t.Fatal(err)
+	}
+	drop := func() { e.DB.Exec(ctx, "drop function if exists refuse_books() cascade") }
+	t.Cleanup(drop)
+	if _, _, err := step(ctx, e.Deps, p, bar1); err == nil || p.Qty != 0 || p.LastBarT != nil || holdingOf(t, e, "SOL") != nil {
+		t.Fatalf("err %v, books %+v, position %+v; want no fill without its books", err, p, holdingOf(t, e, "SOL"))
+	}
+	drop()
+
+	trades, _, err := p.trade(ctx, e.Deps, "long", mark, bar1)
+	if err != nil || len(trades) != 1 {
+		t.Fatalf("trades %+v, err %v", trades, err)
+	}
+	stored, err := scan(e.DB.QueryRow(ctx, "select "+columns+" from autopilots where id = $1", p.ID)) // as a restart would read it
+	if err != nil || !near(stored.Qty, trades[0].Qty) || !near(stored.Avg, trades[0].Price) || len(stored.Log) != len(p.Log) {
+		t.Fatalf("stored %+v, err %v; want %+v", stored, err, trades[0])
+	}
+}
+
+// An entry against a position the user holds the other way would only shrink
+// theirs, so it is refused and said so; a close before it still goes through.
+func TestEntryAgainstTheUsersOwnPosition(t *testing.T) {
+	e := apptest.New(t, Register, apptest.Options{})
+	p := deployed(t, e, spec(nil), 10_000, 20)
+	mark, three := markettest.Price("SOLUSDT"), 3.0
+	if _, _, err := e.Paper.Order(ctx, e.User, paper.OrderRequest{Symbol: "SOL", Side: "sell", Qty: &three}); err != nil {
+		t.Fatal(err)
+	}
+	const skipped = "Entry skipped: your account already holds SOL the other way."
+	if fills := mustStep(t, e, p, bar1); len(fills) != 0 || p.Qty != 0 || p.Realized != 0 || p.Log[0].Text != skipped {
+		t.Fatalf("fills %+v, books %+v", fills, p)
+	}
+	if pos := holdingOf(t, e, "SOL"); pos == nil || pos.Qty != -3 {
+		t.Fatalf("the user's short moved: %+v", pos)
+	}
+
+	// Long beside the user's own long, then a flip to short: only the close fills.
+	if _, _, err := e.Paper.Close(ctx, e.User, "SOL", "manual"); err != nil {
+		t.Fatal(err)
+	}
+	many := 100_000 / mark / 2
+	if _, _, err := e.Paper.Order(ctx, e.User, paper.OrderRequest{Symbol: "SOL", Side: "buy", Qty: &many}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.trade(ctx, e.Deps, "long", mark, bar1); err != nil || p.Qty <= 0 {
+		t.Fatalf("beside the user's long: %+v %v", p, err)
+	}
+	trades, _, err := p.trade(ctx, e.Deps, "short", mark, bar1)
+	if err != nil || len(trades) != 1 || p.Qty != 0 || p.Log[0].Kind != "exit" || p.Log[1].Text != skipped {
+		t.Fatalf("flip: %+v %v, books %+v", trades, err, p)
+	}
+	if pos := holdingOf(t, e, "SOL"); pos == nil || !near(pos.Qty, many) {
+		t.Fatalf("the user's long moved: %+v, want %v", pos, many)
+	}
+}
