@@ -49,6 +49,10 @@ React apps.
   and, when an `Origin` header is present, it must be in `ALLOWED_ORIGINS`; otherwise 403 `forbidden`. An unlisted
   `Origin` is also logged at warn level with the origin and path, so the operator sees which host to add.
 - JSON responses (errors included) carry `X-Content-Type-Options: nosniff`.
+- Compression: a JSON body of 1 KiB or more is gzipped for a client whose `Accept-Encoding` takes it (`Vary:
+  Accept-Encoding`; an `ETag` becomes weak, and either form revalidates). Never event streams, and never the paths
+  whose replies hold credentials or identity: `/api/auth/*`, `/api/admin/*`, `/auth/*`, `/api/me*` and
+  `/api/notifications/channels` (BREACH; `internal/httpx/gzip.go` has the reasoning).
 - All `/api/*` routes except `POST /api/auth/login` require a session (401 `unauthorized`).
 - Request bodies are capped at 65,536 bytes, except chat streaming and forecast creation and update at 33,554,432 bytes (32 MiB) for file and image attachments (forecast creation was 524,288 bytes; a draft still obeys its own rune limits, so complete linked Unicode rules fit with room to spare). Bodies over 4 MiB share one process-wide upload budget across chat and forecasts (429 `rate_limited` when it stays full for 30 s, at no cost). Caps include trailing whitespace; a body must contain exactly one JSON value.
 
@@ -667,7 +671,8 @@ and admin console (the Docker image sets both); `ADMIN_PORT` opens a second list
   "Settings"), `/healthz` and `ADMIN_DIR`'s SPA. Docker publishes the admin port on 127.0.0.1 only.
 - A path that is not a file answers with the SPA's `index.html`, so the client router resolves deep links; a missing
   `/assets/*` file is a `404`. Hashed `/assets/*` files are cached for a year (`immutable`), everything else is
-  `no-cache`. SPA responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and
+  `no-cache`. Every file has an `ETag`; text files go out gzipped to a client that takes it (`Vary:
+  Accept-Encoding`, its own `ETag`), and a `Range` is always of the uncompressed file. SPA responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and
   `Referrer-Policy: strict-origin-when-cross-origin`.
 
 ### Health

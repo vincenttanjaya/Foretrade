@@ -1,19 +1,26 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
 	"os"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/config"
+	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
 )
 
 // Serving (contract §3): one process serves the API and the built SPAs. With
@@ -78,10 +85,9 @@ func site(api http.Handler, dir string, console bool) http.Handler {
 // hash: cached for a year. Everything else revalidates, so a new image shows
 // at once. A missing asset is a 404, never index.html: a stale page asking
 // for a replaced bundle must not cache HTML as its script. No site may frame
-// either console (clickjacking).
-// ponytail: no compression; put a proxy in front or precompress when bandwidth matters
+// either console (clickjacking). Text goes out gzipped to a client that takes it.
 func spa(dir string) http.Handler {
-	root := os.DirFS(dir)
+	b := &bundle{root: os.DirFS(dir), files: map[string]*bundled{}}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -89,7 +95,7 @@ func spa(dir string) http.Handler {
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/") // never above root: Clean drops leading ".."
 		asset := strings.HasPrefix(name, "assets/")
-		if st, err := fs.Stat(root, name); err != nil || st.IsDir() {
+		if st, err := fs.Stat(b.root, name); err != nil || st.IsDir() {
 			if asset {
 				http.NotFound(w, r)
 				return
@@ -101,8 +107,96 @@ func spa(dir string) http.Handler {
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
-		http.ServeFileFS(w, r, root, name) // also refuses ".." left in the path with a 400
+		// ServeFileFS also refuses ".." left in the path with a 400, and sends /index.html to its directory.
+		plain := strings.Contains(r.URL.Path, "..") || strings.HasSuffix(r.URL.Path, "/index.html")
+		if f, err := b.file(name); err == nil && !plain { // on an error ServeFileFS answers it
+			h.Set("ETag", `"`+f.sum+`"`)
+			if f.gz != nil {
+				h.Add("Vary", "Accept-Encoding")
+				if httpx.AcceptsGzip(r) && r.Header.Get("Range") == "" { // a range is of the file itself
+					h.Set("ETag", `"`+f.sum+`-gz"`) // other bytes, so another tag: an If-Range never mixes the two
+					h.Set("Content-Type", f.ctype)
+					http.ServeContent(gzipped{w}, r, name, f.mod, bytes.NewReader(f.gz))
+					return
+				}
+			}
+		}
+		http.ServeFileFS(w, r, b.root, name)
 	})
+}
+
+// bundle is one built SPA: its files, and what is worked out from each the
+// first time it is asked for.
+// ponytail: the gzipped copies stay in memory, about a third of the bundle's text; precompress in the image if that matters
+type bundle struct {
+	root  fs.FS
+	mu    sync.Mutex
+	files map[string]*bundled
+}
+
+// bundled is what is kept of one file until it changes on disk.
+type bundled struct {
+	mod  time.Time
+	size int64
+
+	mu    sync.Mutex // guards the rest until sum is set
+	sum   string     // of the content: its ETag
+	ctype string
+	gz    []byte // nil when gzip would not make it smaller
+}
+
+func (b *bundle) file(name string) (*bundled, error) {
+	st, err := fs.Stat(b.root, name)
+	if err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	f := b.files[name]
+	if f == nil || !f.mod.Equal(st.ModTime()) || f.size != st.Size() {
+		f = &bundled{mod: st.ModTime(), size: st.Size()}
+		b.files[name] = f
+	}
+	b.mu.Unlock()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sum != "" {
+		return f, nil
+	}
+	raw, err := fs.ReadFile(b.root, name)
+	if err != nil {
+		return nil, err
+	}
+	f.ctype = cmp.Or(mime.TypeByExtension(path.Ext(name)), http.DetectContentType(raw))
+	if compressible(f.ctype) {
+		var buf bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression) // the level is valid
+		zw.Write(raw)                                            // a Buffer takes every write
+		zw.Close()
+		if buf.Len() < len(raw) {
+			f.gz = bytes.Clone(buf.Bytes())
+		}
+	}
+	f.sum = fmt.Sprintf("%x", sha256.Sum256(raw))[:32]
+	return f, nil
+}
+
+// compressible reports whether files of the type are text: an image or a
+// woff2 font is compressed already.
+func compressible(ctype string) bool {
+	mt, _, _ := mime.ParseMediaType(ctype)
+	return strings.HasPrefix(mt, "text/") || strings.HasSuffix(mt, "+xml") || mt == "application/json" || mt == "application/javascript"
+}
+
+// gzipped marks a file's gzipped bytes as such once ServeContent sends them:
+// told earlier, it would leave Content-Length out; and a 304 or 412 has no
+// such body.
+type gzipped struct{ http.ResponseWriter }
+
+func (w gzipped) WriteHeader(code int) {
+	if code == http.StatusOK {
+		w.Header().Set("Content-Encoding", "gzip")
+	}
+	w.ResponseWriter.WriteHeader(code)
 }
 
 // serveAdmin serves srv on admin in the background when there is one; an

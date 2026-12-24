@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -132,6 +136,133 @@ func TestSites(t *testing.T) {
 	split.ServeHTTP(w, r)
 	if w.Code != http.StatusNotModified {
 		t.Errorf("revalidation: %d", w.Code)
+	}
+}
+
+// Text assets go out gzipped to a client that takes it, once for each
+// version of the file; images, fonts, ranges and everyone else get the file.
+// Each form has its own ETag, length and type, and revalidates on its own.
+func TestSPACompression(t *testing.T) {
+	dir := t.TempDir()
+	js, html := strings.Repeat("const a = 1;\n", 500), strings.Repeat("<p>hi</p>\n", 200)
+	font, tiny := "wOF2"+strings.Repeat("\x00", 4000), "a{}"
+	write := func(name, body string, mod time.Time) {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(body), 0o644), os.Chtimes(p, mod, mod)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	built := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for name, body := range map[string]string{"index.html": html, "assets/app.js": js, "assets/x.woff2": font, "assets/tiny.css": tiny, "assets/logo.svg": "<svg>" + js, "notice.txt": js} {
+		write(name, body, built)
+	}
+	srv := httptest.NewServer(site(http.NotFoundHandler(), dir, false))
+	defer srv.Close()
+	c := &http.Client{Transport: &http.Transport{DisableCompression: true}}
+	do := func(method, target string, headers ...string) (*http.Response, string) {
+		t.Helper()
+		r, err := http.NewRequest(method, srv.URL+target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < len(headers); i += 2 {
+			r.Header.Set(headers[i], headers[i+1])
+		}
+		resp, err := c.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, target, err)
+		}
+		if resp.Header.Get("Content-Encoding") == "gzip" && method == "GET" {
+			zr, err := gzip.NewReader(bytes.NewReader(b))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b, err = io.ReadAll(zr); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return resp, string(b)
+	}
+	const jsType, gz = "text/javascript; charset=utf-8", "gzip, deflate, br"
+	for _, tc := range []struct {
+		target, accept, encoding, ctype, body string
+		vary                                  bool
+	}{
+		{"/assets/app.js", gz, "gzip", jsType, js, true},
+		{"/assets/app.js", "", "", jsType, js, true},
+		{"/assets/app.js", "gzip;q=0", "", jsType, js, true},
+		{"/assets/app.js", "identity", "", jsType, js, true},
+		{"/assets/logo.svg", gz, "gzip", "image/svg+xml", "<svg>" + js, true},
+		{"/notice.txt", gz, "gzip", "text/plain; charset=utf-8", js, true},
+		{"/", gz, "gzip", "text/html; charset=utf-8", html, true},
+		{"/trade/BTC", gz, "gzip", "text/html; charset=utf-8", html, true},
+		{"/assets/x.woff2", gz, "", "font/woff2", font, false},
+		{"/assets/tiny.css", gz, "", "text/css; charset=utf-8", tiny, false}, // gzip would make it longer
+	} {
+		resp, body := do("GET", tc.target, "Accept-Encoding", tc.accept)
+		h := resp.Header
+		if resp.StatusCode != 200 || h.Get("Content-Encoding") != tc.encoding || h.Get("Content-Type") != tc.ctype || body != tc.body ||
+			(h.Get("Vary") == "Accept-Encoding") != tc.vary {
+			t.Errorf("%s %q: %d %v, %d bytes", tc.target, tc.accept, resp.StatusCode, h, len(body))
+		}
+		if resp.ContentLength <= 0 || (tc.encoding == "gzip") != (resp.ContentLength < int64(len(tc.body))) {
+			t.Errorf("%s %q: Content-Length %d of %d", tc.target, tc.accept, resp.ContentLength, len(tc.body))
+		}
+		head, _ := do("HEAD", tc.target, "Accept-Encoding", tc.accept)
+		if head.ContentLength != resp.ContentLength || head.Header.Get("Content-Encoding") != tc.encoding || head.Header.Get("ETag") != h.Get("ETag") {
+			t.Errorf("HEAD %s %q: %d %v", tc.target, tc.accept, head.ContentLength, head.Header)
+		}
+		// Unchanged: a 304 with the same tag and no body or encoding.
+		for _, cond := range [][2]string{{"If-None-Match", h.Get("ETag")}, {"If-Modified-Since", h.Get("Last-Modified")}} {
+			if cond[1] == "" {
+				t.Errorf("%s: nothing to revalidate with: %v", tc.target, h)
+			}
+			again, body := do("GET", tc.target, "Accept-Encoding", tc.accept, cond[0], cond[1])
+			if again.StatusCode != 304 || body != "" || again.Header.Get("ETag") != h.Get("ETag") || again.Header.Get("Vary") != h.Get("Vary") ||
+				again.Header.Get("Content-Encoding") != "" || again.Header.Get("Cache-Control") != h.Get("Cache-Control") {
+				t.Errorf("%s %q %s: %d %v", tc.target, tc.accept, cond[0], again.StatusCode, again.Header)
+			}
+		}
+	}
+
+	zipped, _ := do("GET", "/assets/app.js", "Accept-Encoding", gz)
+	bare, _ := do("GET", "/assets/app.js")
+	if zipped.Header.Get("ETag") == bare.Header.Get("ETag") {
+		t.Errorf("one ETag for two bodies: %s", bare.Header.Get("ETag"))
+	}
+	// A range is of the file, whatever the client accepts; one that follows a gzipped download starts over.
+	for _, tc := range []struct {
+		ifRange string
+		code    int
+		body    string
+	}{{"", 206, js[13:26]}, {bare.Header.Get("ETag"), 206, js[13:26]}, {zipped.Header.Get("ETag"), 200, js}} {
+		resp, body := do("GET", "/assets/app.js", "Accept-Encoding", gz, "Range", "bytes=13-25", "If-Range", tc.ifRange)
+		if resp.StatusCode != tc.code || body != tc.body || resp.ContentLength != int64(len(tc.body)) || resp.Header.Get("Content-Encoding") != "" {
+			t.Errorf("range, If-Range %q: %d %v %q", tc.ifRange, resp.StatusCode, resp.Header, body)
+		}
+	}
+	if resp, _ := do("GET", "/assets/app.js", "Accept-Encoding", gz, "Range", "bytes=99999-"); resp.StatusCode != 416 || resp.Header.Get("Content-Encoding") != "" {
+		t.Errorf("range past the end: %d %v", resp.StatusCode, resp.Header)
+	}
+	if resp, _ := do("GET", "/assets/app.js", "Accept-Encoding", gz, "If-Match", `"other"`); resp.StatusCode != 412 || resp.Header.Get("Content-Encoding") != "" {
+		t.Errorf("If-Match: %d %v", resp.StatusCode, resp.Header)
+	}
+	if resp, _ := do("GET", "/index.html", "Accept-Encoding", gz); resp.Request.URL.Path != "/" || resp.StatusCode != 200 {
+		t.Errorf("/index.html: %d at %s", resp.StatusCode, resp.Request.URL) // redirected to its directory
+	}
+
+	// An older build put back (a rollback) shows at once: its tag differs though its date is older.
+	page, _ := do("GET", "/", "Accept-Encoding", gz)
+	write("index.html", "<p>previous build</p>", built.Add(-time.Hour))
+	resp, body := do("GET", "/", "Accept-Encoding", gz, "If-None-Match", page.Header.Get("ETag"), "If-Modified-Since", page.Header.Get("Last-Modified"))
+	if resp.StatusCode != 200 || body != "<p>previous build</p>" {
+		t.Errorf("rollback: %d %q", resp.StatusCode, body)
 	}
 }
 
