@@ -294,16 +294,18 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	confirmed := true
-	if cur.cred.signedIn() {
-		if err := s.revoke(ctx, cur.cred); err != nil {
-			slog.Warn("chatgpt revoke not confirmed", "err", err)
-			confirmed = false
-		}
-	}
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var provider string
-		if err := tx.QueryRow(ctx, "select provider from ai_settings where id = 1 for update").Scan(&provider); err != nil {
+		var sealed []byte
+		if err := tx.QueryRow(ctx, "select provider, chatgpt from ai_settings where id = 1 for update").Scan(&provider, &sealed); err != nil {
 			return err
+		}
+		// Under the lock, so it is the token a refresh in flight has just rotated in, not the one it spent.
+		if c, err := s.openCred(sealed); err == nil && c.signedIn() {
+			if err := s.revoke(ctx, c); err != nil {
+				slog.Warn("chatgpt revoke not confirmed", "err", err)
+				confirmed = false
+			}
 		}
 		if _, err := tx.Exec(ctx, `update ai_settings set chatgpt = null, provider = case when provider = 'chatgpt' then '' else provider end,
 			updated_at = now(), updated_by = $1 where id = 1`, admin); err != nil {

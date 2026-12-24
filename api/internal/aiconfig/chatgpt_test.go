@@ -548,3 +548,31 @@ func TestChatGPTSignInInEnvModeKeepsTheRow(t *testing.T) {
 		t.Fatalf("the console config was rewritten: %q %q key %v", st.Provider, st.Model, st.APIKey != "")
 	}
 }
+
+// A sign-out during a token refresh revokes the token the refresh brought,
+// not the one it spent: that one would stay valid at the issuer, forgotten here.
+func TestChatGPTSignOutDuringARefresh(t *testing.T) {
+	s := newSignIn(t, config.Config{})
+	s.signedIn(time.Now().Add(2 * time.Minute)) // due
+	received, release := make(chan struct{}), make(chan struct{})
+	refresh := s.auth.token
+	s.auth.token = func(f url.Values) (int, any) {
+		close(received)
+		<-release
+		return refresh(f)
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() { s.Token(context.Background()) })
+	<-received
+	wg.Go(func() { s.do("POST", "/api/admin/settings/chatgpt/signout", map[string]any{}, "") })
+	time.Sleep(300 * time.Millisecond) // the sign-out is now waiting for the refresh, or has wrongly gone ahead
+	close(release)
+	wg.Wait()
+	revoked := s.auth.sent("/api/accounts/oauth/revoke")
+	if len(revoked) != 1 || revoked[0].Get("token") != "refresh-SECRET-2" {
+		t.Fatalf("revoked %v, want the refreshed token", revoked)
+	}
+	if v := s.view(s.do("GET", "/api/admin/settings", nil, "")); v.AI.ChatGPT.SignedIn {
+		t.Fatalf("still signed in: %+v", v.AI.ChatGPT)
+	}
+}
