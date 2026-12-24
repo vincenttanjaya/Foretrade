@@ -80,27 +80,33 @@ func decide(rule PriceRule, candles []market.Candle, from, resolutionDate, now t
 	return "No", resolutionDate.Add(24*time.Hour - time.Millisecond), true
 }
 
-// resolveDue resolves the users' completed price-rule forecasts that can be
+// resolvable is a forecast row the resolver may resolve: completed, or
+// archived with a paper position still open on it (only a completed run takes
+// one), so that archiving never strands a stake.
+const resolvable = `outcome is null and (status = 'completed' or status = 'archived'
+	and exists (select 1 from market_positions p where p.forecast_id = f.id and p.status = 'open'))`
+
+// resolveDue resolves the users' price-rule forecasts (resolvable) that can be
 // decided now (on_date: the resolution date has passed; by_date: any time),
 // settling the paper positions on each (and the runs it updates) in the same
 // transaction. A forecast whose candles are not in yet waits for the next call.
 func (h *handler) resolveDue(ctx context.Context, now time.Time) (int, error) {
 	rows, err := h.d.DB.Query(ctx, `
-		select id, price_rule, created_at, resolution_date from forecasts
-		where status = 'completed' and outcome is null and price_rule is not null and user_id is not null
+		select id, user_id, price_rule, created_at, resolution_date from forecasts f
+		where `+resolvable+` and price_rule is not null and user_id is not null
 		  and (price_rule->>'mode' = 'by_date' or resolution_date < $1)`, now.UTC().Truncate(24*time.Hour))
 	if err != nil {
 		return 0, err
 	}
 	type due struct {
-		id        string
+		id, user  string
 		rule      PriceRule
 		from, res time.Time
 	}
 	var dues []due
 	for rows.Next() {
 		var d due
-		if err := rows.Scan(&d.id, &d.rule, &d.from, &d.res); err != nil {
+		if err := rows.Scan(&d.id, &d.user, &d.rule, &d.from, &d.res); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -126,8 +132,11 @@ func (h *handler) resolveDue(ctx context.Context, now time.Time) (int, error) {
 		}
 		resolved := false
 		if err := pgx.BeginFunc(ctx, h.d.DB, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, `update forecasts set outcome = $2, resolved_at = $3, resolved_by = 'auto'
-				where id = $1 and outcome is null and status = 'completed'`, d.id, outcome, at)
+			if _, err := h.d.Paper.LockTx(ctx, tx, d.user, nil); err != nil { // before the forecast, as resolve does
+				return err
+			}
+			tag, err := tx.Exec(ctx, `update forecasts f set outcome = $2, resolved_at = $3, resolved_by = 'auto'
+				where id = $1 and `+resolvable, d.id, outcome, at)
 			if err != nil || tag.RowsAffected() == 0 {
 				return err
 			}
@@ -172,12 +181,16 @@ func (h *handler) handleResolve(w http.ResponseWriter, r *http.Request) {
 // completed forecast that has no price rule, and settles the paper positions
 // on it and the runs it updates, in one transaction. Early resolution is
 // allowed; once positions on that lineage have settled the outcome can be
-// re-confirmed but not cleared or changed.
+// re-confirmed but not cleared or changed. The paper account is locked before
+// the forecast, the order a stake takes them in, so the two cannot deadlock.
 func (h *handler) resolve(ctx context.Context, user, id string, outcome *string) error {
 	if !validID(id) {
 		return app.ErrNotFound
 	}
 	return pgx.BeginFunc(ctx, h.d.DB, func(tx pgx.Tx) error {
+		if _, err := h.d.Paper.LockTx(ctx, tx, user, nil); err != nil {
+			return err
+		}
 		var status string
 		var outcomes []string
 		var auto bool

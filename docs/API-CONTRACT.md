@@ -2044,8 +2044,8 @@ by hand otherwise) and resolved ones are scored (Brier, log loss, hit rate, reli
 below), with a no-look-ahead historical replay so the desk has a record from day one. Limitation: the replay is
 n = 24 two-week crypto threshold questions; a small sample, indicative only. The aggregator writes `summary` in
 the desk's voice ("we", never "I").
-Failures set `status: "failed"` and `error`. On boot and then every 5 minutes, forecasts stuck `running` > 10 min
-become `failed`.
+Failures set `status: "failed"` and `error` and refund the charge, in one transaction and once, to the UTC day it was
+spent on. On boot and then every 5 minutes, forecasts stuck `running` > 10 min become `failed`, refunded the same way.
 
 `GET /api/forecasts?status=running|completed|failed|archived&shape=binary|ordered|categorical` →
 `200 { "forecasts": ForecastSummary[] }` newest first. With no status filter, archives are excluded;
@@ -2081,7 +2081,8 @@ type Forecast = ForecastDraft & { id: string; status: ForecastStatus; error: str
 
 `DELETE /api/forecasts/{id}` → `204` (sets status `archived`, preserving the previous state in
 `archivedFromStatus`). The saved report and resolution remain intact; archived runs cannot be updated or
-resolved. Any late worker result is discarded. Another user's row, a replay row or an already archived row → 404.
+resolved by hand; the price-rule resolver still resolves one with an open paper position, so its stake settles.
+Any late worker result is discarded. Another user's row, a replay row or an already archived row → 404.
 
 `POST /api/forecasts/{id}/restore` `{}` (0 credits, no model call) → `200 { "forecast": Forecast }`.
 Completed and failed runs return to their previous state, with `archivedFromStatus: null`. A run archived while
@@ -2394,7 +2395,8 @@ type MarketPosition = { id: string; forecastId: string; forecastQuestion: string
 ≤ 100; with `forecastId`, those on that run and the runs it updates (parent chain ≤ 20); an invalid uuid → 400.
 
 **Settlement.** A manual resolve (non-null outcome) and the price-rule resolver settle the open positions on the
-resolved run and its ancestors in the same transaction: a position wins iff (yes and outcome = its `outcome`) or (no
+resolved run and its ancestors in the same transaction, which locks the paper account before the forecast, as a stake
+does (one that waits behind a resolution gets the `409`): a position wins iff (yes and outcome = its `outcome`) or (no
 and outcome ≠ it); a win pays $1 a contract into cash; realized P&L += payout − cost; `revision` + 1 each. Settlement
 follows the desk's resolution, not Polymarket's. Once any position on the lineage has settled, clearing the resolution
 or changing it → `409` "Paper positions on this forecast have settled, so its resolution can't change." (confirming the
@@ -3614,7 +3616,8 @@ day or outside 0..6 ("weekday (0–6, 0 = Sunday) is required for a weekly sched
 `notional` ≥ 10 ("notional must be at least $10"); a stop or target ("A scheduled order takes no stopLoss or
 takeProfit."). The 20-active cap counts schedules; `DELETE` cancels one as above, and it stays `active` after each run.
 Every check (15 s) also runs the due schedules of enabled accounts (`nextRunAt ≤ now`), each claimed once (`nextRunAt`
-moves to the next slot after now and `firedAt` = now in one update, so concurrent checks run it once). Runs missed while
+moves to the next slot after now and `firedAt` = now) in the transaction that logs its run and books its order, so
+concurrent checks run it once and a crash before the commit leaves it due for the next check. Runs missed while
 the API was down are not replayed: a late check runs it once, then the next slot. A run makes no model call, costs 0
 credits and writes one `alert_runs` row:
 - notify (a brief), deterministic: "BTC $61,240.50 (+1.2% 24h)", then " · wire sentiment bullish: <reason, ≤ 140 chars>"
@@ -3679,10 +3682,13 @@ as above); labels and notes read "weekdays 08:00 UTC" ("Workflow: buy $100 BTC w
 none it makes no market call) against the cached marks: above fires at mark ≥ price, below at mark ≤ price (last price
 only: a wick between checks is missed). A level in a local `currency` is checked against that listing's local quote,
 real-time where the venue has a source, read at most a minute before (`market.FillAssets`); `firedPrice` is in it. Each alert is claimed once (`status` active → fired, `firedAt`, `firedPrice` =
-the mark) so concurrent checks never fire it twice. A buy/sell alert then places its paper market order (fills at the
+the mark) so concurrent checks never fire it twice. A buy/sell alert places its paper market order (fills at the
 mark ± 2 bps like any order) with its notional, stop and target, `source: "alert"`, note "Alert: SOL below $175.00", and
-stores `tradeId`; a refused order sets `status: "failed"` and `error` ("Not enough buying power when the alert fired.",
-the order's validation message, e.g. a stop the price has gapped through, or the halted-pair message of §2). A paper
+stores `tradeId` in the claim's own transaction, which locks the owner, then the paper account, then the alert: a crash
+or a database error before the commit leaves the alert active and unfilled, and the next check fires it if the mark is
+still past the level. A refused order sets `status: "failed"` and `error` ("Not enough buying power when the alert fired.",
+the order's validation message, e.g. a stop the price has gapped through, or the halted-pair message of §2). An order
+alert on a quote feed whose quote is stale (halted) is not fired until a fresh quote arrives. A paper
 reset leaves alerts alone (`tradeId` becomes null when the reset deletes the trade); deleting a user deletes them.
 
 `GET /api/notifications?limit=30` (1..50, else 400) → `200 { "items": Notification[], "unread": number }`: the bell's
@@ -3726,8 +3732,8 @@ type Notification = { id: string; // "<kind>:<row id>"
 Every bell item can also go out by **email** (Amazon SES, from `NOTIFY_EMAIL_FROM`) and to the user's own **Lark
 custom bot** (a group bot's webhook the user pastes in; Lark or Feishu). Each channel is off until the user turns it on
 and sends only items newer than the moment it was last turned on (or its Lark webhook changed), so enabling never
-replays the 14-day feed. A background pass every 15 s (after the alert checks) reads each enabled, not-disabled
-account's feed, oldest first, and sends each new item once per channel, at most 10 per user per channel per pass (the
+replays the 14-day feed. A background pass every 15 s (beside the alert checks, so a slow send never holds them) reads
+each enabled, not-disabled account's feed, oldest first, and sends each new item once per channel, at most 10 per user per channel per pass (the
 rest go next pass): the item is claimed in `notification_deliveries` before it is sent, so it is never sent twice, and a
 failed send keeps its error there and is not retried. The message is the item's title, body and absolute link (the web
 app's origin, `APP_URL`, + `link`). Lark posts are rich-text `post` messages, signed when the user saved the bot's
@@ -3830,7 +3836,7 @@ Ordinary forecast re-pricing retains the "below" price-rule flip; canonical link
 snapshot and use their own Yes. Fresh forecast odds/edge/asOf are stored in `result.market`, so Desk vs market and
 paper positions' `markPrice` show them. A trigger fires when yes ≥ price
 (above) or yes ≤ price (below), claimed once like a price alert (`status` fired, `firedAt`, `firedPrice` = yes). Direct snapshots update together from one fresh read per identity/minute; changed identity/rules remain dormant,
-without substituting a market. Claims briefly lock the enabled user before the alert in one transaction, so a committed disable wins before claim admission; locks release before any paper order. A
+without substituting a market. Claims briefly lock the enabled user before the alert in one transaction, so a committed disable wins before claim admission. A
 Gamma error skips that target for the check (logged at warn at most once an hour per forecast). A fired odds trigger
 is a bell item (`symbol` null):
 
