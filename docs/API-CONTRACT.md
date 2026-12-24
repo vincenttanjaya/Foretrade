@@ -8,9 +8,10 @@ React apps.
 - Backend: Go 1.27 in `api/` (module `github.com/vincenttanjaya/Foretrade/api`), stdlib `net/http` (1.22 routing
   patterns), pgx v5, bcrypt. It reads its configuration from environment variables only (§5); Docker passes them from
   the root `.env` (template: `.env.example`).
-- AI: 13 provider presets (`api/internal/llm`, `llm.Providers`) over four wire protocols: `chat` (OpenAI-compatible
+- AI: 14 provider presets (`api/internal/llm`, `llm.Providers`) over five wire protocols: `chat` (OpenAI-compatible
   Chat Completions), `messages` (Anthropic Messages), `responses` (OpenAI Responses, also used by the ChatGPT-plan
-  sign-in) and `converse` (Amazon Bedrock through the AWS SDK v2). An admin picks the provider, model and key in the
+  sign-in), `converse` (Amazon Bedrock through the AWS SDK v2) and `codex` (the Codex CLI on the server, one child
+  process per model call). An admin picks the provider, model and key in the
   admin console's Settings (`api/internal/aiconfig`; secrets stored AES-256-GCM-encrypted under `SECRET_KEY`), or the
   environment fixes them with `AI_PROVIDER` (§3 "Settings", §5). No provider configured means AI is off.
 - Web app: Vite + React 19 + TypeScript + Tailwind v4 + react-router 7 + lightweight-charts 5 +
@@ -33,7 +34,7 @@ React apps.
   `forbidden` (403, a cross-site request (CSRF rule below) or a non-admin calling `/api/admin/*`), `not_found` (404),
   `conflict` (409, the resource's state forbids the request, e.g. a second running arena run),
   `ai_quota` (429, daily AI credits exhausted), `ai_owner_only` (403, a non-admin's AI request while the server runs
-  on one person's ChatGPT plan, §3 "Settings"), `ai_off` (503, an AI request while no AI provider is configured,
+  on one person's ChatGPT plan or Codex sign-in, §3 "Settings"), `ai_off` (503, an AI request while no AI provider is configured,
   §3 "Settings"), `rate_limited` (429), `insufficient_buying_power` (400),
   `upstream` (502, market data or the AI provider failed), `internal` (500),
   `unavailable` (503, process shutdown has closed admission before this request or durable job was accepted).
@@ -793,7 +794,7 @@ chosen style or an in-flight plan. Explicit API style wins and Copilot's suggest
 
 ### AI credits
 Every AI endpoint spends credits **before** calling the model; if `used + cost > limit` → `429 ai_quota`. While the
-provider is `chatgpt`, a non-admin's spend → `403 ai_owner_only` instead, nothing charged (§3 "Settings").
+provider is `chatgpt` or `codex`, a non-admin's spend → `403 ai_owner_only` instead, nothing charged (§3 "Settings").
 Daily limit = the user's `credit_limit` when an admin set one, else `AI_DAILY_CREDITS` (default 500). A limit of 0
 blocks every AI call. Lowering a limit below what was already used today leaves `used > limit` (no refund; the UI
 clamps its meter). The limit is read inside the same atomic statement that spends, so a change applies to the next
@@ -1893,7 +1894,8 @@ Documents (format `pdf|csv|txt|md|html|docx|xlsx`) follow the message text, then
 own way (`internal/llm`): `converse` (Bedrock) as Converse `document` blocks; `messages` (Anthropic) a PDF as a base64
 `document` block and any other format as a text `document`; `responses` (OpenAI, ChatGPT plan) as `input_file` parts;
 `chat` (OpenAI-compatible) as text in a `<file name="…">` wrapper, except a PDF, which goes as a `file` part on
-OpenRouter and is refused by the other `chat` providers ("this provider can't read PDF files"). A document sent as
+OpenRouter and is refused by the other `chat` providers ("this provider can't read PDF files"); `codex` as the same
+text wrapper, with every PDF refused. A document sent as
 text has docx and xlsx text extracted and is cut at 200,000 bytes. A refused PDF, or a docx/xlsx whose text can't be
 extracted, ends the stream with the `unreadable_file` error before any model request, and the message is refunded. Converse document names allow only alphanumerics,
 single spaces, hyphens, parentheses and square brackets and must be unique in a message, so the server derives
@@ -5065,9 +5067,9 @@ refunded (the chat stream sends it as its `error` event; a forecast run fails wi
 that call the model (signals rationales, scheduled research, the live arena desk, the market brief) skip their turn
 without spending budget; news ingestion waits for a Brave key the same way.
 
-**Owner-only mode.** While the provider is `chatgpt`, a ChatGPT plan is bound to the person who signed in, so the
-credit gate refuses every non-admin AI request before any model call: `403 ai_owner_only` "AI is in owner-only mode on
-this server." (nothing is charged). A non-admin's scheduled research slot is recorded as failed with that reason and,
+**Owner-only mode.** While the provider is one with `ownerOnly` (`chatgpt`: a ChatGPT plan is bound to the person who
+signed in; `codex`: so is a `codex login`), the credit gate refuses every non-admin AI request before any model call:
+`403 ai_owner_only` "AI is in owner-only mode on this server." (nothing is charged). A non-admin's scheduled research slot is recorded as failed with that reason and,
 unlike an `ai_quota` refusal, never counts toward pausing the automation. Admins spend credits as usual.
 
 ```ts
@@ -5080,13 +5082,15 @@ type AISettingsView = {
         apiKey: SecretView;
         source: "db" | "env" | "none"; readOnly: boolean;  // readOnly when source is "env"
         chatgpt: { signedIn: boolean; email: string; error: string };
+        codex: { found: boolean; signedIn: boolean; error: string };  // the Codex CLI on this server; error = what to do next
         status: "off" | "ready" | "error";
         error: string };             // a safe message when status is "error"
   search: { braveApiKey: SourcedSecret;
             crawlBase: string; crawlBaseSource: "db" | "env" | "";
             crawlToken: SourcedSecret;
             error: string };         // a stored search key can't be decrypted
-  providers: ProviderInfo[];         // the provider presets (llm.Providers)
+  providers: ProviderInfo[];         // the provider presets (llm.Providers); modelOptional: no model is a valid choice
+                                     // (codex: its own default); ownerOnly: see "Owner-only mode"
   secretKeySet: boolean }            // false: the console explains SECRET_KEY
 type AIDraft = { provider?: string; model?: string; baseUrl?: string; effort?: "" | "on" | "off"; awsRegion?: string;
                  knowledgeCutoff?: string; apiKey?: string; clearKey?: boolean }
@@ -5101,8 +5105,8 @@ type SearchDraft = { braveApiKey?: string; clearBraveApiKey?: boolean; crawlBase
 "on" or "off"; `awsRegion` ≤ 40; `knowledgeCutoff` "" (the default) or `YYYY-MM-DD`; `apiKey` ≤ 4096 bytes. A secret field
 is write-only: a non-empty value replaces it, `clear…: true` removes it, absent or "" keeps it. The stored API key is
 kept only while the provider **and** the base URL stay the same: switching either without a new key clears it (a key
-never follows a request to another host). `baseUrl` is always "" for `chatgpt`: its endpoint is fixed and the plan's
-token goes nowhere else. Likewise a new `crawlBase` drops the stored crawl token unless one comes with it. A violation → `400 bad_request` naming the field.
+never follows a request to another host). `baseUrl` is always "" for `chatgpt` and `codex`: the endpoint is fixed and the
+plan's token goes nowhere else. Likewise a new `crawlBase` drops the stored crawl token unless one comes with it. A violation → `400 bad_request` naming the field.
 
 | Endpoint | Request | Response | Errors (besides 401 / 403 / 429 rate_limited) |
 |---|---|---|---|
@@ -5139,6 +5143,18 @@ code with PKCE at `https://auth.openai.com`.
   once across requests and processes. A refresh runs to the end even when the request that started it is cancelled,
   so a rotation the issuer accepted is always stored. A terminal refresh error (`invalid_grant`, `refresh_token_reused`, …) clears
   the tokens but keeps the registration: `ai.status` "error", "The ChatGPT sign-in has ended: sign in again."
+
+**Codex CLI** (provider `codex`). The program and its sign-in come from the environment only (`CODEX_BIN`, `CODEX_HOME`,
+§5); no request can name them, and a draft's `apiKey` is not used. `ai.codex` is read afresh on each GET: is the program
+there, and does `codex login status` say signed in; it makes no network call. While `codex` is the provider and it isn't
+ready, `ai.status` is "error" with the same sentence (install it, or run `codex login`). An empty `model` leaves the
+choice to Codex, and the model name shown and stored with results is then "default". Load models lists what the program
+knows by itself.
+- Each model call starts one `codex app-server` child, at most 4 at a time (a call waits for a slot), in a thread with
+  `isolatedDynamicTools`: the model is offered Foretrade's own functions and none of Codex's. Codex must confirm that
+  before the conversation is sent, else the call fails ("too old"). SECURITY.md lists what it can and cannot reach.
+- Cancelling the request ends the child and everything it started. It is also ended after 6 minutes of silence, or when it
+  prints more than 32 MiB beyond the conversation. No error or log line quotes the conversation.
 
 ## 4. Database schema (Postgres; embedded migrations run at boot)
 
@@ -5481,9 +5497,11 @@ create table ai_settings (id int primary key default 1 check (id = 1),
 | `SECRET_KEY` | — | 64 hex characters (`openssl rand -hex 32`) that encrypt the secrets saved in the admin console's Settings (§3). Missing or invalid: the API boots, logs a warning and refuses to save a secret (400). Changing it makes the stored secrets unreadable: enter them again, or set `SECRET_KEY_PREVIOUS` |
 | `SECRET_KEY_PREVIOUS` | — | Optional, to rotate `SECRET_KEY`: the key it replaced. At boot the stored secrets that only it opens are stored again under `SECRET_KEY` (§3); remove it afterwards. Invalid: ignored with a warning |
 | `AI_PROVIDER` | — | when set, the environment controls the whole AI config and the console's AI settings are read-only (§3 "Settings"); unset, the console's saved settings rule (none = AI off). A provider id from the presets, lower-cased |
-| `AI_MODEL` | — (the preset's) | the model id. `BEDROCK_MODEL` is a deprecated alias, read only when `AI_PROVIDER=bedrock` and `AI_MODEL` is unset |
+| `AI_MODEL` | — (the preset's) | the model id. Optional with `codex` (its own default). `BEDROCK_MODEL` is a deprecated alias, read only when `AI_PROVIDER=bedrock` and `AI_MODEL` is unset |
 | `AI_BASE_URL` | — (the preset's) | the provider's API base URL (self-hosted servers, proxies) |
 | `AI_API_KEY` | — | the provider's key; when unset, the vendor's own variable is read: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` (then `GOOGLE_API_KEY`), `GROQ_API_KEY`, `DEEPSEEK_API_KEY`, `XAI_API_KEY`, `MISTRAL_API_KEY` |
+| `CODEX_BIN` | `codex` on `PATH` | the Codex CLI the `codex` provider runs (§3 "Codex CLI"). The Docker image built by `compose.codex.yaml` sets it |
+| `CODEX_HOME` | `~/.codex` | the folder `codex login` wrote `auth.json` to; the API must be able to write to it (a refreshed sign-in, and its own `foretrade` folder). `compose.codex.yaml` sets `/codex`, a volume |
 | `AI_EFFORT` | — (the preset's) | `on` or `off`: reasoning effort where the provider supports it. Anything else fails boot |
 | `AWS_REGION` | — | Bedrock's region when the env sets the AI config, and the region of the SES client (the AWS SDK's default chain applies) |
 | `ALLOWED_ORIGINS` | http://localhost:5173,http://localhost:5174 | comma list (web dev server, admin dev server). `compose.yaml` defaults it to localhost and 127.0.0.1 on `WEB_PORT` and `ADMIN_PORT` |
