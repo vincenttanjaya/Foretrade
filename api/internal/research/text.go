@@ -349,7 +349,9 @@ func truncate(s string, max int) string {
 	return strings.TrimRightFunc(string(r[:max-1]), unicode.IsSpace) + "…"
 }
 
-var untrustedTag = regexp.MustCompile(`(?i)<\s*/?\s*untrusted_web_content\s*>`)
+// untrustedTag matches the wrapper's tag with anything before its ">" too: a
+// model reads </untrusted_web_content x> as the end just the same.
+var untrustedTag = regexp.MustCompile(`(?i)<\s*/?\s*untrusted_web_content\b[^<>]*>`)
 
 // Untrusted wraps fetched web text for a model prompt. Wrapper tags inside
 // the text are removed, repeatedly so nested pieces cannot reassemble one,
