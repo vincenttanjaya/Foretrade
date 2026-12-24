@@ -188,7 +188,7 @@ func TestRunServesUntilCancelled(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Config{DatabaseURL: dsn, AllowedOrigins: []string{origin}, AIDailyCredits: 500, BinanceBase: markettest.New(t).URL}
-	cfg.HyperliquidBase = cfg.BinanceBase
+	cfg.HyperliquidBase, cfg.PopdexBase = cfg.BinanceBase, cfg.BinanceBase
 	cfg.YahooBase, cfg.ScreenerMaxTickers = yahootest.New().Serve(t), 1 // the workers price quote feeds and the screener boots: never the real Yahoo
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

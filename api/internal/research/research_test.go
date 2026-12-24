@@ -91,6 +91,13 @@ func TestTagSymbols(t *testing.T) {
 		{"Investors weigh a new trading strategy", []string{}},
 		{"MicroStrategy adds more bitcoin; shares rise", []string{"BTC", "MSTR"}},
 		{"Kioxia shares jump after the split", []string{"KIOXIA"}},
+		{"BE bullish on DRAM: chip stocks rally, LITE volumes", []string{}}, // tickers that are words need the company
+		{"New H-1B visa fee hits every company", []string{}},
+		{"JPMorgan raises its target for Nvidia stock", []string{"NVDA"}}, // the bank as an analyst
+		{"Visa shares and JPMorgan Chase stock climb", []string{"JPM", "V"}},
+		{"$V and $BE lead", []string{"BE", "V"}},
+		{"Anthropic shares slip as Broadcom earnings beat", []string{"ANT", "AVGO"}},
+		{"Nasdaq 100 futures and the Nikkei 225 shares rise", []string{"JP225", "TECH100"}},
 		{"SK hynix shares hit a record", []string{"SKHX", "SKHY"}}, // the KRX share and its Nasdaq ADS
 	} {
 		if got := tagSymbols(tc.text); !slices.Equal(got, tc.want) {

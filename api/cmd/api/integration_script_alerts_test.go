@@ -56,7 +56,7 @@ func TestIntegrationScriptAlerts(t *testing.T) {
 		{"text/plain; charset=utf-8", "", "Buy NVDA", "ok"},
 		{"application/json; charset=utf-8", "", `{"symbol":"TSLAUSDT","action":"short","price":"250.1"}`, "ok"},
 		{"", "https://evil.example", `{"id":"a1","note":"{\"symbol\":\"SKHYNIX\",\"action\":\"exit long\"}"}`, "ok"},
-		{"application/x-www-form-urlencoded", "", "sell NYSE:GME", "unknown_symbol"},
+		{"application/x-www-form-urlencoded", "", "sell NASDAQ:RIVN", "unknown_symbol"},
 		{"application/json", "", `{"id":"a2","symbol":"NVDA","note":"look <img src=x>"}`, "not_understood"},
 	} {
 		if code, b := post(first, m.contentType, m.origin, m.body); code != 200 || b != `{"status":"`+m.status+`"}` {

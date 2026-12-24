@@ -195,8 +195,9 @@ export const api = {
     get<{ candles: Candle[] }>(`/api/market/candles${qs({ symbol, interval, limit, currency, before })}`, signal),
   analysis: (symbol: string, interval: Interval, signal?: AbortSignal) =>
     get<{ analysis: Analysis }>(`/api/market/analysis${qs({ symbol, interval })}`, signal),
-  derivatives: (symbol: string, signal?: AbortSignal) =>
-    get<{ derivatives: Derivatives | null }>(`/api/market/derivatives${qs({ symbol })}`, signal),
+  /** `venue: 'popdex'`: PopDEX's own contract, null when it lists none for the symbol. */
+  derivatives: (symbol: string, venue?: 'popdex', signal?: AbortSignal) =>
+    get<{ derivatives: Derivatives | null }>(`/api/market/derivatives${qs({ symbol, venue })}`, signal),
 
   // Paper trading
   portfolio: (signal?: AbortSignal) => get<{ portfolio: Portfolio }>('/api/portfolio', signal),

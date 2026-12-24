@@ -115,14 +115,12 @@ func invalid(format string, args ...any) error {
 type HaltedError struct{ Symbol string }
 
 func (e *HaltedError) Error() string {
-	venue := "Binance"
-	if a, ok := market.Lookup(e.Symbol); ok && a.QuoteFeed() {
+	a, _ := market.Lookup(e.Symbol)
+	if a.QuoteFeed() {
 		return e.Symbol + " has no fresh quote (none from the last 4 days, or none for 20 minutes while its market is open), " +
 			"so paper orders in it are paused until a fresh quote arrives."
-	} else if ok && a.Perp() {
-		venue = "Hyperliquid"
 	}
-	return e.Symbol + " is halted on " + venue + ", so new orders are paused; reducing or closing a position still fills at its last price."
+	return e.Symbol + " is halted on " + a.VenueName() + ", so new orders are paused; reducing or closing a position still fills at its last price."
 }
 
 var (

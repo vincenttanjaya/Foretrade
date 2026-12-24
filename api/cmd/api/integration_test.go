@@ -177,7 +177,7 @@ func boot(t *testing.T, o options) *server {
 		"DATABASE_URL": dsn, "PORT": "0", "ALLOWED_ORIGINS": origin + "," + adminOrigin, "ADMIN_ORIGINS": adminOrigin,
 		"AI_PROVIDER": "bedrock", "AI_MODEL": llmtest.Model, "AI_BASE_URL": "", "AI_API_KEY": "", "AI_EFFORT": "", "SECRET_KEY": "", "SECRET_KEY_PREVIOUS": "",
 		"COOKIE_SECURE": "false", "AI_DAILY_CREDITS": strconv.Itoa(cmp.Or(o.credits, 500)), "MODEL_KNOWLEDGE_CUTOFF": "2026-06-30",
-		"BINANCE_BASE": s.binance.URL, "HYPERLIQUID_BASE": s.binance.URL /* markettest answers Hyperliquid's /info */, "DEMO_EMAIL": "", "DEMO_PASSWORD": "", "DEMO_NAME": "",
+		"BINANCE_BASE": s.binance.URL, "HYPERLIQUID_BASE": s.binance.URL, "POPDEX_BASE": s.binance.URL /* markettest answers for both */, "DEMO_EMAIL": "", "DEMO_PASSWORD": "", "DEMO_NAME": "",
 		"BRAVE_API_KEY": "", "BRAVE_BASE": "", "BRAVE_DAILY_LIMIT": "", "CRAWL_BASE": "http://127.0.0.1:1", "CRAWL_TOKEN": "",
 		"LIVE_ARENA": "off", // the live desk would call the model at boot; TestIntegrationLiveArena turns it on
 		"YAHOO_BASE": s.yahoo.Serve(t), "SCREENER_MAX_TICKERS": "3",
@@ -839,7 +839,7 @@ func (f *fakeWeb) queries() []url.Values {
 // marketClient reads the fake exchange with a cold cache, so it sees a price just set.
 func (s *server) marketClient() *market.Client {
 	c := market.NewClient(s.binance.URL)
-	c.HyperliquidBase = s.binance.URL
+	c.HyperliquidBase, c.PopdexBase = s.binance.URL, s.binance.URL
 	return c
 }
 

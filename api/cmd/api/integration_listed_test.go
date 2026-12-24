@@ -35,7 +35,7 @@ func TestIntegrationListed(t *testing.T) {
 		t.Fatalf("the longest list went out uncompressed: %v", resp.Header)
 	}
 	rows := list(t, decode(t, body), "instruments")
-	if len(rows) != len(market.Instruments()) || len(rows) != 849 {
+	if len(rows) != len(market.Instruments()) || len(rows) != 881 {
 		t.Fatalf("%d instruments", len(rows))
 	}
 	shapeAll(t, decode(t, body), "instruments", "symbol pair name class venue region sessionVenue localCurrency underlying yahoo listed index")

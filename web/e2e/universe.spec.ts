@@ -55,7 +55,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByText('$90,000.00', { exact: true })).toBeVisible()
     await expectNoHorizontalScroll(page)
     await page.goto('/account')
-    const metadata = page.getByText(/venue candle history \(Binance crypto \/ Hyperliquid perps\)/)
+    const metadata = page.getByText(/venue candle history \(Binance crypto \/ Hyperliquid and PopDEX perps\)/)
     await expect(metadata).toBeVisible()
     await metadata.scrollIntoViewIfNeeded()
     await expectNoHorizontalScroll(page)
@@ -80,7 +80,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(list.getByRole('list')).toHaveCount(VENUE_GROUPS.length) // crypto, US, the Asia perps and ADRs, then each local venue
       const adrs = fx.universeAssets.filter((a) => venueGroup(a) === 'asia')
       await expect(list.getByRole('list', { name: 'Asia perps & US-listed ADRs' }).getByRole('link')).toHaveCount(adrs.length) // perps, then US-hours quote feeds
-      expect(adrs.length).toBe(17 + 42)
+      expect(adrs.length).toBe(19 + 42)
       expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto')).toBe(true) // capped, scrolls inside
       await expect(list.locator('a[aria-current="page"]')).toBeInViewport() // SMSN, far down the list
       await expectNoHorizontalScroll(page)
@@ -192,7 +192,7 @@ for (const theme of ['light', 'dark'] as const) {
   test(`Universe ${theme}: stock build card persists its saved comparison over SSE and reload @mobile`, async ({ page }, info) => {
     await page.addInitScript((saved) => localStorage.setItem('theme', saved), theme)
     await page.goto('/')
-    await expect(page.getByText(/Live quotes: 69 crypto pairs · 19 US stock perps · 2 index perps · 17 Asia stock & ETF perps/)).toBeVisible()
+    await expect(page.getByText(/Live quotes: 69 crypto pairs · 48 US stock perps · 5 index perps · 17 Asia stock & ETF perps/)).toBeVisible()
     await page.getByLabel('Message the agent').fill('Build a stock basket with Apple and Nvidia')
     await page.keyboard.press('Enter')
     const card = page.locator('.card').filter({ hasText: 'AI portfolio' })
@@ -266,22 +266,26 @@ for (const theme of ['light', 'dark'] as const) {
     await expectNoHorizontalScroll(page)
   })
 
-  test(`Universe ${theme}: 205 instruments, 176 stock marks on white discs, at 20 28 40 px @mobile`, async ({ page }, info) => {
-    // decodes 615 marks and re-parses every SVG: the work grows with the universe, not with flakiness
+  test(`Universe ${theme}: 237 instruments, 195 stock marks on white discs, at 20 28 40 px @mobile`, async ({ page }, info) => {
+    // decodes 672 marks and re-parses every SVG: the work grows with the universe, not with flakiness
     test.slow()
     await page.goto(`/e2e/artwork-gallery.html?theme=${theme}`)
     await expect(page.getByRole('heading', { name: `Universe artwork · ${theme}` })).toBeVisible()
     const rows = page.locator('tbody tr')
-    await expect(rows).toHaveCount(205)
-    await expect(page.locator('tbody img')).toHaveCount(615)
-    // Every stock, ETF and index row draws its src/assets/stocks mark inside a white disc; no row falls back to a monogram.
-    await expect(page.locator('tbody td > span:not(:has(img))')).toHaveCount(0)
-    // one pass in the page: each stock row has its 3 marks on white discs, drawn from its own asset
-    const markProblems = await page.evaluate((symbols) => symbols.flatMap((symbol) => {
+    await expect(rows).toHaveCount(237)
+    await expect(page.locator('tbody img')).toHaveCount(672)
+    // Every stock, ETF and index row draws its src/assets/stocks mark inside a white disc, but for the ones its
+    // LICENSE.md records as monograms.
+    await expect(page.locator('tbody td > span:not(:has(img))')).toHaveCount(3 * fx.MONOGRAMS.length)
+    // one pass in the page: each stock row has its 3 marks on white discs, drawn from its own asset. Funds and indices
+    // share a flag, and the build keeps one of the identical files.
+    const flags = [['SP500', 'TECH100', 'QQQ', 'TQQQ', 'SQQQ', 'SOXL', 'SOXS', 'SNXX'], ['EWY', 'KORU', 'KR200'], ['EWJ', 'JP225']]
+    const markProblems = await page.evaluate(({ symbols, flags }) => symbols.flatMap((symbol) => {
+      const files = flags.find((shared) => shared.includes(symbol)) ?? [symbol]
       const marks = Array.from(document.querySelectorAll<HTMLImageElement>(`tr[data-symbol="${CSS.escape(symbol)}"] td > span.bg-white > img`))
       if (marks.length !== 3) return [`${symbol}: ${marks.length} marks`]
-      return marks.filter((image) => !image.src.includes(`/assets/${symbol}-`)).map((image) => `${symbol}: ${image.src}`)
-    }), [...US_PERPS, ...ASIA_PERPS, ...QUOTE_FEED_SYMBOLS.map(([s]) => s)])
+      return marks.filter((image) => !files.some((file) => image.src.includes(`/assets/${file}-`))).map((image) => `${symbol}: ${image.src}`)
+    }), { symbols: [...US_PERPS, ...ASIA_PERPS, ...QUOTE_FEED_SYMBOLS.map(([s]) => s)].filter((s) => !fx.MONOGRAMS.includes(s)), flags })
     expect(markProblems).toEqual([])
     // Stock marks load lazily (a long market list must not fetch every one): load them all here to check each file.
     await page.locator('tbody img[loading="lazy"]').evaluateAll((images) => images.forEach((image) => ((image as HTMLImageElement).loading = 'eager')))
@@ -307,7 +311,7 @@ for (const theme of ['light', 'dark'] as const) {
       }
       return results
     })
-    expect(paints).toHaveLength(23 + 125) // the coin SVGs, then every stock SVG
+    expect(paints).toHaveLength(23 + 134) // the coin SVGs, then every distinct stock SVG
     for (const paint of paints) {
       expect(paint.duplicateIds, `${paint.src}: duplicate SVG IDs`).toEqual([])
       expect(paint.unresolved, `${paint.src}: unresolved SVG paint references`).toEqual([])

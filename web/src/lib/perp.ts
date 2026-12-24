@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { api } from './api'
 import { initialMargin, liquidationPrice, maintenanceMargin } from './perpMargin'
-import type { PerpRules, Portfolio, Side } from './types'
+import type { Derivatives, PerpRules, Portfolio, Side } from './types'
 import { usePoll } from './usePoll'
 
 export type PerpOrder = { symbol: string; side: Side; notional: number; price: number; leverage: number }
@@ -87,3 +87,12 @@ export function usePerpRules(on: boolean) {
 
 /** The taker fee an account pays, for copy: "0.1%" or "0.032%". */
 export const feeText = (p: Portfolio | null | undefined) => `${Number(((p?.perp?.feeRate ?? 0.001) * 100).toFixed(4))}%`
+
+/**
+ * What a perp account pays funding on: PopDEX's own contract, or the venue behind the estimate where PopDEX lists none or
+ * can't be read.
+ */
+export async function accountDerivatives(symbol: string): Promise<Derivatives | null> {
+  const own = await api.derivatives(symbol, 'popdex').catch(() => null)
+  return own?.derivatives ?? (await api.derivatives(symbol)).derivatives
+}

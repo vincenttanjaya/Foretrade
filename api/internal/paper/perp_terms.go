@@ -24,9 +24,6 @@ type perpTier struct {
 	MaintenanceRate float64 `json:"maintenanceRate"` // the taker fee comes on top
 }
 
-// perpAlias names the PopDEX contract of a symbol Foretrade calls something else.
-var perpAlias = map[string]string{"SP500": "US500", "XYZ100": "TECH100", "SMSN": "SAMSUNG", "SKHX": "SKHYNIX"}
-
 // perpUnlisted are the terms of what PopDEX has no contract for: its most cautious table. ESTIMATE.
 var perpUnlisted perpTerms
 

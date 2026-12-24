@@ -324,6 +324,7 @@ func TestScenarioPromptRules(t *testing.T) {
 		}
 	}
 	crypto, perps, feeds := 0, 0, 0
+	popdex := len(market.PopdexPerps)
 	for _, a := range market.Universe {
 		switch {
 		case !a.Perp():
@@ -334,8 +335,11 @@ func TestScenarioPromptRules(t *testing.T) {
 			perps++
 		}
 	}
-	if want := fmt.Sprintf("Paper trading covers %d instruments: %d crypto from Binance, %d stock/index perps from Hyperliquid (", len(market.Universe), crypto, perps); !strings.Contains(p, want) {
+	if want := fmt.Sprintf("Paper trading covers %d instruments: %d crypto from Binance, %d stock/index perps from Hyperliquid (", len(market.Universe), crypto, perps-popdex); !strings.Contains(p, want) {
 		t.Errorf("prompt lacks the computed universe %q", want)
+	}
+	if want := fmt.Sprintf(", %d stock/index perps from PopDEX (29 stocks/ETFs and 3 indices; 30 US, 2 Asian: JP225, KR200)", popdex); !strings.Contains(p, want) {
+		t.Errorf("prompt lacks PopDEX's %q", want)
 	}
 	if want := fmt.Sprintf(" and %d quote-feed listings from Yahoo (", feeds); !strings.Contains(p, want) {
 		t.Errorf("prompt lacks the quote feeds %q", want)

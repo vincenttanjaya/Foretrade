@@ -35,7 +35,7 @@ describe('Welcome', () => {
     open()
     // Quote feeds are counted apart from the perps: they follow market hours.
     expect(await screen.findByText(/Live quotes: 4 crypto pairs · 1 US stock perp · 1 index perp · 2 Asia stock & ETF perps · 2 US and Asia quote-feed stocks \(market hours, delayed\)\./)).toBeInTheDocument()
-    expect(screen.getByText(/Configured coverage: 245 instruments/)).toBeInTheDocument()
+    expect(screen.getByText(/Configured coverage: 277 instruments/)).toBeInTheDocument()
   })
 
   it('stops calling every quote feed delayed once a real-time source prices some of them', async () => {
@@ -49,7 +49,7 @@ describe('Welcome', () => {
   it('counts the catalogue once it is in: the named instruments and the listed Asian index stocks', async () => {
     stubSession({ listed: true })
     open()
-    expect(await screen.findByText(/Configured coverage: 248 instruments, 3 of them Asian index stocks by Yahoo ticker; live availability can vary\./)).toBeInTheDocument()
+    expect(await screen.findByText(/Configured coverage: 280 instruments, 3 of them Asian index stocks by Yahoo ticker; live availability can vary\./)).toBeInTheDocument()
   })
 
   it('lists the day’s movers, gainers first, and asks about one on tap', async () => {
@@ -74,7 +74,7 @@ describe('Welcome', () => {
     const big = fx.listedAssets.map((a, i) => ({ ...a, change24hPct: i % 2 ? -30 : 30 }))
     vi.mocked(api.assets).mockImplementation(async (scope) => ({ assets: scope === 'listed' ? big : fx.assets }))
     open()
-    await screen.findByText(/Configured coverage: 248 instruments/)
+    await screen.findByText(/Configured coverage: 280 instruments/)
     await screen.findByText(/3 US and Asia quote-feed stocks/) // the listed rows are in, and counted
     const movers = screen.getByRole('list', { name: 'Market now' })
     expect(within(movers).getAllByRole('button').map((b) => b.textContent)).toEqual(['SOL+4.5%', 'BTC+2.3%', 'PAXG+0.1%', 'ETH-1.0%'])

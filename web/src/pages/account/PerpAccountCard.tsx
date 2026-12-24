@@ -59,7 +59,7 @@ export function PerpAccountCard({ portfolio: p }: { portfolio: Portfolio }) {
         </p>
         <p className="text-text">
           Funding since the reset: <PriceChange value={perp.funding} kind="usd" className="text-[13px]" />
-          <span className="text-muted"> at Hyperliquid’s rate within PopDEX’s cap, used as an estimate</span>
+          <span className="text-muted"> at PopDEX’s hourly rates, or Hyperliquid’s as an estimate where PopDEX has none</span>
         </p>
         {perp.fundingMissedHours > 0 && (
           <p>

@@ -28,7 +28,7 @@ import { NewsFeed } from './News'
 import { blankTicket, OrderTicket, type Ticket } from './OrderTicket'
 import { PositionsTable, TradesTable, useClosePosition, useTrades } from './tables'
 import { marketSearchText, MAX_FILL, planAmount, roundPrice } from './util'
-import { assetName, fxNote, isStockPerp, sessionLabel, SYMBOLS, VENUE_GROUPS, venueGroup, type VenueGroup } from '../strategies/strategy'
+import { assetName, fxNote, isStockPerp, perpVenue, sessionLabel, SYMBOLS, VENUE_GROUPS, venueGroup, type VenueGroup } from '../strategies/strategy'
 import { chartBars, feedListing, feedPriceLine, feedQuote, feedQuoteTitle, groupFreshness, movesBars, QUOTE_FEED_LISTINGS, quoteFeedAsset, quoteFeedFx, quoteFeedNote, quoteFeedSession, sourceShort } from '../strategies/quoteFeeds'
 import { freshness } from '../../lib/quoteLabel'
 import { fmtIn } from '../automations/pipeline'
@@ -68,7 +68,7 @@ export function TradePage() {
 
   const asset = bySymbol[symbol]
   const feed = quoteFeedAsset(symbol, asset, row)
-  const perp = !feed && (asset?.venue === 'hyperliquid' || isStockPerp(symbol))
+  const perp = !feed && (asset?.venue === 'hyperliquid' || asset?.venue === 'popdex' || isStockPerp(symbol))
   // A listed stock with no quote yet: the 10 s poll has not answered for it, or answered without it (no fresh quote).
   const waiting = feed && !asset && !!row?.listed && answeredWith !== symbol
   const quoted = !perp && !feed && live?.symbol === symbol ? live.price : asset?.price
@@ -110,8 +110,8 @@ export function TradePage() {
           <Card className="overflow-hidden">
             <CandleChart
               symbol={symbol}
-              pair={asset?.pair ?? (feed ? (row?.pair ?? symbol) : perp ? `xyz:${symbol}` : `${symbol}USDT`)}
-              venue={feed ? 'yahoo' : perp ? 'hyperliquid' : 'binance'}
+              pair={asset?.pair ?? (feed ? (row?.pair ?? symbol) : !perp ? `${symbol}USDT` : perpVenue(symbol) === 'PopDEX' ? `popdex:${symbol}USDT` : `xyz:${symbol}`)}
+              venue={feed ? 'yahoo' : !perp ? 'binance' : perpVenue(symbol) === 'PopDEX' ? 'popdex' : 'hyperliquid'}
               interval={interval}
               onInterval={setChartInterval}
               lines={lines}
@@ -229,7 +229,7 @@ function AssetHeader({ symbol, asset, row, price, waiting, assets, originalCurre
   const underlying = asset?.underlying ?? row?.underlying
   // A listed row's symbol is its Yahoo ticker: print the ticker once.
   const yahoo = asset?.quoteFeed?.symbol ?? QUOTE_FEED_LISTINGS[symbol]?.yahoo ?? row?.yahoo ?? asset?.pair
-  const perp = !feed && (asset?.venue === 'hyperliquid' || isStockPerp(symbol))
+  const perp = !feed && (asset?.venue === 'hyperliquid' || asset?.venue === 'popdex' || isStockPerp(symbol))
   const unavailableRange = !asset || asset.range24hSource === 'unavailable'
   const desk = useDesk(symbol) // the header remounts per symbol: one read each
   const session = sessionLabel(symbol, feed ? listing : asset)
@@ -252,7 +252,7 @@ function AssetHeader({ symbol, asset, row, price, waiting, assets, originalCurre
             {name}
           </h1>
           <div className="font-mono text-[12px] text-muted">
-            {feed ? <>{symbol}{yahoo && yahoo !== symbol && ` · ${yahoo}`} · {sourceShort(asset?.quoteFeed)} <Badge tone="outline" className="ml-1 align-middle">Quote feed</Badge></> : perp ? `${symbol} · Hyperliquid perp` : <><span>{symbol}/USDT</span> · Binance</>}
+            {feed ? <>{symbol}{yahoo && yahoo !== symbol && ` · ${yahoo}`} · {sourceShort(asset?.quoteFeed)} <Badge tone="outline" className="ml-1 align-middle">Quote feed</Badge></> : perp ? `${symbol} · ${perpVenue(symbol)} perp` : <><span>{symbol}/USDT</span> · Binance</>}
           </div>
           {(perp || feed) && underlying && <div className="text-[11.5px] break-words text-muted" title={feed ? 'The listing this quote feed prices' : 'Underlying listing this perp references'}>{underlying}</div>}
           {feed && <div className="mt-1 text-[11.5px] text-muted" title={asset?.sessionChangeAt ? `Next regular-session boundary (${session.venue}): ${new Date(asset.sessionChangeAt).toLocaleString('en-US')}.` : `No verified ${session.venue ?? 'exchange'} calendar here; the market state follows Yahoo's trading period.`}>{quoteFeedSession(listing)}</div>}
@@ -267,7 +267,7 @@ function AssetHeader({ symbol, asset, row, price, waiting, assets, originalCurre
             flash === 'up' ? 'text-up' : flash === 'down' ? 'text-down' : 'text-text',
           )}
         >
-          {price != null ? <span title={currency !== 'USD' ? `Original ${currency} listing price from ${sourceShort(asset?.quoteFeed)}.` : feed ? feedPriceTitle(asset?.quoteFeed) : perp ? 'Hyperliquid perp mark used for paper fills; distinct from the chart close. Oracle update age and underlying-price tracking are not verified.' : 'Binance spot last price'}>{fmtIn(currency !== 'USD' && local ? local.localPrice : price, currency)}</span> : <span className="text-[16px] text-muted">{waiting ? 'Waiting for the first Yahoo quote' : 'Price unavailable'}</span>}
+          {price != null ? <span title={currency !== 'USD' ? `Original ${currency} listing price from ${sourceShort(asset?.quoteFeed)}.` : feed ? feedPriceTitle(asset?.quoteFeed) : perp ? `${perpVenue(symbol)} perp mark used for paper fills; distinct from the chart close. Oracle update age and underlying-price tracking are not verified.` : 'Binance spot last price'}>{fmtIn(currency !== 'USD' && local ? local.localPrice : price, currency)}</span> : <span className="text-[16px] text-muted">{waiting ? 'Waiting for the first Yahoo quote' : 'Price unavailable'}</span>}
         </div>
         <div className="mt-1.5 flex items-center gap-1.5 text-[12.5px]">
           {asset ? <PriceChange value={asset.change24hPct} /> : <Skeleton className="h-3.5 w-14" />}
@@ -621,7 +621,7 @@ function TradePanel({
       <div id="order-ticket" hidden={tab !== 'manual'} className="scroll-mt-16">
         <OrderTicket symbol={symbol} price={price} ticket={ticket} onChange={setTicket} onFilled={onFilled} waiting={waiting ? 'Waiting for the first Yahoo quote' : undefined} />
         {quoteFeedAsset(symbol, asset, row) && <p className="px-4 pb-4 text-[12px] text-muted">{!perp && 'Paper fills use the USD price with 2 bps slippage and 0.1% fee; nothing reaches a real venue. '}{quoteFeedNote(listing)}{quoteFeedFx(listing) && ` ${quoteFeedFx(listing)}.`}</p>}
-        {isStockPerp(symbol) && <p className="px-4 pb-4 text-[12px] text-muted">Paper fills use the fresh Hyperliquid perp mark with 2 bps slippage and {feeText(portfolio)} fee. {perp ? 'Funding accrues hourly. No dividends or split adjustment.' : 'No funding accrual, dividends or split adjustment.'} Regular {sessionLabel(symbol, asset).venue ?? 'exchange'} session closure does not stop paper trading.{fxNote(asset) && ` ${fxNote(asset)}`}</p>}
+        {isStockPerp(symbol) && <p className="px-4 pb-4 text-[12px] text-muted">Paper fills use the fresh {perpVenue(symbol)} perp mark with 2 bps slippage and {feeText(portfolio)} fee. {perp ? 'Funding accrues hourly. No dividends or split adjustment.' : 'No funding accrual, dividends or split adjustment.'} Regular {sessionLabel(symbol, asset).venue ?? 'exchange'} session closure does not stop paper trading.{fxNote(asset) && ` ${fxNote(asset)}`}</p>}
       </div>
       {tab === 'copilot' && (
         <div className="border-t border-border px-4 py-3 text-center text-[12.5px] text-muted">

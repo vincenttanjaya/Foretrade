@@ -279,7 +279,7 @@ function Backtest({ p }: { p: AIPortfolio }) {
       <p className="mt-4 break-words text-[12px] text-muted">{since && inv ? measuredWindow({ ...inv, series }, 'plotted') : measuredWindow({ series, windowStart: series[0]?.t, windowEnd: series.at(-1)?.t, bars: series.length })}</p>
       {since && !bench.length && <p className="mt-2 text-[12px] text-muted">Comparison unavailable for {selected.label} across the first investment and plotted window.</p>}
       <p className="mt-4 text-[12px] text-muted">
-        {since ? 'Your invest buys, fees included, valued at each instrument’s venue closes. Retained history may begin after your first buy; sells are not replayed.' : 'Closed daily candles from Binance spot and Hyperliquid perps, according to each instrument. Past performance is not a forecast.'}
+        {since ? 'Your invest buys, fees included, valued at each instrument’s venue closes. Retained history may begin after your first buy; sells are not replayed.' : 'Closed daily candles from Binance spot and Hyperliquid or PopDEX perps, according to each instrument. Past performance is not a forecast.'}
       </p>
     </Card>
   )

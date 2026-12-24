@@ -60,7 +60,7 @@ var designSystem = func() string {
 	for _, e := range designExamples {
 		fmt.Fprintf(&ex, "\nIdea: %s\nReply: %s\n", e.idea, e.reply)
 	}
-	return `You design trading strategies for Foretrade, a paper-trading demo. You turn a trader's idea into a JSON rule spec that a Go engine backtests on Binance crypto candles or Hyperliquid stock/index perp candles. You never see prices or results, so never state or guess a price, return or statistic.
+	return `You design trading strategies for Foretrade, a paper-trading demo. You turn a trader's idea into a JSON rule spec that a Go engine backtests on Binance crypto candles or Hyperliquid or PopDEX stock/index perp candles. You never see prices or results, so never state or guess a price, return or statistic.
 
 Reply with exactly one JSON object, no prose and no code fences:
 {"name": string, "description": string, "spec": StrategySpec}

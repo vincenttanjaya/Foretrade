@@ -22,15 +22,19 @@ const maxFundingHours = 500
 
 // FundingHistory is symbol's settled hourly funding from the hour from through
 // the hour to, oldest first, read from its Hyperliquid perp: the xyz contract
-// for a stock or index, Hyperliquid's own for a coin. listed is false, with no
+// for a stock or index, Hyperliquid's own for a coin (a PopDEX perp: its
+// contract there). listed is false, with no
 // error, when no live perp is listed for it, so there is no rate to charge. An
 // hour Hyperliquid has not published yet is simply absent. Each call weighs
 // about 20 of Hyperliquid's 1,200 a minute, plus 1 per 20 rows.
 func (c *Client) FundingHistory(ctx context.Context, symbol string, from, to time.Time) (rates []FundingRate, listed bool, err error) {
+	info, _ := Lookup(symbol)
+	if info.Venue == PopdexVenue {
+		return c.PopdexFunding(ctx, info.Symbol, from, to)
+	}
 	if d, err := c.Derivatives(ctx, symbol); err != nil || d == nil {
 		return nil, false, err
 	}
-	info, _ := Lookup(symbol)
 	coin := info.Symbol
 	if info.Perp() {
 		coin = info.Pair

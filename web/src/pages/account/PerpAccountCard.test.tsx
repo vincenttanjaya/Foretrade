@@ -39,7 +39,7 @@ describe('an account on perp exchange rules', () => {
 
     const card = screen.getByRole('heading', { name: 'Margin and funding' }).closest('.card') as HTMLElement
     expect(card).toHaveTextContent('Nothing connects to the exchange.')
-    expect(card).toHaveTextContent(/Funding since the reset: ▼down \$12\.50 .*used as an estimate/)
+    expect(card).toHaveTextContent(/Funding since the reset: ▼down \$12\.50 at PopDEX’s hourly rates/)
     expect(await within(card).findByText(fx.perpRules.estimates[1])).toBeInTheDocument()
     expect(payments).not.toHaveBeenCalled() // read when opened
     await user.click(within(card).getByText('Latest funding payments'))

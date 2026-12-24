@@ -104,8 +104,8 @@ describe('Asia stock presentation', () => {
     }
   })
 
-  // Korea: the KRW perps and EWY, SK hynix's ADS, Coupang (no Korean listing), the KRX ADRs and the KRX quote feeds.
-  const korea = ['SMSN', 'SKHX', 'HYUNDAI', 'EWY', 'SKHY', 'CPNG', 'KB', 'SHG', 'PKX', 'LGES', 'NAVER', 'SAMBIO', 'KIA', 'CELLTRION', 'SAMSDI', 'LGCHEM',
+  // Korea: the leveraged US ETF KORU, the KRW perps, EWY and KR200, SK hynix's ADS, Coupang (no Korean listing), the KRX ADRs and the KRX quote feeds.
+  const korea = ['KORU', 'SMSN', 'SKHX', 'HYUNDAI', 'EWY', 'SKHY', 'KR200', 'CPNG', 'KB', 'SHG', 'PKX', 'LGES', 'NAVER', 'SAMBIO', 'KIA', 'CELLTRION', 'SAMSDI', 'LGCHEM',
     'MOBIS', 'SAMCT', 'HANWHAAERO', 'HDHHI', 'HDKSOE', 'DOOSANENER', 'HANA', 'KAKAO', 'SAMLIFE', 'LGE', 'SKINNO', 'SKINC', 'KRAFTON', 'HYBE', 'KOREAZINC',
     'HANWHAOCEAN', 'SEMCO', 'KEP', 'SKM', 'KT', 'LPL']
   const openUniverse = async () => {
@@ -130,31 +130,32 @@ describe('Asia stock presentation', () => {
       // The SSE perps and KSTR, then the US- and HK-listed mainland issuers; China Steel (Taiwan) by its name.
       china: ['BABA', 'MINIMAX', 'ZHIPU', 'CXMT', 'UNITREE', 'GIGADEV', 'KSTR', 'PDD', 'JD', 'BIDU', 'NIO', 'LI', 'XPEV', 'NTES', 'TCOM', 'BILI', 'FUTU',
         'TME', 'BEKE', 'ZTO', 'YUMC', 'VIPS', 'TENCENT', 'XIAOMI', 'MEITUAN', 'BYD', 'CHINASTEEL'],
-      japan: ['SOFTBANK', 'EWJ', 'KIOXIA', 'SONY', 'TM', 'MUFG', 'HMC', 'SMFG', 'TOKYOELEC', 'KEYENCE', 'ADVANTEST', 'NINTENDO', 'FASTRETAIL'],
+      japan: ['SOFTBANK', 'EWJ', 'KIOXIA', 'JP225', 'SONY', 'TM', 'MUFG', 'HMC', 'SMFG', 'TOKYOELEC', 'KEYENCE', 'ADVANTEST', 'NINTENDO', 'FASTRETAIL'],
       taiwan: ['TSM', 'EWT', 'UMC', 'ASX', 'MEDIATEK', 'HONHAI', 'DELTA', 'QUANTA', 'FUBON', 'CATHAY', 'CTBC', 'LARGAN', 'ASUS', 'ACCTON', 'WISTRON',
         'WIWYNN', 'EVERGREEN', 'FORMOSA', 'CHINASTEEL', 'NOVATEK', 'REALTEK', 'UNIMICRON', 'ADVANTECH', 'CHAILEASE', 'ESUN', 'MEGA', 'CHT', 'HIMX', 'SIMO',
         'NANYAPLAS', 'ELITEMAT', 'NANYATECH'],
-      // Every Asia row past the 50 the perps and ADRs group shows (its 9 more wait for more letters).
+      // Every Asia row past the 50 the perps and ADRs group shows (its 11 more wait for more letters).
       ASIA: fx.universeAssets.filter((a) => a.region === 'asia').map((a) => a.symbol),
       singapore: ['SE', 'GRAB', 'DBS', 'OCBC', 'UOB', 'SINGTEL', 'KEPPEL', 'SEMBCORP', 'STENG', 'WILMAR', 'SIA', 'SGXL', 'GENTING', 'CAPLAND', 'YZJ',
         'VENTURE', 'CITYDEV', 'THAIBEV', 'JARDINE', 'UOL', 'KARO', 'HKLAND', 'JARDINESEA', 'SEATRIUM', 'KLIC', 'SATS'],
       india: ['INFY', 'HDB', 'IBN'],
-      krx: korea.filter((s) => !['EWY', 'CPNG'].includes(s)),
+      krx: korea.filter((s) => !['KORU', 'EWY', 'CPNG'].includes(s)),
       '005930': ['SMSN'],
       nasdaq: ['NVDA', 'TSLA', 'AAPL', 'MSFT', 'AMZN', 'GOOGL', 'META', 'PLTR', 'COIN', 'HOOD', 'MSTR', 'INTC', 'AMD', 'NFLX', 'MU', 'SNDK', 'CRWV', 'HSDT',
+        'AVGO', 'WMT', 'MRNA', 'QCOM', 'AMAT', 'MRVL', 'SMCI', 'LITE', 'AAOI', 'NBIS', 'CBRS', 'ANT', 'SPCX', 'QQQ', 'TQQQ', 'SQQQ',
         'SKHY', 'GRAB', 'PDD', 'JD', 'BIDU', 'LI', 'NTES', 'TCOM', 'BILI', 'FUTU', 'KARO', 'KLIC', 'HIMX', 'SIMO'],
     }
     for (const [q, symbols] of Object.entries(found)) {
       await user.clear(search) // leaves the search focused
       await user.paste(q) // one input event per query; typing re-filters every row per key and outran the timeout under load
       const shown = inListOrder(symbols)
-      const capped = q === 'ASIA' ? [...shown.slice(0, 50), ...shown.slice(59)] : shown // at most 50 a group
+      const capped = q === 'ASIA' ? [...shown.slice(0, 50), ...shown.slice(61)] : shown // at most 50 a group
       expect(hrefs(markets), q).toEqual(capped)
-      expect(within(markets).queryByText('9 more, keep typing') != null, q).toBe(q === 'ASIA')
+      expect(within(markets).queryByText('11 more, keep typing') != null, q).toBe(q === 'ASIA')
     }
     await user.type(search, '{Enter}') // the first match, in list order
     expect(currentPath()).toBe('/trade/NVDA')
-  }, 45_000) // thirteen searches re-render the whole 245-row list: about 13 s alone, over 20 s on a loaded machine
+  }, 45_000) // thirteen searches re-render the whole 277-row list: about 13 s alone, over 20 s on a loaded machine
 
   it('finds listings by region across the full universe in the picker below xl', async () => {
     const { user } = await openUniverse()
@@ -162,11 +163,24 @@ describe('Asia stock presentation', () => {
     await user.click(within(panel).getByRole('searchbox', { name: 'Search markets' }))
     await user.paste('korea') // one input event: typing re-filters the whole list per key
     expect(hrefs(panel)).toEqual(inListOrder(korea))
-    expect(hrefs(panel).slice(0, 5)).toEqual(['/trade/SMSN', '/trade/SKHX', '/trade/HYUNDAI', '/trade/EWY', '/trade/SKHY']) // the perps' group first
+    expect(hrefs(panel).slice(0, 5)).toEqual(['/trade/KORU', '/trade/SMSN', '/trade/SKHX', '/trade/HYUNDAI', '/trade/EWY']) // the US group, then the Asia perps
     await user.keyboard('{Enter}')
-    expect(currentPath()).toBe('/trade/SMSN')
-    expect(await screen.findByRole('heading', { name: 'Samsung Electronics' })).toBeInTheDocument()
+    expect(currentPath()).toBe('/trade/KORU')
+    expect(await screen.findByRole('heading', { name: 'Direxion South Korea Bull 3X' })).toBeInTheDocument()
   }, 30_000) // the full list renders twice (the aside and the picker): 19.3 s under coverage on a loaded machine
+
+  it('names PopDEX for a stock only it lists', async () => {
+    vi.mocked(api.assets).mockResolvedValue({ assets: fx.universeAssets })
+    vi.spyOn(api, 'derivatives').mockResolvedValue({ derivatives: fx.derivatives({ symbol: 'AVGO', venue: 'PopDEX', markPrice: 396.94 }) })
+    const { user } = renderPage(<TradePage />, { route: '/trade/AVGO', path: '/trade/:symbol' })
+    await screen.findByRole('heading', { name: 'Broadcom' })
+    expect(await screen.findByTitle(/PopDEX perp mark used for paper fills/)).toHaveTextContent('$396.94')
+    expect(screen.getByText('AVGO · PopDEX perp')).toBeInTheDocument()
+    expect(await screen.findByText('Perps · PopDEX')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Manual' }))
+    expect(screen.getByText(/Paper fills use the fresh PopDEX perp mark/)).toBeInTheDocument()
+    expect(screen.queryByText(/Hyperliquid/)).toBeNull()
+  })
 
   it('names the KRX session, the underlying and the listing-currency note for a KRW perp', async () => {
     const { user } = renderPage(<TradePage />, { route: '/trade/SMSN', path: '/trade/:symbol' })

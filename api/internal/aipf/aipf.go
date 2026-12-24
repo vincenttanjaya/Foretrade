@@ -856,11 +856,7 @@ func (h *handler) invest(w http.ResponseWriter, r *http.Request) {
 		}
 		if halted[hd.Symbol] {
 			info, _ := market.Lookup(hd.Symbol)
-			venue := "Binance"
-			if info.Venue == "hyperliquid" {
-				venue = "Hyperliquid"
-			}
-			skipped = append(skipped, skip{hd.Symbol, hd.Symbol + " is halted on " + venue + ", so new orders are paused"})
+			skipped = append(skipped, skip{hd.Symbol, hd.Symbol + " is halted on " + info.VenueName() + ", so new orders are paused"})
 			continue
 		}
 		if notional < minOrder {
@@ -900,7 +896,7 @@ Reply with only this JSON object, no prose and no code fences:
 // the caller's forecast desk as F1..Fn.
 func buildPrompt(idea string, closes map[string][]market.Candle, brief *research.MarketBrief, desk []deskForecast) string {
 	var b strings.Builder
-	b.WriteString("Universe (up to 180 actually closed consecutive daily candles; crypto Binance, stock/index Hyperliquid perps; prices are venue candles, not underlying equities):\nsymbol | name | return % | annualized volatility % | max drawdown % | class | venue | window start UTC | window end UTC | bars\n")
+	b.WriteString("Universe (up to 180 actually closed consecutive daily candles; crypto Binance, stock/index Hyperliquid or PopDEX perps; prices are venue candles, not underlying equities):\nsymbol | name | return % | annualized volatility % | max drawdown % | class | venue | window start UTC | window end UTC | bars\n")
 	for _, a := range market.Universe {
 		c := closes[a.Symbol]
 		if c == nil {

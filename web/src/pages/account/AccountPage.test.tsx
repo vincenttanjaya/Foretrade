@@ -101,7 +101,7 @@ describe('AccountPage', () => {
     await waitFor(() => expect(charts.at(-1)?.series[0]?.setData).toHaveBeenCalledWith(fx.equityCurve().points.map((p) => ({ time: p.t, value: p.v }))))
     expect(charts.at(-1)!.series[0].options).toMatchObject({ title: 'Equity' })
     expect(charts.at(-1)!.options).toMatchObject({ localization: { priceFormatter: fmtUsd } })
-    expect(card).toHaveTextContent('Rebuilt from your fills and venue candle closes (Binance crypto / Hyperliquid perps) · started at $100,000')
+    expect(card).toHaveTextContent('Rebuilt from your fills and venue candle closes (Binance crypto / Hyperliquid and PopDEX perps) · started at $100,000')
     expect(api.portfolioEquity).toHaveBeenCalledWith('7d', expect.any(AbortSignal))
     expect(within(card).getByRole('button', { name: '7D' })).toHaveAttribute('aria-pressed', 'true')
 

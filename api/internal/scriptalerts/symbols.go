@@ -43,10 +43,13 @@ var perpVenues = set("BINANCE", "BINANCEUS", "BYBIT", "COINBASE", "KRAKEN", "OKX
 
 // perpNames are other names perpetual exchanges give an instrument Foretrade
 // has. SPX is not one: SPXUSDT is a coin.
-var perpNames = map[string]string{"SAMSUNG": "SMSN", "SKHYNIX": "SKHX", "US500": "SP500", "SPX500": "SP500"}
+// The Nasdaq-100 is TECH100; XYZ100 is a different index.
+var perpNames = map[string]string{"SAMSUNG": "SMSN", "SKHYNIX": "SKHX", "US500": "SP500", "SPX500": "SP500",
+	"NAS100": "TECH100", "US100": "TECH100", "USTEC": "TECH100", "NDX": "TECH100", "NDX100": "TECH100", "JPN225": "JP225"}
 
-// notXYZ100 are names of the Nasdaq-100, which XYZ100 is not.
-var notXYZ100 = set("TECH100", "NAS100", "US100", "USTEC", "NDX", "NDX100")
+// indexTickers are the cash indices behind Foretrade's index perps, as stock
+// exchanges and TradingView name them.
+var indexTickers = map[string]string{"SP:SPX": "SP500", "TVC:SPX": "SP500", "NASDAQ:NDX": "TECH100", "TVC:NDX": "TECH100", "TVC:NI225": "JP225"}
 
 // otherVenues are prefixes of markets Foretrade does not carry. They matter in
 // plain text only, where "LSE:VOD" is a symbol and "Signal:VOD" is not.
@@ -67,8 +70,8 @@ var alsoStocks = map[string]string{
 
 // words are Foretrade symbols that are also ordinary words: in a sentence
 // ("BUY SIGNAL NEAR SUPPORT") they count only with an exchange or a quote currency.
-var words = set("ACE", "CAKE", "COIN", "DASH", "DELTA", "DOT", "EVERGREEN", "GRAB", "HOOD", "LI", "LINK", "NEAR", "NIL", "OP", "RAY",
-	"RENDER", "SAGA", "SAND", "SE", "VIRTUAL")
+var words = set("ACE", "ANT", "BE", "CAKE", "COIN", "DASH", "DELTA", "DOT", "DRAM", "EVERGREEN", "GRAB", "HOOD", "LI", "LINK", "LITE", "NEAR", "NIL",
+	"OP", "RAY", "RENDER", "SAGA", "SAND", "SE", "V", "VIRTUAL")
 
 func set(keys ...string) map[string]bool {
 	m := make(map[string]bool, len(keys))
@@ -94,7 +97,7 @@ var feedSuffix = regexp.MustCompile(`_(DLY|DL|EOD|SPOT|FUTURES|SWAP|PERP|HIP3)$`
 // pairPattern is a name quoted in dollars, spot or perpetual, or marked as a
 // perpetual: BTCUSDT, BTC-USD, NVDA/USD, BTCUSDT.P, BTC-USDT-SWAP, NVDA-PERP, BTC-PERPETUAL.
 // BUSD and TUSD are no quotes here: ARBUSD would read as AR.
-var pairPattern = regexp.MustCompile(`^([0-9A-Z]{2,15}?)(?:[-/_]?(?:USDT|USDC|FDUSD|USD)(?:\.P|[-_]?PERP|-SWAP)?|\.P|[-_]PERP(?:ETUAL)?)$`)
+var pairPattern = regexp.MustCompile(`^([0-9A-Z]{1,15}?)(?:[-/_]?(?:USDT|USDC|FDUSD|USD)(?:\.P|[-_]?PERP|-SWAP)?|\.P|[-_]PERP(?:ETUAL)?)$`)
 
 // pairBase is what a pair is on: "BTC", "NVDA".
 func pairBase(ticker string) (string, bool) {
@@ -116,6 +119,9 @@ func resolve(exchange, ticker string) (symbol string, m match, reason string) {
 	if ticker == "" || strings.Contains(ticker, ":") {
 		return "", outside, ""
 	}
+	if index, ok := indexTickers[exchange+":"+ticker]; ok {
+		return index, matched, ""
+	}
 	if suffix, ok := venues[exchange]; ok {
 		return onVenue(exchange, ticker, suffix)
 	}
@@ -129,10 +135,8 @@ func resolve(exchange, ticker string) (symbol string, m match, reason string) {
 			base = ticker
 		}
 		return onPerpVenue(base)
-	case ticker == "SPX" && (exchange == "SP" || exchange == "TVC"):
-		return "SP500", matched, ""
 	case exchange != "":
-		return "", outside, otherIndex(base, ticker)
+		return "", outside, ""
 	}
 	return bare(ticker)
 }
@@ -159,21 +163,12 @@ func onPerpVenue(base string) (string, match, string) {
 	if info, ok := market.Lookup(base); ok && info.Symbol == base && (info.Listing == nil || ownName(info) || info.Listing.SessionVenue == market.NYSE) {
 		return base, matched, ""
 	}
-	return "", outside, otherIndex(base)
+	return "", outside, ""
 }
 
 // ownName reports whether a is one of the instruments Foretrade gives a name of its own.
 func ownName(a market.AssetInfo) bool {
 	return slices.ContainsFunc(market.Universe, func(u market.AssetInfo) bool { return u.Symbol == a.Symbol })
-}
-
-func otherIndex(names ...string) string {
-	for _, n := range names {
-		if notXYZ100[n] {
-			return n + " is the Nasdaq-100. Foretrade's XYZ100 is a different index, so the two are not matched."
-		}
-	}
-	return ""
 }
 
 // onVenue is the instrument that references ticker's listing on a stock
@@ -249,7 +244,7 @@ func bare(ticker string) (string, match, string) {
 	if info, ok := market.Lookup(ticker); ok { // also resolves TSMC
 		return info.Symbol, matched, ""
 	}
-	return "", outside, otherIndex(ticker)
+	return "", outside, ""
 }
 
 // prefixed is a's listing with its exchange: "TSE:7203", "BINANCE:BTCUSDT".

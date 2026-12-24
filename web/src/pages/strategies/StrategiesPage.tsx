@@ -177,7 +177,7 @@ function Studio({ onBrowseTop }: { onBrowseTop: () => void }) {
         </h1>
         <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-pretty text-muted">
           Describe a setup, build one with a form or paste a chart script. The AI writes it as explicit rules, then the engine backtests them on real
-          venue candles: Binance crypto or Hyperliquid stock and index perps. Every rule is readable and every number is computed. Deploy one
+          venue candles: Binance crypto, or Hyperliquid and PopDEX stock and index perps. Every rule is readable and every number is computed. Deploy one
           to a paper autopilot and it trades by itself.
         </p>
       </header>
@@ -513,7 +513,7 @@ function TopStrategies() {
           Top strategies, measured honestly.
         </h1>
         <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-pretty text-muted">
-          Rule-based strategies backtested on venue candles (Binance crypto / Hyperliquid perps) with fees on both sides, ranked by risk-adjusted return
+          Rule-based strategies backtested on venue candles (Binance crypto / Hyperliquid and PopDEX perps) with fees on both sides, ranked by risk-adjusted return
           (Sharpe), not by the luckiest headline number. Open one to read its rules and tune it.
         </p>
       </header>

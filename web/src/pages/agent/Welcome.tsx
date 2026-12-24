@@ -88,8 +88,8 @@ export function Welcome({ onSend, onStop, streaming, mode, onModeChange, lens, o
   const counts = {
     crypto: perpsOnly.filter((a) => marketGroup(a) === 'crypto').length,
     stock: perpsOnly.filter((a) => a.class === 'stock' && marketGroup(a) === 'us').length,
-    index: perpsOnly.filter((a) => a.class === 'index' && marketGroup(a) === 'us').length,
-    asia: perpsOnly.filter((a) => marketGroup(a) === 'asia').length,
+    index: perpsOnly.filter((a) => a.class === 'index').length, // US and Asian
+    asia: perpsOnly.filter((a) => a.class === 'stock' && marketGroup(a) === 'asia').length,
     feed: assets.length - perpsOnly.length, // quote-feed stocks (USD, market hours)
     // priced by a real-time source (KRX, HKEX, HOSE, TWSE) or SGX's snapshot: not all of them delayed then
     fresh: assets.filter((a) => a.quoteFeed?.class === 'realtime' || a.quoteFeed?.class === 'near-realtime').length,

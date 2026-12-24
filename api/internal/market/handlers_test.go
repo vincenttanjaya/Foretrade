@@ -58,7 +58,7 @@ func TestHandlers(t *testing.T) {
 	w := get(mux, ctx, "/api/market/assets")
 	var assets struct{ Assets []Asset }
 	json.Unmarshal(w.Body.Bytes(), &assets)
-	if w.Code != 200 || len(assets.Assets) != 107 || assets.Assets[0].Symbol != "BTC" || assets.Assets[0].Price != 100_000 ||
+	if w.Code != 200 || len(assets.Assets) != 139 || assets.Assets[0].Symbol != "BTC" || assets.Assets[0].Price != 100_000 ||
 		assets.Assets[11].Pair != "PAXGUSDT" || assets.Assets[39].Symbol != "STX" || assets.Assets[0].Volume24hUsd != 1e9 {
 		t.Fatalf("assets: %d %s", w.Code, w.Body)
 	}
@@ -121,7 +121,7 @@ func TestClientCaches(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := testMarketClient(srv.URL)
-	c.HyperliquidBase = b.URL
+	c.HyperliquidBase, c.PopdexBase = b.URL, b.URL
 	ctx := context.Background()
 	for range 3 {
 		if p, err := c.Price(ctx, "eth"); err != nil || p != 4000 {

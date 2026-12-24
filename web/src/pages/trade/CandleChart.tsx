@@ -24,7 +24,7 @@ import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
 import { fmtCompact, fmtPct } from '../../lib/format'
 import { useTheme } from '../../lib/theme'
-import type { Candle, ChartInterval } from '../../lib/types'
+import type { Asset, Candle, ChartInterval } from '../../lib/types'
 import { foldTick, klineCandle, mergeCandle, pricePrecision, sma, type ChartBars, type Tick } from './util'
 
 /** A horizontal level drawn on the chart; `color` is a CSS variable name such as '--up'. */
@@ -86,7 +86,7 @@ export function CandleChart({
 }: {
   symbol: string
   pair: string
-  venue?: 'binance' | 'hyperliquid' | 'yahoo'
+  venue?: Asset['venue']
   interval: ChartInterval
   onInterval: (iv: ChartInterval) => void
   lines: ChartLine[]
@@ -402,7 +402,7 @@ export function CandleChart({
       if (document.hidden) setFeed('paused')
       else void refreshHip3()
     }
-    if (venue !== 'binance') { // Hyperliquid perps and Yahoo quote feeds: polled API candles
+    if (venue !== 'binance') { // stock perps and Yahoo quote feeds: polled API candles
       document.addEventListener('visibilitychange', visibility)
       pollTimer = setInterval(() => void refreshHip3(), 30_000)
       if (document.hidden) setFeed('paused')
@@ -572,7 +572,7 @@ function FeedBadge({ feed, venue, bars, currency }: { feed: Feed; venue: string;
       </span>
     )
   if (feed === 'polled' || feed === 'paused' || feed === 'stale')
-    return <span className="ml-auto font-mono text-[10.5px] tracking-[0.12em] text-muted uppercase" title={venue === 'yahoo' ? `Yahoo candles in ${currency}; the candle close can differ from the latest (delayed) quote` : `Hyperliquid venue candles in ${currency}; the candle close is distinct from the live order mark`}>{feed === 'polled' ? 'Polled · 30s' : feed === 'paused' ? 'Paused' : 'Stale · retrying'}</span>
+    return <span className="ml-auto font-mono text-[10.5px] tracking-[0.12em] text-muted uppercase" title={venue === 'yahoo' ? `Yahoo candles in ${currency}; the candle close can differ from the latest (delayed) quote` : `${venue === 'popdex' ? 'PopDEX' : 'Hyperliquid'} venue candles in ${currency}; the candle close is distinct from the live order mark`}>{feed === 'polled' ? 'Polled · 30s' : feed === 'paused' ? 'Paused' : 'Stale · retrying'}</span>
   if (feed === 'live')
     return (
       <span className="ml-auto inline-flex items-center gap-1.5 font-mono text-[10.5px] tracking-[0.12em] text-muted uppercase">

@@ -3,7 +3,8 @@
 // ticker prices, switchable outages and halts. It also answers Hyperliquid's
 // POST /info metaAndAssetCtxs (point Client.HyperliquidBase at URL): BTC
 // funding 0.00125 %/h and OI $1.2B, SOL negative funding, TON delisted, PAXG
-// unlisted. It does not import market, so market's own tests use it.
+// unlisted; and PopDEX's tickers, candles and funding (Client.PopdexBase),
+// whose pairs are "popdex:" and the contract. It does not import market, so market's own tests use it.
 package markettest
 
 import (
@@ -12,6 +13,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,8 +35,16 @@ var base = map[string]float64{
 	"xyz:PLTR": 189.91, "xyz:COIN": 188.34, "xyz:HOOD": 114.35, "xyz:MSTR": 164.85, "xyz:INTC": 116.09, "xyz:AMD": 631.95, "xyz:ORCL": 143.42,
 	"xyz:NFLX": 67.83, "xyz:CRCL": 83.665, "xyz:MU": 1057.9, "xyz:SNDK": 1694.5, "xyz:CRWV": 87.94,
 	"xyz:SKHY": 190.35, "xyz:CXMT": 8.3641, "xyz:UNITREE": 68.413, "xyz:GIGADEV": 52.267, "xyz:KIOXIA": 118.68, "xyz:EWT": 118.16, "xyz:KSTR": 22.27,
+	// PopDEX's marks of 2026-12-24, USD.
+	"popdex:AVGOUSDT": 396.94, "popdex:LLYUSDT": 1352.8, "popdex:QQQUSDT": 680.12, "popdex:TECH100USDT": 27978, "popdex:JP225USDT": 60613, "popdex:GMEUSDT": 22.244,
+	"popdex:NVDAUSDT": 235.2, "popdex:BTCUSDT": 100_010,
 	"ADAUSDT": 0.8, "AVAXUSDT": 30, "LINKUSDT": 20, "SUIUSDT": 3, "TONUSDT": 5, "PAXGUSDT": 2600,
 }
+
+// popdexNames are PopDEX's contracts: more than a page of 100 of them, with the
+// ones Foretrade prices there on either side of the page break.
+var popdexNames = strings.Fields(strings.Repeat("OTHER ", 80) + "AVGO LLY JPM V WMT XOM UNH PFE MRNA GME QCOM AMAT MRVL SMCI LITE AAOI BE NBIS CBRS ANT SPCX QQQ TQQQ SQQQ SOXL SOXS DRAM SNXX KORU TECH100 JP225 KR200 " +
+	"BTC ETH SOL DOGE NVDA AAPL TSLA US500 SAMSUNG SKHYNIX")
 
 var seconds = map[string]int64{"15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
 
@@ -135,7 +145,8 @@ func (b *Binance) SetCandleRows(pair string, rows []map[string]any) {
 	b.rows[pair] = rows
 }
 
-// SetFunding answers coin's fundingHistory ("BTC", "xyz:NVDA") with f's rate for
+// SetFunding answers coin's fundingHistory ("BTC", "xyz:NVDA", or on PopDEX
+// "popdex:NVDAUSDT") with f's rate for
 // each hour, leaving out the ones f reports unpublished. The default is a rate
 // of 0.00001 for every hour up to now. Down("funding", true) fails them all.
 func (b *Binance) SetFunding(coin string, f func(hour time.Time) (rate float64, published bool)) {
@@ -346,9 +357,99 @@ func (b *Binance) serve(w http.ResponseWriter, r *http.Request) {
 			ctxs = append(ctxs, x)
 		}
 		json.NewEncoder(w).Encode([]any{map[string]any{"universe": universe}, ctxs})
+	case "/api/v1/market/tickers", "/api/v1/market/candles", "/api/v1/market/history/funding-rate":
+		pair := "popdex:" + q.Get("symbol")
+		what := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+		b.record("popdex:" + what)
+		if b.isDown("popdex") || b.isDown(pair) {
+			http.Error(w, "down", 500)
+			return
+		}
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		answer := map[string]any{"code": "200", "msg": "success", "limit": q.Get("limit")}
+		switch what {
+		case "tickers":
+			answer["data"], answer["cursor"] = b.popdexTickers(q.Get("cursor"), limit)
+		case "candles":
+			end, err := strconv.ParseInt(q.Get("endTime"), 10, 64)
+			if err != nil {
+				end = End.UnixMilli()
+			}
+			answer["data"] = b.popdexCandles(pair, map[string]string{"15m": "15m", "1H": "1h", "4H": "4h", "1Dutc": "1d"}[q.Get("interval")], limit, end)
+		default:
+			start, _ := strconv.ParseInt(q.Get("startTime"), 10, 64)
+			end, _ := strconv.ParseInt(q.Get("endTime"), 10, 64)
+			if b.isDown("funding") {
+				http.Error(w, "down", 500)
+				return
+			}
+			answer["data"] = b.popdexFunding(pair, start, end, limit)
+		}
+		json.NewEncoder(w).Encode(answer)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+func (b *Binance) popdexTickers(cursor string, limit int) (rows []map[string]any, next string) {
+	from, _ := strconv.Atoi(cursor)
+	rows = []map[string]any{}
+	for i := from; i < min(from+limit, len(popdexNames)); i++ {
+		pair := "popdex:" + popdexNames[i] + "USDT"
+		status := "Trading"
+		if b.mu.Lock(); b.delisted[pair] {
+			status = "Delisted"
+		}
+		b.mu.Unlock()
+		if b.isDown(pair) {
+			status = "Suspended"
+		}
+		p := b.last(pair)
+		rows = append(rows, map[string]any{"category": "futures", "symbol": popdexNames[i] + "USDT", "lastPrice": num(p), "markPrice": num(p), "indexPrice": num(p / 1.001),
+			"openPrice24h": num(Price(pair) * 0.98), "highPrice24h": num(Price(pair) * 1.02), "lowPrice24h": num(Price(pair) * 0.97),
+			"turnover24h": "112000", "fundingRate": "0.0000063", "openInterest": "300", "status": status, "updatedTime": num(float64(time.Now().UnixMilli()))})
+	}
+	return rows, strconv.Itoa(min(from+limit, len(popdexNames)))
+}
+
+func (b *Binance) popdexCandles(pair, interval string, limit int, end int64) [][]string {
+	b.mu.Lock()
+	retained, ok := b.retention[pair]
+	b.mu.Unlock()
+	if !ok {
+		retained = history
+		if interval == "1d" {
+			retained = 107 // since 2026-09-09 on the real one, 32 for the newest stocks
+		}
+	}
+	rows, iv := [][]string{}, seconds[interval]
+	for k := 0; k < retained && len(rows) < limit; k++ {
+		ms := (End.Unix() - int64(k)*iv) * 1000
+		if ms > end {
+			continue
+		}
+		o, c := Close(pair, k+1), Close(pair, k)
+		rows = append(rows, []string{strconv.FormatInt(ms, 10), num(o), num(max(o, c) * 1.005), num(min(o, c) * 0.995), num(c), "1000", num(1000 * c)})
+	}
+	slices.Reverse(rows)
+	return rows
+}
+
+func (b *Binance) popdexFunding(pair string, start, end int64, limit int) []map[string]string {
+	b.mu.Lock()
+	rate := b.funding[pair]
+	b.mu.Unlock()
+	rows := []map[string]string{}
+	for h := time.UnixMilli(end).Truncate(time.Hour); h.UnixMilli() >= start && len(rows) < limit; h = h.Add(-time.Hour) { // newest first
+		x, ok := 0.00001, true
+		if rate != nil {
+			x, ok = rate(h.UTC())
+		}
+		if ok {
+			rows = append(rows, map[string]string{"symbol": strings.TrimPrefix(pair, "popdex:"), "fundingRate": num(x), "fundingRateTimestamp": strconv.FormatInt(h.UnixMilli(), 10)})
+		}
+	}
+	return rows
 }
 
 func num(x float64) string { return strconv.FormatFloat(x, 'f', -1, 64) }

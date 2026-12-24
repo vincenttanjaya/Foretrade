@@ -86,7 +86,7 @@ func TestFundingByHand(t *testing.T) {
 	f := newFundingRig(t)
 	f.closes("xyz:NVDA", 200)
 	rates := map[time.Time]float64{f.hour(1): 0.0001, f.hour(2): -0.0002, f.hour(3): 0.0005}
-	f.bin.SetFunding("xyz:NVDA", func(h time.Time) (float64, bool) { r, ok := rates[h]; return r, ok })
+	f.bin.SetFunding("popdex:NVDAUSDT", func(h time.Time) (float64, bool) { r, ok := rates[h]; return r, ok })
 	f.order("NVDA", 100, 0.5)
 	before := f.settle(1) // 1:00:00 — a minute early
 	if before.Perp.Funding != 0 {
@@ -157,7 +157,7 @@ func reconcile(t *testing.T, e *Engine, user string) {
 func TestFundingUnpricedHours(t *testing.T) {
 	f := newFundingRig(t)
 	f.closes("xyz:NVDA", 200)
-	f.bin.SetFunding("xyz:NVDA", func(h time.Time) (float64, bool) { return 0.0001, !h.Equal(f.hour(2)) })
+	f.bin.SetFunding("popdex:NVDAUSDT", func(h time.Time) (float64, bool) { return 0.0001, !h.Equal(f.hour(2)) })
 	f.order("NVDA", 100, 0.5)
 	f.bin.Down("funding", true)
 	if p := f.settle(1.05); p.Perp.Funding != 0 || p.Perp.FundingMissed != 0 {
@@ -189,7 +189,7 @@ func TestFundingUnpricedHours(t *testing.T) {
 func TestFundingAfterThePositionClosed(t *testing.T) {
 	f := newFundingRig(t)
 	f.closes("xyz:NVDA", 200)
-	f.bin.SetFunding("xyz:NVDA", func(time.Time) (float64, bool) { return 0.0001, true })
+	f.bin.SetFunding("popdex:NVDAUSDT", func(time.Time) (float64, bool) { return 0.0001, true })
 	f.order("NVDA", 100, 0.5)
 	f.order("NVDA", -100, 1.001)
 	f.order("NVDA", -50, 1.002)

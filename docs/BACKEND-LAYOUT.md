@@ -93,14 +93,15 @@ internal/aiconfig/          the AI provider and search settings the admin consol
                             GET /auth/callback; the llm.TokenSource. With provider chatgpt or codex, AI is owner-only
 
 internal/market/            the fixed universe and its market data: crypto from Binance public data, US and Asian
-                            stocks and indices from their Hyperliquid perps (both keyless), Yahoo quote feeds for
+                            stocks and indices from their Hyperliquid or PopDEX perps (all keyless), Yahoo quote feeds for
                             named and listed stocks; short caches, indicators, Analyze, Outlook. Every number the AI
                             cites comes from here. universe_quotefeed.go (138 named quote feeds), universe_listed.go
                             + listed.json (604 listed Asian instruments), quotefeed.go (the quote-feed poller),
                             listingquote.go (the screener's watch tier), session.go (venue calendars), perps.go,
+                            popdex.go (the perps only PopDEX lists, and its funding),
                             perf.go and returns.go (equity-curve and return statistics), derivatives.go (Hyperliquid
-                            perp context), realtime*.go (the optional real-time sources); markettest fakes Binance
-                            and Hyperliquid
+                            perp context), realtime*.go (the optional real-time sources); markettest fakes Binance,
+                            Hyperliquid and PopDEX
 internal/market/rtquote/    one adapter per real-time source, no I/O of its own: naver (KRX), tencent (HKEX), vietcap
                             (HOSE), sgx (SGX), mis and yahootw (TWSE); registry.go lists them. rtquotetest fakes all
                             six. Off unless QUOTES_REALTIME names their venues
@@ -209,12 +210,12 @@ func (m *Meter) Get(ctx context.Context, userID string) (Credits, error)
 
 // package market
 type AssetInfo struct{ Symbol, Pair, Name string; Class string; Venue string }
-var Universe []AssetInfo // 245 configured; CryptoUniverse 69 / StockPerps 38 (21 US + 17 Asian) / QuoteFeeds 138 / Core12 preserved
+var Universe []AssetInfo // 277 configured; CryptoUniverse 69 / StockPerps 70 (51 US + 19 Asian; the last 32 are PopdexPerps) / QuoteFeeds 138 / Core12 preserved
 var Listed []AssetInfo   // 604 listed Asian quote feeds (listed.json), outside Universe: Symbol = Pair = Yahoo ticker
-func Instruments() []AssetInfo // Universe then Listed (849), a new slice; ByYahoo(ticker) finds one by its Yahoo listing
+func Instruments() []AssetInfo // Universe then Listed (881), a new slice; ByYahoo(ticker) finds one by its Yahoo listing
 func (a AssetInfo) IsListed() bool // also Asset.IsListed; ListedExcluded(ticker) (reason, ok); ListedIndex(symbol); ListedPattern
 func LookupCrypto(symbol string) (AssetInfo, bool) // forecast-only boundary
-func CryptoSymbolList() string // 69; SymbolList() is the full named 245 (byte-identical: testdata/symbollist-245.golden)
+func CryptoSymbolList() string // 69; SymbolList() is the full named 277 (byte-identical: testdata/symbollist-277.golden)
 func Lookup(symbol string) (AssetInfo, bool)       // case-insensitive, returns canonical upper-case Symbol: Universe, then Listed
 func ValidInterval(iv string) bool                 // 15m 1h 4h 1d
 var ErrUpstream = errors.New("market data unavailable")
@@ -256,7 +257,7 @@ func AnnualizedPct(first, last, days float64) *float64     // compounded %; nil 
 func Returns(closes []float64) []float64                        // simple returns, len−1; NaN around a NaN or non-positive close
 func Correlation(a, b []float64, minN int) (rho float64, ok bool) // Pearson over the days both have; false under minN or a flat series
 func Beta(x, bench []float64, minN int) (beta float64, ok bool)   // cov/var over the days both have; false under minN or a flat bench
-// derivatives.go — Hyperliquid perp context (contract "Market data"); main sets c.HyperliquidBase = HYPERLIQUID_BASE
+// derivatives.go — perp context, Hyperliquid's or PopDEX's (contract "Market data"); main sets c.HyperliquidBase = HYPERLIQUID_BASE, c.PopdexBase = POPDEX_BASE
 type Derivatives struct{ /* contract Derivatives */ }
 func (c *Client) Derivatives(ctx context.Context, symbol string) (*Derivatives, error) // nil = no live perp; one
     // default-dex metaAndAssetCtxs answer/failure cached 60s for crypto; xyz answer 10s shared with Assets; overflow/null data unavailable; markettest answers both POST /info dex routes
@@ -461,7 +462,7 @@ validation, JSON extraction) gets plain `go test` tests. Tests never touch the n
 `internal/llm/llmtest` (a Bedrock Converse/ConverseStream server the real SDK client talks to via
 `aws.Config.BaseEndpoint`; `Request.AfterTools` marks a call after a tool round in either mode,
 `Reply.Deltas`/`AfterFirst` script and pause a stream; the HTTP wires test against `httptest` servers in their own
-`*_test.go` files), `internal/market/markettest` (Binance ticker + klines and Hyperliquid; `SetPrice` moves a ticker
+`*_test.go` files), `internal/market/markettest` (Binance ticker + klines, Hyperliquid and PopDEX; `SetPrice` moves a ticker
 price) and `internal/app/apptest` (a full `app.Deps` on a throwaway schema from `storetest.Schema`, a signed-in user,
 request helpers) for handler tests. CI (`.github/workflows/ci.yml`, job "API unit tests"): gofmt, `go vet`,
 `go test -race` with coverage on Postgres 18, failing under 75% total.

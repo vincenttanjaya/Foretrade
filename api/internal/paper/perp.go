@@ -1,7 +1,6 @@
 package paper
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -31,8 +30,8 @@ const (
 var perpEstimates = []string{
 	"Leverage caps, margin tiers, the taker fee and the funding cap are PopDEX's published figures of " + perpTermsAsOf + ". It can change them at any time.",
 	"PopDEX has no contract for some symbols here, such as PLTR and TSM. They use its most cautious table: 5x, and 12% maintenance margin.",
-	"Funding uses Hyperliquid's hourly rate as an estimate, within PopDEX's cap. PopDEX's own rate differs by contract.",
-	"Prices are Hyperliquid's marks for the same stock, not PopDEX's, nights and weekends included.",
+	"Funding is the hourly rate PopDEX settled for its contract. For symbols it doesn't list, and while its rate can't be read, Hyperliquid's rate within PopDEX's cap stands in.",
+	"Coins are priced at Binance and the stocks Hyperliquid lists at Hyperliquid's marks, not PopDEX's, nights and weekends included. The stocks only PopDEX lists, such as AVGO and QQQ, are priced at its own marks.",
 	"At a margin ratio of 100% everything is closed at market here. PopDEX closes only as much as it must while the ratio is below 160%, and from 160% takes over the whole account with nothing left for you.",
 	"Only cross margin and the taker fee of the lowest VIP level are simulated. PopDEX also has isolated margin and maker orders.",
 }
@@ -45,7 +44,7 @@ func PerpRulesText() string {
 - Margin is shared across every position (cross). An order that grows a position fills only while equity covers the initial margin of all positions. When total maintenance margin reaches equity, the server closes every position at market, checked every 15 seconds.
 - Funding is charged hourly on open positions: longs pay when the rate is positive, shorts receive.
 - get_portfolio returns perp.marginRatioPct (liquidation at 100), perp.freeMargin, and each position's perp.liquidationPrice and perp.funding. Read it before proposing a trade that grows exposure, and name the liquidation price when a stop sits beyond it. At 20x a 5%% move against a full-size position takes its whole margin, and liquidation comes after about 2%%.
-- The caps, tiers and fee are PopDEX's published figures of %s. The funding rate, and the terms of symbols PopDEX doesn't list, are Foretrade's estimates: say so when you quote them.`,
+- The caps, tiers and fee are PopDEX's published figures of %s. Funding is the rate PopDEX settled for its contract. For symbols PopDEX doesn't list, the terms and the funding rate are Foretrade's estimates: say so when you quote them.`,
 		PerpFeeRate*100, perpCapsText(), perpDefaultLeverage, perpTermsAsOf)
 }
 
@@ -78,7 +77,7 @@ func perpTermsOf(info market.AssetInfo) (perpTerms, bool) {
 	if info.Symbol == "" || info.QuoteFeed() {
 		return perpTerms{}, false
 	}
-	if t, ok := perpContracts[cmp.Or(perpAlias[info.Symbol], info.Symbol)]; ok {
+	if t, ok := perpContracts[market.PopdexName(info.Symbol)]; ok {
 		return t, true
 	}
 	return perpUnlisted, true

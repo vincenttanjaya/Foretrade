@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import * as fx from '../test/fixtures'
-import { feeText, fundingPerDay, maxOrder, previewOrder } from './perp'
+import { api } from './api'
+import { accountDerivatives, feeText, fundingPerDay, maxOrder, previewOrder } from './perp'
 
 const nvda = { symbol: 'NVDA', side: 'buy', price: 200, leverage: 20 } as const
 
@@ -82,4 +83,19 @@ it('names the fee the account pays', () => {
   expect(feeText(null)).toBe('0.1%')
   expect(feeText(fx.portfolio)).toBe('0.1%')
   expect(feeText(fx.perpPortfolio)).toBe('0.032%')
+})
+
+it('reads the funding an account pays: PopDEX’s, else the estimate behind it', async () => {
+  const own = fx.derivatives({ symbol: 'NVDA', venue: 'PopDEX' })
+  const other = fx.derivatives({ symbol: 'NVDA' })
+  const read = vi.spyOn(api, 'derivatives').mockImplementation(async (_, venue) => ({ derivatives: venue ? own : other }))
+  expect(await accountDerivatives('NVDA')).toBe(own)
+  read.mockImplementation(async (_, venue) => ({ derivatives: venue ? null : other })) // no contract there
+  expect(await accountDerivatives('PLTR')).toBe(other)
+  read.mockImplementation(async (_, venue) => {
+    if (venue) throw new Error('down')
+    return { derivatives: other }
+  })
+  expect(await accountDerivatives('NVDA')).toBe(other)
+  read.mockRestore()
 })

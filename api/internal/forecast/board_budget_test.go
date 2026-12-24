@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -26,7 +27,7 @@ func TestBoardBudgetIncludesSharedMarketCacheWaits(t *testing.T) {
 	var candleReads atomic.Int32
 	now := time.Now().UTC()
 	ticker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/info" {
+		if r.URL.Path == "/info" || strings.HasPrefix(r.URL.Path, "/api/v1/market") { // Hyperliquid, PopDEX
 			http.Error(w, "fixture has no xyz venue", http.StatusServiceUnavailable)
 			return
 		}

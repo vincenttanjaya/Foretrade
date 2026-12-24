@@ -230,7 +230,7 @@ func TestStreamAgent(t *testing.T) {
 		t.Errorf("labels %q", labels)
 	}
 	for i, prefix := range []string{"BTC $100,000 · ", "BTC in 7d: median $", "Equity $100,000 · 0 open positions",
-		"107 assets · best ", "Brief · 1 headline", "1 article", "Read ", "BUY $2,000 of BTC at $100,000"} {
+		"139 assets · best ", "Brief · 1 headline", "1 article", "Read ", "BUY $2,000 of BTC at $100,000"} {
 		if !strings.HasPrefix(summaries[i], prefix) {
 			t.Errorf("summary %d = %q, want prefix %q", i, summaries[i], prefix)
 		}

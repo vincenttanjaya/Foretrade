@@ -128,6 +128,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 
 	mkt := market.NewClient(cfg.BinanceBase)
 	mkt.HyperliquidBase = cfg.HyperliquidBase
+	mkt.PopdexBase = cfg.PopdexBase
 	meter := usage.NewMeter(pool, cfg.AIDailyCredits)
 	authSvc := auth.NewService(pool, meter, cfg.CookieSecure)
 	authSvc.TrustedProxies = cfg.TrustedProxies

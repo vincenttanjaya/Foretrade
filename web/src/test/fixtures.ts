@@ -1,5 +1,5 @@
 // Contract-shaped sample data (API-CONTRACT.md) for component and page tests.
-import { isStockPerp, SYMBOLS } from '../pages/strategies/strategy'
+import { isStockPerp, POPDEX_PERPS, SYMBOLS } from '../pages/strategies/strategy'
 import { QUOTE_FEED_LISTINGS } from '../pages/strategies/quoteFeeds'
 import type {
   AIPortfolio,
@@ -90,6 +90,7 @@ const WAVE2_PRICES = { PLTR: 190, COIN: 188, HOOD: 114, MSTR: 165, INTC: 116, AM
   SKHY: 190, CXMT: 8.4, UNITREE: 68, GIGADEV: 52, KIOXIA: 119, EWT: 118, KSTR: 22 }
 type PerpMeta = [NonNullable<Asset['region']>, NonNullable<Asset['sessionVenue']>, string, NonNullable<Asset['localCurrency']>]
 const nasdaq = (s: string, cls = ''): PerpMeta => ['us', 'NYSE', `Nasdaq: ${s} ${cls}common share`, 'USD']
+const nyse = (s: string, cls = ''): PerpMeta => ['us', 'NYSE', `NYSE: ${s} ${cls}common share`, 'USD']
 /** Region, session venue, underlying and listing currency per stock/index perp (contract: Asia brief). */
 const PERP_META: Record<string, PerpMeta> = {
   NVDA: nasdaq('NVDA'), TSLA: nasdaq('TSLA'), AAPL: nasdaq('AAPL'), MSFT: nasdaq('MSFT'), AMZN: nasdaq('AMZN'), GOOGL: nasdaq('GOOGL'), META: nasdaq('META'),
@@ -115,7 +116,23 @@ const PERP_META: Record<string, PerpMeta> = {
   KIOXIA: ['asia', 'TSE', 'TSE 285A ordinary share, JPY→USD; bars before the 2026-09-28 3-for-1 split are divided by 3', 'JPY'],
   EWT: ['asia', 'NYSE', 'NYSE Arca: EWT, USD (TWD exposure inside the ETF)', 'USD'],
   KSTR: ['asia', 'NYSE', 'NYSE Arca: KSTR, USD (STAR 50 A-share and CNY exposure inside the ETF)', 'USD'],
+  // The perps only PopDEX lists.
+  AVGO: nasdaq('AVGO'), WMT: nasdaq('WMT'), MRNA: nasdaq('MRNA'), QCOM: nasdaq('QCOM'), AMAT: nasdaq('AMAT'), MRVL: nasdaq('MRVL'), SMCI: nasdaq('SMCI'),
+  LITE: nasdaq('LITE'), AAOI: nasdaq('AAOI'), NBIS: nasdaq('NBIS'), CBRS: nasdaq('CBRS', 'Class A '), ANT: nasdaq('ANT', 'Class A '), SPCX: nasdaq('SPCX', 'Class A '),
+  LLY: nyse('LLY'), JPM: nyse('JPM'), V: nyse('V', 'Class A '), XOM: nyse('XOM'), UNH: nyse('UNH'), PFE: nyse('PFE'), GME: nyse('GME', 'Class A '), BE: nyse('BE', 'Class A '),
+  QQQ: ['us', 'NYSE', 'Nasdaq: QQQ, the Nasdaq-100 ETF', 'USD'],
+  TQQQ: ['us', 'NYSE', 'Nasdaq: TQQQ, three times the Nasdaq-100’s daily move', 'USD'],
+  SQQQ: ['us', 'NYSE', 'Nasdaq: SQQQ, minus three times the Nasdaq-100’s daily move', 'USD'],
+  SOXL: ['us', 'NYSE', 'NYSE Arca: SOXL, three times a US chip index’s daily move', 'USD'],
+  SOXS: ['us', 'NYSE', 'NYSE Arca: SOXS, minus three times a US chip index’s daily move', 'USD'],
+  DRAM: ['us', 'NYSE', 'Cboe: DRAM, an ETF of memory chip makers', 'USD'],
+  SNXX: ['us', 'NYSE', 'Cboe: SNXX, twice SanDisk’s daily move', 'USD'],
+  KORU: ['us', 'NYSE', 'NYSE Arca: KORU, three times a South Korea index’s daily move', 'USD'],
+  TECH100: ['us', 'NYSE', 'US technology 100 index level (USD)', 'USD'],
+  JP225: ['asia', 'TSE', 'Japan 225 index level, one dollar a point', 'USD'],
+  KR200: ['asia', 'KRX', 'Korea 200 index level, one dollar a point', 'USD'],
 }
+const INDEX_PERPS = new Set(['SP500', 'XYZ100', 'TECH100', 'JP225', 'KR200'])
 
 // Quote feeds (venue yahoo): local prices and Yahoo FX as read live on 2026-10-06 for a few, synthetic for the rest.
 const FEED_FX: Record<string, number> = { USD: 1, SGD: 0.782179, IDR: 0.0000558815, THB: 0.0297708, MYR: 0.244888, VND: 0.0000384615, HKD: 0.127427, JPY: 0.00632083, KRW: 0.000746899, TWD: 0.0314723 }
@@ -189,15 +206,19 @@ export function feedAsset(symbol: string, name: string, i = 0, over: Partial<Ass
   }
 }
 
+/** Stock rows with no openly licensed mark, drawn as a monogram: src/assets/stocks/LICENSE.md records the same ones. */
+export const MONOGRAMS = ['LLY', 'WMT', 'XOM', 'UNH', 'PFE', 'MRNA', 'GME', 'AMAT', 'MRVL', 'LITE', 'AAOI', 'BE', 'DRAM']
+
 /** Full configured mock catalog. Provider marks deliberately differ from the HIP3 chart closes. */
 export const universeAssets: Asset[] = SYMBOLS.map(([symbol, name], i) => {
   const existing = assets.find((a) => a.symbol === symbol)
   if (existing) return existing
   if (symbol in QUOTE_FEED_LISTINGS) return feedAsset(symbol, name, i)
-  const price = ({ NVDA: 180, TSLA: 280, AAPL: 225, MSFT: 400, AMZN: 190, GOOGL: 170, META: 550, SP500: 6000, XYZ100: 20000, ...ASIA_PRICES, ...WAVE2_PRICES } as Record<string, number>)[symbol] ?? 10 + i
+  const price = ({ NVDA: 180, TSLA: 280, AAPL: 225, MSFT: 400, AMZN: 190, GOOGL: 170, META: 550, SP500: 6000, XYZ100: 20000, AVGO: 396.94, QQQ: 680.12, ANT: 148.2, V: 321.4, TECH100: 27978, JP225: 60613, KR200: 1204.5, ...ASIA_PRICES, ...WAVE2_PRICES } as Record<string, number>)[symbol] ?? 10 + i
   if (!isStockPerp(symbol)) return { ...asset(symbol, name, price, 0.5), region: null, sessionVenue: null, underlying: null, localCurrency: null }
   const meta = PERP_META[symbol]
-  return { symbol, name, price, pair: `xyz:${symbol}`, class: symbol === 'SP500' || symbol === 'XYZ100' ? 'index' : 'stock', venue: 'hyperliquid', change24hPct: 1.2, high24h: price * 1.02, low24h: price * 0.98, volume24hUsd: 1e7, range24hSource: 'hourly_candles', session: 'closed', sessionChangeAt: null, region: meta[0], sessionVenue: meta[1], underlying: meta[2], localCurrency: meta[3] }
+  const popdex = POPDEX_PERPS.has(symbol)
+  return { symbol, name, price, pair: popdex ? `popdex:${symbol}USDT` : `xyz:${symbol}`, class: INDEX_PERPS.has(symbol) ? 'index' : 'stock', venue: popdex ? 'popdex' : 'hyperliquid', change24hPct: 1.2, high24h: price * 1.02, low24h: price * 0.98, volume24hUsd: 1e7, range24hSource: popdex ? 'ticker' : 'hourly_candles', session: 'closed', sessionChangeAt: null, region: meta[0], sessionVenue: meta[1], underlying: meta[2], localCurrency: meta[3] }
 })
 
 // Listed Asian index stocks (contract §2, the API's internal/market/listed.json): symbol = pair = the Yahoo ticker, a
@@ -214,7 +235,7 @@ const listedUnderlying = ([symbol, , venue, ccy, index]: ListedRow) => `${venue}
 export const namedInstrument = (a: Asset): Instrument => ({
   symbol: a.symbol, pair: a.pair, name: a.name, class: a.class, venue: a.venue, region: a.region ?? null, sessionVenue: a.sessionVenue ?? null,
   localCurrency: a.localCurrency ?? null, underlying: a.underlying ?? null,
-  yahoo: a.venue === 'yahoo' ? (a.quoteFeed?.symbol ?? a.pair) : a.class === 'crypto' || a.symbol === 'XYZ100' ? null : a.symbol, listed: false, index: null,
+  yahoo: a.venue === 'yahoo' ? (a.quoteFeed?.symbol ?? a.pair) : a.class === 'crypto' || ['XYZ100', 'SPCX', 'JP225', 'KR200'].includes(a.symbol) ? null : a.symbol, listed: false, index: null,
 })
 export const listedInstruments: Instrument[] = LISTED.map((row) => ({
   symbol: row[0], pair: row[0], name: row[1], class: 'stock', venue: 'yahoo', region: 'asia', sessionVenue: row[2], localCurrency: row[3],
@@ -321,11 +342,12 @@ export const perpRules: PerpRules = {
     NVDA: { ...perpLadders.stock, contract: 'NVDAUSDT' },
     AAPL: { ...perpLadders.stock, contract: 'AAPLUSDT' },
     PLTR: { ...perpLadders.low, contract: '' },
+    AVGO: { ...perpLadders.stock, contract: 'AVGOUSDT' },
     BTC: { ...perpLadders.major, contract: 'BTCUSDT' },
     ETH: { ...perpLadders.major, contract: 'ETHUSDT' },
     SOL: { ...perpLadders.major, contract: 'SOLUSDT' },
   },
-  estimates: ['Funding uses Hyperliquid’s hourly rate as an estimate.', 'PopDEX has no contract for some symbols here. They use its most cautious table.'],
+  estimates: ['Funding is the hourly rate PopDEX settled for its contract.', 'PopDEX has no contract for some symbols here. They use its most cautious table.'],
 }
 
 export const trade = (over: Partial<Trade> = {}): Trade => ({

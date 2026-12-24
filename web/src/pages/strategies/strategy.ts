@@ -116,18 +116,59 @@ const CONFIGURED = [
   ['KIOXIA', 'Kioxia Holdings'],
   ['EWT', 'iShares MSCI Taiwan ETF'],
   ['KSTR', 'KraneShares STAR 50 ETF'],
+  // Only PopDEX lists these, so its marks price them (contract §2).
+  ['AVGO', 'Broadcom'],
+  ['LLY', 'Eli Lilly'],
+  ['JPM', 'JPMorgan Chase'],
+  ['V', 'Visa'],
+  ['WMT', 'Walmart'],
+  ['XOM', 'ExxonMobil'],
+  ['UNH', 'UnitedHealth Group'],
+  ['PFE', 'Pfizer'],
+  ['MRNA', 'Moderna'],
+  ['GME', 'GameStop'],
+  ['QCOM', 'Qualcomm'],
+  ['AMAT', 'Applied Materials'],
+  ['MRVL', 'Marvell Technology'],
+  ['SMCI', 'Super Micro Computer'],
+  ['LITE', 'Lumentum'],
+  ['AAOI', 'Applied Optoelectronics'],
+  ['BE', 'Bloom Energy'],
+  ['NBIS', 'Nebius Group'],
+  ['CBRS', 'Cerebras Systems'],
+  ['ANT', 'Anthropic'],
+  ['SPCX', 'SpaceX'],
+  ['QQQ', 'Invesco QQQ ETF'],
+  ['TQQQ', 'ProShares UltraPro QQQ (3x)'],
+  ['SQQQ', 'ProShares UltraPro Short QQQ (-3x)'],
+  ['SOXL', 'Direxion Semiconductor Bull 3X'],
+  ['SOXS', 'Direxion Semiconductor Bear 3X'],
+  ['DRAM', 'Roundhill Memory ETF'],
+  ['SNXX', 'Tradr 2X Long SNDK (2x)'],
+  ['KORU', 'Direxion South Korea Bull 3X'],
+  ['TECH100', 'US Tech 100 perp'],
+  ['JP225', 'Japan 225 perp'],
+  ['KR200', 'Korea 200 perp'],
 ] as const
+const POPDEX_ASIA = ['JP225', 'KR200']
+const POPDEX_US = [
+  'AVGO', 'LLY', 'JPM', 'V', 'WMT', 'XOM', 'UNH', 'PFE', 'MRNA', 'GME', 'QCOM', 'AMAT', 'MRVL', 'SMCI', 'LITE', 'AAOI', 'BE', 'NBIS', 'CBRS', 'ANT', 'SPCX',
+  'QQQ', 'TQQQ', 'SQQQ', 'SOXL', 'SOXS', 'DRAM', 'SNXX', 'KORU', 'TECH100',
+]
+export const POPDEX_PERPS = new Set<string>([...POPDEX_US, ...POPDEX_ASIA])
 export const US_PERPS = new Set<string>([
   'NVDA', 'TSLA', 'AAPL', 'MSFT', 'AMZN', 'GOOGL', 'META', 'SP500', 'XYZ100',
-  'PLTR', 'COIN', 'HOOD', 'MSTR', 'INTC', 'AMD', 'ORCL', 'NFLX', 'CRCL', 'MU', 'SNDK', 'CRWV',
+  'PLTR', 'COIN', 'HOOD', 'MSTR', 'INTC', 'AMD', 'ORCL', 'NFLX', 'CRCL', 'MU', 'SNDK', 'CRWV', ...POPDEX_US,
 ])
 export const ASIA_PERPS = new Set<string>([
   'TSM', 'BABA', 'SMSN', 'SKHX', 'HYUNDAI', 'SOFTBANK', 'MINIMAX', 'ZHIPU', 'EWJ', 'EWY',
-  'SKHY', 'CXMT', 'UNITREE', 'GIGADEV', 'KIOXIA', 'EWT', 'KSTR',
+  'SKHY', 'CXMT', 'UNITREE', 'GIGADEV', 'KIOXIA', 'EWT', 'KSTR', ...POPDEX_ASIA,
 ])
 export const isUSPerp = (symbol: string) => US_PERPS.has(symbol)
-/** Any stock, ETF or index perp (US or Asia): Hyperliquid mark fills, no funding, dividends or split adjustment. */
+/** Any stock, ETF or index perp (US or Asia): fills at its venue's mark, no funding, dividends or split adjustment. */
 export const isStockPerp = (symbol: string) => US_PERPS.has(symbol) || ASIA_PERPS.has(symbol)
+/** The exchange whose mark prices a stock or index perp here. */
+export const perpVenue = (symbol: string) => (POPDEX_PERPS.has(symbol) ? 'PopDEX' : 'Hyperliquid')
 
 export type MarketGroup = 'crypto' | 'us' | 'asia'
 export const MARKET_GROUPS: readonly { key: MarketGroup; label: string }[] = [

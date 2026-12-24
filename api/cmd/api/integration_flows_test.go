@@ -267,7 +267,7 @@ func TestIntegrationTrading(t *testing.T) {
 
 	assets := c.call("GET", "/api/market/assets", nil, 200)
 	shapeAll(t, assets, "assets", assetKeys)
-	if n := len(list(t, assets, "assets")); n != 107 || str(t, assets, "assets.0.symbol") != "BTC" || str(t, assets, "assets.11.symbol") != "PAXG" || str(t, assets, "assets.39.symbol") != "STX" ||
+	if n := len(list(t, assets, "assets")); n != 139 || str(t, assets, "assets.0.symbol") != "BTC" || str(t, assets, "assets.11.symbol") != "PAXG" || str(t, assets, "assets.39.symbol") != "STX" ||
 		num(t, assets, "assets.0.price") != markettest.Price("BTCUSDT") {
 		t.Fatalf("assets: %v", assets)
 	}

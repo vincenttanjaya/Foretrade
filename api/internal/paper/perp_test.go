@@ -41,7 +41,7 @@ func TestPerpTerms(t *testing.T) {
 		contract string
 		second   perpTier
 	}{
-		"NVDA": {20, "NVDAUSDT", perpTier{500_000, 10, 0.06}}, "XYZ100": {20, "TECH100USDT", perpTier{1_000_000, 10, 0.06}},
+		"NVDA": {20, "NVDAUSDT", perpTier{500_000, 10, 0.06}}, "SP500": {20, "US500USDT", perpTier{1_000_000, 10, 0.06}}, "AVGO": {20, "AVGOUSDT", perpTier{500_000, 10, 0.06}},
 		"SMSN": {5, "SAMSUNGUSDT", perpTier{500_000, 4, 0.15}}, "BTC": {100, "BTCUSDT", perpTier{500_000, 75, 0.007}},
 		"DOGE": {50, "DOGEUSDT", perpTier{100_000, 40, 0.013}}, "PLTR": {5, "", perpTier{500_000, 4, 0.15}},
 	} {
@@ -52,9 +52,9 @@ func TestPerpTerms(t *testing.T) {
 	if len(perpContracts) != 114 {
 		t.Errorf("%d contracts", len(perpContracts))
 	}
-	for symbol, contract := range perpAlias {
-		if _, ok := market.Lookup(symbol); !ok || perpContracts[contract].Contract == "" || perpContracts[symbol].Contract != "" {
-			t.Errorf("alias %s: %s", symbol, contract)
+	for _, a := range market.PopdexPerps {
+		if got := perpTermsFor(a.Symbol); "popdex:"+got.Contract != a.Pair {
+			t.Errorf("%s: %+v, priced at %s", a.Symbol, got, a.Pair)
 		}
 	}
 	if _, ok := perpTermsOf(market.Listed[0]); ok {

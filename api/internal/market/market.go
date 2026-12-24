@@ -53,12 +53,19 @@ type Listing struct {
 	Yahoo string
 }
 
-// Perp reports whether the asset is priced, charted and filled from its
-// Hyperliquid perp (US and Asian stocks and indices) instead of a Binance spot pair.
+// Perp reports whether the asset is a stock or index: priced, charted and
+// filled from its perp (Hyperliquid's xyz dex, or PopDEX) or, for a QuoteFeed,
+// from Yahoo, instead of a Binance spot pair.
 func (a AssetInfo) Perp() bool { return a.Class != Crypto }
 
-// Universe is the selected fixed 69 crypto plus 38 stock/index perps: nine US,
-// ten Asian, then a second batch of twelve US and seven Asian. WLFI's admission
+// VenueName is where the asset's price comes from, for a reader.
+func (a AssetInfo) VenueName() string {
+	return map[string]string{"binance": "Binance", "hyperliquid": "Hyperliquid", PopdexVenue: "PopDEX", QuoteFeedVenue: "Yahoo"}[a.Venue]
+}
+
+// Universe is the selected fixed 69 crypto plus 38 stock/index perps on
+// Hyperliquid: nine US, ten Asian, then a second batch of twelve US and seven
+// Asian; then the stocks only PopDEX lists (PopdexPerps). WLFI's admission
 // counts400 returned bars, including the open bar. NMR has an explicit
 // paper-only current24h-volume exception; see the contract. Seven US stocks
 // have300 closed daily bars; SP500 alone uses actual shorter retained index
@@ -68,7 +75,7 @@ func (a AssetInfo) Perp() bool { return a.Class != Crypto }
 // approval (short or pre-IPO-converted history, thin volume; see the contract).
 // None of this attests underlying exchange tracking.
 // ponytail: the Go slice is the config; changing the universe is one PR.
-var Universe = []AssetInfo{
+var Universe = append([]AssetInfo{
 	{"BTC", "BTCUSDT", "Bitcoin", Crypto, "binance", nil},
 	{"ETH", "ETHUSDT", "Ethereum", Crypto, "binance", nil},
 	{"SOL", "SOLUSDT", "Solana", Crypto, "binance", nil},
@@ -185,19 +192,20 @@ var Universe = []AssetInfo{
 	{"KIOXIA", "xyz:KIOXIA", "Kioxia Holdings", Stock, "hyperliquid", &Listing{"asia", TSE, "TSE 285A ordinary share, JPY→USD; bars before the 2026-09-28 3-for-1 split are divided by 3", "JPY", "285A.T"}},
 	{"EWT", "xyz:EWT", "iShares MSCI Taiwan ETF", Stock, "hyperliquid", &Listing{"asia", NYSE, "NYSE Arca: EWT, USD (TWD exposure inside the ETF)", "USD", "EWT"}},
 	{"KSTR", "xyz:KSTR", "KraneShares STAR 50 ETF", Stock, "hyperliquid", &Listing{"asia", NYSE, "NYSE Arca: KSTR, USD (STAR 50 A-share and CNY exposure inside the ETF)", "USD", "KSTR"}},
-}
+}, PopdexPerps...)
 
 // Core is the original 12, which also drive the news wire, the market brief's
 // sentiment and the AI arena, so their cost stays flat as Universe grows.
 var Core = Universe[:12:12]
 
 // CryptoPairs is the Binance part of Universe (core first) and StockPerps the
-// Hyperliquid part, US and Asian. The arena, the forecast desk's price rules
+// perps, US and Asian: xyzPerps on Hyperliquid, then PopdexPerps. The arena, the forecast desk's price rules
 // and its prediction-market matching stay on crypto.
 var (
 	CryptoUniverse = Universe[:nCrypto:nCrypto]
 	CryptoPairs    = CryptoUniverse
 	StockPerps     = Universe[nCrypto:]
+	xyzPerps       = StockPerps[:len(StockPerps)-len(PopdexPerps)]
 	nCrypto        = slices.IndexFunc(Universe, AssetInfo.Perp)
 )
 
@@ -317,6 +325,8 @@ type Client struct {
 	// prod), for the stock and index perps and Derivatives. Set before use; ""
 	// selects the official public Hyperliquid endpoint when blank.
 	HyperliquidBase string
+	// PopdexBase is PopDEX's public API; "" is https://api.popdex.xyz. Set before use.
+	PopdexBase string
 
 	// Yahoo prices and charts the quote-feed stocks (quotefeed.go). Set before
 	// use; nil leaves them out of Assets and fails their candles as upstream.
@@ -337,7 +347,8 @@ type Client struct {
 
 	assets cached[[]Asset]
 	perps  cached[perpBook]
-	xyz    cached[dexBook]             // the stock and index perps, shared by Assets and Derivatives
+	xyz    cached[dexBook]             // the xyz dex's stock and index perps, shared by Assets and Derivatives
+	popdex cached[popdexBook]          // PopDEX's contracts, shared by Assets, Derivatives and PopdexFunding
 	ranges cached[map[string]dayRange] // their 24h high and low
 
 	mu           sync.Mutex
@@ -583,9 +594,10 @@ func (c *Client) fetchAssets(ctx context.Context) ([]Asset, error) {
 	return c.fetchAssetsWithFresh(ctx, false)
 }
 func (c *Client) fetchAssetsWithFresh(ctx context.Context, fresh bool) ([]Asset, error) {
-	var perps, feeds map[string]Asset
+	var perps, popdex, feeds map[string]Asset
 	var wg sync.WaitGroup
 	wg.Go(func() { perps = c.perpQuotesWithFresh(ctx, fresh) })
+	wg.Go(func() { popdex = c.popdexQuotes(ctx, fresh) })
 	wg.Go(func() { feeds = c.quoteFeedAssets(ctx, fresh) })
 	spot, err := c.spotQuotes(ctx)
 	wg.Wait()
@@ -600,6 +612,8 @@ func (c *Client) fetchAssetsWithFresh(ctx context.Context, fresh bool) ([]Asset,
 		switch {
 		case a.QuoteFeed():
 			as = feeds[a.Symbol]
+		case a.Venue == PopdexVenue:
+			as = popdex[a.Symbol]
 		case a.Perp():
 			as = perps[a.Symbol]
 		}
@@ -609,7 +623,8 @@ func (c *Client) fetchAssetsWithFresh(ctx context.Context, fresh bool) ([]Asset,
 		case k < len(Core):
 			return nil, fmt.Errorf("%w: no price for %s", ErrUpstream, a.Pair)
 		case a.QuoteFeed(): // a failed refresh is logged once, in refreshFeeds
-		case !a.Perp() || perps != nil: // a failed perp read is logged once, in perpQuotes
+		case a.Venue == PopdexVenue && popdex == nil: // a failed perp read is logged once, where it was read
+		case !a.Perp() || a.Venue == PopdexVenue || perps != nil:
 			slog.Warn("market: asset dropped, no price", "pair", a.Pair)
 		}
 	}

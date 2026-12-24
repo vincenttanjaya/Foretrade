@@ -16,13 +16,13 @@ func TestUniverseChatSourceDiscipline(t *testing.T) {
 			t.Errorf("stale mixed-source prose:%s", bad)
 		}
 	}
-	perps := 0 // the prompt counts them from the universe; Yahoo quote-feed rows are their own group
+	perps := 0 // the prompt counts them from the universe; PopDEX and Yahoo rows are their own groups
 	for _, a := range market.StockPerps {
-		if a.Venue != "yahoo" {
+		if a.Venue == "hyperliquid" {
 			perps++
 		}
 	}
-	for _, want := range []string{fmt.Sprintf("%d crypto", len(market.CryptoUniverse)), fmt.Sprintf("%d stock/index", perps), "TSM is TSMC", "Hyperliquid perp mark", "sessionVenue", "closed market", "forecast price rules remain crypto-only"} {
+	for _, want := range []string{fmt.Sprintf("%d crypto", len(market.CryptoUniverse)), fmt.Sprintf("%d stock/index", perps), fmt.Sprintf("%d stock/index", len(market.PopdexPerps)), "TSM is TSMC", "Hyperliquid or PopDEX perp mark", "sessionVenue", "closed market", "forecast price rules remain crypto-only"} {
 		if !strings.Contains(strings.ToLower(p), strings.ToLower(want)) {
 			t.Errorf("missing source/session/boundary discipline%q", want)
 		}

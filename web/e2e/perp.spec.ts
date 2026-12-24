@@ -71,3 +71,19 @@ test('the ticket refuses an order past the margin, and a stock without a perpetu
   await expect(page.getByText(/^6501\.T has no perpetual here/)).toBeVisible()
   await expect(page.getByRole('slider', { name: 'Leverage' })).toHaveCount(0)
 })
+
+test('a stock only PopDEX lists trades with leverage at its prices', { tag: '@mobile' }, async ({ page }) => {
+  await perpAccount(page)
+  await page.goto('/trade/AVGO')
+  await expect(page.getByRole('heading', { name: 'Broadcom' })).toBeVisible()
+  await expect(page.getByText('AVGO · PopDEX perp')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Perpetual futures' })).toContainText('Perps · PopDEX')
+  await page.getByRole('button', { name: 'Manual', exact: true }).click()
+  await expect(page.getByText('up to 20×')).toBeVisible() // a contract of its own: no estimate
+  await page.getByLabel('Order size (USD)').fill('10000')
+  await expect(row(page, 'Est. fee (0.032%)')).toHaveText('$3.20')
+  await expect(page.getByText(/Paper fills use the fresh PopDEX perp mark/)).toBeVisible()
+  await expectNoHorizontalScroll(page)
+  await page.getByRole('button', { name: 'Confirm buy (paper)' }).click()
+  await expect(page.getByRole('status').filter({ hasText: /^Bought [\d,.]+ AVGO/ })).toBeVisible()
+})

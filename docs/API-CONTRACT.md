@@ -63,11 +63,12 @@ React apps.
 ## 2. Asset universe
 
 69 crypto spot pairs use Binance public market data (`https://data-api.binance.vision`, no key), core first
-(`market.CryptoUniverse`; `market.Core` remains the original first 12). Thirty-eight stock/index perpetual instruments
-(`market.StockPerps`: nine US, ten Asian, then a second batch of twelve US and seven Asian) use Hyperliquid public `xyz` data.
-`market.Universe` combines them with the 138 Yahoo quote-feed stocks (`market.QuoteFeeds`, below): 245 configured
+(`market.CryptoUniverse`; `market.Core` remains the original first 12). Seventy stock/index perpetual instruments
+(`market.StockPerps`) follow: 38 on Hyperliquid public `xyz` data (nine US, ten Asian, then a second batch of twelve US
+and seven Asian), and the 32 only PopDEX lists on its public market data (`market.PopdexPerps`, 30 US and 2 Asian).
+`market.Universe` combines them with the 138 Yahoo quote-feed stocks (`market.QuoteFeeds`, below): 277 configured
 named instruments. The 604 listed instruments (`market.Listed`, "Listed instruments" below) are quote feeds too but
-sit outside `market.Universe`: 849 instruments in all (69 + 38 + 138 + 604, `market.Instruments()`). Unavailable
+sit outside `market.Universe`: 881 instruments in all (69 + 70 + 138 + 604, `market.Instruments()`). Unavailable
 instruments can make the live list smaller. Global lookup is tradable (a listed ticker included); forecast lookup and
 tools are explicitly crypto-only:
 
@@ -181,8 +182,9 @@ action inside the retained history and ≥$0.5M mean 30-day notional volume. Sho
 "not enough history…" and AI portfolios "insufficient consecutive common … history". Deliberately excluded:
 - KIOXIA: the xyz daily history is not split-adjusted for the 2026-09-28 3-for-1 split (−68% bar). Admitted in the second batch with the split restated (below).
 - CXMT, UNITREE, SHEIN, SKHY: pre-IPO markets converted to listed; early history is pre-listing implied prices. The second batch admits CXMT, UNITREE and SKHY by owner approval (below); SHEIN stays out.
-- GIGADEV (77 bars), EWT ($0.19M 30-day volume), KSTR (22 bars), KORU (3× leveraged ETF). The second batch admits GIGADEV, EWT and KSTR by owner approval; KORU stays out.
-- JP225, KR200: quanto index perps quoted in JPY/KRW index points, not USD; showing "$" would mislead.
+- GIGADEV (77 bars), EWT ($0.19M 30-day volume), KSTR (22 bars), KORU (3× leveraged ETF). The second batch admits GIGADEV, EWT and KSTR by owner approval; KORU came later, with PopDEX's perps (below).
+- JP225, KR200: quanto index perps quoted in JPY/KRW index points, not USD; showing "$" would mislead. PopDEX's
+  contracts on both are dollar-settled, one dollar a point, and those are the ones admitted (below).
 
 The second batch, appended after EWY (measured 2026-10-06 against the specification index, the public xyz dex
 (`metaAndAssetCtxs` + daily `candleSnapshot`) and a Yahoo chart read of each listing; all `class: "stock"`,
@@ -218,7 +220,7 @@ MU 291, SNDK 267, CRWV 252 (2026-01-27); 30-day mean notional from $1.15M (NFLX)
 - MRVL: unexplained +45% close on 2026-06-02.
 - RIVN, BX, ZM, EBAY, NOW, IBM, ASML: under $0.5M mean 30-day notional volume.
 - Every name under 200 closed bars (COST, LLY, HIMS, DKNG, GME, LITE, RKLB, ARM, DELL, AVGO, NBIS, WDC, NOK, QCOM, BE,
-  AMAT and others): eligible for a later batch once their history matures.
+  AMAT and others): eligible for a later batch once their history matures. Several came with PopDEX's perps (below).
 
 Asia second-batch note: the owner explicitly approved these despite the Asian rule above. SKHY, CXMT and UNITREE were pre-IPO
 markets converted to listed: their early bars are pre-IPO implied prices, not listed trading, and their `underlying`
@@ -424,7 +426,7 @@ screener's `tradeNote`. `listed.json` is append-only: a row whose ticker leaves 
 never in CI) `genlisted measure`. Listed rows trade, chart, alert and analyse exactly like the named quote feeds below,
 through every symbol-taking endpoint; they are not in any agent tool enum, the agent's prompt (named by count and
 index only), the signals board, AI portfolios, the arena, forecast rules or news tagging. `GET /api/market/assets`
-lists them only with `scope` (§3 Market data); `GET /api/market/instruments` lists all 849.
+lists them only with `scope` (§3 Market data); `GET /api/market/instruments` lists all 881.
 
 Pricing: `price` is USD: the listing's freshest valid quote (on KRX, HKEX, HOSE, SGX and TWSE a real-time source's
 while one serves the venue: "Real-time sources" below; otherwise, and as their fallback, the Yahoo quote described
@@ -584,7 +586,60 @@ buckets), `15m` (Yahoo keeps 60 days; one month is read); intraday bars use the 
 histories answer the existing "not enough history…" errors. Asset analysis counts a quote feed's 7d and 30d returns
 in calendar days (a day without a session carries the previous close). A Yahoo failure is 502 `upstream`.
 
-All 107 Binance and Hyperliquid instruments trade, chart, signal, backtest and build portfolios; the original 12 crypto Core assets
+### The perps only PopDEX lists
+
+Appended after KSTR: every stock, ETF and index on PopDEX on 2026-12-24 that had no row here yet (`venue: "popdex"`, USD
+marks). They are here to match what can be traded on that venue, not by the admission rules above, so the list holds
+leveraged ETFs and contracts listed weeks before.
+
+| symbol | pair | name | class | region | sessionVenue | underlying |
+| --- | --- | --- | --- | --- | --- | --- |
+| AVGO | popdex:AVGOUSDT | Broadcom | stock | us | NYSE | Nasdaq: AVGO common share |
+| LLY | popdex:LLYUSDT | Eli Lilly | stock | us | NYSE | NYSE: LLY common share |
+| JPM | popdex:JPMUSDT | JPMorgan Chase | stock | us | NYSE | NYSE: JPM common share |
+| V | popdex:VUSDT | Visa | stock | us | NYSE | NYSE: V Class A common share |
+| WMT | popdex:WMTUSDT | Walmart | stock | us | NYSE | Nasdaq: WMT common share |
+| XOM | popdex:XOMUSDT | ExxonMobil | stock | us | NYSE | NYSE: XOM common share |
+| UNH | popdex:UNHUSDT | UnitedHealth Group | stock | us | NYSE | NYSE: UNH common share |
+| PFE | popdex:PFEUSDT | Pfizer | stock | us | NYSE | NYSE: PFE common share |
+| MRNA | popdex:MRNAUSDT | Moderna | stock | us | NYSE | Nasdaq: MRNA common share |
+| GME | popdex:GMEUSDT | GameStop | stock | us | NYSE | NYSE: GME Class A common share |
+| QCOM | popdex:QCOMUSDT | Qualcomm | stock | us | NYSE | Nasdaq: QCOM common share |
+| AMAT | popdex:AMATUSDT | Applied Materials | stock | us | NYSE | Nasdaq: AMAT common share |
+| MRVL | popdex:MRVLUSDT | Marvell Technology | stock | us | NYSE | Nasdaq: MRVL common share |
+| SMCI | popdex:SMCIUSDT | Super Micro Computer | stock | us | NYSE | Nasdaq: SMCI common share |
+| LITE | popdex:LITEUSDT | Lumentum | stock | us | NYSE | Nasdaq: LITE common share |
+| AAOI | popdex:AAOIUSDT | Applied Optoelectronics | stock | us | NYSE | Nasdaq: AAOI common share |
+| BE | popdex:BEUSDT | Bloom Energy | stock | us | NYSE | NYSE: BE Class A common share |
+| NBIS | popdex:NBISUSDT | Nebius Group | stock | us | NYSE | Nasdaq: NBIS Class A ordinary share |
+| CBRS | popdex:CBRSUSDT | Cerebras Systems | stock | us | NYSE | Nasdaq: CBRS Class A common share, listed 2026-05-14 |
+| ANT | popdex:ANTUSDT | Anthropic | stock | us | NYSE | Nasdaq: ANT Class A common share, listed 2026-11-19 |
+| SPCX | popdex:SPCXUSDT | SpaceX | stock | us | NYSE | Nasdaq: SPCX Class A common share, listed 2026-06-12 |
+| QQQ | popdex:QQQUSDT | Invesco QQQ ETF | stock | us | NYSE | Nasdaq: QQQ, the Nasdaq-100 ETF |
+| TQQQ | popdex:TQQQUSDT | ProShares UltraPro QQQ (3x) | stock | us | NYSE | Nasdaq: TQQQ, three times the Nasdaq-100's daily move |
+| SQQQ | popdex:SQQQUSDT | ProShares UltraPro Short QQQ (-3x) | stock | us | NYSE | Nasdaq: SQQQ, minus three times the Nasdaq-100's daily move |
+| SOXL | popdex:SOXLUSDT | Direxion Semiconductor Bull 3X | stock | us | NYSE | NYSE Arca: SOXL, three times a US chip index's daily move |
+| SOXS | popdex:SOXSUSDT | Direxion Semiconductor Bear 3X | stock | us | NYSE | NYSE Arca: SOXS, minus three times a US chip index's daily move |
+| DRAM | popdex:DRAMUSDT | Roundhill Memory ETF | stock | us | NYSE | Cboe: DRAM, an ETF of memory chip makers |
+| SNXX | popdex:SNXXUSDT | Tradr 2X Long SNDK (2x) | stock | us | NYSE | Cboe: SNXX, twice SanDisk's daily move |
+| KORU | popdex:KORUUSDT | Direxion South Korea Bull 3X | stock | us | NYSE | NYSE Arca: KORU, three times a South Korea index's daily move |
+| TECH100 | popdex:TECH100USDT | US Tech 100 (perp) | index | us | NYSE | US technology 100 index level (USD) |
+| JP225 | popdex:JP225USDT | Japan 225 (perp) | index | asia | TSE | Japan 225 index level, one dollar a point |
+| KR200 | popdex:KR200USDT | Korea 200 (perp) | index | asia | KRX | Korea 200 index level, one dollar a point |
+
+- **Prices** are PopDEX's marks from `GET {POPDEX_BASE}/api/v1/market/tickers` (keyless): one read of every contract serves
+  quotes and derivatives for 10 s, apart from the Hyperliquid and Binance reads, so an outage drops only these 32 rows. The
+  24-hour range is the ticker's (`range24hSource: "ticker"`). A contract whose status is not `Trading` is unavailable.
+- **Candles** come from `/api/v1/market/candles`, 1,000 a page, back to the listing at most. That is short: the QQQ and
+  JP225 bars start on 2026-09-09, AVGO, LLY and WMT on 2026-11-23. Backtests answer "not enough history…" until it grows,
+  and the long-horizon outlook uses the Yahoo listing's daily history where there is one.
+- **JP225 and KR200** are index levels taken as dollars, one dollar a point; no yen or won is converted. TECH100 is the
+  Nasdaq-100; XYZ100 is another index.
+- **SPCX** has no Yahoo ticker here: another fund used it until 2026, and that history is not SpaceX's.
+- Trading there is thin for most of these stocks, so a real order could fill far from the paper price.
+- Oil and metals are left out: no session calendar here covers their markets.
+
+All 139 Binance, Hyperliquid and PopDEX instruments trade, chart, signal, backtest and build portfolios; the original 12 crypto Core assets
 alone drive arena and the bounded Core news/brief tape (per-asset searches and brief sentiment; the regional news
 searches are market-wide). Forecast rules, replay, ladder and all model tool execution
 remain crypto-only. Crypto admission uses TRADING, price ≥$0.01, 400 returned daily bars and selected volume floors;
@@ -596,7 +651,7 @@ current liquidity pass or introducing a runtime volume halt. This is paper simul
 The seven stocks have ≥300 closed daily bars; SP500 has an explicit index-only actual-history exception (201 closed
 at the 2026-10-05 capture); XYZ100 has 357. These retained histories do not establish lifetime highs.
 
-Stock/index price means the Hyperliquid **perp mark**, distinct from oracle and candle close; it is not an underlying
+Stock/index price means the Hyperliquid (or, for the 32 above, PopDEX) **perp mark**, distinct from oracle and candle close; it is not an underlying
 exchange print. No verified oracle-update timestamp or tracking-accuracy guarantee is supplied. Blank
 `HYPERLIQUID_BASE` uses `https://api.hyperliquid.xyz`. Quote/context caches are venue/dex-specific; xyz failure leaves
 available Binance/Core prices intact and omits unavailable xyz instruments. New orders require a valid current mark.
@@ -647,7 +702,7 @@ autopilot. No funding accrual, equity dividend or split adjustment is introduced
 restatement above.
 `GET /api/market/assets` leaves out a non-core pair Binance omits or does not price (502 `upstream` only when a core pair is
 missing); a held position in such a pair is valued at its average price until Binance quotes it again, and orders and stops
-on it wait for a live price (502 `upstream`). Derivatives are `null` for pairs Hyperliquid does not list.
+on it wait for a live price (502 `upstream`). Derivatives are `null` for pairs the venue does not list.
 
 **Halted pairs.** Binance keeps quoting a halted pair at its last trade, 24h stats and trade count included (TONUSDT,
 status `BREAK`, has read $1.60 since 2026-09-09). A pair is halted when its 24h ticker `closeTime` (its last trade) is more
@@ -754,7 +809,7 @@ type Profile = {
   enabled: boolean
   riskProfile: "conservative" | "balanced" | "aggressive" | null
   style: "scalp" | "day" | "swing" | null
-  focusSymbols: string[] // at most 10 distinct configured tickers, including all 245 instruments
+  focusSymbols: string[] // at most 10 distinct configured tickers, including all 277 instruments
   customPrompt: string // at most 600 Unicode code points
   memories: Memory[] // at most 20 active memories
   revision: number // nonnegative integer; advances on every committed preference/memory change
@@ -844,13 +899,13 @@ Responses of AI endpoints include the updated `credits: Credits` (SSE: in the `d
   Halted rows are left out in every case. A listed row's `Asset` has exactly the named quote feeds' shape.
 
 `GET /api/market/instruments` → `200 { "instruments": Instrument[] }`: every instrument, named (Universe order) then
-listed (listed.json order), priced or not, halted or not (849 today), for the pages that need one the assets list does
+listed (listed.json order), priced or not, halted or not (881 today), for the pages that need one the assets list does
 not carry (unpriced at boot, halted, held). `Cache-Control: private, max-age=3600`; `ETag` is the body's SHA-256 prefix
-and the count (`"<16 hex>-849"`), and a matching `If-None-Match` answers `304` with no body.
+and the count (`"<16 hex>-881"`), and a matching `If-None-Match` answers `304` with no body.
 
 ```ts
 type Instrument = { symbol: string; pair: string; name: string;
-  class: "crypto" | "stock" | "index"; venue: "binance" | "hyperliquid" | "yahoo";
+  class: "crypto" | "stock" | "index"; venue: "binance" | "hyperliquid" | "popdex" | "yahoo";
   region: "us" | "asia" | null; sessionVenue: string | null;   // as Asset; null for crypto
   localCurrency: string | null; underlying: string | null;
   yahoo: string | null;      // the Yahoo listing ("005930.KS" for SMSN, the symbol itself for a listed row); null when none
@@ -861,7 +916,7 @@ type Instrument = { symbol: string; pair: string; name: string;
 ```ts
 type Asset = { symbol: string; pair: string; name: string; price: number; change24hPct: number;
                high24h: number; low24h: number; volume24hUsd: number;
-               class: "crypto" | "stock" | "index"; venue: "binance" | "hyperliquid" | "yahoo";
+               class: "crypto" | "stock" | "index"; venue: "binance" | "hyperliquid" | "popdex" | "yahoo";
                session: "open" | "closed" | null; sessionChangeAt: string | null;   // sessionVenue's regular session (§2)
                region: "us" | "asia" | null;                                       // null for crypto
                sessionVenue: "NYSE" | "KRX" | "TSE" | "HKEX" | "SSE" | "SGX" | "SET" | "TWSE" | "IDX" | "BURSA" | "HOSE" | null;
@@ -945,7 +1000,10 @@ type Analysis = {
 }
 ```
 
-`GET /api/market/derivatives?symbol=BTC` → `200 { "derivatives": Derivatives | null }` (no credits). Perpetual-futures
+`GET /api/market/derivatives?symbol=BTC[&venue=popdex]` → `200 { "derivatives": Derivatives | null }` (no credits). Without
+`venue`, a PopDEX perp's (§2) come from PopDEX and every other symbol's from Hyperliquid. `venue=popdex` asks for PopDEX's own
+contract on the symbol, whoever prices it here (SP500 is its US500, SMSN SAMSUNG, SKHX SKHYNIX): `null` when it lists none.
+Any other `venue` → 400. PopDEX's funding is hourly too, and its premium is the mark over its index. Perpetual-futures
 context from Hyperliquid's public info API (`POST {HYPERLIQUID_BASE}/info {"type":"metaAndAssetCtxs"}`, no key): one
 default-dex answer serves crypto derivatives for 60 s, including a cached failure (5 s request timeout). The separate
 xyz-dex answer serves stock/index quotes and derivatives together for 10 s. `null` when Hyperliquid lists no live
@@ -955,7 +1013,7 @@ other stock/index and healthy Binance/Core quotes remain available and JSON-enco
 Crypto derivatives are informational context for spot-style paper accounting. Stock/index paper instruments use their perp mark and remain continuous; there is no real execution or funding accrual.
 
 ```ts
-type Derivatives = { symbol: string; venue: "Hyperliquid"; markPrice: number;
+type Derivatives = { symbol: string; venue: "Hyperliquid" | "PopDEX"; markPrice: number;
   fundingRatePct: number;       // hourly funding × 100
   fundingAnnualizedPct: number; // fundingRatePct × 24 × 365
   openInterestUsd: number;      // open interest (coins) × markPx
@@ -968,7 +1026,7 @@ Agent tool `get_derivatives(symbol)` returns the object, or the text "No perp da
 reads "BTC funding +0.0013%/h · OI $1.2B".
 
 ### Paper trading (auth required)
-Execution model: market orders fill at the latest Binance last price or Hyperliquid perp mark ± 2 bps slippage (buys pay up, sells
+Execution model: market orders fill at the latest Binance last price or Hyperliquid or PopDEX perp mark ± 2 bps slippage (buys pay up, sells
 receive less); fee = 0.1% of notional, deducted from cash. Positions are signed (`qty < 0` = short).
 Average-cost accounting; realized P&L is booked when a trade reduces or flips a position. Every trade's
 `realizedPnl` is net of its fee, so an opening trade shows −fee.
@@ -1184,8 +1242,9 @@ type PerpPosition = { leverage: number; maxLeverage: number; marginUsed: number;
   pair is halted. A venue checks continuously, so between two checks a fast move can end below the price shown. What
   is lost beyond the account's equity is written off (an `insurance` entry): once it holds nothing, equity is at least 0.
 - **Funding.** At every full hour each position moves cash by −qty × price × rate: longs pay when the rate is positive. The
-  rate is Hyperliquid's settled hourly rate for the contract, used as an estimate and held within PopDEX's published cap for
-  it (2.25% per 8 hours for stocks, so 0.28% an hour), and the price its hourly candle's close.
+  rate is the hourly one PopDEX settled for its contract (`/api/v1/market/history/funding-rate`). For a symbol PopDEX doesn't
+  list, and while its rate can't be read, Hyperliquid's settled hourly rate stands in as an estimate. Either is held within
+  PopDEX's published cap (2.25% per 8 hours for stocks, so 0.28% an hour). The price is the close of the symbol's hourly candle.
   The quantity is the one held at the hour. Hours are booked in order, one transaction per account and hour, from a minute
   after the hour, so a restart or a second server charges none twice; missed hours are made up for 7 days back. An hour with
   no published rate within 10 minutes, or older than 7 days, is not charged and is counted in `fundingMissedHours`.
@@ -1462,7 +1521,7 @@ the closes σ came from: `days` closes since `since`. Up to 365 days it is `"90d
 `"long-run"` and `longHorizon` is added: for a stock or index with a Yahoo listing (TSM → NYSE: TSM), the listing's
 full Yahoo daily history (split-adjusted closes, σ × √252) when it spans at least 2 years, with `source`
 "Yahoo Finance daily closes (NYSE: TSM)"; otherwise every daily close the client serves, up to 3,000 (about 8.2 years;
-Binance pages back 1,000 per call, a Hyperliquid perp returns its whole listing, about a year so far), no `source`.
+Binance pages back 1,000 per call, a Hyperliquid perp returns its whole listing, about a year so far, a PopDEX one weeks to months), no `source`.
 `spot` stays the venue's last close either way. The baseline stays
 zero drift with median = spot, a volatility model, not a forecast of direction. For each multiple x:
 - `pEnd`: P(S_T ≥ x·spot) for x > 1, P(S_T ≤ x·spot) for x < 1.
@@ -1766,9 +1825,9 @@ caller's newest non-archived forecast whose question equals the draft's, created
 the card (the card is tappable before the answer is stored); `build_action.data.result` = the first of the caller's
 AI portfolios / strategies with exactly the card's prompt created since then (matched by text: an identical later
 prompt links to the first build). Questions about tickers outside the universe are answered as research
-(`web_search`) with configured coverage: 69 crypto, 38 stock/index perps (21 US and 17 Asian) and 138 quote-feed stocks
-(245 instruments), plus the 604 listed Asian tickers, which the prompt names by count and list only: they are
-paper-tradable on the Trade page, but the chat's trade, alert and analysis tools (whose enums stay the 245) do not take
+(`web_search`) with configured coverage: 69 crypto, 70 stock/index perps (51 US and 19 Asian) and 138 quote-feed stocks
+(277 instruments), plus the 604 listed Asian tickers, which the prompt names by count and list only: they are
+paper-tradable on the Trade page, but the chat's trade, alert and analysis tools (whose enums stay the 277) do not take
 them this round, so the agent analyses one with `get_stock_quote` and research and points to `/trade/<ticker>` instead
 of a card. `get_market_overview` returns `{ assets: Asset[], listed: { count: 604, note: "Asian stocks by Yahoo ticker (index
 constituents): use get_stock_quote" } }`: the named rows plus only the listed rows the user holds.
@@ -2060,8 +2119,8 @@ preserve Go sizing, halted-pair, protection and confirmation guards. No attachme
   tools do not take listed tickers yet." Summary "2330.TW 2,585 TWD · -0.2%
   from ATH" / "HSDT $2.65"; a ticker Yahoo doesn't list → tool error, summary "No Yahoo listing X"; an outage or an
   unconfigured feed → tool error with the client's fixed reason, summary "Quote unavailable".
-- **System prompt.** The universe line is computed from the universe (counts by class and region, Hyperliquid perps
-  versus Yahoo quote-feed listings, the perps' non-USD currencies and session venues). Measured figures (prices,
+- **System prompt.** The universe line is computed from the universe (counts by class and region, Hyperliquid and
+  PopDEX perps versus Yahoo quote-feed listings, the perps' non-USD currencies and session venues). Measured figures (prices,
   holdings, share counts, financials, returns) come from tools or cited `[n]` with as-of dates; labelled subjective
   scenario weights and assumptions are expected. A new "Scenario and probability questions" section (10x, odds of a
   gain or loss, "should we invest", meeting prep) asks for a memo: bottom line first; the question's horizon (never
@@ -4077,7 +4136,7 @@ drawdown alert" opens `/automations?create=drawdown&symbol=<SYMBOL>`) or the age
   Yahoo lifetime daily highs, split-adjusted (`"yahoo"`), against the USD perp mark. Reverse splits scale old prices up
   (HSDT's adjusted 2017 high read $27,168,750 against $2.66 on 2026-10-06), so a Yahoo high over 100× the price is
   withheld as unusable and the trigger refused (`400`, "<SYMBOL> has no usable all-time high: …"), for a quote feed too;
-- any other perp (a KRW, JPY, HKD or CNY underlying the oracle converts, or no listing, e.g. XYZ100): the highest daily
+- any other perp (a KRW, JPY, HKD or CNY underlying the oracle converts, or no Yahoo listing, e.g. XYZ100, SPCX): the highest daily
   high of the perp's own history through the market candle path (`"perp"`, KIOXIA split-restated), labelled "perp
   history since <date>, not the listing's lifetime high": local-currency highs cannot be compared with USD marks;
 - a quote-feed stock (venue `"yahoo"`): the listing's Yahoo lifetime daily highs in its own currency, compared with the
@@ -4086,7 +4145,7 @@ A current price above the history's high is the high (`athLive: true`).
 
 `GET /api/alerts/ath?symbol=SOL` → `200 { "ath": { symbol, ath, athAt, athLive, coveredFrom, source, sourceLabel, ticker,
 currency, basis, price, fromAthPct } }`: what a trigger on `symbol` would measure from, for the create form and the
-card. Unknown symbol, or a Yahoo high over 100× the price → `400`; the history or price unavailable (Binance, Hyperliquid or Yahoo, a not-found Yahoo ticker
+card. Unknown symbol, or a Yahoo high over 100× the price → `400`; the history or price unavailable (Binance, Hyperliquid, PopDEX or Yahoo, a not-found Yahoo ticker
 included) → `502 upstream`.
 
 `POST /api/alerts` `{ symbol, trigger: "drawdown", drawdownPct: 0.01..99.99, action?: "notify" (default) | "sell",
@@ -4453,9 +4512,10 @@ case:
 - Stock exchanges, by TradingView's prefixes: NASDAQ, NYSE, AMEX, ARCA, BATS, CBOE; TSE, KRX, HKEX, TWSE, TPEX, SGX, IDX,
   SET, MYX (its short names too), HOSE, SSE, SZSE; also `POLYGON`, OpenMarket's for US stocks (`POLYGON:NVDA/USD`,
   [its symbol format](https://openmarket.xyz/wrun/reference/symbol-format)).
-- A dollar pair or a perpetual is the coin, else the US stock, index or Hyperliquid stock perpetual of that name:
+- A dollar pair or a perpetual is the coin, else the US stock, index or stock perpetual of that name:
   `BTCUSDT`, `BTCUSDT.P`, `BTC-USDT-SWAP`, `NVDAUSDT`, `NVDA-USDT`, `NVDA-PERP`, `xyz:NVDA`. `SAMSUNG` is SMSN, `SKHYNIX`
-  SKHX, `US500` and `SPX500` SP500. `TECH100`, `NAS100` and `US100` are **not** XYZ100, a different index: unknown.
+  SKHX, `US500` and `SPX500` SP500, `NAS100`, `US100`, `USTEC` and `NDX` TECH100 (never XYZ100, a different index). So are the
+  cash indices `SP:SPX`, `NASDAQ:NDX` and `TVC:NI225` (JP225).
 - A bare ticker that could mean two things is `not_understood` with a `reason` that asks for the exchange: a local
   listing's code (`7203`), `DELTA` (Taiwan or Thailand), `LTC` or `LTC/USD` (the coin or LTC Properties).
 - Any other symbol is `unknown_symbol`: kept and shown as not in Foretrade.
@@ -5852,6 +5912,7 @@ alter table strategies add column imported jsonb;
 | `FORECAST_METHODS` | on | the desk's per-frame methods ("Desk view and methods"): `off` (any case) keeps the event-frame roles and prompts for every question; anything else is on |
 | `BINANCE_BASE` | https://data-api.binance.vision | Binance's public market data for crypto spot; blank uses the default, no key |
 | `HYPERLIQUID_BASE` | https://api.hyperliquid.xyz | public crypto perp context plus xyz quotes/candles/derivatives; blank uses the default, no key |
+| `POPDEX_BASE` | https://api.popdex.xyz | PopDEX's public market data: marks, candles and derivatives of the perps only it lists, and the funding of perp accounts; blank uses the default, no key |
 | `YAHOO_BASE` | https://query1.finance.yahoo.com | keyless Yahoo Finance charts, quotes and FX (paced 2 req/s process-wide); blank uses the default, no key |
 | `SCREENER_MAX_TICKERS` | — (every constituent) | caps each weekday Asia screener run at the first N constituents (tests, ops); `0` or `off` stops the job and the screener's watch-tier quotes in this process |
 | `POLYMARKET_BASE` | https://gamma-api.polymarket.com | Polymarket's Gamma API (public, no key): the forecast desk's market odds and the prediction markets board |

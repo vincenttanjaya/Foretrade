@@ -4,8 +4,8 @@ One plain mark per non-crypto row of the instrument table (`SYMBOLS` in
 `src/pages/strategies/strategy.ts`), drawn by `AssetIcon` on a white disc with 14%
 padding (`object-contain`) and the shared rim, so every mark reads on the light and the
 dark theme. They ship with the app as hashed files; nothing is loaded from a third-party
-host. `AssetIcon.test.tsx` fails if a stock row has no file here, or a file here is not
-listed below.
+host. `AssetIcon.test.tsx` fails if a stock row has no file here and is not one of the few
+recorded as a monogram, or a file here is not listed below.
 
 The listed Asian stocks (the API's listed instruments, by Yahoo ticker) are not `SYMBOLS`
 rows: a listed symbol may have a file here, recorded in `listed-logos.json`, and every
@@ -427,6 +427,39 @@ openly licensed, Commons or official file could be read; those rows say so.
 | `SKM.svg` | `5b72c06b78313469d4592c35e994e90d3a52e6fa0a99a2b14ff1c4f26f49a245` |
 | `KT.svg` | `503e506a7308e27774163d8e1cbc97f2df982b710cd996050fbb7c598fb63718` |
 | `LPL.svg` | `2b1b4e7752a4c23a4d02034913f5c074cfee6c443a0531f80313d6ba8553e041` |
+
+## The perps only PopDEX lists
+
+Fetched 2026-12-24 from the npm registry: `simple-icons-16.34.0.tgz` and `flag-icons-7.5.0.tgz` as above,
+`@iconify-json/logos-1.2.15.tgz` (SHA256 `33462571d4aeea9be21c46e63f43521b3a71e80c51a1be1b5f6184f1acf498ba`) and
+`@lobehub/icons-static-svg-1.107.0.tgz` (SHA256 `c3f6dd8001621c8e576f2b718cb0a2cea5ea988118b17b80d6a9fc95ee4ab225`).
+Path geometry is unchanged; title, role and inline styles are removed and the viewBox is tight to the mark.
+
+These have no file and show the monogram, as none of those openly licensed sets carries a current mark: `LLY`, `WMT`, `XOM`,
+`UNH`, `PFE`, `MRNA`, `GME`, `AMAT`, `MRVL`, `LITE`, `AAOI`, `BE`, and `DRAM` (an ETF of memory makers in several countries,
+so no flag either). `AssetIcon.test.tsx` holds the same list: drop a symbol from it when its file arrives.
+
+| File | Identifies | Source | Licence / status | Changes | SHA256 (bundled) |
+| --- | --- | --- | --- | --- | --- |
+| `ANT.svg` | Anthropic (the listed stock) | simple-icons@16.34.0 (npm registry tarball) icons/anthropic.svg; fill #191919 | CC0-1.0 (simple-icons LICENSE.md) | — | `7a84dfb38228bb654949dc49a825b3f7ecf6e12bd032659a722b92a841154715` |
+| `JPM.svg` | JPMorgan Chase & Co. | simple-icons@16.34.0 (npm registry tarball) icons/chase.svg; fill #117ACA | CC0-1.0 (simple-icons LICENSE.md) | the octagon of its Chase bank; the group itself uses a wordmark | `63ed11891e4535ca4d3e3d620fd2a038f4e505ef9d0fa1abd38be793a6909c16` |
+| `QCOM.svg` | Qualcomm Incorporated | simple-icons@16.34.0 (npm registry tarball) icons/qualcomm.svg; fill #3253DC | CC0-1.0 (simple-icons LICENSE.md) | — | `5cf1c607c9703fd2c078f2a7d58e705a058e2747d312db2fc914e6aca07640cd` |
+| `SPCX.svg` | SpaceX (the listed stock) | simple-icons@16.34.0 (npm registry tarball) icons/spacex.svg; fill #000000 | CC0-1.0 (simple-icons LICENSE.md) | the X emblem | `ed6e51600c8bc25d4f9658a10b992d5d07966b643b012f7d13ba11088b751d14` |
+| `SMCI.svg` | Super Micro Computer, Inc. | simple-icons@16.34.0 (npm registry tarball) icons/supermicro.svg; fill #151F6D | CC0-1.0 (simple-icons LICENSE.md) | — | `423774e03c14efb29cda21e30e759608821c0e65a49259a2224dc32bb7c4979d` |
+| `V.svg` | Visa Inc. | simple-icons@16.34.0 (npm registry tarball) icons/visa.svg; fill #1A1F71 | CC0-1.0 (simple-icons LICENSE.md) | wordmark | `296e13a60a14ed9eca35c5c745e06d8772618938b53689ed446f434356e766ac` |
+| `CBRS.svg` | Cerebras Systems Inc. | @lobehub/icons-static-svg@1.107.0 (npm registry tarball) icons/cerebras-color.svg | MIT, © 2023 LobeHub ([notice](notices/lobe-icons-LICENSE)), trademarked | — | `d2cd1a111f6cec323d193b36598a50c7bac8b31d018d12f76eedbd39df61eef3` |
+| `NBIS.svg` | Nebius Group N.V. | @lobehub/icons-static-svg@1.107.0 (npm registry tarball) icons/nebius.svg | MIT, © 2023 LobeHub ([notice](notices/lobe-icons-LICENSE)), trademarked | fill #000000 | `2e29ccbac3af1d0ca98a77c795b686f3bdb1fc5cca5871723607c81fbde1e576` |
+| `AVGO.svg` | Broadcom Inc. | @iconify-json/logos@1.2.15 icon `broadcom-icon` (gilbarbara/logos) | CC0-1.0 (gilbarbara/logos LICENSE.txt), trademarked | the pulse roundel | `7018e148c3405eb9fce102bca3916f88e8ffb285965ba7c3411b223ea559e6a8` |
+| `QQQ.svg` | Invesco QQQ ETF (US exposure) | flag-icons 4x3/us.svg, the bundled `SP500.svg` | MIT, © 2013 Panayiotis Lipiridis ([notice](notices/flag-icons-LICENSE)) | no issuer or index-provider mark | `18c4c98fd6fa476cd589b748369e820c108e8e647bdfb36ae50397a82e08ffaf` |
+| `TQQQ.svg` | ProShares UltraPro QQQ (US exposure) | flag-icons 4x3/us.svg, the bundled `SP500.svg` | MIT, © 2013 Panayiotis Lipiridis ([notice](notices/flag-icons-LICENSE)) | no issuer or index-provider mark | `18c4c98fd6fa476cd589b748369e820c108e8e647bdfb36ae50397a82e08ffaf` |
+| `SQQQ.svg` | ProShares UltraPro Short QQQ (US exposure) | flag-icons 4x3/us.svg, the bundled `SP500.svg` | MIT, © 2013 Panayiotis Lipiridis ([notice](notices/flag-icons-LICENSE)) | no issuer or index-provider mark | `18c4c98fd6fa476cd589b748369e820c108e8e647bdfb36ae50397a82e08ffaf` |
+| `SOXL.svg` | Direxion Semiconductor Bull 3X (US exposure) | flag-icons 4x3/us.svg, the bundled `SP500.svg` | MIT, © 2013 Panayiotis Lipiridis ([notice](notices/flag-icons-LICENSE)) | no issuer or index-provider mark | `18c4c98fd6fa476cd589b748369e820c108e8e647bdfb36ae50397a82e08ffaf` |
+| `SOXS.svg` | Direxion Semiconductor Bear 3X (US exposure) | flag-icons 4x3/us.svg, the bundled `SP500.svg` | MIT, © 2013 Panayiotis Lipiridis ([notice](notices/flag-icons-LICENSE)) | no issuer or index-provider mark | `18c4c98fd6fa476cd589b748369e820c108e8e647bdfb36ae50397a82e08ffaf` |
+| `SNXX.svg` | Tradr 2X Long SNDK (US exposure) | flag-icons 4x3/us.svg, the bundled `SP500.svg` | MIT, © 2013 Panayiotis Lipiridis ([notice](notices/flag-icons-LICENSE)) | no issuer or index-provider mark | `18c4c98fd6fa476cd589b748369e820c108e8e647bdfb36ae50397a82e08ffaf` |
+| `TECH100.svg` | US Tech 100 perp (US exposure) | flag-icons 4x3/us.svg, the bundled `SP500.svg` | MIT, © 2013 Panayiotis Lipiridis ([notice](notices/flag-icons-LICENSE)) | no issuer or index-provider mark | `18c4c98fd6fa476cd589b748369e820c108e8e647bdfb36ae50397a82e08ffaf` |
+| `KORU.svg` | Direxion South Korea Bull 3X (South Korea exposure) | flag-icons 4x3/kr.svg, the bundled `EWY.svg` | MIT, © 2013 Panayiotis Lipiridis ([notice](notices/flag-icons-LICENSE)) | no issuer or index-provider mark | `5a49b473584fcfd532e419158da25d1d38b23cacc0c48d36a2d4cf0ce823084b` |
+| `KR200.svg` | Korea 200 perp (South Korea exposure) | flag-icons 4x3/kr.svg, the bundled `EWY.svg` | MIT, © 2013 Panayiotis Lipiridis ([notice](notices/flag-icons-LICENSE)) | no issuer or index-provider mark | `5a49b473584fcfd532e419158da25d1d38b23cacc0c48d36a2d4cf0ce823084b` |
+| `JP225.svg` | Japan 225 perp (Japan exposure) | flag-icons 4x3/jp.svg, the bundled `EWJ.svg` | MIT, © 2013 Panayiotis Lipiridis ([notice](notices/flag-icons-LICENSE)) | no index-provider mark | `afb1e5e93917045a553eb8144537f306dae8d9d0a7467d13da9b05a04bcba3a0` |
 
 <!-- listed-logos:begin (generated from the logo manifests; do not edit by hand) -->
 ## Listed Asian stocks (files named by Yahoo ticker)

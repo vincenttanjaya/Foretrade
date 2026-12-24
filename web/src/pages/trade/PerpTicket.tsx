@@ -1,10 +1,9 @@
 // The order ticket's parts for an account on perp exchange rules (contract "Perp accounts").
 import { useCallback, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { fmtPct, fmtPrice, fmtUsd } from '../../lib/format'
-import { feeText, fundingPerDay, type PerpPreview } from '../../lib/perp'
+import { accountDerivatives, feeText, fundingPerDay, type PerpPreview } from '../../lib/perp'
 import type { PerpRules, PerpTerms, Portfolio } from '../../lib/types'
 import { usePoll } from '../../lib/usePoll'
 
@@ -42,12 +41,12 @@ export function LeverageSlider({ value, terms, onChange }: { value: number; term
   )
 }
 
-/** Hyperliquid's current hourly funding rate in percent, polled; null until known. */
+/** The current hourly funding rate in percent of what the account pays it on, polled; null until known. */
 function useFundingPct(symbol: string) {
   const [at, setAt] = useState<{ symbol: string; pct: number | null } | null>(null)
   const load = useCallback(() => {
-    api.derivatives(symbol).then(
-      (r) => setAt({ symbol, pct: r.derivatives?.fundingRatePct ?? null }),
+    accountDerivatives(symbol).then(
+      (d) => setAt({ symbol, pct: d?.fundingRatePct ?? null }),
       () => {}, // the last rate stays; the next poll retries
     )
   }, [symbol])

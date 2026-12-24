@@ -17,8 +17,9 @@ What is in the app:
 - **Trade terminal.** Charts, an order ticket, positions and open orders, and an AI copilot that drafts a trade plan.
   Go computes the analysis and checks the levels; the model picks the direction and writes the plan.
 - **Perp exchange rules (opt-in).** Reset your paper account into this mode to practise leveraged stock perpetuals on
-  rules modelled on PopDEX: its published taker fee, leverage caps and margin tiers, cross margin, liquidation and hourly
-  funding. Nothing connects to the venue, and the app lists which figures are estimates.
+  rules modelled on PopDEX: its published taker fee, leverage caps and margin tiers, cross margin, liquidation and its
+  hourly funding rates. The stocks PopDEX lists can be traded on paper too. Foretrade only reads PopDEX's public prices:
+  it never connects an account there or sends an order, and the app lists which figures are estimates.
 - **Forecast desk.** A rough question becomes a resolvable one. Three specialist agents and an aggregator turn it
   into a probability with an audit trail, set next to Polymarket odds when a matching market exists.
 - **Strategy studio.** Describe a strategy in plain words. The AI writes it as a JSON rule spec (never code), Go
@@ -47,8 +48,8 @@ exception: change their passwords there and restart.
 - **Paper trading only.** Foretrade never connects to a broker or exchange account and never places a real order.
   All fills are simulated.
 - **Not financial advice.** The AI can be wrong. Nothing the app shows is a recommendation to buy or sell anything.
-- **Market data may be delayed or wrong.** Prices come from free public sources (Binance, Hyperliquid, Yahoo Finance,
-  Polymarket). Many stock quotes are delayed.
+- **Market data may be delayed or wrong.** Prices come from free public sources (Binance, Hyperliquid, PopDEX,
+  Yahoo Finance, Polymarket). Many stock quotes are delayed.
 
 ## Quickstart (Docker)
 

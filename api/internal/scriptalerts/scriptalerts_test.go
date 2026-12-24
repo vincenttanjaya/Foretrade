@@ -80,7 +80,7 @@ func TestReceive(t *testing.T) {
 		}
 	}
 	send(`{"symbol":"NVDAUSDT","action":"buy","price":"180.5","interval":"60","note":"cross <b>up</b>"}`, statusOK)
-	send("sell NYSE:GME", statusNoMap)
+	send("sell NYSE:AMC", statusNoMap)
 	send(`{"event":"alert","symbol":"NVDA","price":180}`, statusBad)
 	s := read(t, e).Signals
 	if len(s) != 3 {
@@ -89,7 +89,7 @@ func TestReceive(t *testing.T) {
 	if n := s[2]; n.Status != statusOK || *n.Symbol != "NVDA" || n.Ticker != "NVDAUSDT" || *n.Action != "buy" || *n.Price != 180.5 || n.Interval != "60" || n.Note != "cross <b>up</b>" || n.Count != 1 || n.Test {
 		t.Errorf("signal %+v", n)
 	}
-	if n := s[1]; n.Symbol != nil || n.Ticker != "NYSE:GME" || *n.Action != "sell" {
+	if n := s[1]; n.Symbol != nil || n.Ticker != "NYSE:AMC" || *n.Action != "sell" {
 		t.Errorf("unknown %+v", n)
 	}
 	if n := s[0]; n.Symbol != nil || n.Action != nil || n.Reason == "" || n.Raw != `{"event":"alert","symbol":"NVDA","price":180}` {

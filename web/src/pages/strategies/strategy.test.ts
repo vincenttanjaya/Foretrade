@@ -8,6 +8,8 @@ import {
   assetName,
   fxNote,
   isStockPerp,
+  perpVenue,
+  POPDEX_PERPS,
   MARKET_GROUPS,
   marketGroup,
   VENUE_GROUPS,
@@ -181,7 +183,7 @@ describe('formatting', () => {
     expect([fmtDD(18.42), fmtDD(0), fmtDD(undefined)]).toEqual(['−18.4%', '0.0%', '—'])
     expect([fmtNum(1.416), fmtNum(null), fmtNum(Infinity)]).toEqual(['1.42', '—', '—'])
     expect([assetName('SOL'), assetName('AAVE'), assetName('ZZZ')]).toEqual(['Solana', 'Aave', 'ZZZ'])
-    expect(SYMBOLS).toHaveLength(107 + 138) // crypto and perps, then the quote feeds
+    expect(SYMBOLS).toHaveLength(139 + 138) // crypto and perps, then the quote feeds
     expect([SYMBOLS[11][0], SYMBOLS[39][0]]).toEqual(['PAXG', 'STX'])
     expect([SYMBOLS[40][0], SYMBOLS[68][0], SYMBOLS[69][0], SYMBOLS[77][0]]).toEqual(['ZEC', 'PENDLE', 'NVDA', 'XYZ100'])
     expect([assetName('SP500'), assetName('XYZ100')]).toEqual(['S&P 500 perp', 'XYZ100 perp'])
@@ -189,7 +191,10 @@ describe('formatting', () => {
     // The second batch appends twelve US stocks, then seven Asia perps; nothing before them moves.
     expect([SYMBOLS[88][0], SYMBOLS[99][0], SYMBOLS[100][0], SYMBOLS[106][0]]).toEqual(['PLTR', 'CRWV', 'SKHY', 'KSTR'])
     expect([assetName('MSTR'), assetName('KIOXIA'), assetName('CXMT')]).toEqual(['Strategy Inc (MicroStrategy)', 'Kioxia Holdings', 'CXMT (ChangXin Memory)'])
-    expect([SYMBOLS[107][0], SYMBOLS[174][0], SYMBOLS[244][0], assetName('DBS')]).toEqual(['HSDT', 'KEPPEL', 'LPL', 'DBS Group'])
+    // The 32 only PopDEX lists, then the quote feeds.
+    expect([SYMBOLS[107][0], SYMBOLS[138][0], perpVenue('AVGO'), perpVenue('NVDA')]).toEqual(['AVGO', 'KR200', 'PopDEX', 'Hyperliquid'])
+    expect(SYMBOLS.slice(107, 139).map(([s]) => s)).toEqual([...POPDEX_PERPS])
+    expect([SYMBOLS[139][0], SYMBOLS[206][0], SYMBOLS[276][0], assetName('DBS')]).toEqual(['HSDT', 'KEPPEL', 'LPL', 'DBS Group'])
   })
 })
 
@@ -227,7 +232,7 @@ describe('markets by region', () => {
     expect(SYMBOLS.slice(88, 100).map(([s]) => symbolGroup(s))).toEqual(Array(12).fill('us'))
     expect(SYMBOLS.slice(100, 107).map(([s]) => symbolGroup(s))).toEqual(Array(7).fill('asia'))
     expect([marketGroup(a('KIOXIA', 'stock')), marketGroup(a('PLTR', 'stock')), marketGroup(a('CXMT', 'stock', { region: 'asia' }))]).toEqual(['asia', 'us', 'asia'])
-    expect(SYMBOLS.filter(([s]) => isStockPerp(s))).toHaveLength(38)
+    expect(SYMBOLS.filter(([s]) => isStockPerp(s))).toHaveLength(70)
   })
 
   it('labels the regular session by its venue, keeping the US wording for an API without one', () => {

@@ -12,22 +12,23 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
+	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 )
 
 // Funding of perp accounts. Every hour an open position is charged
 // −qty × price × rate: longs pay shorts when the rate is positive. The rate is
-// Hyperliquid's settled hourly one for the same contract and the price the
-// close of the hourly candle that ends there, both ESTIMATES of what PopDEX
-// would charge (perp.go). The quantity is the one held at the top of the hour,
+// the one PopDEX settled for its contract, or, as an ESTIMATE (perp.go),
+// Hyperliquid's where PopDEX has none; the price is the close of the hourly
+// candle that ends there on the venue the symbol is priced at. The quantity is the one held at the top of the hour,
 // rebuilt from the trades, so booking a minute late or after a restart changes
 // nothing: each account carries the last hour it settled (accounts.funded_to),
 // and an hour moves it, the cash and the rows of perp_cash in one transaction.
 const (
-	// fundingGrace: an hour is settled once it is this old, so Hyperliquid has
+	// fundingGrace: an hour is settled once it is this old, so the venue has
 	// published it and every order stamped before it has committed.
 	fundingGrace = time.Minute
 	// fundingGiveUp: an hour with no published rate or price this long after it
-	// passed never gets one (a coin Hyperliquid has no perp for, a delisting).
+	// passed never gets one (a coin neither venue has a perp for, a delisting).
 	fundingGiveUp = 10 * time.Minute
 	// fundingCatchUp bounds the hours made up after the server was off. Older
 	// ones, like those with no rate, are not charged; accounts.funding_missed counts them.
@@ -124,10 +125,23 @@ func (e *Engine) settleFunding(ctx context.Context, now time.Time) error {
 	return nil
 }
 
+// fundingRates are PopDEX's own for a contract it lists. Hyperliquid's stand in
+// for the other symbols, and while PopDEX can't be read.
+func (e *Engine) fundingRates(ctx context.Context, symbol string, from, to time.Time) ([]market.FundingRate, bool, error) {
+	if perpTermsFor(symbol).Contract != "" {
+		rates, listed, err := e.market.PopdexFunding(ctx, symbol, from, to)
+		if err == nil && listed {
+			return rates, true, nil
+		}
+		slog.Warn("paper funding: no rate from PopDEX, using Hyperliquid's", "symbol", symbol, "err", err)
+	}
+	return e.market.FundingHistory(ctx, symbol, from, to)
+}
+
 // readFunding reads symbol's rates and hourly closes for the catch-up window ending at the hour to.
 func (e *Engine) readFunding(ctx context.Context, symbol string, to time.Time) (*fundingSeries, error) {
 	s := &fundingSeries{to: to, rates: map[int64]float64{}}
-	rates, listed, err := e.market.FundingHistory(ctx, symbol, to.Add(-fundingCatchUp), to)
+	rates, listed, err := e.fundingRates(ctx, symbol, to.Add(-fundingCatchUp), to)
 	if err != nil || !listed {
 		return s, err
 	}

@@ -41,7 +41,7 @@ func TestWave2Catalog(t *testing.T) {
 		{"EWT", "iShares MSCI Taiwan ETF", "asia", NYSE, "NYSE Arca: EWT, USD (TWD exposure inside the ETF)", "USD", "EWT"},
 		{"KSTR", "KraneShares STAR 50 ETF", "asia", NYSE, "NYSE Arca: KSTR, USD (STAR 50 A-share and CNY exposure inside the ETF)", "USD", "KSTR"},
 	}
-	if len(Universe) != 88+len(want)+len(QuoteFeeds) || len(StockPerps) != 19+len(want) || Universe[87].Symbol != "EWY" {
+	if len(Universe) != 88+len(want)+len(PopdexPerps)+len(QuoteFeeds) || len(StockPerps) != 19+len(want)+len(PopdexPerps) || Universe[87].Symbol != "EWY" {
 		t.Fatalf("universe %d perps %d row 87 %s", len(Universe), len(StockPerps), Universe[87].Symbol)
 	}
 	for i, w := range want {

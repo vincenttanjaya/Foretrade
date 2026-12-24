@@ -154,8 +154,8 @@ func TestAssetRegions(t *testing.T) {
 			t.Errorf("usListedAsia %s is not a US-listed Asian row", sym)
 		}
 	}
-	// 21 US perps and HSDT; 17 Asian perps and 92 East Asian quote feeds; 42 Southeast Asian quote feeds.
-	if seen[RegionCrypto] != 69 || seen[RegionUS] != 22 || seen[RegionEastAsia] != 109 || seen[RegionSoutheastAsia] != 42 || seen[""] != 3 {
+	// 51 US perps and HSDT; 19 Asian perps and 92 East Asian quote feeds; 42 Southeast Asian quote feeds.
+	if seen[RegionCrypto] != 69 || seen[RegionUS] != 52 || seen[RegionEastAsia] != 111 || seen[RegionSoutheastAsia] != 42 || seen[""] != 3 {
 		t.Errorf("regions %v", seen)
 	}
 	for sym, want := range map[string][]string{"DBS": {"southeast_asia"}, "GRAB": {"southeast_asia"}, "TENCENT": {"east_asia"}, "KIA": {"east_asia"},
@@ -371,8 +371,8 @@ func TestIngestRegional(t *testing.T) {
 	for u, want := range map[string]row{
 		"https://news.example/btc-boj":           {[]string{"BTC"}, []string{"crypto", "east_asia"}, "asset"}, // merged; the first topic kept
 		"https://news.example/bok":               {[]string{}, []string{"east_asia"}, "macro"},
-		"https://asia.nikkei.com/markets/nikkei": {[]string{"TOKYOELEC"}, []string{"east_asia"}, "macro"}, // "Tokyo Electron led": a quote-feed stock
-		"https://news.example/exporters":         {[]string{}, []string{"east_asia"}, "macro"},            // by its description
+		"https://asia.nikkei.com/markets/nikkei": {[]string{"JP225", "TOKYOELEC"}, []string{"east_asia"}, "macro"}, // "Tokyo Electron led": a quote-feed stock
+		"https://news.example/exporters":         {[]string{}, []string{"east_asia"}, "macro"},                     // by its description
 		"https://www.koreaherald.com/samsung":    {[]string{"SMSN"}, []string{"east_asia"}, "asset"},
 		"https://www.straitstimes.com/sti":       {[]string{}, []string{"southeast_asia"}, "macro"},
 		"https://e.vnexpress.net/vn-index":       {[]string{}, []string{"southeast_asia"}, "macro"},

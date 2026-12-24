@@ -208,7 +208,7 @@ describe('PortfolioDetailPage · actual vs BTC', () => {
     await user.click(within(tabs).getByRole('button', { name: '6M' }))
     expect(screen.getByRole('heading', { name: 'Portfolio vs BTC' })).toBeInTheDocument()
     expect(stat('Return · measured window')).toHaveTextContent('▲up 18.0%')
-    expect(screen.getByText('Closed daily candles from Binance spot and Hyperliquid perps, according to each instrument. Past performance is not a forecast.')).toBeInTheDocument()
+    expect(screen.getByText('Closed daily candles from Binance spot and Hyperliquid or PopDEX perps, according to each instrument. Past performance is not a forecast.')).toBeInTheDocument()
   })
 
   it('keeps the backtest tabs when the invested series is not in yet', async () => {

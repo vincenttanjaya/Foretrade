@@ -38,7 +38,8 @@ owner.
   Signals page and in the bell. A signal opens a ticket; it never places an order.
 - Leveraged stock perps: an account can be reset onto perp exchange rules modelled on PopDEX: 0.032% taker fee, cross
   margin, its published leverage caps and margin tiers, hourly funding and liquidation on the server. What is still an
-  estimate (the funding rate, symbols PopDEX doesn't list) is marked in the app. Other accounts keep their rules.
+  estimate (symbols PopDEX doesn't list) is marked in the app. The 32 stocks, ETFs and indices only PopDEX lists
+  are instruments too, priced from its public market data. Other accounts keep their rules.
 - Codex CLI as an AI provider, signed in on the server and for admins only. Foretrade uses it as a model: its shell, file
   and web tools are off, and it gets none of Foretrade's secrets.
 - Web and admin in a real browser: text typed before a session expired comes back, an outage no longer signs people out,

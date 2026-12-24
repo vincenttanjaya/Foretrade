@@ -68,7 +68,7 @@ export function PortfolioHealth({ revision }: { revision: number | null }) {
         )}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
           <div className="font-mono text-[11px] text-muted">
-            {review?.window.days ?? 90} requested daily returns · {review?.window.bars ?? 0} aligned dates · {review?.coverage.commonDays ?? 0} common days · venue candle history (Binance crypto / Hyperliquid perps) · BTC is a limited reference · <Disclaimer className="inline-flex" />
+            {review?.window.days ?? 90} requested daily returns · {review?.window.bars ?? 0} aligned dates · {review?.coverage.commonDays ?? 0} common days · venue candle history (Binance crypto / Hyperliquid and PopDEX perps) · BTC is a limited reference · <Disclaimer className="inline-flex" />
           </div>
           <Button variant="secondary" size="sm" disabled={!review || (review.positions === 0 && review.predictionStakes === 0)} onClick={() => navigate('/', { state: { prompt: REVIEW_PROMPT } })}>
             <IconAgent size={16} /> Review with the agent

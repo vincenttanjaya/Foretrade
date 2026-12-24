@@ -88,7 +88,7 @@ func TestRandomPerpLedger(t *testing.T) {
 	e := NewEngine(pool, testMarketClient(bin.URL))
 	ctx := t.Context()
 	pairs := map[string]string{"BTC": "BTCUSDT", "NVDA": "xyz:NVDA", "PLTR": "xyz:PLTR", "DOGE": "DOGEUSDT"}
-	coins := map[string]string{"BTC": "BTC", "NVDA": "xyz:NVDA", "PLTR": "xyz:PLTR", "DOGE": "DOGE"}
+	coins := map[string]string{"BTC": "popdex:BTCUSDT", "NVDA": "popdex:NVDAUSDT", "PLTR": "xyz:PLTR", "DOGE": "popdex:DOGEUSDT"}
 	symbols := []string{"BTC", "NVDA", "PLTR", "DOGE"}
 	liquidations, gaps, fundings := 0, 0, 0
 	for seed := range uint64(4) {

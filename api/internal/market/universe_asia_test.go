@@ -14,7 +14,7 @@ import (
 // The ten 2026-10-06 Asia admissions follow the nine US perps; nothing before
 // them moves, and every perp carries the listing the web contract renders.
 func TestAsiaCatalog(t *testing.T) {
-	if len(Universe) != 107+len(QuoteFeeds) || len(CryptoUniverse) != 69 || len(StockPerps) != 38 || len(Core) != 12 {
+	if len(Universe) != 139+len(QuoteFeeds) || len(CryptoUniverse) != 69 || len(StockPerps) != 38+32 || len(Core) != 12 {
 		t.Fatalf("universe %d crypto %d perps %d core %d", len(Universe), len(CryptoUniverse), len(StockPerps), len(Core))
 	}
 	want := []struct {
@@ -80,7 +80,7 @@ func TestAsiaCatalog(t *testing.T) {
 			t.Fatalf("perp %s listing %+v", a.Symbol, l)
 		}
 	}
-	if l := SymbolList(); !strings.Contains(l, ", META, SP500, XYZ100, TSM, BABA, SMSN, SKHX, HYUNDAI, SOFTBANK, MINIMAX, ZHIPU, EWJ, EWY, PLTR, COIN, HOOD, MSTR, INTC, AMD, ORCL, NFLX, CRCL, MU, SNDK, CRWV, SKHY, CXMT, UNITREE, GIGADEV, KIOXIA, EWT, KSTR, HSDT, ") {
+	if l := SymbolList(); !strings.Contains(l, ", META, SP500, XYZ100, TSM, BABA, SMSN, SKHX, HYUNDAI, SOFTBANK, MINIMAX, ZHIPU, EWJ, EWY, PLTR, COIN, HOOD, MSTR, INTC, AMD, ORCL, NFLX, CRCL, MU, SNDK, CRWV, SKHY, CXMT, UNITREE, GIGADEV, KIOXIA, EWT, KSTR, AVGO, ") {
 		t.Fatalf("symbol list %q", l)
 	}
 	if l := CryptoSymbolList(); strings.Contains(l, "TSM") || strings.Contains(l, "NVDA") || !strings.HasSuffix(l, ", PENDLE") {
@@ -94,7 +94,7 @@ func TestAssetsListingFields(t *testing.T) {
 	b := markettest.New(t)
 	w := get(mount(testMarketClient(b.URL)), context.Background(), "/api/market/assets")
 	var body struct{ Assets []map[string]json.RawMessage }
-	if err := json.Unmarshal(w.Body.Bytes(), &body); w.Code != 200 || err != nil || len(body.Assets) != 107 {
+	if err := json.Unmarshal(w.Body.Bytes(), &body); w.Code != 200 || err != nil || len(body.Assets) != 139 {
 		t.Fatalf("assets %d %v %d", w.Code, err, len(body.Assets))
 	}
 	by := map[string]map[string]json.RawMessage{}

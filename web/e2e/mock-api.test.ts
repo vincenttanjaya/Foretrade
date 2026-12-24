@@ -378,11 +378,13 @@ describe('mock strategy forward contract', () => {
       const { assets } = await request<{ assets: Asset[] }>('/api/market/assets')
       const perps = assets.filter((a) => a.venue !== 'yahoo')
       expect(perps.filter((a) => a.class === 'crypto')).toHaveLength(69)
-      expect(perps.filter((a) => a.class === 'stock')).toHaveLength(36)
-      expect(perps.filter((a) => a.class === 'index')).toHaveLength(2)
+      expect(perps.filter((a) => a.class === 'stock')).toHaveLength(36 + 29)
+      expect(perps.filter((a) => a.class === 'index')).toHaveLength(2 + 3)
       expect(perps.filter((a) => a.region === 'asia').map((a) => a.symbol)).toEqual(['TSM', 'BABA', 'SMSN', 'SKHX', 'HYUNDAI', 'SOFTBANK', 'MINIMAX', 'ZHIPU', 'EWJ', 'EWY',
-        'SKHY', 'CXMT', 'UNITREE', 'GIGADEV', 'KIOXIA', 'EWT', 'KSTR'])
-      expect(perps.filter((a) => a.region === 'us' && a.class === 'stock')).toHaveLength(19)
+        'SKHY', 'CXMT', 'UNITREE', 'GIGADEV', 'KIOXIA', 'EWT', 'KSTR', 'JP225', 'KR200'])
+      expect(perps.filter((a) => a.region === 'us' && a.class === 'stock')).toHaveLength(19 + 29)
+      expect(perps.filter((a) => a.venue === 'popdex')).toHaveLength(32)
+      expect(assets.find((a) => a.symbol === 'AVGO')).toMatchObject({ pair: 'popdex:AVGOUSDT', range24hSource: 'ticker', region: 'us', sessionVenue: 'NYSE' })
       // The quote feeds follow every perp: HSDT under US, the ADRs and local listings under Asia, each with its quote.
       const feeds = assets.slice(perps.length)
       expect(feeds).toHaveLength(138)
@@ -427,14 +429,14 @@ describe('mock strategy forward contract', () => {
     it('serves the catalogue and the listed rows by scope, as the API does (contract §2)', async () => {
       const request = await session()
       const { instruments } = await request<{ instruments: Instrument[] }>('/api/market/instruments')
-      expect(instruments).toHaveLength(248)
+      expect(instruments).toHaveLength(280)
       expect(instruments.filter((r) => r.listed).map((r) => r.symbol)).toEqual(['6501.T', '000810.KS', 'BBNI.JK'])
       const symbols = async (q: string) => (await request<{ assets: Asset[] }>(`/api/market/assets${q}`)).assets.map((a) => a.symbol)
-      expect(await symbols('')).toHaveLength(245) // no scope: the named rows only, as before
-      expect(await symbols('?scope=named')).toHaveLength(245)
-      expect((await symbols('?scope=named&with=6501.t,NOPE')).slice(244)).toEqual(['LPL', '6501.T'])
+      expect(await symbols('')).toHaveLength(277) // no scope: the named rows only, as before
+      expect(await symbols('?scope=named')).toHaveLength(277)
+      expect((await symbols('?scope=named&with=6501.t,NOPE')).slice(276)).toEqual(['LPL', '6501.T'])
       expect(await symbols('?scope=listed')).toEqual(['6501.T', '000810.KS', 'BBNI.JK'])
-      expect((await symbols('?scope=named&with=BBNI.JK,6501.T,DBS,MER.PS')).slice(245)).toEqual(['BBNI.JK', '6501.T']) // in its order; the rest ignored
+      expect((await symbols('?scope=named&with=BBNI.JK,6501.T,DBS,MER.PS')).slice(277)).toEqual(['BBNI.JK', '6501.T']) // in its order; the rest ignored
       const { cookie } = await http('/api/auth/login', DEMO)
       for (const q of ['?scope=all', '?with=6501.T', `?scope=named&with=${Array.from({ length: 21 }, (_, i) => `${7000 + i}.T`).join(',')}`])
         expect((await http(`/api/market/assets${q}`, undefined, cookie)).status, q).toBe(400)

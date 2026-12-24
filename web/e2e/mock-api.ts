@@ -4,7 +4,7 @@
 // Playwright runs it as globalSetup (default export); mock-api.test.ts unit-tests the engine.
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { isStockPerp } from '../src/pages/strategies/strategy'
+import { isStockPerp, POPDEX_PERPS } from '../src/pages/strategies/strategy'
 import { initialMargin, liquidationPrice, maintenanceMargin as maintenanceOf } from '../src/lib/perpMargin'
 import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
@@ -214,7 +214,7 @@ const perpOf = new WeakMap<State, PerpState>()
 const PERP_FEE = 0.00032
 const perpTerms = (symbol: string) => {
   const { stock, low, major } = fx.perpLadders
-  const table = ['BTC', 'ETH', 'SOL'].includes(symbol) ? major : ['NVDA', 'AAPL', 'TSLA', 'GOOGL', 'META', 'COIN', 'MSTR', 'SP500'].includes(symbol) ? stock : low
+  const table = ['BTC', 'ETH', 'SOL'].includes(symbol) ? major : ['NVDA', 'AAPL', 'TSLA', 'GOOGL', 'META', 'COIN', 'MSTR', 'SP500'].includes(symbol) || POPDEX_PERPS.has(symbol) ? stock : low
   return { ...table, contract: table === low ? '' : `${symbol === 'SP500' ? 'US500' : symbol}USDT` }
 }
 const hasPerp = (symbol: string) => !tradable.find((a) => a.symbol === symbol)?.quoteFeed
@@ -1227,7 +1227,9 @@ on('PATCH', '/api/portfolio/positions/:id', ({ s, id, body }): Res<'setProtectio
 on('GET', '/api/market/derivatives', ({ q }): Res<'derivatives'> => {
   const symbol = q.get('symbol') ?? ''
   const markPrice = mark(symbol) // unknown → 400
-  return { derivatives: symbol === 'PAXG' ? null : fx.derivatives({ symbol, markPrice }) }
+  if (q.get('venue') === 'popdex' && !perpTerms(symbol).contract) return { derivatives: null }
+  const venue = q.get('venue') === 'popdex' || POPDEX_PERPS.has(symbol) ? 'PopDEX' : 'Hyperliquid'
+  return { derivatives: symbol === 'PAXG' ? null : fx.derivatives({ symbol, markPrice, venue }) }
 })
 
 /** The caller's paper position in a portfolio: its invest legs at the mock's flat marks (null before any). */

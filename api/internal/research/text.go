@@ -134,7 +134,20 @@ var companyNames = map[string][]string{"NVDA": {"nvidia"}, "TSLA": {"tesla"}, "A
 	"AMD": {"advanced micro devices"}, "ORCL": {"oracle corp", "oracle corporation", "oracle shares", "oracle stock"}, "NFLX": {"netflix"},
 	"CRCL": {"circle internet", "circle shares", "circle stock"}, "MU": {"micron"}, "SNDK": {"sandisk"}, "CRWV": {"coreweave"},
 	"SKHY": {"sk hynix"}, "CXMT": {"changxin memory"}, "UNITREE": {"unitree"}, "GIGADEV": {"gigadevice"}, "KIOXIA": {"kioxia"},
-	"EWT": {"ishares msci taiwan"}, "KSTR": {"kraneshares star 50", "star 50 etf"}}
+	"EWT": {"ishares msci taiwan"}, "KSTR": {"kraneshares star 50", "star 50 etf"},
+	"AVGO": {"broadcom"}, "LLY": {"eli lilly"}, "WMT": {"walmart"}, "XOM": {"exxonmobil", "exxon mobil", "exxon"}, "UNH": {"unitedhealth"}, "PFE": {"pfizer"},
+	"JPM":  {"jpmorgan chase", "jpmorgan shares", "jpmorgan stock", "jpmorgan earnings", "jpmorgan profit"}, // the bank's analysts are quoted on every other stock
+	"V":    {"visa inc", "visa shares", "visa stock", "visa earnings"},                                      // not the travel document
+	"MRNA": {"moderna"}, "GME": {"gamestop"}, "QCOM": {"qualcomm"}, "AMAT": {"applied materials"}, "MRVL": {"marvell"}, "SMCI": {"super micro", "supermicro"},
+	"LITE": {"lumentum"}, "AAOI": {"applied optoelectronics"}, "BE": {"bloom energy"}, "NBIS": {"nebius"}, "CBRS": {"cerebras"}, "ANT": {"anthropic"}, "SPCX": {"spacex"},
+	"QQQ": {"invesco qqq"}, "TQQQ": {"proshares ultrapro qqq"}, "SQQQ": {"proshares ultrapro short qqq"}, "DRAM": {"roundhill memory"}, "SNXX": {"tradr 2x long sndk"},
+	"SOXL": {"direxion semiconductor bull", "direxion daily semiconductor bull"}, "SOXS": {"direxion semiconductor bear", "direxion daily semiconductor bear"},
+	"KORU": {"direxion south korea bull", "direxion daily south korea bull"}, "TECH100": {"us tech 100", "nasdaq 100", "nasdaq-100"},
+	"JP225": {"japan 225", "nikkei 225"}, "KR200": {"korea 200", "kospi 200"}}
+
+// wordPerps are perps whose ticker is a letter, a word or a kind of chip: they
+// count as $V or "NYSE: V" and by company name, never bare.
+var wordPerps = map[string]bool{"V": true, "BE": true, "ANT": true, "LITE": true, "DRAM": true}
 
 // financialWords make a company name a company (companyMention).
 var financialWords = []string{"stock", "stocks", "share", "shares", "earnings", "revenue", "profit", "investor", "investors", "nasdaq", "nyse", "perp", "perps", "dividend", "company", "corporation", "inc", "ceo", "platforms"}
@@ -145,7 +158,7 @@ func companyMention(text string, a market.AssetInfo) bool {
 	if containsWord(lower, "$"+strings.ToLower(a.Symbol)) {
 		return true
 	}
-	named := containsWord(text, a.Symbol)
+	named := !wordPerps[a.Symbol] && containsWord(text, a.Symbol)
 	if a.QuoteFeed() { // many of these tickers are short words (SE, LI, KB, ASX, HDB): only the company name counts
 		named = containsWord(lower, strings.ToLower(feedName(a)))
 	}
@@ -179,8 +192,8 @@ var listedOn = regexp.MustCompile(`(?i)\b(?:NYSE(?: Arca)?|NASDAQ|AMEX|TWSE|TPEX
 
 // QuestionStocks lists the universe stocks and indices (perps and quote
 // feeds) a forecast question or idea names, sorted (never nil): as $TSM,
-// (TSM) or NYSE: TSM; as the upper-case ticker word (perps only: many
-// quote-feed tickers are short words); or by company name (companyNames, a
+// (TSM) or NYSE: TSM; as the upper-case ticker word (perps only, less
+// wordPerps: many quote-feed tickers are short words); or by company name (companyNames, a
 // quote feed's own name) next to a financial or price word ("the closing
 // price of Taiwan Semiconductor"). Crypto is QuestionSymbols'.
 func QuestionStocks(text string) []string {
@@ -199,7 +212,7 @@ func QuestionStocks(text string) []string {
 		sym := a.Symbol
 		hit := containsWord(lower, "$"+strings.ToLower(sym)) || strings.Contains(text, "("+sym+")") || listed[sym] ||
 			a.Listing != nil && a.Listing.Yahoo != "" && listed[strings.ToUpper(a.Listing.Yahoo)] ||
-			!a.QuoteFeed() && containsWord(text, sym)
+			!a.QuoteFeed() && !wordPerps[sym] && containsWord(text, sym)
 		if !hit && context {
 			names := companyNames[sym]
 			if a.QuoteFeed() {

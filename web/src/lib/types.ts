@@ -44,7 +44,7 @@ export type Asset = {
   low24h: number
   volume24hUsd: number
   class: 'crypto' | 'stock' | 'index'
-  venue: 'binance' | 'hyperliquid' | 'yahoo' // yahoo: a quote-feed stock (contract §2), priced in USD from Yahoo
+  venue: 'binance' | 'hyperliquid' | 'popdex' | 'yahoo' // popdex: the perps only PopDEX lists; yahoo: a quote-feed stock (contract §2), priced in USD from Yahoo
   session: 'open' | 'closed' | null // regular session of `sessionVenue` (NYSE before the field existed)
   sessionChangeAt: string | null
   range24hSource: 'ticker' | 'hourly_candles' | 'session' | 'unavailable' // session: a quote feed's latest regular session
@@ -108,10 +108,10 @@ export type QuoteTimeBasis = 'trade' | 'volume' | 'snapshot'
 
 export type Candle = { t: number; o: number; h: number; l: number; c: number; v: number } // t = open time
 
-/** Hyperliquid perp context; crypto paper fills use Binance spot, stock and index perps use their Hyperliquid marks. */
+/** Perp context from the venue that prices the symbol here (Hyperliquid for crypto), or PopDEX's own with `venue=popdex`. */
 export type Derivatives = {
   symbol: string
-  venue: 'Hyperliquid'
+  venue: 'Hyperliquid' | 'PopDEX'
   markPrice: number
   fundingRatePct: number // hourly × 100
   fundingAnnualizedPct: number

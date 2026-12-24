@@ -282,7 +282,7 @@ function Performance({ revision, trades, tradesFailed }: { revision: number | nu
             <Skeleton className="h-[240px] w-full" />
           )}
           <p className="mt-3 font-mono text-[11px] text-muted">
-            Rebuilt from your fills and venue candle closes (Binance crypto / Hyperliquid perps) · started at {fmtUsd(curve?.startingBalance ?? 100_000, { decimals: 0 })}
+            Rebuilt from your fills and venue candle closes (Binance crypto / Hyperliquid and PopDEX perps) · started at {fmtUsd(curve?.startingBalance ?? 100_000, { decimals: 0 })}
           </p>
         </div>
       </Card>

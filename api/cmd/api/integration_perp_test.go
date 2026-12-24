@@ -86,7 +86,7 @@ func TestIntegrationPerpAccount(t *testing.T) {
 	if _, err := s.db.Exec(ctx, "update accounts set funded_to = date_trunc('hour', funded_to) where user_id = $1", c.id); err != nil {
 		t.Fatal(err)
 	}
-	s.binance.SetFunding("xyz:NVDA", func(time.Time) (float64, bool) { return 0.00002, true })
+	s.binance.SetFunding("popdex:NVDAUSDT", func(time.Time) (float64, bool) { return 0.00002, true })
 	release()
 	eventually(t, 30*time.Second, "the missed hours' funding", func() bool {
 		return len(list(t, c.call("GET", "/api/portfolio/funding", nil, 200), "entries")) >= 2

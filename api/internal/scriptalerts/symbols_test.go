@@ -60,14 +60,22 @@ func TestResolve(t *testing.T) {
 		{"", "SKHYUSDT", "SKHY", matched}, // the Nasdaq ADS, not the KRX share
 		{"", "US500", "SP500", matched},
 		{"", "US500USDT", "SP500", matched},
-		{"", "SPXUSDT", "", outside}, // the SPX6900 coin
-		{"", "TECH100", "", outside}, // the Nasdaq-100 is not XYZ100
-		{"", "TECH100USDT", "", outside},
-		{"POPDEX", "TECH100", "", outside},
-		{"", "NAS100", "", outside},
-		{"", "NAS100USDT", "", outside},
+		{"", "SPXUSDT", "", outside},        // the SPX6900 coin
+		{"", "TECH100", "TECH100", matched}, // the Nasdaq-100, which XYZ100 is not
+		{"", "TECH100USDT", "TECH100", matched},
+		{"POPDEX", "TECH100", "TECH100", matched},
+		{"", "NAS100", "TECH100", matched},
+		{"", "NAS100USDT", "TECH100", matched},
+		{"NASDAQ", "NDX", "TECH100", matched},
+		{"TVC", "NI225", "JP225", matched},
+		{"POPDEX", "VUSDT", "V", matched},
+		{"NYSE", "V", "V", matched},
+		{"POPDEX", "AVGOUSDT", "AVGO", matched},
+		{"AMEX", "SOXL", "SOXL", matched},
+		{"NASDAQ", "QQQ", "QQQ", matched},
 		{"", "7203USDT", "", outside},
-		{"", "GMEUSDT", "", outside},
+		{"", "GMEUSDT", "GME", matched},
+		{"", "AMCUSDT", "", outside},
 		// US stocks.
 		{"NASDAQ", "NVDA", "NVDA", matched},
 		{"", "NASDAQ:NVDA", "NVDA", matched},
@@ -127,9 +135,6 @@ func TestResolve(t *testing.T) {
 		if m == unclear && reason == "" {
 			t.Errorf("resolve(%q, %q) is unclear without a reason", tc.exchange, tc.ticker)
 		}
-	}
-	if _, _, reason := resolve("", "TECH100USDT"); !strings.Contains(reason, "different index") {
-		t.Errorf("TECH100 reason = %q", reason)
 	}
 }
 

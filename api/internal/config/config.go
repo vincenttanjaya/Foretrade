@@ -76,6 +76,8 @@ type Config struct {
 
 	// HyperliquidBase is the perp-data API behind the trade page's derivatives row; "" → https://api.hyperliquid.xyz.
 	HyperliquidBase string
+	// PopdexBase is PopDEX's public market-data API; "" → https://api.popdex.xyz.
+	PopdexBase string
 
 	// YahooBase is the keyless Yahoo Finance chart/quote API; "" → https://query1.finance.yahoo.com.
 	YahooBase string
@@ -190,6 +192,7 @@ func FromEnv() Config {
 		PolymarketBase: cmp.Or(os.Getenv("POLYMARKET_BASE"), "https://gamma-api.polymarket.com"),
 
 		HyperliquidBase: os.Getenv("HYPERLIQUID_BASE"),
+		PopdexBase:      os.Getenv("POPDEX_BASE"),
 
 		YahooBase: os.Getenv("YAHOO_BASE"),
 

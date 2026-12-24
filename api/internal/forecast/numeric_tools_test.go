@@ -70,7 +70,7 @@ func TestNumericTools(t *testing.T) {
 			t.Errorf("history_stats cannot read %s", s)
 		}
 	}
-	if _, err := run(t, hist, `{"symbol":"GME","horizon_days":1825}`); err == nil || !strings.Contains(err.Error(), "unknown symbol") {
+	if _, err := run(t, hist, `{"symbol":"AMC","horizon_days":1825}`); err == nil || !strings.Contains(err.Error(), "unknown symbol") {
 		t.Fatalf("an arbitrary ticker: %v", err)
 	}
 	out, err := run(t, hist, `{"symbol":"sox","horizon_days":1825,"thresholds":[300,450,600,800,1100]}`)
@@ -283,7 +283,7 @@ func TestVerifyInput(t *testing.T) {
 	if !k.known("F1") || !k.known("S2") || !k.known("H1") || k.known("F2") || k.known("S9") {
 		t.Fatal("known ids: the run's web findings, sources and H1")
 	}
-	if l := k.historySymbols(); !slices.Contains(l, "SOX") || slices.Contains(l, "GME") {
+	if l := k.historySymbols(); !slices.Contains(l, "SOX") || slices.Contains(l, "AMC") {
 		t.Fatalf("history symbols %v", l)
 	}
 	if _, ok := market.Benchmarks["SOX"]; !ok {

@@ -42,7 +42,7 @@ func TestPromptTruth(t *testing.T) {
 				t.Errorf("price_outlook description %q", tool.Description)
 			}
 		case "get_asset_analysis":
-			if !strings.HasPrefix(tool.Description, "Technical snapshot of one asset from Binance crypto, Hyperliquid perp or Yahoo quote-feed candles: ") {
+			if !strings.HasPrefix(tool.Description, "Technical snapshot of one asset from Binance crypto, Hyperliquid or PopDEX perp or Yahoo quote-feed candles: ") {
 				t.Errorf("get_asset_analysis description %q", tool.Description)
 			}
 		}
