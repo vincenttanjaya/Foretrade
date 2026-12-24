@@ -143,7 +143,7 @@ func (s *responsesStream) accept(event string, data []byte, onEvent func(Event) 
 		return errors.New("malformed stream event")
 	}
 	switch cmp.Or(event, ev.Type) {
-	case "response.output_text.delta":
+	case "response.output_text.delta", "response.refusal.delta": // a refusal is the model's own words
 		s.text.WriteString(ev.Delta)
 		return emit(onEvent, ev.Delta)
 	case "response.output_item.done":

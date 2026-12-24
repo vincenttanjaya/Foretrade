@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -57,6 +58,10 @@ const (
 	stopTools     = "tools"
 	stopMaxTokens = "max_tokens"
 )
+
+// errRefused is a reply the model or a content filter withheld whole: an empty
+// success would pass for an answer.
+var errRefused = errors.New("the model refused to answer")
 
 // ProviderError is an explicit rejection by the provider: an error response
 // or an error event in the stream. It wraps ErrUpstream.

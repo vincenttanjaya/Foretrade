@@ -207,7 +207,7 @@ func (s *messagesStream) reply() (reply, error) {
 	case s.stop == "max_tokens" || s.stop == "model_context_window_exceeded":
 		r.stop = stopMaxTokens
 	case s.stop == "refusal" && strings.TrimSpace(r.text) == "":
-		return reply{}, errors.New("the model refused to answer")
+		return reply{}, errRefused
 	}
 	var native []json.RawMessage
 	for _, b := range s.blocks {

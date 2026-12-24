@@ -94,6 +94,9 @@ func (b *converse) turn(ctx context.Context, c *call, onEvent func(Event) error,
 		return reply{}, err
 	}
 	r := reply{text: textOf(content), calls: calls, stop: converseStop(stop)}
+	if err := withheld(stop, r); err != nil {
+		return reply{}, upstream("bedrock converse stream", err)
+	}
 	if len(content) > 0 { // Bedrock rejects an empty assistant message
 		r.native = content
 	}
@@ -118,7 +121,11 @@ func (b *converse) complete(ctx context.Context, c *call) (reply, error) {
 	if !ok {
 		return reply{}, upstream("bedrock converse", fmt.Errorf("unexpected output %T", out.Output))
 	}
-	return reply{text: textOf(msg.Value.Content), stop: converseStop(out.StopReason)}, nil
+	r := reply{text: textOf(msg.Value.Content), stop: converseStop(out.StopReason)}
+	if err := withheld(out.StopReason, r); err != nil {
+		return reply{}, upstream("bedrock converse", err)
+	}
+	return r, nil
 }
 
 // models: listing Bedrock models needs the bedrock control-plane SDK.
@@ -135,6 +142,20 @@ func converseStop(s types.StopReason) string {
 		return stopMaxTokens
 	}
 	return stopEnd
+}
+
+// withheld is the error for a stop that left nothing to answer with.
+func withheld(s types.StopReason, r reply) error {
+	if len(r.calls) > 0 || strings.TrimSpace(r.text) != "" {
+		return nil
+	}
+	switch s {
+	case types.StopReasonContentFiltered, types.StopReasonGuardrailIntervened:
+		return errRefused
+	case types.StopReasonMalformedModelOutput, types.StopReasonMalformedToolUse:
+		return errors.New("the model returned malformed output")
+	}
+	return nil
 }
 
 // fields carries the effort, when there is one to send.
