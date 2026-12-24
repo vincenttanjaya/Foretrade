@@ -33,6 +33,7 @@ type OrderRequest struct {
 	Note       string   `json:"note"`
 	ProposalID *string  `json:"proposalId"` // the agent card being confirmed: a second fill is ErrProposalFilled
 	RefID      *string  `json:"-"`          // server-only: the AI portfolio of an invest leg, the alert that fired, or the copy plan
+	ReduceOnly bool     `json:"-"`          // server-only: refuse (ErrPositionChanged) unless the locked position still covers qty
 }
 
 type Trade struct {
@@ -116,11 +117,12 @@ func (e *HaltedError) Error() string {
 }
 
 var (
-	ErrInsufficient   = errors.New("insufficient buying power")
-	ErrNoPosition     = errors.New("no open position")
-	ErrProposalFilled = errors.New("proposal already filled")
-	ErrLevelsChanged  = errors.New("position levels changed")
-	errStale          = errors.New("position no longer matches the trigger")
+	ErrInsufficient    = errors.New("insufficient buying power")
+	ErrNoPosition      = errors.New("no open position")
+	ErrProposalFilled  = errors.New("proposal already filled")
+	ErrLevelsChanged   = errors.New("position levels changed")
+	ErrPositionChanged = errors.New("position no longer covers the order") // a ReduceOnly order
+	errStale           = errors.New("position no longer matches the trigger")
 )
 
 // account and position are the stored rows.
@@ -149,6 +151,7 @@ type order struct {
 	symbol, side         string
 	qty, notional        float64 // qty when > 0, else notional in USD
 	closeAll             bool    // trade the whole position; side and qty come from it
+	reduceOnly           bool    // qty orders: only take off what the position still has
 	trigger              string  // watcher closes: only if this trigger still holds
 	stopLoss, takeProfit *float64
 	source, note         string
@@ -171,7 +174,7 @@ func validateOrder(req OrderRequest) (order, error) {
 		return order{}, invalid("unknown symbol %q", req.Symbol)
 	}
 	o := order{symbol: info.Symbol, side: req.Side, stopLoss: req.StopLoss, takeProfit: req.TakeProfit,
-		source: cmp.Or(req.Source, "manual"), note: strings.TrimSpace(req.Note), refID: req.RefID}
+		source: cmp.Or(req.Source, "manual"), note: strings.TrimSpace(req.Note), refID: req.RefID, reduceOnly: req.ReduceOnly}
 	switch {
 	case o.side != "buy" && o.side != "sell":
 		return order{}, invalid("side must be buy or sell")
@@ -297,6 +300,14 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 	signed := qty
 	if o.side == "sell" {
 		signed = -qty
+	}
+	if o.reduceOnly {
+		if signed*pos.Qty >= 0 || qty > math.Abs(pos.Qty)*(1+1e-9) {
+			return Trade{}, ErrPositionChanged
+		}
+		if qty > math.Abs(pos.Qty) { // float rounding of the caller's own sum
+			qty, signed = math.Abs(pos.Qty), -pos.Qty
+		}
 	}
 	f := Book(pos.Qty, pos.AvgPrice, signed, price)
 	// A halted pair fills only what shrinks the position on its side. A flip

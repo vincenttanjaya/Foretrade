@@ -3419,6 +3419,9 @@ from startedAt to stoppedAt + 1 min, newest first, ≤ 50).
 `POST /api/autopilots/{id}/stop` `{ "closePosition": boolean }` → `200 { "autopilot": Autopilot, "trade": Trade | null,
 "portfolio": Portfolio }`: closes at market (`trade`), or keeps the position in the account and closes the autopilot's
 books at the mark. Not own → 404; not running → `409 conflict` "This autopilot is not running."
+Its closing orders are reduce-only: a stop, a reset or a sale by hand that lands first refuses them instead of leaving a
+reversed position (the checker syncs and tries again at the next check; `stop` answers `409 conflict` "The position just
+changed. Try again.").
 
 #### Guardrails and trailing stops
 **Trailing stop (backtest).** `StrategySpec.trailingStopPct` trails the stop behind the best price since entry: on bar

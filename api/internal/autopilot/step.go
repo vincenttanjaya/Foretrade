@@ -173,20 +173,20 @@ func step(ctx context.Context, d *app.Deps, p *pilot, now time.Time) (fills []pa
 // close what it holds, then open the new side with allocation × positionPct
 // and the spec's stop and target around mark. A refusal (buying power,
 // validation, a halted pair) is logged and returns no error; err is a market
-// or database failure.
+// or database failure, or paper.ErrPositionChanged when the position moved
+// since sync: nothing filled, and the next check syncs and tries again.
 func (p *pilot) trade(ctx context.Context, d *app.Deps, want string, mark float64, now time.Time) ([]paper.Trade, *paper.Portfolio, error) {
 	s := p.Spec
 	note := "Autopilot · " + p.Name
 	var legs []paper.OrderRequest
-	// ponytail: the close leg sells the quantity sync saw a moment ago; a stop the
-	// watcher fills in between turns it into a small untracked short (the engine
-	// has no reduce-only order). Add one if that ever shows up.
+	// Reduce-only: sync saw the quantity a moment ago, and a stop, a reset or a sale by
+	// hand since then would turn the close into a position the autopilot never decided on.
 	if p.Qty != 0 {
 		side := "sell"
 		if p.Qty < 0 {
 			side = "buy"
 		}
-		legs = append(legs, paper.OrderRequest{Symbol: s.Symbol, Side: side, Qty: ptr(math.Abs(p.Qty)), Source: "autopilot", Note: note})
+		legs = append(legs, paper.OrderRequest{Symbol: s.Symbol, Side: side, Qty: ptr(math.Abs(p.Qty)), Source: "autopilot", Note: note, ReduceOnly: true})
 	}
 	if want != "flat" {
 		notional := p.Allocation * s.PositionPct / 100

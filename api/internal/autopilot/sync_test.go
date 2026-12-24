@@ -1,6 +1,7 @@
 package autopilot
 
 import (
+	"errors"
 	"math"
 	"testing"
 
@@ -100,4 +101,33 @@ func TestSyncBooksOutsideFills(t *testing.T) {
 			t.Fatalf("books %+v", p)
 		}
 	})
+}
+
+// A reset or a stop fill that lands between the check's read of the account
+// and its close must not turn the close into a short nobody asked for.
+func TestCloseAfterThePositionWentAway(t *testing.T) {
+	for name, gone := range map[string]func(e *apptest.Env) error{
+		"reset": func(e *apptest.Env) error { _, err := e.Paper.Reset(ctx, e.User); return err },
+		"stop":  func(e *apptest.Env) error { _, _, err := e.Paper.Close(ctx, e.User, "SOL", "stop_loss"); return err },
+	} {
+		for _, want := range []string{"flat", "short"} {
+			t.Run(name+" before "+want, func(t *testing.T) {
+				e := apptest.New(t, Register, apptest.Options{})
+				p := deployed(t, e, spec(nil), 10_000, 20)
+				in := mustStep(t, e, p, bar1)
+				if err := gone(e); err != nil {
+					t.Fatal(err)
+				}
+				if trades, _, err := p.trade(ctx, e.Deps, want, in[0].Price, bar1); !errors.Is(err, paper.ErrPositionChanged) || len(trades) != 0 {
+					t.Fatalf("trades %+v, err %v", trades, err)
+				}
+				if pos := holdingOf(t, e, "SOL"); pos != nil {
+					t.Fatalf("left an untracked position: %+v", pos)
+				}
+				if mustStep(t, e, p, bar1); p.Qty != 0 || p.Log[0].Kind != "sync" { // the next check catches up
+					t.Fatalf("books %+v", p)
+				}
+			})
+		}
+	}
 }

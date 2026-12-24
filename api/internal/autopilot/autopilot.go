@@ -472,6 +472,9 @@ func (h *handler) stop(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			trades, after, err = p.trade(ctx, h.d, "flat", mark, now)
 		}
+		if errors.Is(err, paper.ErrPositionChanged) { // a stop or a sale got in between; nothing filled
+			err = &app.Conflict{Msg: "The position just changed. Try again."}
+		}
 		if err != nil {
 			app.WriteError(w, err)
 			return
