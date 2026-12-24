@@ -201,12 +201,23 @@ jobs:
           curl -fsS localhost:8080/healthz && curl -fsS localhost:8081/healthz
           curl -fsS localhost:8080/portfolio | grep -F '<div id="root">' > /dev/null
           curl -fsS localhost:8081/users | grep -F '<div id="root">' > /dev/null
+          # the built page's inline theme script is in the policy, by its hash
+          for port in 8080 8081; do curl -fsS -D- -o /dev/null localhost:$port/ | grep -i '^content-security-policy:.*sha256-' > /dev/null; done
           test "$(code localhost:8080/api/admin/overview)" = 404
           test "$(code localhost:8081/api/admin/overview)" = 401
           curl -fsS -c jar -H 'Origin: http://localhost:8081' -H 'Content-Type: application/json' \
             -d "{\"email\":\"$(val ADMIN_EMAIL)\",\"password\":\"$(val ADMIN_PASSWORD)\"}" localhost:8081/api/auth/login | grep -F '"role":"admin"' > /dev/null
           test "$(code -b jar -H 'Origin: http://localhost:8081' localhost:8081/api/admin/overview)" = 200
           test "$(code -b jar localhost:8080/api/admin/overview)" = 404
+      - name: A backup restores
+        run: |
+          set -euo pipefail
+          sql() { docker compose exec -T db psql -U trade -d trade -Atc "$1"; }
+          scripts/backup.sh "$RUNNER_TEMP/backup"
+          sql "update users set name = 'changed'"
+          scripts/restore.sh --yes "$RUNNER_TEMP"/backup/*.dump
+          test "$(sql "select count(*) filter (where name = 'changed') || ' of ' || count(*) from users")" = '0 of 1'
+          curl -fsS localhost:8080/healthz
       - name: Logs
         if: failure()
         run: docker compose logs

@@ -29,6 +29,10 @@ export default defineConfig(({ mode }) => {
   const api = loadEnv(mode, process.cwd(), 'VITE_').VITE_API_URL?.replace(/\/+$/, '') || 'http://localhost:8080'
   return {
     plugins: [react(), tailwindcss(), localhostOrigin()],
+    build: {
+      // Fonts stay files: an inlined one would travel in the stylesheet on every first visit, needed or not.
+      assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),
+    },
     server: {
       port: 5174,
       strictPort: true,
