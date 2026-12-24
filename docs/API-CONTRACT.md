@@ -4812,7 +4812,7 @@ are users with `role = 'admin'`; they sign in with `POST /api/auth/login` like a
 
 **Access.** Every `/api/admin/*` route: no live session → `401 unauthorized`; the user is not an admin →
 `403 forbidden` "Admins only.". The role is read on every request, so a demotion takes effect on the admin's next
-request. Before either check, a request whose `Origin` header is present but not in `ADMIN_ORIGINS` → `403 forbidden`
+request, and a change already under way is rolled back with the same 403. Before either check, a request whose `Origin` header is present but not in `ADMIN_ORIGINS` → `403 forbidden`
 "Cross-site request rejected." (the web app shares the cookie and `ALLOWED_ORIGINS`, so this keeps a script running there
 away from an admin's session; requests without `Origin`, e.g. curl, pass). Responses carry `Cache-Control: no-store`.
 Mutations (every non-GET admin route) are rate-limited per admin: 60 per 10 minutes, fixed window → `429 rate_limited`

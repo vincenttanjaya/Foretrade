@@ -272,7 +272,7 @@ func (s *Service) finish(ctx context.Context, p pending, q url.Values) error {
 		return audit(ctx, tx, p.admin, "settings.chatgpt.signin", changed)
 	})
 	if errors.Is(err, errForbidden) {
-		return invalid("The admin who started this sign-in no longer exists.")
+		return invalid("The account that started this sign-in is no longer an admin.")
 	}
 	if err != nil {
 		return err
@@ -300,13 +300,6 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 		if err := tx.QueryRow(ctx, "select provider, chatgpt from ai_settings where id = 1 for update").Scan(&provider, &sealed); err != nil {
 			return err
 		}
-		// Under the lock, so it is the token a refresh in flight has just rotated in, not the one it spent.
-		if c, err := s.openCred(sealed); err == nil && c.signedIn() {
-			if err := s.revoke(ctx, c); err != nil {
-				slog.Warn("chatgpt revoke not confirmed", "err", err)
-				confirmed = false
-			}
-		}
 		if _, err := tx.Exec(ctx, `update ai_settings set chatgpt = null, provider = case when provider = 'chatgpt' then '' else provider end,
 			updated_at = now(), updated_by = $1 where id = 1`, admin); err != nil {
 			return err
@@ -315,7 +308,17 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 		if provider == "chatgpt" {
 			changed = append(changed, "provider")
 		}
-		return audit(ctx, tx, admin, "settings.chatgpt.signout", changed)
+		if err := audit(ctx, tx, admin, "settings.chatgpt.signout", changed); err != nil {
+			return err // no longer an admin: nothing is revoked
+		}
+		// Still under the lock, so it is the token a refresh in flight has just rotated in, not the one it spent.
+		if c, err := s.openCred(sealed); err == nil && c.signedIn() {
+			if err := s.revoke(ctx, c); err != nil {
+				slog.Warn("chatgpt revoke not confirmed", "err", err)
+				confirmed = false
+			}
+		}
+		return nil
 	})
 	if err == nil {
 		err = s.reload(ctx)

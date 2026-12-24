@@ -34,7 +34,7 @@ func (e invalid) Error() string { return string(e) }
 var (
 	errEnv       = errors.New("AI settings are set by the environment (AI_PROVIDER): change them there and restart.")
 	errMoved     = errors.New("The settings were changed meanwhile, so nothing was saved: check them and save again.")
-	errForbidden = errors.New("the acting admin no longer exists")
+	errForbidden = errors.New("the caller is no longer an active admin")
 )
 
 // fail writes err: an invalid → 400 with its text, errEnv and errMoved → 409, else a logged 500.
@@ -336,10 +336,12 @@ func (s *Service) reload(ctx context.Context) error {
 }
 
 // audit writes one admin_audit row in tx naming the changed fields, never
-// their values (the same row admin's record writes, without a target user).
+// their values (the same row admin's record writes, without a target user). A
+// caller deleted, disabled or demoted since RequireAdmin let the request in
+// gets errForbidden, which rolls the change back.
 func audit(ctx context.Context, tx pgx.Tx, admin, action string, changed []string) error {
 	err := tx.QueryRow(ctx, `insert into admin_audit (admin_id, admin_email, action, detail)
-		select id, email, $2, $3 from users where id = $1 returning id`, admin, action, map[string]any{"changed": changed}).Scan(new(string))
+		select id, email, $2, $3 from users where id = $1 and role = 'admin' and disabled_at is null returning id`, admin, action, map[string]any{"changed": changed}).Scan(new(string))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errForbidden
 	}
