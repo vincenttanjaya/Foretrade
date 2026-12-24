@@ -317,6 +317,8 @@ func (s *Service) columns(admin string, next row, changed []string) (sets []stri
 
 // reload reads the row and puts it in force.
 func (s *Service) reload(ctx context.Context) error {
+	s.reloads.Lock()
+	defer s.reloads.Unlock()
 	r, err := s.read(ctx)
 	if err == nil {
 		s.apply(r)

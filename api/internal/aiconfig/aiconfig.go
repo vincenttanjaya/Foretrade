@@ -43,6 +43,7 @@ type Service struct {
 	http     *http.Client
 	keys     jwks
 
+	reloads sync.Mutex // held from reading the row to putting it in force, so an older row never lands last
 	mu      sync.Mutex
 	failure string             // the last Configure error, shown as ai.error
 	cred    *credential        // the stored ChatGPT credential as last read

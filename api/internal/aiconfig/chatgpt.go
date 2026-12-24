@@ -318,13 +318,15 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 		return audit(ctx, tx, admin, "settings.chatgpt.signout", changed)
 	})
 	if err == nil {
+		err = s.reload(ctx)
+	}
+	if err == nil {
 		cur, err = s.read(ctx)
 	}
 	if err != nil {
 		fail(w, r, err)
 		return
 	}
-	s.apply(cur)
 	v := s.view(cur)
 	if !confirmed {
 		v.AI.ChatGPT.Error = "Signed out here, but ChatGPT did not confirm it: you can also disconnect Foretrade in ChatGPT's settings."

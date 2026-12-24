@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -457,5 +458,32 @@ func TestConcurrentSavesDontMixAKeyWithAnotherServer(t *testing.T) {
 	}
 	if v := e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"apiKey": apiKey}}, "")); !v.AI.APIKey.Set {
 		t.Errorf("a save after it: %+v", v.AI)
+	}
+}
+
+// Whatever order concurrent saves reload in, the row's settings end up in force.
+func TestConcurrentReloads(t *testing.T) {
+	e := newEnv(t, config.Config{SecretKey: keyA})
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, "update ai_settings set provider = 'ollama', model = 'm'"); err != nil {
+		t.Fatal(err)
+	}
+	for round := range 40 {
+		var wg sync.WaitGroup
+		for i := range 6 {
+			wg.Go(func() {
+				if _, err := e.pool.Exec(ctx, "update ai_settings set model = $1", fmt.Sprintf("m-%d-%d", round, i)); err != nil {
+					t.Error(err)
+				}
+				if err := e.reload(ctx); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		var model string
+		if err := e.pool.QueryRow(ctx, "select model from ai_settings").Scan(&model); err != nil || e.ai.Model() != model {
+			t.Fatalf("round %d: %q in force, the row says %q (%v)", round, e.ai.Model(), model, err)
+		}
 	}
 }
