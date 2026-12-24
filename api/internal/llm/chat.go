@@ -94,7 +94,7 @@ func (w *chatWire) body(c *call) ([]byte, error) {
 				if err != nil {
 					return nil, err
 				}
-				content = append(content, obj{"type": "text", "text": "<file name=" + attr(fileName(p.doc)) + ">\n" + text + "\n</file>"})
+				content = append(content, obj{"type": "text", "text": fileText(p.doc, text)})
 			default:
 				content = append(content, obj{"type": "text", "text": p.text})
 			}

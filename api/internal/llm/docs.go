@@ -57,6 +57,11 @@ func docText(d *Document) (string, error) {
 	return out.sb.String(), nil
 }
 
+// fileText wraps a document's text for a wire that sends it as text.
+func fileText(d *Document, text string) string {
+	return "<file name=" + attr(fileName(d)) + ">\n" + text + "\n</file>"
+}
+
 // capped collects text up to maxDocText bytes.
 type capped struct {
 	sb  strings.Builder

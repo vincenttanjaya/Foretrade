@@ -55,37 +55,9 @@ func (w *responsesWire) turn(ctx context.Context, c *call, onEvent func(Event) e
 }
 
 func (w *responsesWire) body(c *call, plainTools bool) ([]byte, error) {
-	var input []any
-	for _, t := range c.turns {
-		if items, ok := t.native.([]json.RawMessage); ok {
-			for _, it := range items {
-				input = append(input, it)
-			}
-			continue
-		}
-		if t.role == "assistant" {
-			input = append(input, obj{"type": "message", "role": "assistant",
-				"content": []obj{{"type": "output_text", "text": joinText(t.parts)}}})
-			continue
-		}
-		var content []obj
-		for _, p := range t.parts {
-			switch {
-			case p.result != nil:
-				input = append(input, obj{"type": "function_call_output", "call_id": p.result.ID, "output": p.result.Out})
-			case p.image != nil:
-				content = append(content, obj{"type": "input_image", "detail": "auto",
-					"image_url": dataURL(imageMIME(p.image.Format), p.image.Bytes)})
-			case p.doc != nil:
-				content = append(content, obj{"type": "input_file", "filename": fileName(p.doc),
-					"file_data": dataURL(docMIME[p.doc.Format], p.doc.Bytes)})
-			default:
-				content = append(content, obj{"type": "input_text", "text": p.text})
-			}
-		}
-		if len(content) > 0 {
-			input = append(input, obj{"type": "message", "role": "user", "content": content})
-		}
+	input, err := responsesInput(c.turns, false)
+	if err != nil {
+		return nil, err
 	}
 	req := obj{"model": w.model, "store": false, "stream": true, "input": input}
 	if c.system != "" {
@@ -111,6 +83,50 @@ func (w *responsesWire) body(c *call, plainTools bool) ([]byte, error) {
 		}
 	}
 	return jsonBody(req)
+}
+
+// responsesInput renders turns as Responses input items. docsAsText sends each
+// document's text, for a route that takes no input_file.
+func responsesInput(turns []turn, docsAsText bool) ([]any, error) {
+	var input []any
+	for _, t := range turns {
+		if items, ok := t.native.([]json.RawMessage); ok {
+			for _, it := range items {
+				input = append(input, it)
+			}
+			continue
+		}
+		if t.role == "assistant" {
+			input = append(input, obj{"type": "message", "role": "assistant",
+				"content": []obj{{"type": "output_text", "text": joinText(t.parts)}}})
+			continue
+		}
+		var content []obj
+		for _, p := range t.parts {
+			switch {
+			case p.result != nil:
+				input = append(input, obj{"type": "function_call_output", "call_id": p.result.ID, "output": p.result.Out})
+			case p.image != nil:
+				content = append(content, obj{"type": "input_image", "detail": "auto",
+					"image_url": dataURL(imageMIME(p.image.Format), p.image.Bytes)})
+			case p.doc != nil && docsAsText:
+				text, err := docText(p.doc)
+				if err != nil {
+					return nil, err
+				}
+				content = append(content, obj{"type": "input_text", "text": fileText(p.doc, text)})
+			case p.doc != nil:
+				content = append(content, obj{"type": "input_file", "filename": fileName(p.doc),
+					"file_data": dataURL(docMIME[p.doc.Format], p.doc.Bytes)})
+			default:
+				content = append(content, obj{"type": "input_text", "text": p.text})
+			}
+		}
+		if len(content) > 0 {
+			input = append(input, obj{"type": "message", "role": "user", "content": content})
+		}
+	}
+	return input, nil
 }
 
 // responsesStream keeps each finished output item verbatim, by output index.
