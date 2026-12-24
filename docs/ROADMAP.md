@@ -9,10 +9,10 @@ owner.
 |---|---|---|
 | Delivery | Self-hosted fonts, compressed responses, a Content-Security-Policy, backup and restore scripts | A self-hosted app should not call Google Fonts; the README documents a backup but no restore |
 | History | Page past the newest 200 trades and forecasts, and export trades as CSV | Older rows are stored but unreachable |
-| Audit: ledger | paper, strategy, autopilot, aipf, arena | Correctness review with a failing test per fix |
 | Audit: web | web and admin in a real browser: phone, dark theme, keyboard, error states | Fix what a user would hit |
-| TradingView scripts | Paste a free, open-source Pine script and get a strategy Foretrade can backtest and run; SuperTrend and ATR-stop indicators | Owner's request |
-| TradingView alerts | A private webhook address that turns a TradingView alert into a signal in the app | Owner's request; for scripts whose source is hidden (needs a TradingView plan with webhooks) |
+| Script import | Paste a Pine script (TradingView) or a wrun script (OpenMarket) and get a strategy Foretrade can backtest and run; SuperTrend and ATR-stop indicators | Owner's request |
+| Script alerts | A private webhook address that turns an alert from OpenMarket or TradingView into a signal in the app | Owner's request; also covers scripts whose source is hidden |
+| Leveraged stock perps | Fees, funding, cross-margin liquidation and leverage caps modelled on PopDEX, as an opt-in account mode | The owner trades stock perps there; today's paper trades use other fees, no funding and a ticket-side liquidation |
 | Codex CLI | The Codex command-line tool as an AI provider | Owner's request |
 
 ## Next
@@ -20,6 +20,9 @@ owner.
 - Forecast desk leftovers from the jobs audit: a forecast resolved by hand and archived with an open stake keeps that
   cash locked; one database error in `resolveDue` skips the rest until the next pass; a run archived while running and
   then lost to a crash is not refunded.
+- Ledger leftovers from its audit: a crash between an autopilot's fill and saving its books can enter twice on one bar;
+  portfolio review annualises volatility as if session-only stocks traded every day (about 20% too high); an autopilot
+  that meets the user's own opposite position in the same symbol logs "account reset".
 - AI leftovers from its audit: a NUL character in a chat message fails with a 500 (credits are refunded); an answer the
   chat agent runs out of tokens on ends without saying so; a very large `Retry-After` overflows.
 
@@ -36,6 +39,9 @@ owner.
   so neither can vanish or double. Also fixed: a deadlock between resolving and staking, lost credits on interrupted
   runs, order alerts that failed for good when a venue was closed, and a hung email that held up every alert.
 - The integration suite makes no network calls, and fails if a test tries.
+- Paper ledger: closing an autopilot's position by hand books its profit or loss (it used to vanish), bars missed while
+  the server was down are decided in order, a close can only close, a backtested short cannot lose more than the account,
+  and settling a forecast during a reset no longer deadlocks. A seeded random run checks the ledger against a second one.
 - AI providers: an API key is never sent on to another host by a redirect, nor shown in an error. A refused answer says
   so instead of coming back empty, and a small spreadsheet can no longer exhaust the server's memory.
 - Encrypted settings: `SECRET_KEY` rotates without re-entering every key (`SECRET_KEY_PREVIOUS`).
