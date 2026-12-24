@@ -40,7 +40,8 @@ internal/config/            Load() reads the environment (its only source): AI_*
 internal/store/             Open(ctx, url) → *pgxpool.Pool; Migrate(ctx, pool) applies the embedded migrations/*.sql
                             once each, in a transaction, tracked in schema_migrations. storetest: a migrated pool and
                             a throwaway user for DB tests
-internal/httpx/             HTTP plumbing: JSON, Error, Decode, the request user, SSE, middleware (CORS, CSRF, Recover, Log)
+internal/httpx/             HTTP plumbing: JSON, Error, Decode, the request user, SSE, middleware (CORS, CSRF,
+                            BodyDeadline, Recover, Log)
 internal/auth/              users, password login, cookie sessions (only the token's SHA-256 is stored), roles,
                             disabled accounts, login rate limit; /api/auth/*, /api/me; Require and RequireAdmin;
                             EnsureUser (boot bootstrap); password.go: POST /api/me/password and

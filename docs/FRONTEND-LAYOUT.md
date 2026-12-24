@@ -191,6 +191,10 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   basket weights, direction, supported pair correlations and coverage/revision/request time. Revisions, investment
   success/partial failure and visible 60-second polling refresh it; Account outages preserve saved static allocation/
   backtest and detail error/Retry while withholding unqualified overlap. Caller facts stay response-local.
+  **Security** (`src/pages/account/Security.tsx`) closes the page: current/new/confirm password with inline errors and
+  a show/hide button each, and "Sign out other sessions" behind a confirm dialog. A wrong current password is a 400 on
+  its field, never a sign-out. For a `managed` account the card says the server's environment sets the password
+  instead of showing the form; signing out other sessions still works.
 - **Forecasts** — dashboard like a research desk: hero "Your forecasts." + counts (In flight / Completed / Total),
   filter chips (status + shape), list rows with question, shape badge, headline probability, status, dates.
   **New**: big serif "Point it at the future.", rough-idea textarea (0/400) → Draft with AI → editable review
