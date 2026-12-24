@@ -108,6 +108,9 @@ type Lot = { qty: number; avgPrice: number; stopLoss: number | null; takeProfit:
 
 export type State = {
   ownerId: string
+  password: string // this session's own copy, so a test that changes it can't break another's sign-in
+  passwordTries: number
+  otherSessions: number // sessions the account has elsewhere
   profile: Profile
   memoryReceipts: Map<string, { memoryId: string; status: 'confirmed' | 'deleted'; at: string }>
   revision: number
@@ -131,6 +134,9 @@ export const SEED = { chat: 'c-seed', forecast: 'f-seed', portfolio: 'p-seed', r
 export function createState(): State {
   const s: State = {
     ownerId: randomUUID(),
+    password: DEMO.password,
+    passwordTries: 0,
+    otherSessions: 2,
     profile: fx.profile(),
     memoryReceipts: new Map(),
     revision: 0,
@@ -925,6 +931,23 @@ const find = <T>(m: Map<string, T>, id: string, what: string) => {
 
 const userOf = (s: State): User => ({ ...fx.user, id: s.ownerId, profile: s.profile })
 on('GET', '/api/me', ({ s }): Res<'me'> => ({ user: userOf(s), credits: s.credits }))
+const revokeOthers = (s: State) => {
+  const revoked = s.otherSessions
+  s.otherSessions = 0
+  return { revoked }
+}
+on('POST', '/api/me/password', ({ s, body }): Res<'changePassword'> => {
+  const { currentPassword: current, newPassword: next } = body
+  if (typeof current !== 'string' || !current) throw new Fail(400, 'bad_request', 'currentPassword is required.')
+  const bytes = typeof next === 'string' ? Buffer.byteLength(next) : 0
+  if (bytes < 12 || bytes > 72 || !next.trim()) throw new Fail(400, 'bad_request', 'newPassword must be 12..72 bytes and not only spaces.')
+  if (next === current) throw new Fail(400, 'bad_request', 'The new password must be different from the current one.')
+  if (++s.passwordTries > 10) throw new Fail(429, 'rate_limited', 'Too many attempts to change the password. Try again in a few minutes.')
+  if (current !== s.password) throw new Fail(400, 'wrong_password', 'The current password is wrong.')
+  s.password = next
+  return revokeOthers(s)
+})
+on('POST', '/api/me/sessions/revoke', ({ s }): Res<'revokeOtherSessions'> => revokeOthers(s))
 on('GET', '/api/me/profile', ({ s }): Res<'profile'> => ({ profile: s.profile }))
 const badProfile = (message: string): never => { throw new Fail(400, 'bad_request', message) }
 const conflictProfile = (): never => { throw new Fail(409, 'conflict', 'Profile changed, memory limit reached, or proposal already confirmed. Refetch your profile.') }
