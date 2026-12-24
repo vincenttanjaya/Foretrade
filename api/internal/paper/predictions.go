@@ -52,7 +52,8 @@ func (e *Engine) Stake(ctx context.Context, userID string, cost float64, insert 
 // caller's transaction (the one recording the resolution). A position wins iff
 // (side yes and outcome is its option) or (side no and outcome is another);
 // a win pays $1 a contract. Each owner's cash, realized P&L (payout − cost)
-// and revision move under its account lock.
+// and revision move under its account lock, which the caller takes (LockTx)
+// before the forecast row: stakes and resets lock the account first too.
 // ponytail: settles on the desk's resolution, not Polymarket's; read Gamma closed+outcomePrices if they ever disagree
 func SettleTx(ctx context.Context, tx pgx.Tx, forecastIDs []string, outcome string) error {
 	type open struct {

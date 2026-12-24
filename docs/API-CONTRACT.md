@@ -2365,7 +2365,8 @@ type MarketPosition = { id: string; forecastId: string; forecastQuestion: string
 ≤ 100; with `forecastId`, those on that run and the runs it updates (parent chain ≤ 20); an invalid uuid → 400.
 
 **Settlement.** A manual resolve (non-null outcome) and the price-rule resolver settle the open positions on the
-resolved run and its ancestors in the same transaction: a position wins iff (yes and outcome = its `outcome`) or (no
+resolved run and its ancestors in the same transaction, which locks the paper account before the forecast, as a stake
+does (one that waits behind a resolution gets the `409`): a position wins iff (yes and outcome = its `outcome`) or (no
 and outcome ≠ it); a win pays $1 a contract into cash; realized P&L += payout − cost; `revision` + 1 each. Settlement
 follows the desk's resolution, not Polymarket's. Once any position on the lineage has settled, clearing the resolution
 or changing it → `409` "Paper positions on this forecast have settled, so its resolution can't change." (confirming the
