@@ -28,7 +28,7 @@ import { cents, PositionChip } from '../forecasts/DeskVsMarket'
 // On the ink hero the regular --up/--down lack contrast, so it borrows the other theme's values
 // (ink is navy in light mode and near-white in dark mode).
 const heroTone = (n: number) =>
-  n > 0 ? 'text-[#4ADE80] dark:text-[#15803D]' : n < 0 ? 'text-[#F87171] dark:text-[#DC2626]' : 'text-ink-fg/70'
+  n > 0 ? 'text-[#4ADE80] dark:text-[#166534]' : n < 0 ? 'text-[#F87171] dark:text-[#B91C1C]' : 'text-ink-fg/70'
 
 const TRADES_PAGE = 100
 
@@ -46,17 +46,19 @@ export function AccountPage() {
   const { closing, close } = useClosePosition()
   const dialog = useRef<HTMLDialogElement>(null)
   const [resetting, setResetting] = useState(false)
+  const [resetError, setResetError] = useState('') // shown in the dialog: a toast would sit behind its backdrop
   const count = portfolio?.positions.length ?? 0
 
   async function reset() {
     setResetting(true)
+    setResetError('')
     try {
       const res = await api.resetPortfolio()
       setPortfolio(res.portfolio)
       dialog.current?.close()
       toast(`Paper account reset. Cash is back to ${fmtUsd(res.portfolio.cash)}.`)
     } catch (err) {
-      toast(errorMessage(err, 'Could not reset the account. Please try again.'), 'error')
+      setResetError(errorMessage(err, 'Could not reset the account. Please try again.'))
     } finally {
       setResetting(false)
     }
@@ -80,7 +82,7 @@ export function AccountPage() {
         title="Paper account"
         subtitle="Equity, open positions and every simulated fill."
         actions={
-          <Button variant="danger" disabled={!portfolio} onClick={() => dialog.current?.showModal()}>
+          <Button variant="danger" disabled={!portfolio} onClick={() => { setResetError(''); dialog.current?.showModal() }}>
             Reset portfolio
           </Button>
         }
@@ -154,6 +156,7 @@ export function AccountPage() {
           This deletes {count === 0 ? '' : count === 1 ? 'your open position and ' : `all ${count} open positions and `}
           your whole trade history, and restores the starting cash. It can't be undone.
         </p>
+        {resetError && <p role="alert" className="mt-3 text-[13px] text-down">{resetError}</p>}
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="secondary" disabled={resetting} onClick={() => dialog.current?.close()}>
             Cancel

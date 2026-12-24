@@ -73,13 +73,13 @@ export function AppShell() {
         Skip to content
       </a>
 
-      <aside className="hidden w-[76px] shrink-0 flex-col items-center border-r border-border bg-surface md:flex print:hidden">
-        <Link to="/" aria-label="Foretrade home" className="flex h-[76px] flex-col items-center justify-center gap-1.5 rounded-lg">
+      <aside className="hidden w-[76px] shrink-0 flex-col items-center overflow-y-auto border-r border-border bg-surface md:flex print:hidden">
+        <Link to="/" aria-label="Foretrade home" className="flex h-[76px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg">
           <LogoMark size={34} />
           <span className="hidden font-mono text-[8.5px] font-medium tracking-[0.16em] text-muted lg:block">FORETRADE</span>
         </Link>
-        <div className="mb-3 h-px w-8 bg-border" />
-        <nav aria-label="Primary" className="flex flex-col gap-1">
+        <div className="mb-3 h-px w-8 shrink-0 bg-border" />
+        <nav aria-label="Primary" className="flex shrink-0 flex-col gap-1">
           {NAV.map((item) => {
             const active = item.match(pathname)
             return (
@@ -134,7 +134,7 @@ export function AppShell() {
                 to={item.to}
                 aria-current={active ? 'page' : undefined}
                 className={cx(
-                  'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 text-[9.5px] leading-none tracking-[-0.01em] transition-colors',
+                  'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 text-[9.5px] leading-none tracking-[-0.01em] transition-colors max-[399px]:text-[9px] max-[399px]:tracking-[-0.035em]',
                   active ? 'font-semibold text-accent-ink' : 'text-muted',
                 )}
               >

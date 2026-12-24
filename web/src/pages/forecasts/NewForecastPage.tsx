@@ -14,6 +14,7 @@ import { cx } from '../../lib/cx'
 import { errorMessage, isQuota } from '../../lib/errors'
 import { fmtDate } from '../../lib/format'
 import type { DeskReference, ForecastDraft, ForecastShape, PredictionDraft } from '../../lib/types'
+import { useUnsent } from '../../lib/unsent'
 import {
   bucketBoundsTs,
   CATEGORIES,
@@ -71,11 +72,11 @@ export function NewForecastPage() {
   const previousMarketId = useRef(marketId)
   const { credits, setCredits, refresh } = useAuth()
   const { toast } = useToast()
-  const [idea, setIdea] = useState(typeof entry?.idea === 'string' ? entry.idea.slice(0, MAX_IDEA) : '')
-  const [draft, setDraft] = useState<ForecastDraft | null>(entry?.draft ? normalizeDraft(entry.draft) : null)
+  const [idea, setIdea] = useUnsent('idea', typeof entry?.idea === 'string' ? entry.idea.slice(0, MAX_IDEA) : '')
+  const [draft, setDraft] = useUnsent<ForecastDraft | null>('draft', entry?.draft ? normalizeDraft(entry.draft) : null)
   // Today's level a long-horizon stock draft's ranges are cut around (AI drafts only).
   const [reference, setReference] = useState<DeskReference | null>(null)
-  const [origin, setOrigin] = useState<Origin>(entry?.draft?.linkedMarket ? 'market' : entry?.draft && entry.origin !== 'ai' ? 'edit' : 'ai')
+  const [origin, setOrigin] = useUnsent<Origin>('origin', entry?.draft?.linkedMarket ? 'market' : entry?.draft && entry.origin !== 'ai' ? 'edit' : 'ai')
   const [drafting, setDrafting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [marketLoading, setMarketLoading] = useState(false)

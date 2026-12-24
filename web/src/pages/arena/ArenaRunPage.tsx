@@ -242,6 +242,7 @@ function Actions({ run, onRun }: { run: ArenaRun; onRun: (r: ArenaRun) => void }
   const { setCredits } = useAuth()
   const dialog = useRef<HTMLDialogElement>(null)
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('') // shown in the dialog: a toast would sit behind its backdrop
 
   async function cancel() {
     setBusy(true)
@@ -259,12 +260,13 @@ function Actions({ run, onRun }: { run: ArenaRun; onRun: (r: ArenaRun) => void }
 
   async function remove() {
     setBusy(true)
+    setError('')
     try {
       await api.deleteArenaRun(run.id)
       toast(`Deleted "${run.name}".`)
       navigate('/strategies?tab=arena&arena=historical', { replace: true })
     } catch (err) {
-      toast(errorMessage(err, 'Could not delete the run.'), 'error')
+      setError(errorMessage(err, 'Could not delete the run.'))
       setBusy(false)
     }
   }
@@ -278,7 +280,7 @@ function Actions({ run, onRun }: { run: ArenaRun; onRun: (r: ArenaRun) => void }
 
   return (
     <>
-      <Button variant="danger" onClick={() => dialog.current?.showModal()}>
+      <Button variant="danger" onClick={() => { setError(''); dialog.current?.showModal() }}>
         Delete
       </Button>
       <dialog
@@ -292,6 +294,7 @@ function Actions({ run, onRun }: { run: ArenaRun; onRun: (r: ArenaRun) => void }
           Delete “{run.name}”?
         </h2>
         <p className="mt-2.5 text-sm leading-relaxed text-muted">The leaderboard and every decision are removed. This can't be undone.</p>
+        {error && <p role="alert" className="mt-3 text-[13px] text-down">{error}</p>}
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => dialog.current?.close()} disabled={busy}>
             Keep it

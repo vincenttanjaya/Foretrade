@@ -55,7 +55,7 @@ export function SentimentStrip({
               <span className="flex min-w-0 items-center gap-1.5">
                 <AssetIcon symbol={sym} size={18} />
                 <span className="font-mono text-[12px] font-medium text-text">{sym}</span>
-                <span className={cx('ml-auto flex items-center gap-1 font-mono text-[11px]', s ? tone.text : 'text-muted/70')}>
+                <span className={cx('ml-auto flex items-center gap-1 font-mono text-[11px]', s ? tone.text : 'text-muted')}>
                   <span aria-hidden="true">{s ? tone.glyph : '·'}</span>
                   <span className={s ? 'sr-only sm:not-sr-only' : 'sr-only'}>{s ? s.label : none.word}</span>
                 </span>

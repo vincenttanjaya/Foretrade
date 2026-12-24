@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type ComponentProps } from 'react'
 import { cx } from '../../lib/cx'
 
 const field =
-  'w-full rounded-lg border border-border bg-surface text-sm text-text placeholder:text-muted/75 ' +
+  'w-full rounded-lg border border-border bg-surface text-sm text-text placeholder:text-muted ' +
   'transition-[border-color,box-shadow] duration-150 hover:border-muted/45 ' +
   'focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/20 ' +
   'aria-invalid:border-down disabled:cursor-not-allowed disabled:opacity-55'

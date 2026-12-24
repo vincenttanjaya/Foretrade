@@ -258,7 +258,7 @@ describe('ArenaRunPage · finished runs', () => {
     const { user } = open()
     await user.click(await screen.findByRole('button', { name: 'Delete' }))
     await user.click(screen.getByRole('button', { name: 'Delete run' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('The run is still running.')
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('The run is still running.') // not behind the backdrop
     expect(currentPath()).toBe('/strategies/arena/r1')
   })
 

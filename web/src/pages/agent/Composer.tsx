@@ -7,6 +7,7 @@ import { IconArrowUp, IconPaperclip, IconStop } from '../../components/ui/icons'
 import { AttachmentChips } from '../../components/attachments/AttachmentChips'
 import { useAttachmentQueue } from '../../components/attachments/useAttachmentQueue'
 import type { ChatAttachmentInput, ChatLens, ChatMode } from '../../lib/types'
+import { useUnsent } from '../../lib/unsent'
 import { ACCEPT, MAX_ATTACHMENTS, messageCost, pastesText } from './attachments'
 import { runeLength } from './images'
 
@@ -69,7 +70,7 @@ export function Composer({
 }) {
   const id = useId()
   const box = useRef<HTMLTextAreaElement>(null)
-  const [text, setText] = useState('')
+  const [text, setText] = useUnsent('message', '')
   const [listening, setListening] = useState(false)
   const [dragging, setDragging] = useState(false)
   const queue = useAttachmentQueue({ max: MAX_ATTACHMENTS, disabled: streaming || disabled, per: 'per message' })

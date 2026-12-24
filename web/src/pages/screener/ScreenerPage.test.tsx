@@ -100,7 +100,7 @@ describe('ScreenerPage', () => {
     expect(tencent.getByText('delayed · last trade 06:51 UTC')).toBeInTheDocument()
     expect(tencent.getByText('Old averages')).toHaveAttribute('title', 'Last refresh failed: rate limited by Yahoo; the averages are from Oct 12, 2026')
     expect(tencent.queryByText('Stale')).toBeNull() // its quote is fresh
-    expect(row('0700.HK')).toHaveClass('opacity-75')
+    expect(row('0700.HK')).toHaveClass('opacity-90')
   })
 
   it('a row with no live quote keeps the run’s date, and a failed run’s values read Stale as before', async () => {
@@ -349,13 +349,13 @@ describe('ScreenerPage · live prices', () => {
     expect(dfi.getByText('Stale')).toHaveAttribute('title',
       'No newer quote since 06:35 UTC (re-read every 15 min): the price and the columns from it may be out of date. Open · Oct 14.')
     expect(dfi.getByText('delayed · last trade 06:24 UTC')).toHaveClass('text-muted')
-    expect(row('D01.SI')).toHaveClass('opacity-75')
+    expect(row('D01.SI')).toHaveClass('opacity-90')
     // The badge takes the session line's place and the phone's note sits on the USD line: a stale row is no taller.
     expect(dfi.getByText('Stale').parentElement).toHaveTextContent(/^StaleOct 14$/)
     expect(dfi.queryByText('Open · Oct 14')).toBeNull()
     expect(dfi.getByText('stale quote')).toHaveClass('md:hidden') // beside the price on a phone, where Updated is a scroll away
     expect(dfi.getByText('stale quote').parentElement).toHaveTextContent(/^USD-quotedstale quote$/)
-    expect(row('BBCA.JK')).not.toHaveClass('opacity-75')
+    expect(row('BBCA.JK')).not.toHaveClass('opacity-90')
     expect(within(row('BBCA.JK')).queryByText('stale quote')).toBeNull()
     const lines = () => within(row('BBCA.JK')).getByText(/^delayed · last trade/).parentElement!.children.length
     const fresh = lines()
@@ -366,7 +366,7 @@ describe('ScreenerPage · live prices', () => {
     await minute() // 07:18: nothing newer came
     expect(quotes).toHaveBeenCalledTimes(8)
     expect(within(row('BBCA.JK')).getByText('Stale')).toBeInTheDocument()
-    expect(row('BBCA.JK')).toHaveClass('opacity-75')
+    expect(row('BBCA.JK')).toHaveClass('opacity-90')
     expect(lines()).toBe(fresh) // the same lines as when fresh: nothing below it moves
     expect(screen.getByText(/^The API could not be reached\./)).toHaveTextContent(
       'The API could not be reached. Retrying every minute; old rows show Stale.')

@@ -342,7 +342,7 @@ function Row({ row: r, marketName, now }: { row: ScreenerRow; marketName: string
     </>
   )
   return (
-    <tr aria-label={`${r.ticker} ${r.name}`} className={cx(stale && 'opacity-75')}>
+    <tr aria-label={`${r.ticker} ${r.name}`} className={cx(stale && 'opacity-90')}>
       <td className={cx(td, sticky, 'max-w-[9.5rem] sm:max-w-[12rem]')}>
         {r.tradableSymbol ? (
           // The stock cell opens its Trade page too, like the Trade button at the row's end.

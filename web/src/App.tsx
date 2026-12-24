@@ -1,7 +1,7 @@
 import { Fragment, lazy, type ComponentType, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router'
 import { AppShell } from './components/layout/AppShell'
-import { buttonClass } from './components/ui/Button'
+import { Button, buttonClass } from './components/ui/Button'
 import { EmptyState } from './components/ui/EmptyState'
 import { FullPageLoader } from './components/ui/Spinner'
 import { AssetsProvider } from './lib/assets'
@@ -73,9 +73,19 @@ export function App() {
 
 /** Signed-out visitors go to /login and come back to where they were after signing in. */
 function RequireAuth({ children }: { children: ReactNode }) {
-  const { user, loading } = useAuth()
+  const { user, loading, unreachable, recheck } = useAuth()
   const location = useLocation()
   if (loading) return <FullPageLoader />
+  if (!user && unreachable)
+    return (
+      <main className="mx-auto max-w-xl px-4 py-20">
+        <EmptyState
+          title="Can't reach Foretrade."
+          description="Your session couldn't be checked. Check your connection, then try again."
+          action={<Button onClick={recheck}>Retry</Button>}
+        />
+      </main>
+    )
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   // A session that switches user (another tab signed in as someone else) starts the shell over: the
   // portfolio's applied revision and every page's state belong to the previous account.

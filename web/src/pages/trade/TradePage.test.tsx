@@ -226,6 +226,25 @@ describe('TradePage · chart', () => {
     expect(ws.closed).toBe(true)
   })
 
+  // Daily and longer bars open at 00:00 UTC: in local time (Los Angeles here) January's bar read "Dec 31, 2026, 16:00".
+  it('dates daily, weekly and monthly bars by their UTC day, and intraday bars in local time', async () => {
+    const jan1 = Date.UTC(2027, 0, 1) / 1000
+    vi.mocked(api.candles).mockResolvedValue({ candles: [{ t: jan1, o: 1, h: 1, l: 1, c: 1, v: 1 }] })
+    const { user } = open()
+    await waitFor(() => expect(candleSeries().setData).toHaveBeenCalled())
+    type Labels = { timeScale: { tickMarkFormatter: (t: number, type: number) => string }; localization: { timeFormatter: (t: number) => string } }
+    const labels = () => {
+      const o = charts.at(-1)!.applyOptions.mock.calls.map(([x]) => x as Labels).findLast((x) => x.timeScale)!
+      return [0, 1, 2].map((type) => o.timeScale.tickMarkFormatter(jan1, type)).concat(o.localization.timeFormatter(jan1))
+    }
+    expect(labels()).toEqual(['2026', 'Dec', '31', 'Dec 31, 2026, 16:00'])
+    for (const name of ['1d', '1W', '1M']) {
+      await user.click(screen.getByRole('button', { name }))
+      expect(labels()).toEqual(['2027', 'Jan', '1', 'Jan 1, 2027'])
+      expect(await screen.findByText(/^History from Jan 1, 2027/)).toBeInTheDocument()
+    }
+  })
+
   it('toggles the SMA overlays', async () => {
     const { user } = open()
     const sma20 = screen.getByRole('button', { name: 'SMA 20' })
@@ -258,6 +277,20 @@ describe('TradePage · chart', () => {
     expect(screen.getByText('1.2M')).toBeInTheDocument()
     act(() => onMove({ seriesData: new Map() }))
     expect(screen.queryByText('+5.00%')).toBeNull()
+  })
+
+  it('goes back to the polled price when the chart that streamed it fails to load', async () => {
+    const { user } = open()
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1))
+    act(() => FakeWebSocket.instances[0].onmessage!({ data: JSON.stringify({ k: { t: lastT * 1000, o: '84059', h: '85100', l: '83959', c: '85000', v: '70' } }) }))
+    expect(screen.getAllByText('$85,000.00').length).toBeGreaterThan(0)
+
+    vi.mocked(api.candles).mockRejectedValueOnce(new ApiError(502, 'upstream', 'Binance is unavailable'))
+    await user.click(screen.getByRole('button', { name: '4h' }))
+    await screen.findByRole('alert')
+    // No stream any more: $85,000 would stay in the header and the ticket for good while the market moves on.
+    expect(screen.queryByText('$85,000.00')).toBeNull()
+    expect(screen.getAllByText('$84,213.20').length).toBeGreaterThan(0)
   })
 
   it('shows a retry when candles fail to load', async () => {

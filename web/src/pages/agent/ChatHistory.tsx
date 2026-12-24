@@ -23,7 +23,7 @@ export function ChatHistory({
   activeId?: string
   onNew: () => void
   onRetry: () => void
-  onDelete: (id: string) => Promise<void>
+  onDelete: (id: string) => Promise<boolean>
   onNavigate?: () => void
   onClose?: () => void // drawer mode
 }) {
@@ -82,11 +82,12 @@ function HistoryRow({
 }: {
   chat: ChatSummary
   active: boolean
-  onDelete: (id: string) => Promise<void>
+  onDelete: (id: string) => Promise<boolean>
   onNavigate?: () => void
 }) {
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
   const title = chat.title || 'Untitled chat'
 
   if (confirming) {
@@ -95,17 +96,22 @@ function HistoryRow({
         className="flex h-[52px] items-center gap-1.5 rounded-lg bg-down/6 pr-1.5 pl-3"
         onKeyDown={(e) => e.key === 'Escape' && setConfirming(false)}
       >
-        <span className="min-w-0 flex-1 truncate text-[13px] text-text">Delete this chat?</span>
+        {failed ? (
+          <span role="alert" className="min-w-0 flex-1 text-[12px] leading-tight text-down">Couldn't delete it. Try again?</span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-[13px] text-text">Delete this chat?</span>
+        )}
         <button
           type="button"
           disabled={busy}
           onClick={async () => {
             setBusy(true)
-            await onDelete(chat.id) // the row disappears on success; on failure the page toasts
+            setFailed(false)
+            const deleted = await onDelete(chat.id) // the row disappears on success
             setBusy(false)
-            setConfirming(false)
+            setFailed(!deleted)
           }}
-          className="h-7 rounded-md bg-down px-2.5 text-[12px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+          className="h-7 rounded-md bg-down px-2.5 text-[12px] font-medium text-bg transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           {busy ? 'Deleting…' : 'Delete'}
         </button>
@@ -141,7 +147,7 @@ function HistoryRow({
       {active && <span aria-hidden="true" className="absolute top-1/2 left-0 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-accent" />}
       <button
         type="button"
-        onClick={() => setConfirming(true)}
+        onClick={() => { setFailed(false); setConfirming(true) }}
         aria-label={`Delete chat: ${title}`}
         title="Delete chat"
         className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted opacity-0 transition-[opacity,color,background-color] group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-down/10 hover:text-down focus-visible:opacity-100 pointer-coarse:opacity-100"

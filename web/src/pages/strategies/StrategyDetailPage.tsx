@@ -675,22 +675,24 @@ function DeleteButton({ s }: { s: Strategy }) {
   const { toast } = useToast()
   const dialog = useRef<HTMLDialogElement>(null)
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('') // shown in the dialog: a toast would sit behind its backdrop
 
   async function remove() {
     setBusy(true)
+    setError('')
     try {
       await api.deleteStrategy(s.id)
       toast(`Deleted "${s.name}".`)
       navigate('/strategies', { replace: true })
     } catch (err) {
-      toast(errorMessage(err, 'Could not delete the strategy.'), 'error')
+      setError(errorMessage(err, 'Could not delete the strategy.'))
       setBusy(false)
     }
   }
 
   return (
     <>
-      <Button variant="danger" onClick={() => dialog.current?.showModal()}>
+      <Button variant="danger" onClick={() => { setError(''); dialog.current?.showModal() }}>
         Delete
       </Button>
       <dialog
@@ -704,6 +706,7 @@ function DeleteButton({ s }: { s: Strategy }) {
           Delete “{s.name}”?
         </h2>
         <p className="mt-2.5 text-sm leading-relaxed text-muted">The rules and the saved backtest are removed. This can't be undone.</p>
+        {error && <p role="alert" className="mt-3 text-[13px] text-down">{error}</p>}
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => dialog.current?.close()} disabled={busy}>
             Cancel

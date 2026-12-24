@@ -98,7 +98,7 @@ function Loaded({ p, onInvested, overlapError, overlapBusy }: { p: AIPortfolio; 
 function Overlap({ value: o, error, busy, retry }: { value: AIPortfolio['overlap']; error: string; busy: boolean; retry: () => void }) {
   return <section aria-label="Overlap with what you hold" aria-busy={busy} className="card p-5">
     <h2 className="font-display text-[19px] font-medium text-text">Overlap with what you hold</h2>
-    {o && <p className="mt-2 break-words font-mono text-[11px] text-muted">{error ? 'Stale · ' : busy ? 'Refreshing · ' : ''}{o.asOf} · revision {o.revision} (request time)</p>}
+    {o && <p className="mt-2 break-words font-mono text-[11px] text-muted">{error ? 'Stale · ' : busy ? 'Refreshing · ' : ''}{fmtDate(o.asOf, { time: true })} · revision {o.revision} (request time)</p>}
     {error && <div role="alert" className="mt-3 text-sm text-muted">{error} <Button size="sm" variant="secondary" onClick={retry}>Retry overlap</Button></div>}
     {!o ? <p className="mt-3 text-sm text-muted">{busy ? 'Loading current overlap…' : 'Current overlap unavailable. No inference about diversification.'}</p> : <>
       {o.coverage.reason && <p className="mt-3 text-[12px] text-muted">{o.coverage.reason}</p>}

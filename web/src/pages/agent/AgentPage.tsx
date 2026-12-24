@@ -8,6 +8,7 @@ import { useAuth } from '../../lib/auth'
 import { cx } from '../../lib/cx'
 import { usePoll } from '../../lib/usePoll'
 import type { ChatAttachmentInput, ChatLens, ChatMessage, ChatMode, ChatStreamRequest, ChatSummary } from '../../lib/types'
+import { keepUnsent } from '../../lib/unsent'
 import { inputMetadata } from './attachments'
 import { ChatHistory } from './ChatHistory'
 import { Composer } from './Composer'
@@ -85,6 +86,9 @@ export function AgentPage() {
   const context = useRef<ChatContext | undefined>(undefined) // from the entry state; sent with every message of this chat
   const entered = useRef<unknown>(null) // the entry state already sent
   const polls = useRef(0) // re-reads of a pending chat so far
+  const unstored = useRef('') // the last message, until the server says it has it
+  const path = useRef(location.pathname)
+  path.current = location.pathname
   const retryImages = useRef<{ userKey: string; attachments: ChatAttachmentInput[] } | null>(null)
 
   const waiting = turns.some((t) => t.status === 'pending')
@@ -127,6 +131,7 @@ export function AgentPage() {
     stream.current?.abort()
     stream.current = null
     retryImages.current = null
+    unstored.current = ''
     setComposerEpoch(n => n + 1)
     shown.current = undefined
     context.current = undefined
@@ -152,7 +157,7 @@ export function AgentPage() {
     return () => ctrl.abort()
   }, [chatId, loadAttempt])
 
-  useEffect(() => () => { stream.current?.abort(); retryImages.current = null }, []) // leaving the page ends the stream
+  useEffect(() => () => { stream.current?.abort(); retryImages.current = null; keepUnsent(path.current, 'message', unstored.current) }, []) // leaving the page ends the stream
 
   // The answer to a reopened chat is still being generated (its stream was left): re-read the chat until it is stored.
   usePoll(
@@ -226,6 +231,7 @@ export function AgentPage() {
     const reply = pendingAssistant()
     // Images show as thumbnails while this page holds their bytes; history keeps names only.
     const user = userTurn(text, attachments?.map(a => ({ ...inputMetadata(a), ...(a.kind === 'image' ? { preview: `data:${a.mediaType};base64,${a.data}` } : {}) })))
+    unstored.current = text
     retryImages.current = attachments?.length ? { userKey: user.key, attachments } : null
     stick.current = true
     setTurns((ts) => [...ts, user, reply])
@@ -235,6 +241,7 @@ export function AgentPage() {
       (ev) => {
         if (ctrl.signal.aborted) return
         if (ev.event === 'chat') {
+          unstored.current = ''
           const { chatId: id, title } = ev.data
           setChats((cs) => cs && [{ id, title, updatedAt: new Date().toISOString() }, ...cs.filter((c) => c.id !== id)])
           if (shown.current !== id) {
@@ -287,6 +294,7 @@ export function AgentPage() {
     shown.current = undefined
     context.current = undefined
     retryImages.current = null
+    unstored.current = ''
     setComposerEpoch(n => n + 1)
     setTurns([])
     setLoad({ state: 'idle' })
@@ -300,8 +308,9 @@ export function AgentPage() {
       setChats((cs) => cs && cs.filter((c) => c.id !== id))
       if (id === chatId || id === shown.current) newChat()
       toast('Chat deleted', 'success')
-    } catch (err) {
-      toast(asApiError(err, "Couldn't delete the chat.").message, 'error')
+      return true
+    } catch {
+      return false // the row says so: a toast would sit under the phone's history drawer
     }
   }
 

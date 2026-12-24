@@ -37,6 +37,23 @@ for (const { path, h1 } of PAGES) {
   })
 }
 
+test('a short window scrolls the rail, not the whole app', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await page.goto('/news')
+  const account = page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Account' })
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(600)
+  await account.focus() // tabbing to it brings it into view
+  await expect(account).toBeInViewport({ ratio: 1 })
+})
+
+test('every tab label fits a 360 px phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 })
+  await page.goto('/strategies')
+  const labels = page.getByRole('navigation', { name: 'Primary' }).locator('a > span:last-child')
+  await expect(labels).toHaveCount(8)
+  expect(await labels.evaluateAll((spans) => spans.filter((s) => s.scrollWidth > s.clientWidth).map((s) => s.textContent))).toEqual([])
+})
+
 test('the theme choice survives a reload', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('/account')

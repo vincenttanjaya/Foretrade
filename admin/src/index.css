@@ -18,8 +18,8 @@
   --accent-soft: #f6ecd6;
   /* Gold that passes AA as small text on light surfaces; use for accent-coloured text and links. */
   --accent-ink: #8a6516;
-  --up: #15803d;
-  --down: #dc2626;
+  --up: #166534;
+  --down: #b91c1c;
   color-scheme: light;
 }
 
@@ -36,7 +36,7 @@
   --accent-soft: #2a2414;
   --accent-ink: #e0b252;
   --up: #22c55e;
-  --down: #ef4444;
+  --down: #f87171;
   color-scheme: dark;
 }
 

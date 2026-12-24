@@ -42,16 +42,21 @@ const priceNumber = (n: number, precision: number) => n.toLocaleString('en-US', 
 // Tokens are #rrggbb, so a 2-digit alpha suffix works.
 const volBar = (c: Candle, up: string, down: string) => ({ time: time(c.t), value: c.v, color: `${c.c >= c.o ? up : down}4D` })
 
-// Times on the axis and crosshair in the viewer's zone (the library defaults to UTC).
-const toDate = (t: Time) => new Date((t as number) * 1000)
-const crosshairTime = (t: Time) =>
-  toDate(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-function tickLabel(t: Time, type: TickMarkType) {
-  const d = toDate(t)
-  if (type === TickMarkType.Year) return String(d.getFullYear())
-  if (type === TickMarkType.Month) return d.toLocaleString('en-US', { month: 'short' })
-  if (type === TickMarkType.DayOfMonth) return String(d.getDate())
-  return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+// Intraday times on the axis and crosshair are in the viewer's zone (the library defaults to UTC). A daily or longer bar
+// is a UTC day: in local time January's bar would read "Dec 31" anywhere west of Greenwich.
+const HM = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const
+const DAY = { month: 'short', day: 'numeric', year: 'numeric' } as const
+const isDayBar = (interval: ChartInterval) => interval === '1d' || interval === '1w' || interval === '1M'
+const timeLabels = (interval: ChartInterval) => {
+  const daily = isDayBar(interval)
+  const show = (t: Time, o: Intl.DateTimeFormatOptions) => new Date((t as number) * 1000).toLocaleString('en-US', daily ? { ...o, timeZone: 'UTC' } : o)
+  return {
+    timeScale: {
+      tickMarkFormatter: (t: Time, type: TickMarkType) =>
+        show(t, type === TickMarkType.Year ? { year: 'numeric' } : type === TickMarkType.Month ? { month: 'short' } : type === TickMarkType.DayOfMonth ? { day: 'numeric' } : HM),
+    },
+    localization: { timeFormatter: (t: Time) => show(t, daily ? DAY : { ...DAY, ...HM }) },
+  }
 }
 
 type Handles = {
@@ -85,7 +90,7 @@ export function CandleChart({
   interval: ChartInterval
   onInterval: (iv: ChartInterval) => void
   lines: ChartLine[]
-  onPrice?: (price: number) => void
+  onPrice?: (price: number | null) => void // null: the chart has no current price any more (its reads fail)
   /** A quote fresher than the bars (a real-time source's): it moves the last bar, or opens the next, at its trade time. */
   tick?: Tick | null
   bars?: ChartBars
@@ -115,7 +120,7 @@ export function CandleChart({
     last: null,
     precision: 2,
   })
-  const emitPrice = useEffectEvent((p: number) => onPrice?.(p))
+  const emitPrice = useEffectEvent((p: number | null) => onPrice?.(p))
   const displayScale = currency === 'USD' ? 1 : priceScale
   const displayTick = useEffectEvent((k: Tick) => ({
     ...k,
@@ -176,8 +181,8 @@ export function CandleChart({
     const chart = createChart(el.current!, {
       autoSize: true,
       rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.1, bottom: 0.24 } },
-      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 6, tickMarkFormatter: tickLabel },
-      localization: { timeFormatter: crosshairTime },
+      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 6, ...timeLabels(interval).timeScale },
+      localization: timeLabels(interval).localization,
       crosshair: { mode: CrosshairMode.Normal },
       grid: { vertLines: { visible: false } },
       handleScroll: { vertTouchDrag: false }, // a vertical swipe on a phone scrolls the page, not the chart
@@ -235,6 +240,8 @@ export function CandleChart({
     s.sma50.applyOptions({ color: cssVar(SMA_COLORS.sma50) })
     paint() // volume bars carry their colour per point
   }, [theme, currency])
+
+  useEffect(() => h.current!.chart.applyOptions(timeLabels(interval)), [interval])
 
   useEffect(() => {
     const s = h.current!
@@ -344,7 +351,7 @@ export function CandleChart({
 
     const startPolling = () => {
       setFeed('delayed')
-      pollTimer ??= setInterval(() => load(false).catch(() => {}), 30_000)
+      pollTimer ??= setInterval(() => load(false).catch(() => !disposed && emitPrice(null)), 30_000)
     }
 
     const connect = () => {
@@ -409,6 +416,7 @@ export function CandleChart({
         })
         .catch((err) => {
           if (disposed) return
+          emitPrice(null)
           setFeed('error')
           setError(errorMessage(err, 'Could not load the chart.'))
         })
@@ -503,7 +511,7 @@ export function CandleChart({
       {feed === 'stale' && <p role="status" className="px-4 py-2 text-[12px] text-muted">{error} Showing the last measured candles; retrying every 30 seconds.</p>}
       <div className="relative h-[320px] sm:h-[400px] xl:h-[460px]">
         {shown && (
-          <div className="pointer-events-none absolute top-2 left-3 z-10 flex flex-wrap gap-x-2.5 font-mono text-[11px] text-muted tabular-nums">
+          <div className="pointer-events-none absolute top-2 right-28 left-3 z-10 flex flex-wrap gap-x-2.5 font-mono text-[11px] text-muted tabular-nums">
             {(['o', 'h', 'l', 'c'] as const).map((k) => (
               <span key={k} className={k === 'c' ? undefined : 'hidden sm:inline'}>
                 {k.toUpperCase()} <span className="text-text">{num(shown[k])}</span>
@@ -537,7 +545,7 @@ export function CandleChart({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 sm:px-4">
         <span aria-live="polite" className="text-[11.5px] text-muted">
-          {historyState === 'error' ? historyError : historyState === 'end' ? 'No earlier candles available from this feed.' : historyStart != null ? `History from ${new Date(historyStart * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · Pan left for more` : 'Earlier history loads as you pan left.'}
+          {historyState === 'error' ? historyError : historyState === 'end' ? 'No earlier candles available from this feed.' : historyStart != null ? `History from ${new Date(historyStart * 1000).toLocaleDateString('en-US', isDayBar(interval) ? { ...DAY, timeZone: 'UTC' } : DAY)} · Pan left for more` : 'Earlier history loads as you pan left.'}
         </span>
         <Button variant="secondary" size="sm" disabled={historyState === 'loading' || historyState === 'end' || historyStart == null || changingCurrency} onClick={() => requestHistory.current()}>
           {historyState === 'loading' ? 'Loading earlier…' : historyState === 'error' ? 'Try loading earlier again' : 'Load earlier'}

@@ -17,8 +17,13 @@ leaderboard), **AI portfolios** (one sentence → weighted basket + actual-windo
 Persistent trust cues: a "PAPER TRADING" badge in the top bar and a small "Simulated · not financial advice"
 line on every AI card.
 
-The forecast specialists are personas on one configured model, not separate models. Outcome resolution,
-Brier scoring and empirical calibration are not implemented; describe the output as probability estimates.
+The forecast specialists are personas on one configured model, not separate models. Describe the output as
+probability estimates. They are scored (`api/internal/forecast/track.go`, `TrackRecord.tsx`): a binary question with
+a price rule resolves itself from Binance daily closes, any other completed forecast when its owner marks what
+happened, and the Track record card reads the Brier score with its 90% range, the volatility-only formula beside it
+and a reliability chart. The card shows a score only when the server's `claim` is `ahead` (50 or more questions, better
+over the whole 90% range); otherwise it says how far the record has come. The record measures calibration; it does
+not adjust any probability.
 
 ## Visual direction
 Editorial-fintech: warm paper light theme by default (dark theme toggle), serif display headlines, mono
@@ -40,8 +45,8 @@ Tokens (CSS variables on `:root` / `[data-theme="dark"]`, exposed to Tailwind vi
 | `--accent` | `#C8962E` | `#E0B252` | gold accent fills |
 | `--accent-ink` | `#8A6516` | `#E0B252` | gold text, links, focus ring (AA on light surfaces) |
 | `--accent-soft` | `#F6ECD6` | `#2A2414` | accent backgrounds |
-| `--up` | `#15803D` | `#22C55E` | gains |
-| `--down` | `#DC2626` | `#EF4444` | losses |
+| `--up` | `#166534` | `#22C55E` | gains |
+| `--down` | `#B91C1C` | `#F87171` | losses |
 
 Tailwind utility names: `bg-bg bg-surface bg-surface-2 border-border text-text text-muted bg-ink text-ink-fg
 text-accent bg-accent-soft text-up text-down`. Fonts (self-hosted: `src/fonts.css`, from the

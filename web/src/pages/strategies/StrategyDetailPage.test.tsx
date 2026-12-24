@@ -262,13 +262,13 @@ describe('StrategyDetailPage', () => {
     expect(screen.getByText('Deleted "SOL EMA cross".')).toBeInTheDocument()
   })
 
-  it('toasts a failed delete', async () => {
+  it('shows a failed delete inside the open dialog, not behind its backdrop', async () => {
     show(fx.strategy())
     vi.spyOn(api, 'deleteStrategy').mockRejectedValue(new ApiError(500, 'internal', ''))
     const { user } = open()
     await user.click(await screen.findByRole('button', { name: 'Delete' }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete strategy' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not delete the strategy.')
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Could not delete the strategy.')
   })
 
   it('says when a strategy does not exist', async () => {

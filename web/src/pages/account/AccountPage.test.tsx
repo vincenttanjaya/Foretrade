@@ -81,7 +81,7 @@ describe('AccountPage', () => {
     expect(reset).not.toHaveBeenCalled()
   })
 
-  it('toasts a failed reset and keeps the dialog open', async () => {
+  it('shows a failed reset inside the open dialog, not behind its backdrop', async () => {
     stubSession({ portfolio: { ...fx.portfolio, positions: [fx.position, { ...fx.position, symbol: 'SOL' }] } })
     vi.spyOn(api, 'resetPortfolio').mockRejectedValue(new ApiError(500, 'internal', ''))
     const { user } = open()
@@ -89,7 +89,8 @@ describe('AccountPage', () => {
     await user.click(screen.getByRole('button', { name: 'Reset portfolio' }))
     expect(dialog()).toHaveTextContent('This deletes all 2 open positions and your whole trade history')
     await user.click(within(dialog()).getByRole('button', { name: 'Reset portfolio' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reset the account. Please try again.')
+    expect(await within(dialog()).findByRole('alert')).toHaveTextContent('Could not reset the account. Please try again.')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
     await waitFor(() => expect(within(dialog()).getByRole('button', { name: 'Reset portfolio' })).toBeEnabled())
   })
 

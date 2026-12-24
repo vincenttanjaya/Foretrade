@@ -13,6 +13,7 @@ describe('formatters', () => {
     expect(fmtUsd(-6)).toBe('-$6.00')
     expect(fmtUsd(250_000, { compact: true })).toBe('$250K')
     expect(fmtPct(0.19, { sign: true })).toBe('+0.19%')
+    expect([fmtUsd(-0.001), fmtPct(-0.004), fmtQty(-0), fmtNum(-0.2)]).toEqual(['$0.00', '0.00%', '0', '0']) // no lone minus sign
     expect(fmtNum(12345.6)).toBe('12,346')
     expect(fmtQty(0.1234567)).toBe('0.123457')
     expect(fmtPrice(84213.2)).toBe('$84,213.20')
