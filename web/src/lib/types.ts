@@ -1108,6 +1108,7 @@ export type Strategy = {
   forward?: StrategyForward | null // every API body; optional/null only for legacy fixtures
   imported?: StrategyImport | null // read from a pasted script; null otherwise and on another user's strategy
   signal?: StrategySignal | null // null while market data is unavailable (optional for older fixtures)
+  watching?: boolean // the user hears when `signal` changes side (optional for older fixtures)
 }
 
 /** Where a strategy read from a pasted chart script came from. The script itself is never kept. */
@@ -1930,6 +1931,7 @@ export type NotificationKind =
   | 'script_alert'
   | 'script_alert_unread' // one that could not be read
   | 'script_alert_more' // an hour's alerts past the ten announced one by one
+  | 'strategy_signal' // a followed strategy turned long, short or flat
 
 /** One bell item, derived on read from the last 14 days. */
 export type Notification = { id: string; kind: NotificationKind; title: string; body: string; symbol: string | null; link: string; at: string }

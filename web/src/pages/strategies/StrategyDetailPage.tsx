@@ -160,7 +160,7 @@ function Loaded({ s: initial }: { s: Strategy }) {
 
       {pilot && <AutopilotCard key={pilot.id} initial={pilot} onChange={setLatest} className="mt-8" />}
 
-      <SignalLine s={s} pilotRunning={pilot?.status === 'running'} />
+      <SignalLine s={s} pilotRunning={pilot?.status === 'running'} onWatching={(watching) => setS((cur) => ({ ...cur, watching }))} />
 
       {s.imported && <ImportCard from={s.imported} />}
 

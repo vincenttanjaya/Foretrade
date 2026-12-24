@@ -250,17 +250,23 @@ func TestLoginRateLimitIPv6(t *testing.T) {
 	}
 }
 
-// Postgres refuses a NUL in text: an address holding one is no account, not a
-// server error anyone signed out can write into the log.
+// Postgres refuses a NUL in text: an address holding one is a bad request, not
+// a server error anyone signed out can write into the log. It still counts as an attempt.
 func TestLoginNULEmail(t *testing.T) {
 	pool := storetest.Pool(t)
 	mux := http.NewServeMux()
 	NewService(pool, usage.NewMeter(pool, 500), false).Register(mux)
-	r := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"email":"a\u0000@example.test","password":"some-password"}`))
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, r)
-	if w.Code != 401 || !strings.Contains(w.Body.String(), `"invalid_credentials"`) {
-		t.Fatalf("NUL in the email: %d %s", w.Code, w.Body)
+	for i := range 11 {
+		want := 400
+		if i == 10 {
+			want = 429
+		}
+		r := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"email":"a\u0000@example.test","password":"some-password"}`))
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("NUL in the email, attempt %d: %d %s", i+1, w.Code, w.Body)
+		}
 	}
 }
 

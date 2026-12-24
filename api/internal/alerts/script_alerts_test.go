@@ -93,3 +93,30 @@ func TestScriptAlertsDelivery(t *testing.T) {
 		t.Fatalf("sent while off: %v", sent)
 	}
 }
+
+// A followed strategy's change of side is a bell item, and so goes out by email.
+func TestStrategySignalDelivery(t *testing.T) {
+	e := apptest.New(t, Register, apptest.Options{})
+	ctx, mail := context.Background(), &fakeMailer{}
+	e.Mailer, e.AppURL = mail, "https://trade.test"
+	if w := e.Do("PUT", "/api/notifications/channels", map[string]any{"email": true}); w.Code != 200 {
+		t.Fatalf("email on: %d %s", w.Code, w.Body)
+	}
+	const id = "0b0e4c7e-5a39-4a7a-9d6c-0d5b1b1f7c11"
+	if _, err := e.DB.Exec(ctx, `insert into strategy_flips (user_id, strategy_id, name, symbol, bar, was, side, price)
+		values ($1, $2, 'NVDA SuperTrend', 'NVDA', '1h', 'flat', 'long', 180.5)`, e.User, id); err != nil {
+		t.Fatal(err)
+	}
+	items, unread, err := feed(ctx, e.DB, e.User)
+	if err != nil || unread != 1 || len(items) != 1 || items[0].Kind != "strategy_signal" || *items[0].Symbol != "NVDA" ||
+		items[0].Title != "Signal: NVDA is now long" || items[0].Body != "NVDA SuperTrend · was flat · last 1h close $180.50 · nothing is ordered" ||
+		items[0].Link != "/strategies/"+id {
+		t.Fatalf("feed: %+v, %d unread, %v", items, unread, err)
+	}
+	if err := Deliver(ctx, e.Deps); err != nil {
+		t.Fatal(err)
+	}
+	if sent := mail.take(); len(sent) != 1 || !strings.HasSuffix(sent[0], "|https://trade.test/strategies/"+id) {
+		t.Fatalf("sent %v", sent)
+	}
+}

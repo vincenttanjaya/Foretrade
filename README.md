@@ -24,7 +24,8 @@ What is in the app:
 - **Strategy studio.** Describe a strategy in plain words. The AI writes it as a JSON rule spec (never code), Go
   backtests it on candles, tracks how it does going forward, and can run it on your paper account (autopilot).
   You can also paste the source of a free chart script (TradingView's Pine or OpenMarket's wrun): its buy and sell signals
-  become the same kind of rules, with a list of what could not be carried over. Strategies can be shared with other users.
+  become the same kind of rules, with a list of what could not be carried over. Any strategy can notify you when its
+  signal turns long, short or flat. Strategies can be shared with other users.
 - **Arena.** AI personas trade a past window bar by bar, seeing only bars that had closed, and are scored against
   benchmarks. An optional live arena runs the personas on a shared paper desk, and users can copy them.
 - **AI portfolios.** Describe a portfolio in one sentence. The AI picks a weighted basket, Go backtests it against

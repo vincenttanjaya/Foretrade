@@ -1,8 +1,13 @@
 // Strategies read from a pasted chart script (Pine or wrun): the help beside the box, the notes on the result,
 // and the present signal every strategy page shows.
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { useToast } from '../../components/toast'
 import { Badge } from '../../components/ui/Badge'
+import { Button } from '../../components/ui/Button'
 import { Card, CardHeader } from '../../components/ui/Card'
+import { IconBell } from '../../components/ui/icons'
+import { api } from '../../lib/api'
+import { errorMessage } from '../../lib/errors'
 import type { Strategy, StrategyImport, StrategySignal } from '../../lib/types'
 
 export const MAX_SCRIPT = 40 * 1024 // bytes, as the server counts them
@@ -80,8 +85,33 @@ const SIDES: Record<StrategySignal['side'], { word: string; tone: 'up' | 'down' 
 
 const minute = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`
 
+/** Turns on and off the notification for a change of side. */
+function FollowSignal({ s, onChange }: { s: Strategy; onChange: (watching: boolean) => void }) {
+  const { toast } = useToast()
+  const [busy, setBusy] = useState(false)
+  const on = !!s.watching
+  async function toggle() {
+    setBusy(true)
+    try {
+      await (on ? api.unwatchStrategy(s.id) : api.watchStrategy(s.id))
+      onChange(!on)
+      if (!on) toast(`You will hear when ${s.spec.symbol} turns long, short or flat: in the bell, and by email or Lark if you turned those on.`)
+    } catch (err) {
+      toast(errorMessage(err, 'That did not go through. Please try again.'), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Button size="sm" variant="secondary" loading={busy} aria-pressed={on} onClick={toggle} className="sm:ml-auto">
+      {!busy && <IconBell size={14} className={on ? 'text-accent-ink' : undefined} />}
+      {on ? 'Notifying you' : 'Notify me when it changes'}
+    </Button>
+  )
+}
+
 /** Where the saved rules stand after the last closed bar: long, short or flat, and since when. */
-export function SignalLine({ s, pilotRunning }: { s: Strategy; pilotRunning: boolean }): ReactNode {
+export function SignalLine({ s, pilotRunning, onWatching }: { s: Strategy; pilotRunning: boolean; onWatching: (watching: boolean) => void }): ReactNode {
   const sig = s.signal
   if (sig === undefined) return null // older saved payloads
   return (
@@ -97,6 +127,7 @@ export function SignalLine({ s, pilotRunning }: { s: Strategy; pilotRunning: boo
           {!pilotRunning && s.community?.mine !== false && ' An autopilot started now begins flat and acts on the next signal.'}
         </span>
       </> : <span className="text-muted">Unavailable: there are not enough candles right now. Reload in a minute.</span>}
+      {s.watching !== undefined && (sig || s.watching) && <FollowSignal s={s} onChange={onWatching} />}
     </div>
   )
 }

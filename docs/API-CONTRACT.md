@@ -3505,6 +3505,22 @@ to another user, published or not.
 state, so it can say "long since Tuesday" for a strategy saved today, where `forward` starts flat; an autopilot also
 starts flat and acts on the next signal.
 
+#### Signal notifications
+
+`PUT /api/strategies/{id}/watch` `{}` (0 credits, no model call) → `200 { "watching": true, "signal": StrategySignal }`: the
+user hears when that strategy's `signal.side` changes. Any strategy they can open (own, published, built-in); idempotent;
+at most 20, else `409 conflict` "You are following 20 signals. Stop following one first."; too little history → `409`;
+market data down → `502 upstream`. `DELETE /api/strategies/{id}/watch` → `204`, idempotent. Every full Strategy body carries
+`watching: boolean` (false in lists' summaries, which leave it out).
+
+A worker reads each followed strategy a few seconds after its bar closes (every 2 min while no new bar arrives, e.g. out of
+hours) and records a change of side once, as the bell item `strategy_signal` (§ Notifications), which goes out by email
+and Lark like every other. A side that changed and changed back between two reads is not reported. `signal` reads the
+spec's last `bars` bars, so a position older than those shows as flat there; a follower is told only when a rule closes it
+(its stop and target are no longer read then). It uses the rules as they
+were when the user began to follow. Unpublishing ends it for everyone but the owner, deleting ends it for all. It never
+places an order; that is an autopilot's job.
+
 `POST /api/strategies/backtest` `{ "spec": StrategySpec }` (0 credits, not saved) →
 `200 { "metrics": Metrics, "equity": Point[], "benchmark": Point[], "trades": BacktestTrade[] }`
 
@@ -3860,7 +3876,7 @@ reset leaves alerts alone (`tradeId` becomes null when the reset deletes the tra
 `GET /api/notifications?limit=30` (1..50, else 400) → `200 { "items": Notification[], "unread": number }`: the bell's
 feed of the last 14 days, newest first, derived on read (no notifications table) from fired and failed alerts, schedule
 runs (`alert_runs`), trades with source `stop_loss` / `take_profit` / `liquidation` / `autopilot`, the user's forecasts
-completed or failed and resolved, and received script alerts (§3 "Script alerts").
+completed or failed and resolved, received script alerts (§3 "Script alerts") and followed strategies (`strategy_flips`).
 `unread` counts items newer than `users.notifications_seen_at`, capped at 99.
 
 ```ts
@@ -3869,7 +3885,7 @@ type Notification = { id: string; // "<kind>:<row id>"
                           | "workflow" | "workflow_order" | "workflow_failed" | "workflow_research"
                           | "stop_loss" | "take_profit" | "liquidation" | "autopilot" | "copy_order" | "copy_stopped"
                           | "forecast_completed" | "forecast_failed" | "forecast_resolved"
-                          | "script_alert" | "script_alert_unread" | "script_alert_more";
+                          | "script_alert" | "script_alert_unread" | "script_alert_more" | "strategy_signal";
                       title: string; body: string; symbol: string | null; link: string; at: string }
 ```
 
@@ -3895,6 +3911,7 @@ type Notification = { id: string; // "<kind>:<row id>"
 | `script_alert` | "Script alert: buy NVDA" / "Script alert: sell a symbol not in Foretrade"; a test starts "Test · " | "Price 180.5 · interval 60 · nothing is ordered until you confirm a ticket" | `/signals?tab=alerts` |
 | `script_alert_unread` | "Script alert not understood" | "Open Signals to see what arrived" | `/signals?tab=alerts` |
 | `script_alert_more` (one per clock hour) | "More script alerts" | "They are arriving faster than Foretrade notifies one by one. Signals has them all." | `/signals?tab=alerts` |
+| `strategy_signal` (a followed strategy) | "Signal: NVDA is now long" | "NVDA SuperTrend · was flat · last 1h close $180.50 · nothing is ordered" | `/strategies/<id>` |
 
 `POST /api/notifications/seen` `{}` → `204`; sets `users.notifications_seen_at = now()`.
 

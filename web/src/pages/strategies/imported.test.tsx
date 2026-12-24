@@ -24,7 +24,7 @@ async function openImport() {
 
 const detail = (s: Strategy) => {
   vi.spyOn(api, 'strategy').mockResolvedValue({ strategy: s })
-  renderPage(<StrategyDetailPage />, { route: `/strategies/${s.id}`, path: '/strategies/:id' })
+  return renderPage(<StrategyDetailPage />, { route: `/strategies/${s.id}`, path: '/strategies/:id' })
 }
 
 describe('Paste a script', () => {
@@ -101,6 +101,23 @@ describe('Signal now', () => {
     detail(fx.importedStrategy())
     await screen.findByRole('region', { name: /^Autopilot/ })
     expect(screen.queryByText(/An autopilot started now begins flat/)).toBeNull()
+  })
+
+  it('follows the signal and stops, and says when it could not', async () => {
+    const watch = vi.spyOn(api, 'watchStrategy').mockRejectedValueOnce(new ApiError(409, 'conflict', 'You are following 20 signals. Stop following one first.'))
+      .mockResolvedValue({ watching: true, signal: { side: 'long', since: null, asOf: '2026-10-02T08:00:00Z' } })
+    const unwatch = vi.spyOn(api, 'unwatchStrategy').mockResolvedValue(undefined)
+    const { user } = detail(fx.strategy({ signal: { side: 'long', since: '2026-10-01T16:00:00Z', asOf: '2026-10-02T08:00:00Z' }, watching: false }))
+    const button = await screen.findByRole('button', { name: 'Notify me when it changes', pressed: false })
+    await user.click(button)
+    expect(await screen.findByText('You are following 20 signals. Stop following one first.')).toBeInTheDocument()
+    await user.click(button)
+    expect(await screen.findByRole('button', { name: 'Notifying you', pressed: true })).toBeInTheDocument()
+    expect(screen.getByText(/^You will hear when SOL turns long, short or flat/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Notifying you' }))
+    expect(await screen.findByRole('button', { name: 'Notify me when it changes' })).toBeInTheDocument()
+    expect(watch).toHaveBeenCalledTimes(2)
+    expect(unwatch).toHaveBeenCalledOnce()
   })
 
   it('is left out of payloads that never had one', async () => {

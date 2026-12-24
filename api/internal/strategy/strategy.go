@@ -42,6 +42,7 @@ type Strategy struct {
 	Forward     *Forward       `json:"forward"`   // the saved rules' forward result or explicit availability state
 	Imported    *Imported      `json:"imported"`  // read from a pasted script; nil otherwise and for other users
 	Signal      *Signal        `json:"signal"`    // where the rules stand now; nil in lists and while market data is unavailable
+	Watching    bool           `json:"watching"`  // the user hears when Signal changes (watch.go); false in lists
 }
 
 type Summary struct {
@@ -109,6 +110,8 @@ func Register(mux *http.ServeMux, d *app.Deps) {
 	mux.Handle("POST /api/strategies/{id}/publish", auth(h.publish))
 	mux.Handle("POST /api/strategies/{id}/star", auth(h.star))
 	mux.Handle("POST /api/strategies/{id}/copy", auth(h.copy))
+	mux.Handle("PUT /api/strategies/{id}/watch", auth(h.watch))
+	mux.Handle("DELETE /api/strategies/{id}/watch", auth(h.unwatch))
 }
 
 // closed fetches the spec's last Bars closed candles: signals never read the
@@ -559,7 +562,8 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s := list[i]
-		s.Forward, s.Signal = h.forward(ctx, s), h.signal(ctx, s.Spec)
+		s.Forward = h.forward(ctx, s)
+		h.stands(ctx, httpx.UserID(ctx), &s)
 		httpx.JSON(w, http.StatusOK, map[string]any{"strategy": s})
 		return
 	}
@@ -568,7 +572,8 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request) {
 		app.WriteError(w, err)
 		return
 	}
-	s.Forward, s.Signal = h.forward(ctx, s), h.signal(ctx, s.Spec)
+	s.Forward = h.forward(ctx, s)
+	h.stands(ctx, httpx.UserID(ctx), &s)
 	httpx.JSON(w, http.StatusOK, map[string]any{"strategy": s})
 }
 
@@ -605,6 +610,10 @@ func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
 	}
 	if tag.RowsAffected() == 0 {
 		app.WriteError(w, app.ErrNotFound)
+		return
+	}
+	if _, err := h.d.DB.Exec(ctx, "delete from strategy_watches where strategy_id = $1", id); err != nil { // anyone's: its page is gone
+		app.WriteError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

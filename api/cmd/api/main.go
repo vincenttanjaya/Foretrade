@@ -195,6 +195,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	launch("arena_recovery", arena.Recover(ctx, deps))
 	launch("live_arena", func() { arena.RunLive(ctx, deps) })
 	launch("autopilot", func() { autopilot.Run(ctx, deps) })
+	launch("strategy_watches", func() { strategy.RunWatches(ctx, deps) })
 	launch("screener", func() { screener.Run(ctx, deps, screener.Options{MaxTickers: cfg.ScreenerMaxTickers}) })
 	launch("quote_feeds", func() { mkt.RunFeeds(ctx) })
 	launch("realtime_quotes", func() { mkt.RunRealtime(ctx) })

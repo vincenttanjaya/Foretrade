@@ -133,6 +133,9 @@ func (h *handler) publish(w http.ResponseWriter, r *http.Request) {
 		_, err = h.d.DB.Exec(ctx, "update strategies set published_at = case when $3::boolean then coalesce(published_at, now()) end where id = $1 and user_id = $2",
 			id, uid, *req.Published)
 	}
+	if err == nil && !*req.Published { // others can no longer open it to stop following it
+		_, err = h.d.DB.Exec(ctx, "delete from strategy_watches where strategy_id = $1 and user_id <> $2", id, uid)
+	}
 	var s Strategy
 	if err == nil {
 		s, err = h.load(ctx, uid, id, "s.user_id = $1")
@@ -142,7 +145,7 @@ func (h *handler) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Forward = h.forward(ctx, s) // since moved to the publish (nothing to run yet) or back to the save
-	s.Signal = h.signal(ctx, s.Spec)
+	h.stands(ctx, uid, &s)
 	httpx.JSON(w, http.StatusOK, map[string]any{"strategy": s})
 }
 
@@ -238,6 +241,6 @@ func (h *handler) copy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.Forward = h.forward(ctx, c) // saved just now: its forward starts here
-	c.Signal = h.signal(ctx, c.Spec)
+	h.stands(ctx, uid, &c)
 	httpx.JSON(w, http.StatusCreated, map[string]any{"strategy": c})
 }

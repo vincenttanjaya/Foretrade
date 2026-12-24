@@ -3120,7 +3120,7 @@ const published = (s: State, id: string) => {
 
 // Every own strategy carries its community info (the generated one rides along in router state, so it has it too).
 around<'generateStrategy'>('POST', '/api/strategies/generate', (out, { s }) => {
-  s.strategies.set(out.strategy.id, own({ ...out.strategy, forward: unavailableForward(out.strategy.createdAt, 'saved') }))
+  s.strategies.set(out.strategy.id, own({ ...out.strategy, watching: false, forward: unavailableForward(out.strategy.createdAt, 'saved') }))
   return { ...out, strategy: s.strategies.get(out.strategy.id)! }
 })
 {
@@ -3158,6 +3158,24 @@ on('POST', '/api/strategies/:id/publish', ({ s, id, body }): Res<'publishStrateg
   s.strategies.set(id, { ...x, community, forward: x.forward?.since === since && x.forward.basis === basis ? x.forward : unavailableForward(since, basis) })
   return { strategy: s.strategies.get(id)! }
 })
+// Follows a strategy's signal; the mock's never changes side.
+const watching = new WeakMap<State, Set<string>>()
+const watchesOf = (s: State) => watching.get(s) ?? watching.set(s, new Set()).get(s)!
+{
+  const detail = routes.find((r) => r.method === 'GET' && r.re.test('/api/strategies/x'))!
+  routes.unshift({
+    ...detail,
+    handler: async (c): Promise<Res<'strategy'>> => {
+      const { strategy } = (await detail.handler(c)) as Res<'strategy'>
+      return { strategy: { ...strategy, watching: watchesOf(c.s).has(c.id) } }
+    },
+  })
+}
+on('PUT', '/api/strategies/:id/watch', ({ s, id }): Res<'watchStrategy'> => {
+  watchesOf(s).add(id)
+  return { watching: true, signal: { side: 'flat', since: null, asOf: now() } }
+})
+on('DELETE', '/api/strategies/:id/watch', ({ s, id }) => void watchesOf(s).delete(id), 204)
 on('POST', '/api/strategies/:id/star', ({ s, id, body }): Res<'starStrategy'> => {
   const x = published(s, id)
   const was = x.community!

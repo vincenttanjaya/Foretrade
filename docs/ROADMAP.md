@@ -34,7 +34,8 @@ owner.
 - History: trades and forecasts load past the newest 200, and the whole trade history exports as CSV.
 - Script import: paste a Pine or wrun script and get a strategy that can be backtested and run, with a list of what was
   carried over and what was left out. New indicators: SuperTrend, ATR stop, WMA, HMA, stochastic, ADX. A strategy's page
-  says where its rules stand now (long, short or flat).
+  says where its rules stand now (long, short or flat), and one button tells you when that changes: in the bell, by email
+  or by Lark.
 - Script alerts: a private webhook address turns an OpenMarket or TradingView alert into a buy, sell or close signal on the
   Signals page and in the bell. A signal opens a ticket; it never places an order.
 - Leveraged stock perps: an account can be reset onto perp exchange rules modelled on PopDEX: 0.032% taker fee, cross

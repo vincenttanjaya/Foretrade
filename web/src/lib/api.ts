@@ -71,6 +71,7 @@ import type {
   SignalsResponse,
   SourcePnl,
   Strategy,
+  StrategySignal,
   StrategySpec,
   StrategySummary,
   Trade,
@@ -278,6 +279,9 @@ export const api = {
     post<{ strategy: Strategy }>(`/api/strategies/${id(strategyId)}/publish`, { published }),
   starStrategy: (strategyId: string, starred: boolean) =>
     post<{ stars: number; starred: boolean }>(`/api/strategies/${id(strategyId)}/star`, { starred }),
+  /** Hear when the strategy's signal changes side, or stop hearing. */
+  watchStrategy: (strategyId: string) => request<{ watching: true; signal: StrategySignal }>('PUT', `/api/strategies/${id(strategyId)}/watch`),
+  unwatchStrategy: (strategyId: string) => del(`/api/strategies/${id(strategyId)}/watch`),
   copyStrategy: (strategyId: string) => post<{ strategy: Strategy }>(`/api/strategies/${id(strategyId)}/copy`),
   deployAutopilot: (req: DeployAutopilotRequest) =>
     post<{ autopilot: Autopilot; trade: Trade | null; portfolio: Portfolio | null }>('/api/autopilots', req),
