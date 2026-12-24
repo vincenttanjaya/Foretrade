@@ -4,6 +4,7 @@ import { api, ApiError } from '../../lib/api'
 import * as fx from '../../test/fixtures'
 import { renderPage, stubSession } from '../../test/utils'
 import { ForecastsPage } from './ForecastsPage'
+import { exampleIdeas } from './forecast'
 
 const list = [
   fx.forecastSummary(),
@@ -288,7 +289,7 @@ describe('ForecastsPage', () => {
     vi.spyOn(api, 'forecasts').mockResolvedValue({ forecasts: [] })
     open()
     expect(await screen.findByRole('heading', { name: 'No forecasts yet.' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Will ETH outperform BTC over Q4 2026?' })).toHaveAttribute('href', '/forecasts/new')
+    expect(screen.getByRole('link', { name: exampleIdeas()[0].idea })).toHaveAttribute('href', '/forecasts/new')
     expect(screen.getByRole('link', { name: '+ New forecast' })).toBeInTheDocument()
   })
 
