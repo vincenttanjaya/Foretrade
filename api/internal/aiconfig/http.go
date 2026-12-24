@@ -206,9 +206,9 @@ func mergeSearch(cur search, stored map[string]bool, d *searchDraft) (search, []
 // put saves a partial change. Any AI change is tested first (one Test on
 // the merged draft): a failure saves nothing and returns the provider's
 // message. Only the changed columns are written, in one transaction with
-// the settings.update audit row naming them, and only over the row they were
-// merged with: a save that landed during the test may have changed the base URL
-// a new key is for.
+// the settings.update audit row naming them, and only while the section they
+// were merged with is as it was: a save that landed during the test may have
+// changed the base URL a new key is for.
 func (s *Service) put(w http.ResponseWriter, r *http.Request) {
 	var b body
 	if err := httpx.Decode(w, r, &b); err != nil {
@@ -244,8 +244,17 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil && len(changed) > 0 {
 		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, fmt.Sprintf("update ai_settings set %s where id = 1 and updated_at = $%d", strings.Join(sets, ", "), len(args)+1),
-				append(args, cur.updated)...)
+			where := "id = 1"
+			for _, g := range []struct {
+				saves    bool
+				cols, as string
+			}{{len(aiChanged) > 0, aiCols, cur.aiAs}, {len(searchChanged) > 0, searchCols, cur.searchAs}} {
+				if g.saves {
+					args = append(args, g.as)
+					where += fmt.Sprintf(" and %s = $%d", g.cols, len(args))
+				}
+			}
+			tag, err := tx.Exec(ctx, "update ai_settings set "+strings.Join(sets, ", ")+" where "+where, args...)
 			if err == nil && tag.RowsAffected() == 0 {
 				err = errMoved
 			}

@@ -461,6 +461,22 @@ func TestConcurrentSavesDontMixAKeyWithAnotherServer(t *testing.T) {
 	}
 }
 
+// The console's two cards save on their own: search keys saved while the AI
+// save is still testing don't cost it.
+func TestSearchSaveDuringAnAITest(t *testing.T) {
+	e := newEnv(t, config.Config{SecretKey: keyA})
+	test := e.Service.test
+	e.Service.test = func(ctx context.Context, s llm.Settings) error {
+		e.Service.test = test
+		e.view(e.do("PUT", "/api/admin/settings", map[string]any{"search": map[string]any{"braveApiKey": braveKey}}, ""))
+		return test(ctx, s)
+	}
+	v := e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"provider": "anthropic", "model": "m", "apiKey": apiKey}}, ""))
+	if !v.AI.APIKey.Set || !v.Search.BraveAPIKey.Set {
+		t.Fatalf("both saves count: %+v %+v", v.AI, v.Search)
+	}
+}
+
 // Whatever order concurrent saves reload in, the row's settings end up in force.
 func TestConcurrentReloads(t *testing.T) {
 	e := newEnv(t, config.Config{SecretKey: keyA})

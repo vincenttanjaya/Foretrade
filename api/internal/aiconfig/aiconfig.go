@@ -153,9 +153,16 @@ type row struct {
 	hostID                        string
 	cred                          *credential
 	search                        search
-	updated                       time.Time       // updated_at: the save this row comes from
+	aiAs, searchAs                string          // the row's aiCols and searchCols as read: put saves only over them
 	stored, broken                map[string]bool // by field name: apiKey, chatgpt, braveApiKey, crawlToken
 }
+
+// The columns a save of either section is merged with, as one value: a save
+// that finds its own changed was overtaken. A token refresh changes neither.
+const (
+	aiCols     = "row(provider, base_url, model, effort, aws_region, knowledge_cutoff, secret)::text"
+	searchCols = "row(brave_api_key, crawl_base, crawl_token)::text"
+)
 
 func (s *Service) read(ctx context.Context) (row, error) {
 	r := row{stored: map[string]bool{}, broken: map[string]bool{}}
@@ -163,9 +170,9 @@ func (s *Service) read(ctx context.Context) (row, error) {
 	var key, chat, brave, crawl []byte
 	scan := func() error {
 		return s.db.QueryRow(ctx, `select provider, base_url, model, effort, aws_region, knowledge_cutoff, secret, secret_hint, chatgpt,
-			host_id, brave_api_key, brave_hint, crawl_base, crawl_token, crawl_hint, updated_at from ai_settings where id = 1`).Scan(
+			host_id, brave_api_key, brave_hint, crawl_base, crawl_token, crawl_hint, `+aiCols+`, `+searchCols+` from ai_settings where id = 1`).Scan(
 			&r.ai.Provider, &r.ai.BaseURL, &r.ai.Model, &r.ai.Effort, &r.ai.AWSRegion, &cutoff, &key, &r.keyHint, &chat,
-			&r.hostID, &brave, &r.braveHint, &r.search.crawlBase, &crawl, &r.crawlHint, &r.updated)
+			&r.hostID, &brave, &r.braveHint, &r.search.crawlBase, &crawl, &r.crawlHint, &r.aiAs, &r.searchAs)
 	}
 	err := scan()
 	if errors.Is(err, pgx.ErrNoRows) { // deleted to reset the settings: start again from the defaults
