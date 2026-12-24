@@ -23,11 +23,8 @@ export const test = base.extend<Fixtures>({
 
   page: async ({ page, signedIn, allowedErrors, binance }, use) => {
     void binance // set up before the first navigation
-    // Google Fonts gets an empty stylesheet; anything else off-box is blocked and shows up as a console error.
-    await page.context().route(
-      (url) => !isLocal(url),
-      (route) => (route.request().resourceType() === 'stylesheet' ? route.fulfill({ contentType: 'text/css', body: '' }) : route.abort()),
-    )
+    // Anything off-box is blocked and shows up as a console error: the app loads nothing from another origin.
+    await page.context().route((url) => !isLocal(url), (route) => route.abort())
     const errors: string[] = []
     page.on('console', (m) => void (m.type() === 'error' && errors.push(m.text())))
     page.on('pageerror', (e) => void errors.push(e.message))

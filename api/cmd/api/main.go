@@ -371,5 +371,5 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	alerts.Register(mux, d)
 	screener.Register(mux, d)
 	admin.Register(mux, d)
-	return httpx.Log(httpx.Recover(httpx.BodyDeadline(httpx.CORS(allowedOrigins, httpx.CSRF(allowedOrigins, mux)))))
+	return httpx.Log(httpx.Recover(httpx.BodyDeadline(httpx.Gzip(httpx.CORS(allowedOrigins, httpx.CSRF(allowedOrigins, mux))))))
 }

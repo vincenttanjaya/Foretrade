@@ -40,7 +40,8 @@ Every pull request runs `.github/workflows/ci.yml`. Run the same checks locally 
 - end to end: `npm run e2e:build`, then Playwright against `e2e/mock-api.ts` (web runs in two shards)
 
 **Docker**: `scripts/setup.sh`, then `docker compose up -d --build --wait --wait-timeout 180`, then checks that both
-ports serve their app, that the admin API answers on the admin port only, and that the bootstrap admin can sign in.
+ports serve their app, that the admin API answers on the admin port only, that the bootstrap admin can sign in, and
+that `scripts/restore.sh` brings back what `scripts/backup.sh` saved.
 
 Exchange holiday calendars (`api/internal/market/session.go`) run out every year. The server logs a warning at boot
 when one has fewer than 30 days left. To check them by hand, run
