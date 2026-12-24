@@ -672,8 +672,15 @@ and admin console (the Docker image sets both); `ADMIN_PORT` opens a second list
 - A path that is not a file answers with the SPA's `index.html`, so the client router resolves deep links; a missing
   `/assets/*` file is a `404`. Hashed `/assets/*` files are cached for a year (`immutable`), everything else is
   `no-cache`. Every file has an `ETag`; text files go out gzipped to a client that takes it (`Vary:
-  Accept-Encoding`, its own `ETag`), and a `Range` is always of the uncompressed file. SPA responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and
-  `Referrer-Policy: strict-origin-when-cross-origin`.
+  Accept-Encoding`, its own `ETag`), and a `Range` is always of the uncompressed file. SPA responses carry `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Cross-Origin-Opener-Policy: same-origin`
+  and a `Permissions-Policy` that denies camera, geolocation, microphone, payment and USB.
+- `index.html` carries a `Content-Security-Policy`: everything from the app's own origin, scripts without
+  `unsafe-inline` or `unsafe-eval` (the inline theme script goes by its hash, computed from the file served). The web
+  app's also allows what it needs and no more: `data:` and `blob:` images, inline styles (the chart library's) and
+  `wss://data-stream.binance.vision` (the live candle). A page that loads or calls anything new needs its entry in
+  `cmd/api/serve.go`; the Vite dev servers send no policy, so check against the Go server. The policy assumes the apps
+  call the API on their own origin (`VITE_API_URL=/`, as the image is built).
 
 ### Health
 `GET /healthz` → `200 ok` (text). No auth. Header `X-Api-Commit`: the serving build's commit id, its first 12 hex

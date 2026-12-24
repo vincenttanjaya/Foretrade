@@ -5,13 +5,17 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -128,6 +132,9 @@ func TestSites(t *testing.T) {
 		if h.Get("X-Frame-Options") != "DENY" || h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Referrer-Policy") != "strict-origin-when-cross-origin" {
 			t.Errorf("%s headers: %v", tc.target, h)
 		}
+		if h.Get("Cross-Origin-Opener-Policy") != "same-origin" || !strings.Contains(h.Get("Permissions-Policy"), "camera=()") {
+			t.Errorf("%s headers: %v", tc.target, h)
+		}
 	}
 	// A cached index revalidates to a 304.
 	r := httptest.NewRequest("GET", "/portfolio", nil)
@@ -157,7 +164,7 @@ func TestSPACompression(t *testing.T) {
 	for name, body := range map[string]string{"index.html": html, "assets/app.js": js, "assets/x.woff2": font, "assets/tiny.css": tiny, "assets/logo.svg": "<svg>" + js, "notice.txt": js} {
 		write(name, body, built)
 	}
-	srv := httptest.NewServer(site(http.NotFoundHandler(), dir, false))
+	srv := httptest.NewServer(site(http.NotFoundHandler(), dir, webCSP, false))
 	defer srv.Close()
 	c := &http.Client{Transport: &http.Transport{DisableCompression: true}}
 	do := func(method, target string, headers ...string) (*http.Response, string) {
@@ -266,11 +273,107 @@ func TestSPACompression(t *testing.T) {
 	}
 }
 
+// Each app's page carries its own policy: scripts from its origin and the
+// page's own inline ones by hash, read from the file served.
+func TestSPAContentSecurityPolicy(t *testing.T) {
+	web, admin := spaDirs(t)
+	adminLn := &net.TCPListener{}
+	h := sites(http.NotFoundHandler(), config.Config{WebDir: web, AdminDir: admin}, adminLn)
+	policy := func(onAdmin bool, target string) string {
+		r := httptest.NewRequest("GET", target, nil)
+		if onAdmin {
+			r = r.WithContext(listenerContext(r.Context(), adminLn, adminLn))
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Header().Get("Content-Security-Policy")
+	}
+	directive := func(csp, name string) string {
+		for d := range strings.SplitSeq(csp, "; ") {
+			if k, v, _ := strings.Cut(d, " "); k == name {
+				return v
+			}
+		}
+		return "(none)"
+	}
+	write := func(page string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(web, "index.html"), []byte(page), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hash := func(script string) string {
+		sum := sha256.Sum256([]byte(script))
+		return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	}
+
+	if got := directive(policy(false, "/"), "script-src"); got != "'self'" {
+		t.Errorf("no inline script: script-src %s", got)
+	}
+	theme := "\n  var theme = 'dark' // </b>\n  document.title = theme\n"
+	write("<head><script>" + theme + "</script>\n<script type=\"module\" crossorigin src=\"/assets/app-1a2b.js\"></script></head>")
+	for _, target := range []string{"/", "/trade/BTC"} {
+		if got := directive(policy(false, target), "script-src"); got != "'self' "+hash(theme) {
+			t.Errorf("%s: script-src %s", target, got)
+		}
+	}
+	// A checkout with CRLF line ends: the browser hashes the text it parsed, with \n.
+	write("<script>" + strings.ReplaceAll(theme, "\n", "\r\n") + "</script><SCRIPT>b()</SCRIPT>")
+	if got := directive(policy(false, "/"), "script-src"); got != "'self' "+hash(theme)+" "+hash("b()") {
+		t.Errorf("changed page: script-src %s", got)
+	}
+
+	for _, tc := range []struct {
+		onAdmin                bool
+		connect, style, images string
+	}{
+		{false, "'self' wss://data-stream.binance.vision", "'self' 'unsafe-inline'", "'self' data: blob:"},
+		{true, "'self'", "'self'", "'self' data:"},
+	} {
+		csp := policy(tc.onAdmin, "/")
+		for name, want := range map[string]string{"default-src": "'none'", "connect-src": tc.connect, "style-src": tc.style, "img-src": tc.images,
+			"font-src": "'self'", "base-uri": "'none'", "form-action": "'none'", "frame-ancestors": "'none'"} {
+			if got := directive(csp, name); got != want {
+				t.Errorf("admin %v: %s %s", tc.onAdmin, name, got)
+			}
+		}
+		if s := directive(csp, "script-src"); strings.Contains(s, "unsafe") || !strings.HasPrefix(s, "'self'") {
+			t.Errorf("admin %v: script-src %s", tc.onAdmin, s)
+		}
+	}
+	if got := policy(false, "/assets/app-1a2b.js"); got != "" {
+		t.Errorf("a script needs no policy: %s", got)
+	}
+}
+
+// Every socket the web app opens is in its policy: without the entry the
+// chart's live candle stops, with nothing but a console error to show for it.
+func TestCSPCoversSockets(t *testing.T) {
+	src := os.DirFS("../../../web/src")
+	found := 0
+	err := fs.WalkDir(src, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(name, ".ts") && !strings.HasSuffix(name, ".tsx") || strings.Contains(name, ".test.") {
+			return err
+		}
+		b, err := fs.ReadFile(src, name)
+		for _, origin := range regexp.MustCompile(`wss?://[\w.-]+`).FindAllString(string(b), -1) {
+			found++
+			if !strings.Contains(webCSP, " "+origin+";") {
+				t.Errorf("%s opens %s, which webCSP refuses", name, origin)
+			}
+		}
+		return err
+	})
+	if err != nil || found == 0 {
+		t.Fatalf("%d sockets in web/src, %v", found, err)
+	}
+}
+
 // No path, however encoded, reads a file outside the SPA's directory: a
 // literal ".." is redirected to its clean in-root path, an escaped one refused.
 func TestSPATraversal(t *testing.T) {
 	web, _ := spaDirs(t)
-	h := site(http.NotFoundHandler(), web, false)
+	h := site(http.NotFoundHandler(), web, webCSP, false)
 	for target, want := range map[string]int{
 		"/../secret.txt": 307, "//../secret.txt": 307, "/secret.txt": 200,
 		"/..%2fsecret.txt": 400, "/%2e%2e/secret.txt": 400, "/%2e%2e%2fsecret.txt": 400, "/..%5csecret.txt": 400,

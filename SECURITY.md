@@ -64,6 +64,16 @@ a VPN or an authenticating reverse proxy.
 when they carry an `Origin`, come from an allowed origin. Set `TRUSTED_PROXIES` to the proxy's address as the API sees
 it (`172.16.0.0/12` for a proxy on the Docker host), or every sign-in shares one rate limit.
 
+**The browser is told what the apps may do.** The Go server sends each app a Content-Security-Policy: scripts only
+from its own origin (no `unsafe-inline`, no `unsafe-eval`), no framing, and no connection to another host except, in the
+web app, Binance's public price stream (`wss://data-stream.binance.vision`), which the trade chart opens for coins.
+That stream is the only third party a visitor's browser contacts by itself; it sees the visitor's address and the
+coin's name. If your reverse proxy adds a Content-Security-Policy of its own, both apply.
+
+**Compression.** Replies that hold credentials or identity (`/api/auth/*`, `/api/admin/*`, `/auth/*`, `/api/me*`,
+`/api/notifications/channels`) are never compressed, so their size says nothing about their content (BREACH). If a
+proxy in front compresses too, exclude those paths there.
+
 **Provider keys are encrypted and never returned.** Keys and tokens saved in the admin console (AI provider key,
 Brave key, crawl4ai token, ChatGPT sign-in) are stored in Postgres encrypted with AES-256-GCM under `SECRET_KEY`.
 The settings API returns only whether a key is set and a hint: the last 4 characters of a key at least 16

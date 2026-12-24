@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -44,9 +46,9 @@ func listenerContext(ctx context.Context, ln, admin net.Listener) context.Contex
 // plus WEB_DIR's SPA when set.
 func sites(api http.Handler, cfg config.Config, admin net.Listener) http.Handler {
 	if admin == nil {
-		return site(api, cfg.WebDir, true)
+		return site(api, cfg.WebDir, webCSP, true)
 	}
-	web, console := site(api, cfg.WebDir, false), site(api, cfg.AdminDir, true)
+	web, console := site(api, cfg.WebDir, webCSP, false), site(api, cfg.AdminDir, adminCSP, true)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Context().Value(adminConnKey{}) != nil {
 			console.ServeHTTP(w, r)
@@ -58,8 +60,8 @@ func sites(api http.Handler, cfg config.Config, admin net.Listener) http.Handler
 
 // site is one listener's routes: the API's prefixes go to api, the console's
 // (/api/admin/, /auth/) only when console is set, else 404; every other path
-// is dir's SPA, or the API when dir is "".
-func site(api http.Handler, dir string, console bool) http.Handler {
+// is dir's SPA under the policy csp, or the API when dir is "".
+func site(api http.Handler, dir, csp string, console bool) http.Handler {
 	if dir == "" && console {
 		return api
 	}
@@ -75,24 +77,40 @@ func site(api http.Handler, dir string, console bool) http.Handler {
 	if dir == "" {
 		mux.Handle("/", api)
 	} else {
-		mux.Handle("/", spa(dir))
+		mux.Handle("/", spa(dir, csp))
 	}
 	return mux
 }
+
+// What each app may load and talk to: its own origin, and only what is listed
+// here beyond it. spa adds script-src, which never allows unsafe-inline or
+// unsafe-eval. The web app shows bundled artwork (data:) and previews of
+// attached images (blob:), its chart library writes a <style> element, and
+// the live candle comes straight from Binance's public stream (CandleChart).
+// The console needs none of that.
+const (
+	webCSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+		"connect-src 'self' wss://data-stream.binance.vision; " + commonCSP
+	adminCSP  = "default-src 'none'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " + commonCSP
+	commonCSP = "font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
 
 // spa serves dir's files and answers every other path with index.html, so
 // the client router resolves deep links. Vite's /assets/ names carry a content
 // hash: cached for a year. Everything else revalidates, so a new image shows
 // at once. A missing asset is a 404, never index.html: a stale page asking
 // for a replaced bundle must not cache HTML as its script. No site may frame
-// either console (clickjacking). Text goes out gzipped to a client that takes it.
-func spa(dir string) http.Handler {
+// either console (clickjacking), and csp limits what a page may load. Text
+// goes out gzipped to a client that takes it.
+func spa(dir, csp string) http.Handler {
 	b := &bundle{root: os.DirFS(dir), files: map[string]*bundled{}}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		h.Set("Permissions-Policy", "camera=(), geolocation=(), microphone=(), payment=(), usb=()")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")          // the ChatGPT sign-in tab is let go before it leaves, so it needs no opener
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/") // never above root: Clean drops leading ".."
 		asset := strings.HasPrefix(name, "assets/")
 		if st, err := fs.Stat(b.root, name); err != nil || st.IsDir() {
@@ -111,6 +129,9 @@ func spa(dir string) http.Handler {
 		plain := strings.Contains(r.URL.Path, "..") || strings.HasSuffix(r.URL.Path, "/index.html")
 		if f, err := b.file(name); err == nil && !plain { // on an error ServeFileFS answers it
 			h.Set("ETag", `"`+f.sum+`"`)
+			if name == "index.html" {
+				h.Set("Content-Security-Policy", csp+"; script-src 'self'"+f.scripts)
+			}
 			if f.gz != nil {
 				h.Add("Vary", "Accept-Encoding")
 				if httpx.AcceptsGzip(r) && r.Header.Get("Range") == "" { // a range is of the file itself
@@ -139,10 +160,11 @@ type bundled struct {
 	mod  time.Time
 	size int64
 
-	mu    sync.Mutex // guards the rest until sum is set
-	sum   string     // of the content: its ETag
-	ctype string
-	gz    []byte // nil when gzip would not make it smaller
+	mu      sync.Mutex // guards the rest until sum is set
+	sum     string     // of the content: its ETag
+	ctype   string
+	gz      []byte // nil when gzip would not make it smaller
+	scripts string // index.html's inline scripts, as script-src sources
 }
 
 func (b *bundle) file(name string) (*bundled, error) {
@@ -176,8 +198,27 @@ func (b *bundle) file(name string) (*bundled, error) {
 			f.gz = bytes.Clone(buf.Bytes())
 		}
 	}
+	if name == "index.html" {
+		f.scripts = inlineScripts(raw)
+	}
 	f.sum = fmt.Sprintf("%x", sha256.Sum256(raw))[:32]
 	return f, nil
+}
+
+var scriptTag = regexp.MustCompile(`(?is)<script([^>]*)>(.*?)</script>`)
+
+// inlineScripts is each inline script of page as a CSP source, its hash, with
+// a space before it: read from the page served, so a changed theme script
+// needs no change here. A browser hashes the text with its line ends as \n.
+func inlineScripts(page []byte) string {
+	var out strings.Builder
+	for _, m := range scriptTag.FindAllSubmatch(page, -1) {
+		if text := bytes.ReplaceAll(m[2], []byte("\r\n"), []byte("\n")); len(text) > 0 && !bytes.Contains(m[1], []byte("src=")) {
+			sum := sha256.Sum256(text)
+			out.WriteString(" 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'")
+		}
+	}
+	return out.String()
 }
 
 // compressible reports whether files of the type are text: an image or a
