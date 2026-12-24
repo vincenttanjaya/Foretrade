@@ -1,4 +1,4 @@
-import { expect, expectAccessible, expectNoHorizontalScroll, test, type Page } from './fixtures'
+import { expect, expectAccessible, expectNoHorizontalScroll, httpError, test, type Page } from './fixtures'
 import { API_URL } from './mock-api'
 
 /** A metrics tile on the strategy page: its label and the value under it. */
@@ -22,6 +22,38 @@ test('studio form validates rules and turns the reviewed prompt into a backtest 
   await page.getByRole('button', { name: /Generate & backtest/ }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'SOL EMA cross' })).toBeVisible()
   await expect(page.getByText('You asked')).toBeVisible()
+})
+
+test.describe('importing a script', () => {
+  test.use({ allowedErrors: [httpError(400)] }) // Chrome logs the refused pastes
+
+  test('studio: a pasted script becomes a strategy that says what it left out @mobile', async ({ page }) => {
+    await page.goto('/strategies')
+    await page.getByRole('button', { name: 'Paste a script', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Where to find the code' })).toBeVisible()
+    await expectNoHorizontalScroll(page)
+    await expectAccessible(page)
+    const box = page.getByRole('textbox', { name: 'Paste a script' })
+    const go = page.getByRole('button', { name: /Import & backtest/ })
+    await box.fill('https://www.tradingview.com/script/AbCd1234-Trend-Signals/')
+    await go.click()
+    await expect(page.getByRole('alert')).toContainText('copy the whole source code')
+    await box.fill('//@version=6\nindicator("Zones")\nbox.new(0, 0, 1, 1)')
+    await go.click()
+    await expect(page.getByRole('alert')).toContainText('You can describe the idea in your own words instead.')
+
+    await box.fill('//@version=6\nindicator("Trend Signals", overlay = true)\n[line, dir] = ta.supertrend(3, 10)\nplotshape(ta.change(dir) < 0, "Buy")\nplotshape(ta.change(dir) > 0, "Sell")')
+    await page.getByLabel('Market', { exact: true }).selectOption('NVDA')
+    await go.click()
+    await expect(page.getByRole('heading', { level: 1, name: 'SuperTrend Flip' })).toBeVisible()
+    const notes = page.getByRole('region', { name: 'Imported script' })
+    await expect(notes).toContainText('Buy label when the SuperTrend turns up (opens a long)')
+    await expect(notes).toContainText('The daily trend filter is dropped')
+    await expect(page.getByRole('region', { name: 'Signal now' })).toContainText(/Long\s*since/)
+    await expect(page.getByText('NVDA · 4h').first()).toBeVisible()
+    await expectNoHorizontalScroll(page)
+    await expectAccessible(page)
+  })
 })
 
 test('studio: one sentence becomes a backtested strategy with its metrics', async ({ page }) => {

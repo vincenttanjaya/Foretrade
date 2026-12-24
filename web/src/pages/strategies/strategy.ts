@@ -214,7 +214,7 @@ export const INTERVALS: { value: Interval; label: string }[] = [
 
 // Gold first, then distinct hues for multi-series charts and allocations; green and red stay
 // reserved for gains and losses.
-export const PALETTE = ['#C8962E', '#3B6FD8', '#0E9F8E', '#7C5CD6', '#D9467A', '#E07B39', '#64748B', '#8A9A2B']
+export const PALETTE = ['#C8962E', '#3B6FD8', '#0E9F8E', '#7C5CD6', '#D9467A', '#E07B39', '#64748B', '#8A9A2B', '#7A5230', '#4FB0E0']
 
 /** Index series (100 = start) → cumulative-return label for chart axes: 112.3 → "+12.3%". */
 export const fmtIndex = (v: number) => {
@@ -335,7 +335,18 @@ export function describeIndicator(ind: Indicator): string {
     case 'rsi':
     case 'roc':
     case 'atr':
+    case 'wma':
+    case 'hma':
+    case 'adx':
       return `${ind.kind.toUpperCase()}(${n(ind.period)})`
+    case 'supertrend':
+      return `SuperTrend(${n(ind.period)}, ${n(ind.multiplier)})`
+    case 'atr_stop':
+      return `the ATR trailing stop (${n(ind.period)}, ${n(ind.multiplier)}×)`
+    case 'stoch_k':
+      return `stochastic %K(${n(ind.period)}, ${n(ind.smooth)})`
+    case 'stoch_d':
+      return `stochastic %D(${n(ind.period)}, ${n(ind.smooth)}, ${n(ind.signal)})`
     case 'highest':
       return `the prior ${n(ind.period)}-bar high`
     case 'lowest':

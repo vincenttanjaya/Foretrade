@@ -88,6 +88,7 @@ export function PromptCard({
   busyLabel,
   controls,
   inputRef,
+  code = false,
 }: {
   value: string
   onChange: (v: string) => void
@@ -101,6 +102,7 @@ export function PromptCard({
   busyLabel: string
   controls?: ReactNode
   inputRef?: RefObject<HTMLTextAreaElement | null>
+  code?: boolean // a pasted script: monospace, and never cut at `max` (half a script is another script)
 }) {
   const left = useCreditsLeft()
   const outOfCredits = left != null && left < AI_COST
@@ -112,8 +114,9 @@ export function PromptCard({
         ref={inputRef}
         aria-label={label}
         value={value}
-        maxLength={max}
-        rows={3}
+        maxLength={code ? undefined : max}
+        rows={code ? 10 : 3}
+        {...(code && { spellCheck: false, autoCapitalize: 'off', autoCorrect: 'off' })}
         disabled={busy}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
@@ -123,12 +126,12 @@ export function PromptCard({
             if (ready) onSubmit()
           }
         }}
-        className="max-h-64 min-h-28 border-0! bg-transparent! px-3 py-3 text-[16.5px] focus:ring-0!"
+        className={cx('max-h-64 min-h-28 border-0! bg-transparent! px-3 py-3 focus:ring-0!', code ? 'font-mono text-[13px]' : 'text-[16.5px]')}
       />
       <div className="flex flex-wrap items-center gap-2 border-t border-border px-1 pt-2.5 pb-0.5 sm:px-2">
         {controls}
         <span className="font-mono text-[11px] text-muted tabular-nums">
-          {value.length}/{max}
+          {code ? `${Math.ceil(new Blob([value]).size / 1024)}/${max / 1024} KB` : `${value.length}/${max}`}
           <span className="hidden lg:inline"> · ⌘/Ctrl + Enter</span>
         </span>
         <Button

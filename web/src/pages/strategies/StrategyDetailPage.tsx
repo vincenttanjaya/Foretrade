@@ -21,6 +21,7 @@ import { AutopilotCard, DeployButton } from './autopilot'
 import { byline, CopiedFrom, CopyButton, PublishControl, StarButton } from './Community'
 import { BackLink, LoadError, useLoad } from './parts'
 import { ForwardCard } from './forward'
+import { ImportCard, SignalLine } from './imported'
 import {
   describeRules,
   fmtDD,
@@ -132,7 +133,7 @@ function Loaded({ s: initial }: { s: Strategy }) {
           <p className="mt-3 font-mono text-[13px] text-text">{returnHeadline(s.metrics)}</p>
           {own && s.prompt && !c?.copiedFrom && (
             <blockquote className="mt-4 rounded-xl border-l-2 border-accent bg-surface-2/70 px-4 py-2.5 text-[14px] leading-relaxed text-text">
-              <span className="label mr-2">You asked</span>“{s.prompt}”
+              {s.imported ? <><span className="label mr-2">Imported from</span>{s.prompt}</> : <><span className="label mr-2">You asked</span>“{s.prompt}”</>}
             </blockquote>
           )}
         </div>
@@ -158,6 +159,10 @@ function Loaded({ s: initial }: { s: Strategy }) {
       </header>
 
       {pilot && <AutopilotCard key={pilot.id} initial={pilot} onChange={setLatest} className="mt-8" />}
+
+      <SignalLine s={s} pilotRunning={pilot?.status === 'running'} />
+
+      {s.imported && <ImportCard from={s.imported} />}
 
       <MetricsRow m={shown.metrics} saved={run ? s.metrics : null} interval={interval} />
 

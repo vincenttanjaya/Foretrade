@@ -989,7 +989,10 @@ export type TrackClaim = {
 // ── Strategy studio ─────────────────────────────────────────────────────────
 export type Indicator =
   | { kind: 'price' } // close
-  | { kind: 'sma' | 'ema' | 'rsi' | 'roc' | 'atr' | 'highest' | 'lowest' | 'volume_sma'; period: number }
+  | { kind: 'sma' | 'ema' | 'wma' | 'hma' | 'rsi' | 'roc' | 'atr' | 'adx' | 'highest' | 'lowest' | 'volume_sma'; period: number }
+  | { kind: 'supertrend' | 'atr_stop'; period: number; multiplier: number } // the trailing line, `multiplier` ATRs away
+  | { kind: 'stoch_k'; period: number; smooth: number } // smooth: SMA of raw %K, 1 = none
+  | { kind: 'stoch_d'; period: number; smooth: number; signal: number }
   | { kind: 'bb_upper' | 'bb_lower'; period: number; stdDev: number }
   | { kind: 'macd' | 'macd_signal'; fast: number; slow: number; signal: number }
   | { kind: 'volume' }
@@ -1067,6 +1070,25 @@ export type Strategy = {
   createdAt: string
   community?: CommunityInfo | null // null for built-in Labs (optional for older fixtures)
   forward?: StrategyForward | null // every API body; optional/null only for legacy fixtures
+  imported?: StrategyImport | null // read from a pasted script; null otherwise and on another user's strategy
+  signal?: StrategySignal | null // null while market data is unavailable (optional for older fixtures)
+}
+
+/** Where a strategy read from a pasted chart script came from. The script itself is never kept. */
+export type StrategyImport = {
+  language: 'pine' | 'wrun'
+  title: string // "" when the script does not say, like author and license
+  author: string
+  license: string // the script's own licence line
+  carried: string[] // its buy and sell signals the rules keep
+  left: string[] // what they simplify or leave out
+}
+
+/** The position the saved rules hold after the last closed bar, over the strategy's newest `bars` candles. */
+export type StrategySignal = {
+  side: 'long' | 'short' | 'flat'
+  since: string | null // the close of the bar that gave it; null when flat for that whole history
+  asOf: string // the last closed bar's close
 }
 
 export type StrategySummary = {
@@ -1116,7 +1138,8 @@ export type CommunityInfo = {
   copiedFrom: { id: string; name: string; owner: string } | null // null when not a copy or the source is no longer visible
 }
 
-export type GenerateStrategyRequest = { prompt: string; symbol?: string; interval?: string }
+/** An idea in words, or a chart script's source (Pine or wrun, at most 40 KB): exactly one of the two. */
+export type GenerateStrategyRequest = ({ prompt: string; script?: undefined } | { script: string; prompt?: undefined }) & { symbol?: string; interval?: string }
 
 // ── AI backtest arena ───────────────────────────────────────────────────────
 export type ArenaCadence = '1d' | '4h'
