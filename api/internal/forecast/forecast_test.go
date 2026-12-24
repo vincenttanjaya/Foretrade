@@ -379,7 +379,7 @@ func TestStore(t *testing.T) {
 	if _, err := h.get(ctx, alice, "not-a-uuid"); !errors.Is(err, app.ErrNotFound) {
 		t.Fatalf("bad id: %v", err)
 	}
-	list, err := h.list(ctx, alice, "running", "", false)
+	list, _, err := h.list(ctx, alice, "running", "", false, maxList, nil)
 	if err != nil || len(list) != 1 || list[0].Headline != nil || list[0].ResolutionDate != "2030-01-01" {
 		t.Fatalf("running list: %v %+v", err, list)
 	}
@@ -393,16 +393,16 @@ func TestStore(t *testing.T) {
 		!slices.Equal(got.Outcomes, yesNo) || got.ResolutionDate != "2030-01-01" {
 		t.Fatalf("completed: %v %+v", err, got)
 	}
-	if list, _ := h.list(ctx, alice, "", "binary", false); len(list) != 1 || list[0].Headline == nil || list[0].Headline.P != 0.3 {
+	if list, _, _ := h.list(ctx, alice, "", "binary", false, maxList, nil); len(list) != 1 || list[0].Headline == nil || list[0].Headline.P != 0.3 {
 		t.Fatalf("headline: %+v", list)
 	}
-	if list, _ := h.list(ctx, alice, "", "ordered", false); len(list) != 0 {
+	if list, _, _ := h.list(ctx, alice, "", "ordered", false, maxList, nil); len(list) != 0 {
 		t.Fatalf("shape filter: %+v", list)
 	}
 	if err := h.archive(ctx, alice, f.ID); err != nil {
 		t.Fatal(err)
 	}
-	if list, _ := h.list(ctx, alice, "", "", false); len(list) != 0 {
+	if list, _, _ := h.list(ctx, alice, "", "", false, maxList, nil); len(list) != 0 {
 		t.Fatalf("archived must be hidden: %+v", list)
 	}
 

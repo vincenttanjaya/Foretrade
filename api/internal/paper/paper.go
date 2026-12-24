@@ -497,29 +497,8 @@ func (e *Engine) TradesFiltered(ctx context.Context, userID string, filter Trade
 		}
 		symbol = info.Symbol
 	}
-	rows, err := e.db.Query(ctx, `
-		select id, symbol, side, qty, price, notional, fee, realized_pnl, source, note, created_at,
-			coalesce(proposal_id::text, ''), coalesce(ref_id::text, '')
-		from trades where user_id = $1 and ($3 = '' or symbol = $3)
-		order by created_at desc, seq desc limit $2`, userID, min(limit, 200), symbol)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	trades, proposals := []Trade{}, []string{}
-	for rows.Next() {
-		var t Trade
-		var proposal string
-		if err := rows.Scan(&t.ID, &t.Symbol, &t.Side, &t.Qty, &t.Price, &t.Notional, &t.Fee,
-			&t.RealizedPnl, &t.Source, &t.Note, &t.CreatedAt, &proposal, &t.refID); err != nil {
-			return nil, err
-		}
-		trades, proposals = append(trades, t), append(proposals, proposal)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return trades, e.refs(ctx, userID, trades, proposals)
+	trades, _, err := e.tradesPage(ctx, userID, symbol, min(limit, 200), nil)
+	return trades, err
 }
 
 // Reset restores the starting balance and deletes positions, trades and

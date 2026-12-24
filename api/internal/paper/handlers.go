@@ -39,12 +39,17 @@ func (e *Engine) handleTrades(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	trades, err := e.Trades(r.Context(), httpx.UserID(r.Context()), limit)
+	before, ok := httpx.Before(r)
+	if !ok {
+		httpx.Error(w, http.StatusBadRequest, "bad_request", "Invalid history cursor.")
+		return
+	}
+	trades, next, err := e.tradesPage(r.Context(), httpx.UserID(r.Context()), "", limit, before)
 	if err != nil {
 		writeErr(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"trades": trades})
+	httpx.JSON(w, http.StatusOK, map[string]any{"trades": trades, "nextCursor": next.Encode()})
 }
 
 func (e *Engine) handleOrder(w http.ResponseWriter, r *http.Request) {
