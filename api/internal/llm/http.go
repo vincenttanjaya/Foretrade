@@ -21,7 +21,20 @@ var httpClient = &http.Client{Transport: func() http.RoundTripper {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.ResponseHeaderTimeout = 5 * time.Minute // a local model may load and read a long prompt first
 	return t
-}()}
+}(), CheckRedirect: sameServer}
+
+// sameServer follows a redirect only when the request arrives whole at the
+// server the admin chose: net/http would take an x-api-key header, and on 307
+// and 308 the conversation, to any host, and turns a redirected POST into a GET.
+// Any other redirect is the response, a *ProviderError.
+func sameServer(req *http.Request, via []*http.Request) error {
+	from := via[len(via)-1]
+	if len(via) > 5 || req.Method != from.Method || req.URL.Hostname() != from.URL.Hostname() ||
+		from.URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return http.ErrUseLastResponse
+	}
+	return nil
+}
 
 const (
 	maxRetries    = 2
@@ -149,6 +162,9 @@ func (e *endpoint) readError(resp *http.Response) *ProviderError {
 	pe := errorFrom(e.redact(b))
 	pe.Status = resp.StatusCode
 	pe.Msg = cmp.Or(string(e.redact([]byte(pe.Msg))), http.StatusText(resp.StatusCode)) // again: JSON may have escaped it
+	if to, err := resp.Location(); err == nil && resp.StatusCode < 400 {
+		pe.Msg = "the server redirects to " + to.Scheme + "://" + to.Host + "; check the base URL"
+	}
 	return pe
 }
 
