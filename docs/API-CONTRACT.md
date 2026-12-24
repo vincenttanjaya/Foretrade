@@ -3650,9 +3650,11 @@ as above); labels and notes read "weekdays 08:00 UTC" ("Workflow: buy $100 BTC w
 none it makes no market call) against the cached marks: above fires at mark ≥ price, below at mark ≤ price (last price
 only: a wick between checks is missed). A level in a local `currency` is checked against that listing's local quote,
 real-time where the venue has a source, read at most a minute before (`market.FillAssets`); `firedPrice` is in it. Each alert is claimed once (`status` active → fired, `firedAt`, `firedPrice` =
-the mark) so concurrent checks never fire it twice. A buy/sell alert then places its paper market order (fills at the
+the mark) so concurrent checks never fire it twice. A buy/sell alert places its paper market order (fills at the
 mark ± 2 bps like any order) with its notional, stop and target, `source: "alert"`, note "Alert: SOL below $175.00", and
-stores `tradeId`; a refused order sets `status: "failed"` and `error` ("Not enough buying power when the alert fired.",
+stores `tradeId` in the claim's own transaction, which locks the owner, then the paper account, then the alert: a crash
+or a database error before the commit leaves the alert active and unfilled, and the next check fires it if the mark is
+still past the level. A refused order sets `status: "failed"` and `error` ("Not enough buying power when the alert fired.",
 the order's validation message, e.g. a stop the price has gapped through, or the halted-pair message of §2). A paper
 reset leaves alerts alone (`tradeId` becomes null when the reset deletes the trade); deleting a user deletes them.
 
@@ -3801,7 +3803,7 @@ Ordinary forecast re-pricing retains the "below" price-rule flip; canonical link
 snapshot and use their own Yes. Fresh forecast odds/edge/asOf are stored in `result.market`, so Desk vs market and
 paper positions' `markPrice` show them. A trigger fires when yes ≥ price
 (above) or yes ≤ price (below), claimed once like a price alert (`status` fired, `firedAt`, `firedPrice` = yes). Direct snapshots update together from one fresh read per identity/minute; changed identity/rules remain dormant,
-without substituting a market. Claims briefly lock the enabled user before the alert in one transaction, so a committed disable wins before claim admission; locks release before any paper order. A
+without substituting a market. Claims briefly lock the enabled user before the alert in one transaction, so a committed disable wins before claim admission. A
 Gamma error skips that target for the check (logged at warn at most once an hour per forecast). A fired odds trigger
 is a bell item (`symbol` null):
 
