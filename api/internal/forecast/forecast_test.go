@@ -229,6 +229,17 @@ func TestHeadline(t *testing.T) {
 	}
 }
 
+// The draft prompt's year end and examples are always in the future, on 31 December too.
+func TestDraftPromptYearEnd(t *testing.T) {
+	for day, year := range map[string]string{"2026-12-30": "2026", "2026-12-31": "2027", "2027-01-01": "2027"} {
+		today, _ := time.Parse(time.DateOnly, day)
+		p := draftPrompt(today)
+		if !strings.Contains(p, `"End of the year" means `+year+"-12-31.") || strings.Count(p, year+"-12-31") != 3+strings.Count(p, "resolve on "+year+"-12-31") || strings.Contains(p, "%!") {
+			t.Errorf("%s: want %s-12-31 throughout:\n%s", day, year, p)
+		}
+	}
+}
+
 func TestRepair(t *testing.T) {
 	today := time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)
 	d := repair(Draft{Shape: "Binary", Question: " Will BTC close above $120,000 on 2026-12-31? ", Outcomes: []string{"Yes", "No", "Maybe"},

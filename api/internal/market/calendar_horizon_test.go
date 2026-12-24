@@ -27,10 +27,8 @@ var calendarSources = map[string]string{
 type calendarWaiver struct{ until, reason string }
 
 var calendarWaivers = map[string]calendarWaiver{
-	SET:  {"2026-12-10", "SET's 2026 calendar was its Nov 2025 edition"},
-	TWSE: {"2026-12-20", "2027 JSON empty on 2026-10-13"},
-	SSE:  {"2026-12-28", "the yearly notice came on 2025-12-22 and 2024-12-23"},
-	SGX:  {"2027-01-20", "the 2026 calendar PDF was uploaded in January 2026"},
+	SSE: {"2027-12-28", "the yearly notice came on 2026-12-23, 2025-12-22 and 2024-12-23"},
+	SGX: {"2027-01-20", "the 2026 calendar PDF was uploaded in January 2026"},
 }
 
 // calendarAlarms names each venue whose last verified day is fewer than
@@ -88,29 +86,29 @@ func TestCalendarHorizonsInjected(t *testing.T) {
 		want  []string
 	}{
 		{"2026-10-13", nil},
-		{"2026-12-10", nil},             // every waiver still holds
-		{"2026-12-11", []string{"SET"}}, // SET's waiver ended
-		{"2026-12-20", []string{"SET"}},
-		{"2026-12-21", []string{"SET", "TWSE"}}, // TWSE's ended
-		{"2026-12-29", []string{"SET", "SSE", "TWSE"}},
-		{"2027-01-20", []string{"SET", "SSE", "TWSE"}},
-		{"2027-01-25", []string{"SET", "SGX", "SSE", "TWSE"}}, // SGX's ended, 10 days before 2027-02-04
+		{"2026-12-29", nil},             // SET, SSE and TWSE run to the end of 2027
+		{"2027-01-20", nil},             // SGX is 15 days from 2027-02-04, its waiver still holds
+		{"2027-01-21", []string{"SGX"}}, // SGX's waiver ended
+		{"2027-12-01", []string{"SGX"}},
+		{"2027-12-02", []string{"HKEX", "KRX", "SET", "SGX", "TSE", "TWSE"}}, // 29 days left; SSE's waiver holds
+		{"2027-12-28", []string{"HKEX", "KRX", "SET", "SGX", "TSE", "TWSE"}},
+		{"2027-12-29", []string{"HKEX", "KRX", "SET", "SGX", "SSE", "TSE", "TWSE"}}, // SSE's ended
 	} {
 		if got := alarmed(c.today); !slices.Equal(got, c.want) {
 			t.Errorf("%s: alarms %v, want %v", c.today, got, c.want)
 		}
 	}
-	a := calendarAlarms(day("2026-12-21"))
-	if len(a) != 2 || !strings.Contains(a[1], "TWSE: verified to 2026-12-31") || !strings.Contains(a[1], "twse.com.tw/rwd/en/holidaySchedule") {
+	a := calendarAlarms(day("2027-12-02"))
+	if len(a) != 6 || !strings.Contains(a[5], "TWSE: verified to 2027-12-31") || !strings.Contains(a[5], "twse.com.tw/rwd/en/holidaySchedule") {
 		t.Errorf("TWSE alarm %q", a)
 	}
-	for venue, want := range map[string]string{NYSE: "2028-12-31", KRX: "2027-12-31", SGX: "2027-02-04", TWSE: "2026-12-31", SET: "2026-12-31"} {
+	for venue, want := range map[string]string{NYSE: "2028-12-31", KRX: "2027-12-31", SGX: "2027-02-04", SSE: "2027-12-31", TWSE: "2027-12-31", SET: "2027-12-31"} {
 		if got := calendars[venue].lastVerifiedDay(); got.Format(time.DateOnly) != want || got.Location() != calendars[venue].loc || got.Hour() != 0 {
 			t.Errorf("%s last verified %v, want %s", venue, got, want)
 		}
 	}
 	// The boot log's list: within 30 days, earliest first.
-	if h := CalendarHorizons(day("2026-12-15")); len(h) != 3 || h[0].Venue != "SET" || h[1].Venue != "SSE" || h[2].Venue != "TWSE" {
+	if h := CalendarHorizons(day("2027-12-15")); len(h) != 7 || h[0].Venue != "SGX" || h[1].Venue != "HKEX" || h[6].Venue != "TWSE" {
 		t.Errorf("horizons %v", h)
 	}
 	if h := CalendarHorizons(day("2026-10-13")); len(h) != 0 {

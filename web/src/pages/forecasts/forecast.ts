@@ -57,16 +57,32 @@ export const CATEGORIES: { value: ForecastCategory; label: string }[] = [
 ]
 export const categoryLabel = (c: string) => CATEGORIES.find((x) => x.value === c)?.label ?? 'Other'
 
-export const EXAMPLE_IDEAS: { category: ForecastCategory; shape: ForecastShape; idea: string }[] = [
-  { category: 'crypto', shape: 'binary', idea: 'Will ETH outperform BTC over Q4 2026?' },
-  { category: 'crypto', shape: 'ordered', idea: 'Where will BTC close on Dec 31 2026?' },
-  { category: 'macro', shape: 'binary', idea: 'Will the Fed cut by 50bp+ by year end?' },
-  { category: 'markets', shape: 'categorical', idea: 'Which company will be the largest by market cap at end of 2026?' },
-  { category: 'macro', shape: 'ordered', idea: 'What will US CPI inflation (YoY) print for June 2027?' },
-  { category: 'tech', shape: 'binary', idea: 'Will an open-weights model take #1 on a major LLM leaderboard by mid-2027?' },
-  { category: 'politics', shape: 'categorical', idea: 'Which party will win the 2028 US presidential election?' },
-  { category: 'sports', shape: 'categorical', idea: 'Who will win the 2026–27 UEFA Champions League?' },
-]
+/** The current period while at least this much of it is left, else the next one: an idea never asks about days away. */
+const MIN_IDEA_DAYS = 60
+
+/** The year whose Dec 31 the examples ask about. */
+export function exampleYear(now = new Date()) {
+  const y = now.getUTCFullYear()
+  return Date.UTC(y, 11, 31) - now.getTime() >= MIN_IDEA_DAYS * 86400_000 ? y : y + 1
+}
+
+/** Example questions, dated from today so none is already settled. */
+export function exampleIdeas(now = new Date()): { category: ForecastCategory; shape: ForecastShape; idea: string }[] {
+  const soon = new Date(now.getTime() + MIN_IDEA_DAYS * 86400_000)
+  const quarter = `Q${Math.floor(soon.getUTCMonth() / 3) + 1} ${soon.getUTCFullYear()}`
+  const year = exampleYear(now)
+  const midYear = soon.getUTCMonth() < 5 ? soon.getUTCFullYear() : soon.getUTCFullYear() + 1 // the next June
+  return [
+    { category: 'crypto', shape: 'binary', idea: `Will ETH outperform BTC over ${quarter}?` },
+    { category: 'crypto', shape: 'ordered', idea: `Where will BTC close on Dec 31 ${year}?` },
+    { category: 'macro', shape: 'binary', idea: `Will the Fed cut by 50bp+ by the end of ${year}?` },
+    { category: 'markets', shape: 'categorical', idea: `Which company will be the largest by market cap at end of ${year}?` },
+    { category: 'macro', shape: 'ordered', idea: `What will US CPI inflation (YoY) print for June ${midYear}?` },
+    { category: 'tech', shape: 'binary', idea: `Will an open-weights model take #1 on a major LLM leaderboard by mid-${midYear}?` },
+    { category: 'politics', shape: 'categorical', idea: 'Which party will win the 2028 US presidential election?' },
+    { category: 'sports', shape: 'categorical', idea: `Who will win the ${midYear - 1}–${String(midYear % 100).padStart(2, '0')} UEFA Champions League?` },
+  ]
+}
 
 /** The three specialists, in the order the desk presents them. */
 export const SPECIALISTS: { role: Specialist['role']; name: string; glyph: string; focus: string }[] = [
