@@ -290,7 +290,7 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !cur.stored["chatgpt"] {
-		httpx.JSON(w, http.StatusOK, s.view(cur))
+		httpx.JSON(w, http.StatusOK, s.view(ctx, cur))
 		return
 	}
 	confirmed := true
@@ -330,7 +330,7 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	v := s.view(cur)
+	v := s.view(ctx, cur)
 	if !confirmed {
 		v.AI.ChatGPT.Error = "Signed out here, but ChatGPT did not confirm it: you can also disconnect Foretrade in ChatGPT's settings."
 	}

@@ -33,6 +33,7 @@ type Service struct {
 	previous  *box         // the key SECRET_KEY replaced; nil: SECRET_KEY_PREVIOUS unset or invalid
 	badPrev   bool         // SECRET_KEY_PREVIOUS is set but invalid
 	env       llm.Settings // the AI_* environment; a Provider → env mode
+	codex     llm.CodexCLI // the CLI behind the codex provider, from the environment
 	envSearch search       // BRAVE_API_KEY, CRAWL_BASE, CRAWL_TOKEN
 	llm       *llm.Client
 	research  *research.Service
@@ -57,7 +58,7 @@ type search struct{ brave, crawlBase, crawlToken string }
 // New builds the service; Load puts the stored settings in force.
 func New(db *pgxpool.Pool, cfg config.Config, ai *llm.Client, rs *research.Service) *Service {
 	previous := newBox(cfg.SecretKeyPrevious)
-	return &Service{db: db, box: newBox(cfg.SecretKey), previous: previous, badPrev: previous == nil && cfg.SecretKeyPrevious != "", env: cfg.AI, envSearch: search{cfg.BraveAPIKey, cfg.CrawlBase, cfg.CrawlToken},
+	return &Service{db: db, box: newBox(cfg.SecretKey), previous: previous, badPrev: previous == nil && cfg.SecretKeyPrevious != "", env: cfg.AI, codex: cfg.Codex, envSearch: search{cfg.BraveAPIKey, cfg.CrawlBase, cfg.CrawlToken},
 		llm: ai, research: rs, test: testProvider, models: llm.ListModels,
 		authBase: "https://auth.openai.com", http: &http.Client{Timeout: 30 * time.Second}, pending: map[string]pending{}}
 }
@@ -216,16 +217,20 @@ func (s *Service) reveal(r *row, name string, sealed []byte) []byte {
 // settings are the AI settings in force: the environment's in env mode, else the row's.
 func (s *Service) settings(r row) llm.Settings {
 	if s.envMode() {
-		return s.withChatGPT(s.env)
+		return s.withSignIn(s.env)
 	}
-	return s.withChatGPT(r.ai)
+	return s.withSignIn(r.ai)
 }
 
-// withChatGPT hands chatgpt settings the stored sign-in's tokens. They are
-// for the plan's fixed endpoint only, so no base URL goes with them.
-func (s *Service) withChatGPT(st llm.Settings) llm.Settings {
-	if st.Provider == "chatgpt" {
+// withSignIn hands the providers that run on a person's sign-in what holds it:
+// chatgpt the stored tokens, codex the CLI on this server. Both are for fixed
+// endpoints only, so no base URL goes with them.
+func (s *Service) withSignIn(st llm.Settings) llm.Settings {
+	switch st.Provider {
+	case "chatgpt":
 		st.BaseURL, st.ChatGPT = "", s
+	case "codex":
+		st.BaseURL, st.Codex = "", s.codex
 	}
 	return st
 }
@@ -286,8 +291,9 @@ type View struct {
 			Email    string `json:"email"`
 			Error    string `json:"error"`
 		} `json:"chatgpt"`
-		Status string `json:"status"` // "off" | "ready" | "error"
-		Error  string `json:"error"`
+		Codex  llm.CodexStatus `json:"codex"`
+		Status string          `json:"status"` // "off" | "ready" | "error"
+		Error  string          `json:"error"`
 	} `json:"ai"`
 	Search struct {
 		BraveAPIKey     sourcedSecret `json:"braveApiKey"`
@@ -302,7 +308,7 @@ type View struct {
 
 const reenter = " can't be decrypted (did SECRET_KEY change?): enter it again."
 
-func (s *Service) view(r row) View {
+func (s *Service) view(ctx context.Context, r row) View {
 	var v View
 	st, a := s.settings(r), &v.AI
 	a.Provider, a.Model, a.BaseURL, a.Effort, a.AWSRegion = st.Provider, st.Model, st.BaseURL, st.Effort, st.AWSRegion
@@ -326,6 +332,7 @@ func (s *Service) view(r row) View {
 	case r.cred != nil && !a.ChatGPT.SignedIn:
 		a.ChatGPT.Error = "The ChatGPT sign-in has ended: sign in again."
 	}
+	a.Codex = s.codex.Status(ctx)
 	s.mu.Lock()
 	failure := s.failure
 	s.mu.Unlock()
@@ -339,6 +346,8 @@ func (s *Service) view(r row) View {
 		a.Status, a.Error = "error", failure
 	case st.Provider == "chatgpt" && !a.ChatGPT.SignedIn:
 		a.Status, a.Error = "error", cmp.Or(a.ChatGPT.Error, "Sign in with ChatGPT.")
+	case st.Provider == "codex" && !a.Codex.SignedIn:
+		a.Status, a.Error = "error", a.Codex.Error
 	}
 
 	q, k, e := &v.Search, r.search, s.envSearch

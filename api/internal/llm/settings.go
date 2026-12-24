@@ -246,6 +246,13 @@ func (c *Client) Model() string {
 	return ""
 }
 
+// OwnerOnly reports whether the provider runs on one person's sign-in, which
+// others may not use.
+func (c *Client) OwnerOnly() bool {
+	p, _ := ProviderByID(c.Settings().Provider)
+	return p.OwnerOnly
+}
+
 // KnowledgeCutoff is the effective training-data cutoff.
 func (c *Client) KnowledgeCutoff() time.Time {
 	if t := c.Settings().KnowledgeCutoff; !t.IsZero() {

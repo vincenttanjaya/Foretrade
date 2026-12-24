@@ -35,6 +35,10 @@ type Config struct {
 	// A Provider puts the whole AI config in env mode: the admin console shows
 	// it read-only. Without one the stored settings rule.
 	AI llm.Settings // APIKey: never log
+	// Codex is the Codex command-line tool the codex provider runs: CODEX_BIN
+	// ("" → codex on PATH) and CODEX_HOME ("" → ~/.codex). The environment
+	// alone sets it, in either mode.
+	Codex llm.CodexCLI
 	// SecretKey encrypts the stored AI and search secrets (SECRET_KEY, 64 hex
 	// characters); unset or invalid, they cannot be saved.
 	SecretKey string // never log
@@ -175,6 +179,7 @@ func FromEnv() Config {
 		CrawlToken:      os.Getenv("CRAWL_TOKEN"),
 
 		AI:                aiFromEnv(),
+		Codex:             llm.CodexCLI{Bin: strings.TrimSpace(os.Getenv("CODEX_BIN")), Home: strings.TrimSpace(os.Getenv("CODEX_HOME"))},
 		SecretKey:         strings.TrimSpace(os.Getenv("SECRET_KEY")),
 		SecretKeyPrevious: strings.TrimSpace(os.Getenv("SECRET_KEY_PREVIOUS")),
 

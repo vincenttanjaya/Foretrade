@@ -60,7 +60,7 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, s.view(row))
+	httpx.JSON(w, http.StatusOK, s.view(r.Context(), row))
 }
 
 // draft is a partial AI config; an absent field keeps the current value.
@@ -143,8 +143,8 @@ func merge(cur llm.Settings, keyStored bool, d *draft) (llm.Settings, []string, 
 		}
 	}
 	next.Provider = strings.ToLower(next.Provider)
-	if next.Provider == "chatgpt" {
-		next.BaseURL = "" // a fixed endpoint (withChatGPT): store no base URL that a later switch would inherit
+	if p, _ := llm.ProviderByID(next.Provider); p.OwnerOnly {
+		next.BaseURL = "" // a fixed endpoint (withSignIn): store no base URL that a later switch would inherit
 	}
 	if next.Effort != "" && next.Effort != "on" && next.Effort != "off" {
 		return cur, nil, invalid(`effort must be "", "on" or "off".`)
@@ -238,7 +238,7 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request) {
 		sets, args, err = s.columns(admin, next, changed) // seals new secrets: no SECRET_KEY fails here, before a test
 	}
 	if err == nil && len(aiChanged) > 0 && next.ai.Provider != "" {
-		if err = s.check(ctx, s.withChatGPT(next.ai)); err != nil {
+		if err = s.check(ctx, s.withSignIn(next.ai)); err != nil {
 			err = invalid(err.Error())
 		}
 	}
@@ -374,7 +374,7 @@ func (s *Service) draftSettings(w http.ResponseWriter, r *http.Request) (llm.Set
 			return llm.Settings{}, err
 		}
 	}
-	return s.withChatGPT(base), nil
+	return s.withSignIn(base), nil
 }
 
 // testDraft is POST /api/admin/settings/test: always 200, ok or the provider's error.
