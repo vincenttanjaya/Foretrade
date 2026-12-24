@@ -89,6 +89,9 @@ func backtestFrom(s Spec, candles []market.Candle, from int) (Result, error) {
 	sig := ev.signals(s)
 	start := max(ev.warmup, from)
 	if start > n-3 {
+		if ev.warmup >= n { // an indicator never got a value: warmup only says where the candles end
+			start = max(start, lookback(s))
+		}
 		return Result{}, fmt.Errorf("not enough history: the indicators need about %d bars and only %d are available", start+3, n)
 	}
 

@@ -36,7 +36,7 @@ func TestBacktestEndpoint(t *testing.T) {
 		`{"spec":`: "not valid JSON",
 		`{}`:       "spec is required.",
 		`{"spec":{"symbol":"SHIB","interval":"4h","positionPct":100}}`: `is not in the universe`,
-		tooLong: "not enough history",
+		tooLong: "not enough history: the indicators need about 404 bars",
 	} {
 		if w := e.Do("POST", "/api/strategies/backtest", body); w.Code != 400 || !strings.Contains(w.Body.String(), msg) {
 			t.Errorf("%.40s: %d %s", body, w.Code, w.Body)
