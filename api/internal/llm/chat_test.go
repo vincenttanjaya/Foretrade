@@ -107,6 +107,20 @@ func TestChatToolLoopReplay(t *testing.T) {
 		}, []string{`quote:{}`},
 			`{"role":"assistant","content":[{"thinking":[{"text":"Need a quote.","type":"text"}],"type":"thinking"},{"text":"Checking.","type":"text"}],` +
 				`"tool_calls":[{"id":"call_m1","type":"function","function":{"name":"quote","arguments":"{}"}}]}`},
+		{"parallel calls that all claim index 0", "custom", []string{
+			chunk(`{"role":"assistant","content":"","tool_calls":[{"index":0,"id":"call_b1","type":"function","function":{"name":"quote","arguments":"{\"symbol\":\"BTC\"}"}}]}`, ""),
+			chunk(`{"tool_calls":[{"index":0,"id":"call_b2","type":"function","function":{"name":"news","arguments":"{\"q\":"}}]}`, ""),
+			chunk(`{"tool_calls":[{"index":0,"id":"call_b2","type":"function","function":{"name":"news","arguments":"\"ETH\""}}]}`, ""),
+			chunk(`{"tool_calls":[{"index":0,"function":{"arguments":"}"}}]}`, ""),
+			chunk(`{}`, "tool_calls"),
+		}, []string{`quote:{"symbol":"BTC"}`, `news:{"q":"ETH"}`},
+			`{"role":"assistant","content":"","tool_calls":[{"id":"call_b1","type":"function","function":{"name":"quote","arguments":"{\"symbol\":\"BTC\"}"}},{"id":"call_b2","type":"function","function":{"name":"news","arguments":"{\"q\":\"ETH\"}"}}]}`},
+		{"a new id on every fragment of one call", "custom", []string{
+			chunk(`{"role":"assistant","content":"","tool_calls":[{"index":0,"id":"call_c1","type":"function","function":{"name":"quote","arguments":""}}]}`, ""),
+			chunk(`{"tool_calls":[{"index":0,"id":"call_c2","type":"function","function":{"arguments":"{\"symbol\":\"BTC\"}"}}]}`, ""),
+			chunk(`{}`, "tool_calls"),
+		}, []string{`quote:{"symbol":"BTC"}`},
+			`{"role":"assistant","content":"","tool_calls":[{"id":"call_c2","type":"function","function":{"name":"quote","arguments":"{\"symbol\":\"BTC\"}"}}]}`},
 		{"ollama whole calls without index", "ollama", []string{
 			chunk(`{"role":"assistant","content":"","reasoning":"hmm","tool_calls":[{"id":"call_a1","function":{"name":"quote","arguments":"{\"symbol\":\"BTC\"}"}}]}`, ""),
 			chunk(`{"role":"assistant","content":"","tool_calls":[{"id":"call_a2","function":{"name":"quote","arguments":"{\"symbol\":\"ETH\"}"}}]}`, ""),

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 )
@@ -259,11 +260,19 @@ func chatContent(raw json.RawMessage) (string, string, error) {
 	return text.String(), thinking.String(), nil
 }
 
-// slot finds a call by index, else by id; a fragment with neither id nor name
-// continues the last call, anything else opens a new one.
+// slot finds the newest call with this index, else by id; a fragment with
+// neither id nor name continues the last call, anything else opens a new one.
+// A second id and name on an index already in use is another call: some
+// servers put every parallel call on index 0.
 func (s *chatStream) slot(index *int, id, name string) *chatSlot {
-	for _, c := range s.calls {
-		if index != nil && c.index != nil && *c.index == *index || index == nil && id != "" && c.id == id {
+	for _, c := range slices.Backward(s.calls) {
+		if index != nil && c.index != nil && *c.index == *index {
+			if id != "" && name != "" && c.id != "" && c.id != id {
+				continue
+			}
+			return c
+		}
+		if index == nil && id != "" && c.id == id {
 			return c
 		}
 	}
