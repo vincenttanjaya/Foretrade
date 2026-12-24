@@ -228,7 +228,8 @@ func TestAsiaSessionProjection(t *testing.T) {
 }
 
 // Calendar data sanity: every closure and half-day is a weekday inside its
-// venue's verified years, and no day is both.
+// venue's verified years, no day is both, and each verified year lists its own
+// closures (a horizon extended without its dates would read as open all year).
 func TestVenueCalendarData(t *testing.T) {
 	for venue, c := range calendars {
 		check := func(day string) time.Time {
@@ -238,8 +239,14 @@ func TestVenueCalendarData(t *testing.T) {
 			}
 			return d
 		}
+		closures := map[int]int{}
 		for day := range c.holidays {
-			check(day)
+			closures[check(day).Year()]++
+		}
+		for y := c.from; y <= c.to; y++ {
+			if closures[y] < 8 || closures[y] > 22 {
+				t.Errorf("%s %d: %d closures", venue, y, closures[y])
+			}
 		}
 		for day := range c.short {
 			check(day)

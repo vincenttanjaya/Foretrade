@@ -500,8 +500,8 @@ it is degraded in favour of the fresher Yahoo Taiwan.
   hours), the first unpaused source of the chain is polled at its interval, never two requests closer than its floor
   (fill re-reads included); after the final close (not a lunch break) one settled read, then nothing until the next
   open (a boot after a close makes that one read; a settled read the chain's first source refused is made by its
-  next). No poll at night, on a weekend, a holiday or in a lunch break, nor past a venue's verified calendar (TWSE's
-  ends with 2026, SGX's on 2027-02-05, KRX's and HKEX's with 2027): Yahoo then serves the venue and `/healthz` reads
+  next). No poll at night, on a weekend, a holiday or in a lunch break, nor past a venue's verified calendar (SGX's
+  ends on 2027-02-05, KRX's, HKEX's and TWSE's with 2027): Yahoo then serves the venue and `/healthz` reads
   `<venue>=yahoo fallback` until the calendar is extended. HOSE has no verified calendar: it runs on
   Vietcap's hours (weekdays 09:15-11:30 and 13:00-14:45 Asia/Ho_Chi_Minh, from the opening auction's match to the
   closing auction's) and finds a holiday from the board's answer (every row ENDED). A source that answers that the
@@ -610,18 +610,22 @@ closed and its end is a boundary; pre/after-market and auctions count as closed.
 - HKEX (Asia/Hong_Kong) 09:30–12:00 and 13:00–16:00; gazetted general holidays, and half-days closing at 12:00 on the
   eves of Christmas, New Year and Lunar New Year when they are weekdays, verified 2026–2027.
 - SSE (Asia/Shanghai, China A-shares) 09:30–11:30 and 13:00–15:00; weekday closures from the Shanghai Stock Exchange's
-  2026 holiday-closure notice (上证公告〔2025〕45号, 2025-12-22, following the State Council's 2026 schedule), whose
-  weekend make-up working days stay closed for the market; verified 2026 only (the 2027 notice is not yet published).
+  2026 and 2027 holiday-closure notices (上证公告〔2025〕45号, 2025-12-22, and the notice of 2026-12-23 as reported by the
+  financial press, following the State Council's schedules), whose weekend make-up working days stay closed for the
+  market; verified 2026–2027.
 - SGX (Asia/Singapore) 09:00–12:00 and 13:00–17:00 (SGX-ST Regulatory Notice 8.2.1); Singapore's gazetted 2026 and
   2027 public holidays (mom.gov.sg, the 2027 list as last updated 19 June 2026) with a Sunday holiday observed the
   Monday after, as SGX's "SGX Calendar 2026" marks (1 June, 10 August, 9 November); a Saturday holiday closes nothing.
   Half-days close at 12:00 on 16 February, 24 December and 31 December 2026 (sgx.com/stock-exchange/trading, read
-  2026-10-13, which lists 2025 and 2026 only). SGX has not published its 2027 half-days, so it is verified from
+  2026-10-13, which lists 2025 and 2026 only). Its 2027 half-days are not verified, so it is verified from
   2026-01-01 to 2027-02-04, the day before the Lunar New Year eve.
 - SET (Asia/Bangkok) 10:00–12:30 and 14:00–16:30 (the continuous sessions after the random opens); SET's official
-  "SET Calendar 2026" holidays, verified 2026.
-- TWSE (Asia/Taipei) 09:00–13:30, no lunch break; TWSE's 2026 holiday schedule incl. the 12–13 February no-trading
-  days (twse.com.tw holidaySchedule JSON, re-read 2026-10-06), verified 2026.
+  "SET Calendar 2026" holidays plus the special holidays it added on 16 October and 16 December 2026, and its 2027
+  holiday notification (September 2026) with the Thai SEC's matching list; verified 2026–2027. A special holiday added
+  during 2027 needs a new date here.
+- TWSE (Asia/Taipei) 09:00–13:30, no lunch break; TWSE's 2026 and 2027 holiday schedules (twse.com.tw
+  holidaySchedule, 2027 announced 2026-11-10) incl. the settlement-only no-trading days before Lunar New Year (12–13
+  February 2026, 2–3 February 2027), verified 2026–2027.
 - IDX, BURSA (Bursa Malaysia) and HOSE: no official calendar or trading-hours page could be read (closures are announced
   as notices, some with the moon sighting; idx.co.id and bursamalaysia.com refused automated reads with 403 on
   2026-10-06), so `session` and `sessionChangeAt` are always null there; their quote feeds' `marketState` comes from

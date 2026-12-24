@@ -95,10 +95,14 @@ var newYork = zone("America/New_York")
 // the Shanghai Stock Exchange's notice on its 2026 holiday closures (上证公告
 // 〔2025〕45号, 2025-12-22, sse.com.cn/disclosure/announcement/general/c/
 // c_20251222_10802507.shtml, read 2026-10-06), which follows the State
-// Council's 2026 holiday schedule. The market also stays shut on the weekend
-// make-up working days it names, so weekends stay closed. Opening and closing
-// call auctions outside 09:30–15:00 and STAR post-close fixed-price trading
-// count as closed. The 2027 notice is not published: unknown.
+// Council's 2026 holiday schedule; for 2027 from its notice of 2026-12-23
+// as reported by nbd.com.cn/articles/2026-12-23/4685537.html and
+// stcn.com/article/detail/4393234.html, which matches the State Council's 2027
+// schedule (国办发明电〔2026〕10号, gov.cn), all read 2026-12-24 as search
+// extracts. The market also stays shut on the weekend make-up working days
+// they name, so weekends stay closed. Opening and closing call auctions outside
+// 09:30–15:00 and STAR post-close fixed-price trading count as closed. The 2028
+// notice is not published: unknown.
 //
 // SGX (09:00–12:00 and 13:00–17:00 SGT; SGX-ST Regulatory Notice 8.2.1 on
 // rulebook.sgx.com): Singapore's gazetted public holidays for 2026 and 2027
@@ -108,20 +112,30 @@ var newYork = zone("America/New_York")
 // and 9 November; a Saturday holiday (1 May and 25 December 2027) closes
 // nothing. Half-days trade to 12:00 on 16 February, 24 December and
 // 31 December 2026 (sgx.com/stock-exchange/trading, via the api2.sgx.com
-// content API, read 2026-10-13; it lists 2025 and 2026 only). SGX has not
-// published its 2027 half-days, so the session is unknown from the first 2027
-// eve, the Lunar New Year eve on 2027-02-05.
+// content API, read 2026-10-13; it lists 2025 and 2026 only). Its 2027
+// half-days are not verified (on 2026-12-24 only secondary pages named any), so
+// the session is unknown from the first 2027 eve, the Lunar New Year eve on
+// 2027-02-05.
 //
 // SET (10:00–12:30 and 14:00–16:30 ICT, the continuous sessions after the
 // random opens; set.or.th trading-hours page): SET's 2026 holidays from its
 // official "SET Calendar 2026" (media.set.or.th, Nov 2025 edition), including
 // 2 January's additional special holiday and the 31 December New Year's Eve
-// closure. 2027 is not published: unknown.
+// closure, plus the two special holidays SET added later, 16 October and
+// 16 December (set.or.th holiday page; tfex.co.th/en/about/holiday, read
+// 2026-12-24). 2027: SET's notification of its 2027 holidays (media.set.or.th/
+// set/Documents/2026/Sep/SET_Calendar_2027.pdf) and the Thai SEC's 18-day list
+// for securities firms (notice สธ. 10/2569, ryt9.com/s/prg/12842456), read
+// 2026-12-24 as search extracts: SET's omitted its items 13, 14 and 17, which
+// are the SEC list's 12 August, 13 October and 10 December. Special holidays
+// may still be added during the year. 2028 is not published: unknown.
 //
 // TWSE (09:00–13:30 CST, no lunch break; twse.com.tw trading page): TWSE's 2026
-// holiday schedule (twse.com.tw holidaySchedule, read 2026-10-06), including
-// the 12–13 February no-trading days. The 2027 schedule is not published:
-// unknown.
+// and 2027 holiday schedules (twse.com.tw holidaySchedule, read 2026-10-06 and,
+// for 2027, announced 2026-11-10, on 2026-12-24 as search extracts), including
+// the settlement-only no-trading days before Lunar New Year, 12–13 February
+// 2026 and 2–3 February 2027. TAIFEX's 2027 schedule agrees on the holidays.
+// The 2028 schedule is not published: unknown.
 //
 // IDX, Bursa Malaysia and HOSE publish their closures as notices (several move
 // with the moon sighting) that we could not read from an official source, so
@@ -154,25 +168,34 @@ var calendars = map[string]*calendar{
 			"2027-01-01", "2027-02-08", "2027-02-09", "2027-03-26", "2027-03-29", "2027-04-05", "2027-05-13", "2027-06-09", "2027-07-01",
 			"2027-09-16", "2027-10-01", "2027-10-08", "2027-12-27"),
 		short: closesAt(clock(12, 0), "2026-02-16", "2026-12-24", "2026-12-31", "2027-02-05", "2027-12-24", "2027-12-31")},
-	SSE: {loc: zone("Asia/Shanghai"), hours: hours{clock(9, 30), clock(15, 0)}, lunch: hours{clock(11, 30), clock(13, 0)}, from: 2026, to: 2026,
+	SSE: {loc: zone("Asia/Shanghai"), hours: hours{clock(9, 30), clock(15, 0)}, lunch: hours{clock(11, 30), clock(13, 0)}, from: 2026, to: 2027,
 		holidays: dates(
 			"2026-01-01", "2026-01-02", "2026-02-16", "2026-02-17", "2026-02-18", "2026-02-19", "2026-02-20", "2026-02-23",
 			"2026-04-06", "2026-05-01", "2026-05-04", "2026-05-05", "2026-06-19", "2026-09-25",
-			"2026-10-01", "2026-10-02", "2026-10-05", "2026-10-06", "2026-10-07")},
+			"2026-10-01", "2026-10-02", "2026-10-05", "2026-10-06", "2026-10-07",
+			"2027-01-01", "2027-02-05", "2027-02-08", "2027-02-09", "2027-02-10", "2027-02-11", "2027-02-12", "2027-04-05",
+			"2027-05-03", "2027-05-04", "2027-05-05", "2027-06-09", "2027-09-15", "2027-10-01", "2027-10-04", "2027-10-05",
+			"2027-10-06", "2027-10-07")},
 	SGX: {loc: zone("Asia/Singapore"), hours: hours{clock(9, 0), clock(17, 0)}, lunch: hours{clock(12, 0), clock(13, 0)}, from: 2026, to: 2027,
 		until: "2027-02-05",
 		holidays: dates("2026-01-01", "2026-02-17", "2026-02-18", "2026-04-03", "2026-05-01", "2026-05-27", "2026-06-01", "2026-08-10",
 			"2026-11-09", "2026-12-25",
 			"2027-01-01", "2027-02-08", "2027-03-10", "2027-03-26", "2027-05-17", "2027-05-20", "2027-08-09", "2027-10-28"),
 		short: closesAt(clock(12, 0), "2026-02-16", "2026-12-24", "2026-12-31")},
-	SET: {loc: zone("Asia/Bangkok"), hours: hours{clock(10, 0), clock(16, 30)}, lunch: hours{clock(12, 30), clock(14, 0)}, from: 2026, to: 2026,
+	SET: {loc: zone("Asia/Bangkok"), hours: hours{clock(10, 0), clock(16, 30)}, lunch: hours{clock(12, 30), clock(14, 0)}, from: 2026, to: 2027,
 		holidays: dates("2026-01-01", "2026-01-02", "2026-03-03", "2026-04-06", "2026-04-13", "2026-04-14", "2026-04-15", "2026-05-01",
-			"2026-05-04", "2026-06-01", "2026-06-03", "2026-07-28", "2026-07-29", "2026-08-12", "2026-10-13", "2026-10-23", "2026-12-07",
-			"2026-12-10", "2026-12-31")},
-	TWSE: {loc: zone("Asia/Taipei"), hours: hours{clock(9, 0), clock(13, 30)}, from: 2026, to: 2026,
+			"2026-05-04", "2026-06-01", "2026-06-03", "2026-07-28", "2026-07-29", "2026-08-12", "2026-10-13", "2026-10-16", "2026-10-23", "2026-12-07",
+			"2026-12-10", "2026-12-16", "2026-12-31",
+			"2027-01-01", "2027-02-22", "2027-04-06", "2027-04-13", "2027-04-14", "2027-04-15", "2027-05-03", "2027-05-04",
+			"2027-05-20", "2027-06-03", "2027-07-19", "2027-07-28", "2027-08-12", "2027-10-13", "2027-10-25", "2027-12-06",
+			"2027-12-10", "2027-12-31")},
+	TWSE: {loc: zone("Asia/Taipei"), hours: hours{clock(9, 0), clock(13, 30)}, from: 2026, to: 2027,
 		holidays: dates("2026-01-01", "2026-02-12", "2026-02-13", "2026-02-16", "2026-02-17", "2026-02-18", "2026-02-19", "2026-02-20",
 			"2026-02-27", "2026-04-03", "2026-04-06", "2026-05-01", "2026-06-19", "2026-09-25", "2026-09-28", "2026-10-09", "2026-10-26",
-			"2026-12-25")},
+			"2026-12-25",
+			"2027-01-01", "2027-02-02", "2027-02-03", "2027-02-04", "2027-02-05", "2027-02-08", "2027-02-09", "2027-02-10",
+			"2027-03-01", "2027-04-05", "2027-04-06", "2027-04-30", "2027-06-09", "2027-09-15", "2027-09-28", "2027-10-11",
+			"2027-10-25", "2027-12-24", "2027-12-31")},
 }
 
 func dates(days ...string) map[string]bool {
