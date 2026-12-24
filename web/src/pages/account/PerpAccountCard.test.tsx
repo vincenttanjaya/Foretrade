@@ -26,14 +26,14 @@ const perpWith = (over: Partial<NonNullable<Portfolio['perp']>>): Portfolio => (
 describe('an account on perp exchange rules', () => {
   it('shows its margin ratio, funding and which figures are estimates', async () => {
     const payments = vi.spyOn(api, 'perpFunding').mockResolvedValue({
-      entries: [{ kind: 'funding', symbol: 'NVDA', at: '2026-12-24T15:00:00Z', qty: 4999, price: 200, rate: 0.0000125, amount: -12.5 }],
+      entries: [{ kind: 'funding', symbol: 'NVDA', at: '2026-12-24T15:00:00Z', qty: 2000, price: 200, rate: 0.0000125, amount: -12.5 }],
     })
     const { user } = await open(fx.perpPortfolio)
     const hero = screen.getByRole('region', { name: 'Account summary' })
-    expect(within(hero).getByText('Margin used').nextSibling).toHaveTextContent('$49,990.00')
-    expect(within(hero).getByText('Free margin').nextSibling).toHaveTextContent('$49,490.04')
-    expect(within(hero).getByRole('meter', { name: 'Margin ratio' })).toHaveAttribute('aria-valuenow', '25')
-    expect(hero).toHaveTextContent('25.1% · liquidated at 100%')
+    expect(within(hero).getByText('Margin used').nextSibling).toHaveTextContent('$29,992.00')
+    expect(within(hero).getByText('Free margin').nextSibling).toHaveTextContent('$69,800.01')
+    expect(within(hero).getByRole('meter', { name: 'Margin ratio' })).toHaveAttribute('aria-valuenow', '18')
+    expect(hero).toHaveTextContent('18.2% · liquidated at 100%')
     expect(hero).not.toHaveTextContent('2× limit')
     expect(within(hero).queryByRole('alert')).toBeNull()
 
@@ -43,7 +43,7 @@ describe('an account on perp exchange rules', () => {
     expect(await within(card).findByText(fx.perpRules.estimates[1])).toBeInTheDocument()
     expect(payments).not.toHaveBeenCalled() // read when opened
     await user.click(within(card).getByText('Latest funding payments'))
-    expect(await within(card).findByRole('list', { name: 'Funding payments' })).toHaveTextContent(/NVDA 4,999 long at \$200\.00, \+0\.0013%\/h/)
+    expect(await within(card).findByRole('list', { name: 'Funding payments' })).toHaveTextContent(/NVDA 2,000 long at \$200\.00, \+0\.0013%\/h/)
     expect(await screen.findByText('Liquidation')).toBeInTheDocument() // the trade's source
     expect(await screen.findByText('Funding')).toBeInTheDocument() // P&L by source
   })

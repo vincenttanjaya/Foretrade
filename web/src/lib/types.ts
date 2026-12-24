@@ -326,12 +326,17 @@ export type PerpPosition = {
   liquidationPrice: number | null // every other mark unchanged; null = no price of this one alone
   funding: number // net since it opened
 }
+export type PerpTerms = {
+  maxLeverage: number // of the first tier
+  tiers: { upTo: number; maxLeverage: number; maintenanceRate: number }[] // each for the part of the position's value inside it
+  contract: string // PopDEX's; '' = it lists none, and the terms are our estimate
+}
 /** GET /api/portfolio/perp-rules. A symbol that is missing has no perpetual here. */
 export type PerpRules = {
   asOf: string // YYYY-MM-DD
   feeRate: number
   slippage: number
-  symbols: Record<string, { maxLeverage: number; maintenanceRate: number; reported: boolean /* false: our estimate */ }>
+  symbols: Record<string, PerpTerms>
   estimates: string[] // plain sentences for the user
 }
 /** GET /api/portfolio/funding: cash a perp account moved without a trade. */

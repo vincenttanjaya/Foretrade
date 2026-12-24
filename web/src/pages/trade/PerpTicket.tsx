@@ -5,11 +5,11 @@ import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { fmtPct, fmtPrice, fmtUsd } from '../../lib/format'
 import { feeText, fundingPerDay, type PerpPreview } from '../../lib/perp'
-import type { PerpRules, Portfolio } from '../../lib/types'
+import type { PerpRules, PerpTerms, Portfolio } from '../../lib/types'
 import { usePoll } from '../../lib/usePoll'
 
 /** The size's margin setting: 1× to the symbol's cap. */
-export function LeverageSlider({ value, max, reported, onChange }: { value: number; max: number; reported: boolean; onChange: (v: number) => void }) {
+export function LeverageSlider({ value, terms, onChange }: { value: number; terms: PerpTerms; onChange: (v: number) => void }) {
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
@@ -24,7 +24,7 @@ export function LeverageSlider({ value, max, reported, onChange }: { value: numb
         id="ticket-leverage"
         type="range"
         min={1}
-        max={max}
+        max={terms.maxLeverage}
         step={1}
         value={value}
         aria-valuetext={`${value}×`}
@@ -35,7 +35,7 @@ export function LeverageSlider({ value, max, reported, onChange }: { value: numb
       <div id="ticket-leverage-hint" className="flex justify-between gap-3 text-[11.5px] text-muted">
         <span>1×</span>
         <span>
-          up to {max}×{!reported && ' (our estimate)'}
+          up to {terms.maxLeverage}×{!terms.contract && ' (our estimate, not on PopDEX)'}
         </span>
       </div>
     </div>
@@ -96,13 +96,20 @@ export function PerpSummary({
 }
 
 /** What the figures above rest on, in plain words. */
-export function PerpNotes({ rules, leverage }: { rules: PerpRules; leverage: number }) {
+export function PerpNotes({ rules, terms, leverage }: { rules: PerpRules; terms: PerpTerms; leverage: number }) {
   const move = 100 / leverage
+  const upTo = (t: PerpTerms['tiers'][number]) => fmtUsd(t.upTo, { compact: true, decimals: 1 })
+  const full = terms.tiers.findLast((t) => t.maxLeverage >= leverage) ?? terms.tiers[0] // where the picked leverage ends
   return (
     <div className="space-y-2 text-[11.5px] leading-snug text-muted">
       <p>
-        At {leverage}×, a {fmtPct(move, { decimals: Number.isInteger(move) ? 0 : 1 })} move against you is the whole margin of this order, and a full-size
-        account is liquidated before that. The liquidation price covers every position together and assumes your other prices don’t move.
+        At {leverage}×, a {fmtPct(move, { decimals: Number.isInteger(move) ? 0 : 1 })} move against you is the whole margin of a position up to{' '}
+        {upTo(full)}, and a full-size account is liquidated before that. The liquidation price covers every position together and assumes your other prices don’t move.
+      </p>
+      <p>
+        The leverage cap falls as a position grows:{' '}
+        {terms.tiers.map((t, i) => `${i ? `${t.maxLeverage}×` : `${t.maxLeverage}× on the first`} ${i ? 'to ' : ''}${upTo(t)}`).join(', ')}.{' '}
+        {terms.contract ? `These are PopDEX’s terms for ${terms.contract}.` : 'PopDEX has no contract for this one, so its most cautious terms stand in.'}
       </p>
       <p>Margin is checked every 15 s here. A real venue checks all the time, so a fast move can end worse than the price shown.</p>
       <PerpEstimates rules={rules} />

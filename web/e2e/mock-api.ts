@@ -5,6 +5,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { isStockPerp } from '../src/pages/strategies/strategy'
+import { initialMargin, liquidationPrice, maintenanceMargin as maintenanceOf } from '../src/lib/perpMargin'
 import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
@@ -212,18 +213,30 @@ type PerpState = { leverage: Map<string, number>; funding: Map<string, number>; 
 const perpOf = new WeakMap<State, PerpState>()
 const PERP_FEE = 0.00032
 const perpTerms = (symbol: string) => {
-  const reported = ['NVDA', 'TSLA', 'GOOGL', 'META', 'COIN', 'MSTR'].includes(symbol)
-  const maxLeverage = reported || ['BTC', 'ETH'].includes(symbol) ? 20 : isStockPerp(symbol) ? 10 : 5
-  return { maxLeverage, maintenanceRate: 0.5 / maxLeverage, reported }
+  const { stock, low, major } = fx.perpLadders
+  const table = ['BTC', 'ETH', 'SOL'].includes(symbol) ? major : ['NVDA', 'AAPL', 'TSLA', 'GOOGL', 'META', 'COIN', 'MSTR', 'SP500'].includes(symbol) ? stock : low
+  return { ...table, contract: table === low ? '' : `${symbol === 'SP500' ? 'US500' : symbol}USDT` }
 }
 const hasPerp = (symbol: string) => !tradable.find((a) => a.symbol === symbol)?.quoteFeed
+
+/** The largest position a margin carries on the most cautious terms, tier by tier. */
+function carries(margin: number) {
+  let from = 0
+  for (const t of fx.perpLadders.low.tiers) {
+    const need = (t.upTo - from) / t.maxLeverage
+    if (margin <= need) return from + margin * t.maxLeverage
+    margin -= need
+    from = t.upTo
+  }
+  return from
+}
 
 function withMargin(p: Portfolio, x: PerpState): Portfolio {
   const rows = p.positions.map((pos) => {
     const value = Math.abs(pos.marketValue)
     const terms = perpTerms(pos.symbol)
     const leverage = x.leverage.get(pos.symbol) ?? terms.maxLeverage
-    return { pos, terms, leverage, marginUsed: value / leverage, maintenanceMargin: value * terms.maintenanceRate }
+    return { pos, terms, leverage, marginUsed: initialMargin(terms, value, leverage), maintenanceMargin: maintenanceOf(terms, value, PERP_FEE) }
   })
   const marginUsed = rows.reduce((a, r) => a + r.marginUsed, 0)
   const maintenanceMargin = rows.reduce((a, r) => a + r.maintenanceMargin, 0)
@@ -231,7 +244,7 @@ function withMargin(p: Portfolio, x: PerpState): Portfolio {
   return {
     ...p,
     mode: 'perp',
-    buyingPower: freeMargin * 5,
+    buyingPower: carries(freeMargin),
     perp: {
       feeRate: PERP_FEE,
       marginEquity: p.equity,
@@ -243,13 +256,17 @@ function withMargin(p: Portfolio, x: PerpState): Portfolio {
       fundingMissedHours: 0,
       unpriced: [],
     },
-    positions: rows.map(({ pos, terms, leverage, marginUsed: used, maintenanceMargin: own }) => {
-      const at = (pos.marketValue - (p.equity - (maintenanceMargin - own))) / (pos.qty - Math.abs(pos.qty) * terms.maintenanceRate)
-      return {
-        ...pos,
-        perp: { leverage, maxLeverage: terms.maxLeverage, marginUsed: used, maintenanceMargin: own, liquidationPrice: at > 0 ? at : null, funding: x.funding.get(pos.symbol) ?? 0 },
-      }
-    }),
+    positions: rows.map(({ pos, terms, leverage, marginUsed: used, maintenanceMargin: own }) => ({
+      ...pos,
+      perp: {
+        leverage,
+        maxLeverage: terms.maxLeverage,
+        marginUsed: used,
+        maintenanceMargin: own,
+        liquidationPrice: liquidationPrice(terms, PERP_FEE, pos.qty, pos.markPrice, p.equity, maintenanceMargin - own),
+        funding: x.funding.get(pos.symbol) ?? 0,
+      },
+    })),
   }
 }
 
@@ -304,7 +321,7 @@ export function placeOrder(s: State, o: OrderRequest): Trade {
   else s.positions.set(o.symbol, next)
   if (Math.abs(after) > Math.abs(lot.qty)) {
     const held = perp?.leverage.get(o.symbol)
-    perp?.leverage.set(o.symbol, o.leverage ?? (lot.qty && held ? held : perpTerms(o.symbol).maxLeverage))
+    perp?.leverage.set(o.symbol, o.leverage ?? (lot.qty && held ? held : Math.min(20, perpTerms(o.symbol).maxLeverage)))
     const p = portfolioOf(s)
     if (p.equity <= 0 || (p.perp ? p.perp.marginUsed > p.equity : p.grossExposure > 2 * p.equity)) {
       s.cash = before.cash

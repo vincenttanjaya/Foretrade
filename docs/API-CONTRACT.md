@@ -1133,8 +1133,9 @@ paper like everything else: no venue is connected, no key or wallet exists. The 
 history never mixes two. The rules apply in the engine, so to every order source (ticket, agent, alerts, schedules,
 autopilots, copy plans, AI portfolios, stops).
 
-Every venue number is in one table in `api/internal/paper/perp.go` with its source. The venue's own pages could not be read
-when it was written, so what is not marked "reported" there is Foretrade's estimate. The API says which:
+The venue's published figures (leverage caps, margin tiers, taker fee, funding caps) are one table in
+`api/internal/paper/perp_terms.go`, with the date they were read and where to read them again. The API serves it with a list
+of what is still Foretrade's estimate:
 
 `GET /api/portfolio/perp-rules` → `200 PerpRules`, the same for every user
 
@@ -1142,9 +1143,11 @@ when it was written, so what is not marked "reported" there is Foretrade's estim
 type PerpRules = { asOf: string;       // "YYYY-MM-DD", when the figures were collected
                    feeRate: number;    // taker fee as a fraction: 0.00032
                    slippage: number;   // 0.0002 each way
-                   symbols: Record<string, { maxLeverage: number; maintenanceRate: number; // of the position's value
-                                             reported: boolean }>; // false: the cap is our estimate
+                   symbols: Record<string, PerpTerms>; // a missing symbol has no perpetual here
                    estimates: string[] }  // plain sentences to show the user
+type PerpTerms = { maxLeverage: number;  // of the first tier
+                   tiers: { upTo: number; maxLeverage: number; maintenanceRate: number }[]; // position value, ascending
+                   contract: string }    // PopDEX's, e.g. "NVDAUSDT"; "" = it lists none: its most cautious table stands in
 type PerpAccount = { feeRate: number;
                      marginEquity: number;       // cash + Σ qty × mark: equity without prediction stakes
                      marginUsed: number;         // Σ initial margin
@@ -1166,20 +1169,23 @@ type PerpPosition = { leverage: number; maxLeverage: number; marginUsed: number;
 - **Fee** 0.032% of notional on every fill (all fills take). Slippage is unchanged.
 - **Leverage.** `POST /api/orders` and buy/sell alerts and schedules take an optional `"leverage": number`, a whole number
   from 1 to the symbol's cap (else `400`; in a standard account any value is `400`). It sets the whole position's
-  leverage when the order grows it. Absent: the position's current leverage, or the cap for a new one. An order that only
+  leverage when the order grows it. Absent: the position's current leverage, or for a new one 20×, the venue's default (the cap where that is lower). An order that only
   reduces keeps it.
-- **Cross margin**, instead of the 2× gross rule. Initial margin = |qty × mark| / leverage; maintenance margin =
-  |qty × mark| × `maintenanceRate`. An order that grows a position fills only if, after it, `marginEquity` ≥ `marginUsed`,
+- **Cross margin**, instead of the 2× gross rule. Both margins add up over the tiers, each for the part of |qty × mark| above
+  the tier before it and up to its `upTo` (the last goes on): initial margin = part / min(leverage, the tier's
+  `maxLeverage`), maintenance margin = part × (`maintenanceRate` + `feeRate`). So $400,000 of a 20× stock at 20× takes
+  $200,000 / 20 + $200,000 / 10 = $30,000. An order that grows a position fills only if, after it, `marginEquity` ≥ `marginUsed`,
   else `400 insufficient_buying_power` "Not enough margin: open positions would need $120,000 of initial margin after this
-  order and the account would have $99,480.04." Reducing and closing always fill. `buyingPower` = `freeMargin` × 5, the
-  lowest cap, so it fits in any symbol. A prediction position can be bought with `freeMargin` only.
+  order and the account would have $99,480.04." Reducing and closing always fill. `buyingPower` is what `freeMargin` carries
+  on the most cautious table (5× up to $200,000, 4× up to $500,000 …), so it fits in any symbol not held yet. A prediction position can be bought with `freeMargin` only.
 - **Liquidation.** The 15 s watcher, after the stops, closes every position of an account whose `maintenanceMargin` has
   reached its `marginEquity`: at the mark with slippage and the fee, trade `source: "liquidation"`, a `liquidation`
   notification each. It rechecks under the account lock, and does nothing while any position has no live mark or its
   pair is halted. A venue checks continuously, so between two checks a fast move can end below the price shown. What
   is lost beyond the account's equity is written off (an `insurance` entry): once it holds nothing, equity is at least 0.
 - **Funding.** At every full hour each position moves cash by −qty × price × rate: longs pay when the rate is positive. The
-  rate is Hyperliquid's settled hourly rate for the contract, used as an estimate, and the price its hourly candle's close.
+  rate is Hyperliquid's settled hourly rate for the contract, used as an estimate and held within PopDEX's published cap for
+  it (2.25% per 8 hours for stocks, so 0.28% an hour), and the price its hourly candle's close.
   The quantity is the one held at the hour. Hours are booked in order, one transaction per account and hour, from a minute
   after the hour, so a restart or a second server charges none twice; missed hours are made up for 7 days back. An hour with
   no published rate within 10 minutes, or older than 7 days, is not charged and is counted in `fundingMissedHours`.
@@ -1193,7 +1199,8 @@ type CashEntry = { kind: "funding" | "insurance"; symbol: string; // "" for insu
                    amount: number }                                      // the change in cash: < 0 = paid
 ```
 
-Not simulated: isolated margin, leverage tiers by position size, an order book, maker fills, leverage in backtests.
+Not simulated: isolated margin, partial liquidation (the venue closes only as much as it must while the ratio is under 160%,
+and from 160% takes the whole account), an order book, maker fills, leverage in backtests.
 
 #### Portfolio health
 

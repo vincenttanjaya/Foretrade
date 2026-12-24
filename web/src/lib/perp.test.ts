@@ -6,34 +6,34 @@ const nvda = { symbol: 'NVDA', side: 'buy', price: 200, leverage: 20 } as const
 
 // The numbers are the ones worked by hand in api/internal/paper/perp_test.go (TestPerpMarginByHand).
 describe('previewOrder', () => {
-  it('opens $1,000,000 of NVDA at 20× on $100,000', () => {
-    const p = previewOrder(fx.flatPerpPortfolio, fx.perpRules, { ...nvda, notional: 1_000_000 })!
-    expect(p.qty).toBeCloseTo(4999.0002, 4)
-    expect(p.fee).toBeCloseTo(320, 6)
-    expect(p.margin).toBeCloseTo(49_990.002, 2)
-    expect(p.ratioPct).toBeCloseTo(25.1256, 3)
-    expect(p.liquidationPrice).toBeCloseTo(184.718, 3)
+  it('opens $400,000 of NVDA at 20× on $100,000', () => {
+    const p = previewOrder(fx.flatPerpPortfolio, fx.perpRules, { ...nvda, notional: 400_000 })!
+    expect(p.qty).toBeCloseTo(1999.60008, 4)
+    expect(p.fee).toBeCloseTo(128, 6)
+    expect(p.margin).toBeCloseTo(29_992.0016, 2)
+    expect(p.ratioPct).toBeCloseTo(18.1609, 3)
+    expect(p.liquidationPrice).toBeCloseTo(156.5356, 3)
     expect(p.fits).toBe(true)
   })
 
   it('shares the margin with a second, short position', () => {
     const p = previewOrder(fx.perpPortfolio, fx.perpRules, { symbol: 'AAPL', side: 'sell', price: 332, leverage: 10, notional: 300_000 })!
-    expect(p.qty).toBeCloseTo(-903.7954, 3)
+    expect(p.qty).toBeCloseTo(-903.7952, 3)
     expect(p.margin).toBeCloseTo(30_006.0012, 2)
-    expect(p.ratioPct).toBeCloseTo((39_998.0016 / 99_324.028) * 100, 3)
-    expect(p.liquidationPrice).toBeCloseTo(394.5152, 3)
+    expect(p.ratioPct).toBeCloseTo((30_222.7953 / 99_636.004) * 100, 3)
+    expect(p.liquidationPrice).toBeCloseTo(404.4328, 3)
   })
 
   it('a close frees the margin, pays the fee and leaves nothing to liquidate', () => {
-    const p = previewOrder(fx.perpPortfolio, fx.perpRules, { ...nvda, side: 'sell', notional: 4999.0002 * 199.96 })!
+    const p = previewOrder(fx.perpPortfolio, fx.perpRules, { ...nvda, side: 'sell', notional: 1999.60008 * 199.96 })!
     expect(p).toMatchObject({ qty: 0, ratioPct: null, liquidationPrice: null, fits: true })
-    expect(p.margin).toBeCloseTo(-49_990.002, 2)
+    expect(p.margin).toBeCloseTo(-29_992.0016, 2)
   })
 
   it('a reducing order keeps the leverage of the position, and is allowed whatever the margin', () => {
     const p = previewOrder(fx.perpPortfolio, fx.perpRules, { ...nvda, side: 'sell', leverage: 1, notional: 199_960 })!
-    expect(p.qty).toBeCloseTo(3999.0002, 4)
-    expect(p.margin).toBeCloseTo(-10_000, 4) // $200,000 at the position's 20×, not at the 1× picked
+    expect(p.qty).toBeCloseTo(999.60008, 4)
+    expect(p.margin).toBeCloseTo(-19_996.0008, 2) // the second tier at 10× and a little of the first at the position's 20×, not at the 1× picked
     expect(p.fits).toBe(true)
   })
 
@@ -53,6 +53,8 @@ describe('maxOrder', () => {
   it.each([
     ['opening', fx.flatPerpPortfolio, { ...nvda }],
     ['opening a short at 3×', fx.flatPerpPortfolio, { ...nvda, side: 'sell', leverage: 3 }],
+    ['opening a stock the venue does not list', fx.flatPerpPortfolio, { ...nvda, symbol: 'PLTR', leverage: 5 }],
+    ['opening bitcoin at 100×', fx.flatPerpPortfolio, { ...nvda, symbol: 'BTC', leverage: 100 }],
     ['adding', fx.perpPortfolio, { ...nvda, price: 201 }],
     ['flipping', fx.perpPortfolio, { ...nvda, side: 'sell' }],
   ] as const)('%s: the most that fits fits, and a dollar more does not', (_, account, o) => {
@@ -60,6 +62,13 @@ describe('maxOrder', () => {
     expect(max).toBeGreaterThan(200_000)
     expect(previewOrder(account, fx.perpRules, { ...o, notional: max - 1 })!.fits).toBe(true)
     expect(previewOrder(account, fx.perpRules, { ...o, notional: max + 1 })!.fits).toBe(false)
+  })
+
+  it('the margin tiers limit a large order more than the picked leverage does', () => {
+    expect(maxOrder(fx.flatPerpPortfolio, fx.perpRules, nvda)).toBeCloseTo(798_084.72, 1) // not 20 × $100,000
+    expect(maxOrder(fx.flatPerpPortfolio, fx.perpRules, { ...nvda, symbol: 'KIA' })).toBe(0)
+    const broke = { ...fx.flatPerpPortfolio, perp: { ...fx.flatPerpPortfolio.perp!, marginEquity: 0 } }
+    expect(maxOrder(broke, fx.perpRules, nvda)).toBe(0)
   })
 })
 

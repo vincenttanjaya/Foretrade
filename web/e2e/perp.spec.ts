@@ -26,11 +26,11 @@ test('a reset switches to perp exchange rules, and a 20× stock order shows its 
   await page.keyboard.press('End') // to the cap, from the keyboard
   await expect(slider).toHaveValue('20')
 
-  await page.getByLabel('Order size (USD)').fill('1000000')
-  await expect(row(page, 'Margin needed')).toHaveText('$49,990.00')
-  await expect(row(page, 'Est. fee (0.032%)')).toHaveText('$320.00')
+  await page.getByLabel('Order size (USD)').fill('400000')
+  await expect(row(page, 'Margin needed')).toHaveText('$29,992.00')
+  await expect(row(page, 'Est. fee (0.032%)')).toHaveText('$128.00')
   await expect(row(page, 'Est. funding per day')).toHaveText(/^You pay \$/)
-  await expect(row(page, 'Account liquidated at')).toHaveText(/^NVDA \$[\d,.]+ \(-7\.6%\)$/)
+  await expect(row(page, 'Account liquidated at')).toHaveText(/^NVDA \$[\d,.]+ \(-21\.7%\)$/)
   await expect(page.getByText(/A real venue checks all the time/)).toBeVisible()
   await expectNoHorizontalScroll(page)
   await page.getByRole('button', { name: 'Confirm buy (paper)' }).click()
@@ -38,7 +38,7 @@ test('a reset switches to perp exchange rules, and a 20× stock order shows its 
   await expect(page.getByText('Long · 20×')).toBeVisible()
 
   await page.goto('/account')
-  await expect(page.getByRole('meter', { name: 'Margin ratio' })).toHaveAttribute('aria-valuenow', '25')
+  await expect(page.getByRole('meter', { name: 'Margin ratio' })).toHaveAttribute('aria-valuenow', '18')
   await expectAccessible(page)
   await expectNoHorizontalScroll(page)
 })

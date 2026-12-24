@@ -40,16 +40,16 @@ describe('mock perp account', () => {
     const book = async (path: string, body: unknown): Promise<Portfolio> => JSON.parse(await send(path, body)).portfolio
     await expect(send('/api/orders', { symbol: 'NVDA', side: 'buy', notional: 1000, leverage: 5 })).rejects.toThrow('leverage needs an account on perp exchange rules')
     await expect(send('/api/portfolio/reset', { mode: 'isolated' })).rejects.toThrow('mode must be standard or perp')
-    expect(await book('/api/portfolio/reset', { mode: 'perp' })).toMatchObject({ mode: 'perp', buyingPower: 500_000, perp: { marginRatioPct: null, marginUsed: 0 } })
+    expect(await book('/api/portfolio/reset', { mode: 'perp' })).toMatchObject({ mode: 'perp', buyingPower: 440_000, perp: { marginRatioPct: null, marginUsed: 0 } })
 
-    // By hand (api/internal/paper/perp_test.go): $1,000,000 of NVDA at 20×, bought 2 bps over the mark, is liquidated 7.641% under it.
-    const p = await book('/api/orders', { symbol: 'NVDA', side: 'buy', notional: 1_000_000, leverage: 20 })
-    expect(p.perp!.marginUsed).toBeCloseTo(49_990, 0)
-    expect(p.perp!.marginRatioPct).toBeCloseTo(25.13, 1)
-    expect(p.positions[0].perp!.liquidationPrice! / p.positions[0].markPrice).toBeCloseTo(184.718 / 200, 5)
+    // By hand (api/internal/paper/perp_test.go): $400,000 of NVDA at 20×, bought 2 bps over the mark, is liquidated 21.73% under it.
+    const p = await book('/api/orders', { symbol: 'NVDA', side: 'buy', notional: 400_000, leverage: 20 })
+    expect(p.perp!.marginUsed).toBeCloseTo(29_992, 0)
+    expect(p.perp!.marginRatioPct).toBeCloseTo(18.16, 1)
+    expect(p.positions[0].perp!.liquidationPrice! / p.positions[0].markPrice).toBeCloseTo(156.53564 / 200, 5)
     const paid = await book('/__e2e/funding', { rate: 0.0000125 })
-    expect(paid.perp!.funding).toBeCloseTo(-12.4975, 3)
-    expect(paid.cash).toBeCloseTo(p.cash - 12.4975, 3)
+    expect(paid.perp!.funding).toBeCloseTo(-4.999, 3)
+    expect(paid.cash).toBeCloseTo(p.cash - 4.999, 3)
     expect(JSON.parse(await send('/api/portfolio/funding')).entries).toHaveLength(1)
 
     await expect(send('/api/orders', { symbol: 'NVDA', side: 'buy', notional: 1000, leverage: 21 })).rejects.toThrow('a whole number from 1 to 20')

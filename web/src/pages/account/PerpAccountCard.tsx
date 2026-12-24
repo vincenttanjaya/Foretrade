@@ -59,7 +59,7 @@ export function PerpAccountCard({ portfolio: p }: { portfolio: Portfolio }) {
         </p>
         <p className="text-text">
           Funding since the reset: <PriceChange value={perp.funding} kind="usd" className="text-[13px]" />
-          <span className="text-muted"> at Hyperliquid’s rate, used as an estimate</span>
+          <span className="text-muted"> at Hyperliquid’s rate within PopDEX’s cap, used as an estimate</span>
         </p>
         {perp.fundingMissedHours > 0 && (
           <p>
@@ -140,7 +140,7 @@ const MODES: { value: AccountMode; title: string; text: string }[] = [
   {
     value: 'perp',
     title: 'Perp exchange rules',
-    text: 'Modelled on PopDEX: up to 20× leverage, a 0.032% fee, hourly funding, and liquidation when margin runs out. At 20×, a 5% move against a full-size position takes its whole margin.',
+    text: 'Modelled on PopDEX: its leverage caps (up to 20× on most of its stocks, less as a position grows), a 0.032% fee, hourly funding, and liquidation when margin runs out. At 20×, a 5% move against a full-size position takes its whole margin.',
   },
 ]
 

@@ -249,7 +249,7 @@ export function OrderTicket({
           })}
         </div>
 
-        {perp && terms && <LeverageSlider value={perpLev} max={terms.maxLeverage} reported={terms.reported} onChange={setPicked} />}
+        {perp && terms && <LeverageSlider value={perpLev} terms={terms} onChange={setPicked} />}
         {!limit && !perp && (
           <div className="flex items-center justify-between gap-3">
             <span className="label">Leverage</span>
@@ -362,7 +362,7 @@ export function OrderTicket({
           </Row>
         </dl>
 
-        {perp && rules && (terms ? <PerpNotes rules={rules} leverage={perpLev} /> : <NoPerp symbol={symbol} />)}
+        {perp && rules && (terms ? <PerpNotes rules={rules} terms={terms} leverage={perpLev} /> : <NoPerp symbol={symbol} />)}
 
         <div>
           <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!ready}>

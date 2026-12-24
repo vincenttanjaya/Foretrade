@@ -1,6 +1,7 @@
 package paper
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -25,81 +27,96 @@ const (
 	ModePerp     = "perp"
 )
 
-// PERP TERMS: every venue number perp mode uses lives here, with where it came
-// from. PopDEX's own pages (popdex.xyz/docs/product-docs/trading/fees,
-// /margining, /listing-delisting) and API could not be opened when this was
-// written, so nothing below was read on the venue itself. Replace a figure and
-// its note together once the page can be read, and drop it from perpEstimates.
-//
-//	figure                         value   source
-//	taker fee, VIP 0               0.032%  PopDEX docs /fees, as quoted by web search summaries, 2026-12-24
-//	(maker fee, VIP 0              0.010%  same; unused: every paper fill takes)
-//	cross margin only                      PopDEX docs /margining, same
-//	liquidation at MM/equity 100%          PopDEX docs /margining, same
-//	20x: perpReported symbols      20x     third-party trackers, 2026-12-24 (they list US500 and TECH100;
-//	                                       SP500 and XYZ100 are the nearest contracts here)
-//	other stocks and indices       10x     ESTIMATE: trackers say "up to 20x on selected markets", no figure
-//	BTC and ETH                    20x     ESTIMATE
-//	other coins                    5x      ESTIMATE, low because many are thin
-//	maintenance margin             half the initial margin at maximum leverage: ESTIMATE, the usual perp rule
-//	funding rate, price, interval  Hyperliquid's hourly rate for the same underlying: ESTIMATE (funding.go)
-const (
-	PerpFeeRate      = 0.00032
-	perpTermsAsOf    = "2026-12-24"
-	perpLevReported  = 20
-	perpLevStock     = 10
-	perpLevMajorCoin = 20
-	perpLevCoin      = 5 // also the lowest cap: what buyingPower promises for any symbol
-	perpMMRShare     = 0.5
-)
-
-var perpReported = map[string]bool{"NVDA": true, "TSLA": true, "GOOGL": true, "META": true, "COIN": true, "MSTR": true,
-	"SP500": true, "XYZ100": true}
-
-// perpEstimates tells the user which figures are ours. GET /api/portfolio/perp-rules serves it.
+// perpEstimates tells the user where the mode departs from the venue. GET /api/portfolio/perp-rules serves it.
 var perpEstimates = []string{
-	"Maximum leverage is 20x where third-party trackers show it (NVDA, TSLA, GOOGL, META, COIN, MSTR and the two US indices). Every other cap is our estimate: 10x for other stocks and ETFs, 20x for BTC and ETH, 5x for other coins.",
-	"Maintenance margin is our estimate: half the initial margin at maximum leverage, so 2.5% of the position at a 20x cap and 5% at a 10x cap.",
-	"Funding uses Hyperliquid's hourly rate as an estimate. PopDEX's own rate and interval differ by contract.",
+	"Leverage caps, margin tiers, the taker fee and the funding cap are PopDEX's published figures of " + perpTermsAsOf + ". It can change them at any time.",
+	"PopDEX has no contract for some symbols here, such as PLTR and TSM. They use its most cautious table: 5x, and 12% maintenance margin.",
+	"Funding uses Hyperliquid's hourly rate as an estimate, within PopDEX's cap. PopDEX's own rate differs by contract.",
 	"Prices are Hyperliquid's marks for the same stock, not PopDEX's, nights and weekends included.",
-	"PopDEX lowers maximum leverage as a position grows. That is not simulated.",
+	"At a margin ratio of 100% everything is closed at market here. PopDEX closes only as much as it must while the ratio is below 160%, and from 160% takes over the whole account with nothing left for you.",
+	"Only cross margin and the taker fee of the lowest VIP level are simulated. PopDEX also has isolated margin and maker orders.",
 }
 
 // PerpRulesText is perp mode's rules for a model, in place of the standard ones.
 func PerpRulesText() string {
 	return fmt.Sprintf(`- It uses perp exchange rules modelled on PopDEX, not the standard ones. Still paper: nothing reaches a venue. For this user these rules replace any 2x exposure limit and 0.1%% fee.
-- Fee %.3f%% taker on every fill, plus 0.02%% slippage. Maximum leverage: %dx on NVDA, TSLA, GOOGL, META, COIN, MSTR, SP500 and XYZ100; %dx on other stocks and ETFs; %dx on BTC and ETH; %dx on other coins. Listed stocks without a perp can't be traded.
-- Margin is shared across every position (cross). An order that grows a position fills only while equity covers the initial margin of all positions (size / leverage). When total maintenance margin reaches equity, the server closes every position at market, checked every 15 seconds.
+- Fee %.3f%% taker on every fill, plus 0.02%% slippage. Maximum leverage: %s; 5x on everything else. An order that names none opens at %dx, or at the cap where that is lower. Listed stocks without a perp can't be traded.
+- The cap falls as a position grows. A 20x stock takes 20x up to $200,000, 10x on the part up to $500,000, 5x up to $1,000,000 and less above; its maintenance margin is 3%%, 6%% and 12%% of those parts, plus the fee.
+- Margin is shared across every position (cross). An order that grows a position fills only while equity covers the initial margin of all positions. When total maintenance margin reaches equity, the server closes every position at market, checked every 15 seconds.
 - Funding is charged hourly on open positions: longs pay when the rate is positive, shorts receive.
-- get_portfolio returns perp.marginRatioPct (liquidation at 100), perp.freeMargin, and each position's perp.liquidationPrice and perp.funding. Read it before proposing a trade that grows exposure, and name the liquidation price when a stop sits beyond it. At 20x a 5%% move against a full-size position takes its whole margin, and liquidation comes before that.
-- The caps other than the 20x stocks, the maintenance margin and the funding rate are Foretrade's estimates, not the venue's published figures. Say so when you quote them.`,
-		PerpFeeRate*100, perpLevReported, perpLevStock, perpLevMajorCoin, perpLevCoin)
+- get_portfolio returns perp.marginRatioPct (liquidation at 100), perp.freeMargin, and each position's perp.liquidationPrice and perp.funding. Read it before proposing a trade that grows exposure, and name the liquidation price when a stop sits beyond it. At 20x a 5%% move against a full-size position takes its whole margin, and liquidation comes after about 2%%.
+- The caps, tiers and fee are PopDEX's published figures of %s. The funding rate, and the terms of symbols PopDEX doesn't list, are Foretrade's estimates: say so when you quote them.`,
+		PerpFeeRate*100, perpCapsText(), perpDefaultLeverage, perpTermsAsOf)
 }
 
-// perpTerms are one contract's margin terms.
-// ponytail: one tier per symbol; PopDEX lowers the cap as the position grows, add tiers when its table can be read.
+// perpCapsText lists the symbols whose cap is above the lowest: "100x on BTC, ETH and SOL; 50x on …".
+func perpCapsText() string {
+	by := map[int][]string{}
+	for _, a := range market.Universe {
+		if t, ok := perpTermsOf(a); ok && t.MaxLeverage > perpUnlisted.MaxLeverage {
+			by[t.MaxLeverage] = append(by[t.MaxLeverage], a.Symbol)
+		}
+	}
+	var caps []string
+	for _, x := range slices.Backward(slices.Sorted(maps.Keys(by))) {
+		caps = append(caps, fmt.Sprintf("%dx on %s", x, strings.Join(by[x], ", ")))
+	}
+	return strings.Join(caps, "; ")
+}
+
+// perpTerms are one contract's margin terms (perp_terms.go).
 type perpTerms struct {
-	MaxLeverage     int     `json:"maxLeverage"`
-	MaintenanceRate float64 `json:"maintenanceRate"` // of the position's value
-	Reported        bool    `json:"reported"`        // the cap was seen on third-party trackers; false = our estimate
+	MaxLeverage int        `json:"maxLeverage"` // of the first tier
+	Tiers       []perpTier `json:"tiers"`
+	Contract    string     `json:"contract"` // PopDEX's, "" where it has none and the terms are our estimate
+	fundingCap  float64    // on the 8-hour rate
 }
 
 // perpTermsOf is info's terms in a perp account; ok is false for what has no
 // perp here (a listed stock priced from Yahoo).
 func perpTermsOf(info market.AssetInfo) (perpTerms, bool) {
-	t := perpTerms{MaxLeverage: perpLevCoin}
-	switch {
-	case info.Symbol == "" || info.QuoteFeed():
+	if info.Symbol == "" || info.QuoteFeed() {
 		return perpTerms{}, false
-	case perpReported[info.Symbol]:
-		t.MaxLeverage, t.Reported = perpLevReported, true
-	case info.Perp():
-		t.MaxLeverage = perpLevStock
-	case info.Symbol == "BTC" || info.Symbol == "ETH":
-		t.MaxLeverage = perpLevMajorCoin
 	}
-	t.MaintenanceRate = perpMMRShare / float64(t.MaxLeverage)
-	return t, true
+	if t, ok := perpContracts[cmp.Or(perpAlias[info.Symbol], info.Symbol)]; ok {
+		return t, true
+	}
+	return perpUnlisted, true
+}
+
+// tiered adds up rate over value, each tier's on the part of value inside it.
+// ponytail: the venue takes no position past the last tier; here its rate goes on.
+func (t perpTerms) tiered(value float64, rate func(perpTier) float64) float64 {
+	total, from := 0.0, 0.0
+	for i, x := range t.Tiers {
+		if i == len(t.Tiers)-1 || value <= x.UpTo {
+			return total + (value-from)*rate(x)
+		}
+		total, from = total+(x.UpTo-from)*rate(x), x.UpTo
+	}
+	return total
+}
+
+// initial is the initial margin of a position worth value at the leverage the user set.
+func (t perpTerms) initial(value float64, leverage int) float64 {
+	return t.tiered(value, func(x perpTier) float64 { return 1 / float64(max(min(leverage, x.MaxLeverage), 1)) })
+}
+
+func (t perpTerms) maintenance(value float64) float64 {
+	return t.tiered(value, func(x perpTier) float64 { return x.MaintenanceRate + PerpFeeRate })
+}
+
+// carries is the largest position whose initial margin at the cap fits in margin.
+func (t perpTerms) carries(margin float64) float64 {
+	from := 0.0
+	for i, x := range t.Tiers {
+		need := (x.UpTo - from) / float64(x.MaxLeverage)
+		if i == len(t.Tiers)-1 || margin <= need {
+			return from + margin*float64(x.MaxLeverage)
+		}
+		margin, from = margin-need, x.UpTo
+	}
+	return from
 }
 
 func perpTermsFor(symbol string) perpTerms {
@@ -163,7 +180,7 @@ func (p Portfolio) Insufficient(amount float64) error {
 	if p.Perp == nil {
 		return ErrInsufficient
 	}
-	return &MarginError{Need: p.Perp.MarginUsed + amount/perpLevCoin, Have: p.Perp.MarginEquity}
+	return &MarginError{Need: p.Perp.MarginUsed + perpUnlisted.initial(amount, perpUnlisted.MaxLeverage), Have: p.Perp.MarginEquity}
 }
 
 // InsufficientMessage explains an ErrInsufficient under the account's own rules.
@@ -185,24 +202,33 @@ func margin(cash float64, positions map[string]position, marks map[string]float6
 		value := p.Qty * markOf(marks, sym, p)
 		terms := perpTermsFor(sym)
 		equity += value
-		initial += math.Abs(value) / float64(max(p.Leverage, 1))
-		maintenance += math.Abs(value) * terms.MaintenanceRate
+		initial += terms.initial(math.Abs(value), p.Leverage)
+		maintenance += terms.maintenance(math.Abs(value))
 	}
 	return equity, initial, maintenance
 }
 
 // liquidationPrice is the mark of one position at which the whole account is
 // liquidated, every other mark unchanged: the p that solves
-// equity + qty × (p − mark) = maintenance of the others + |qty| × p × rate.
-// nil when no price of this position alone gets there.
-func liquidationPrice(equity, maintenance, qty, mark, rate float64) *float64 {
+// equity + qty × (p − mark) = maintenance of the others + of |qty| × p.
+// nil when no price of this position alone gets there. Rates rise from tier to
+// tier, so the first tier whose own solution lies inside it holds the answer.
+func liquidationPrice(equity, maintenance, qty, mark float64, terms perpTerms) *float64 {
 	size := math.Abs(qty)
-	others := maintenance - size*mark*rate
-	p := (qty*mark - (equity - others)) / (qty - size*rate)
-	if !(p > 0) || !finite(p) {
-		return nil
+	others := maintenance - terms.maintenance(size*mark)
+	below, from := 0.0, 0.0 // maintenance of the tiers before
+	for i, x := range terms.Tiers {
+		rate := x.MaintenanceRate + PerpFeeRate
+		p := (qty*mark - (equity - others) + below - from*rate) / (qty - size*rate)
+		if i == len(terms.Tiers)-1 || size*p <= x.UpTo {
+			if !(p > 0) || !finite(p) {
+				return nil
+			}
+			return &p
+		}
+		below, from = below+(x.UpTo-from)*rate, x.UpTo
 	}
-	return &p
+	return nil
 }
 
 // PerpAccount is a perp account's margin state (Portfolio.perp).
@@ -229,7 +255,7 @@ type PerpPosition struct {
 }
 
 // addMargin fills p's perp fields and its buying power: the notional any
-// symbol can still take, so the lowest leverage cap times the free margin.
+// symbol not held yet can still take, so what the free margin carries on the most cautious terms.
 func (p *Portfolio) addMargin(a account, positions map[string]position, marks map[string]float64) {
 	equity, initial, maintenance := margin(a.Cash, positions, marks)
 	m := &PerpAccount{FeeRate: PerpFeeRate, MarginEquity: equity, MarginUsed: initial, FreeMargin: max(equity-initial, 0),
@@ -248,11 +274,11 @@ func (p *Portfolio) addMargin(a account, positions map[string]position, marks ma
 			m.Unpriced = append(m.Unpriced, x.Symbol)
 		}
 		value := math.Abs(x.MarketValue)
-		x.Perp = &PerpPosition{Leverage: pos.Leverage, MaxLeverage: terms.MaxLeverage, MarginUsed: value / float64(max(pos.Leverage, 1)),
-			MaintenanceMargin: value * terms.MaintenanceRate, Funding: pos.Funding,
-			LiquidationPrice: liquidationPrice(equity, maintenance, x.Qty, x.MarkPrice, terms.MaintenanceRate)}
+		x.Perp = &PerpPosition{Leverage: min(pos.Leverage, terms.MaxLeverage), MaxLeverage: terms.MaxLeverage, MarginUsed: terms.initial(value, pos.Leverage),
+			MaintenanceMargin: terms.maintenance(value), Funding: pos.Funding,
+			LiquidationPrice: liquidationPrice(equity, maintenance, x.Qty, x.MarkPrice, terms)}
 	}
-	p.Perp, p.BuyingPower = m, m.FreeMargin*perpLevCoin
+	p.Perp, p.BuyingPower = m, perpUnlisted.carries(m.FreeMargin)
 }
 
 // breached reports that the account must be liquidated: maintenance margin has
@@ -300,6 +326,8 @@ func (e *Engine) checkLiquidations(ctx context.Context) error {
 // fee, if the account is still in breach under its lock. What a price gap took
 // beyond the collateral is written off (coverShortfall), as the venue's
 // insurance fund would, so the account ends at zero, never below.
+// ponytail: the venue closes only part of a position while the ratio is under 160%, and from there takes the whole
+// account; here 100% closes everything at once, one set of fills instead of one every few seconds. perpEstimates says so.
 func (e *Engine) liquidate(ctx context.Context, userID string, marks map[string]float64, halted map[string]bool) error {
 	return pgx.BeginFunc(ctx, e.db, func(tx pgx.Tx) error {
 		acct, positions, err := load(ctx, tx, userID, true)

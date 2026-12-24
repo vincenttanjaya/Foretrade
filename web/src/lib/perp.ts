@@ -2,6 +2,7 @@
 // Mirrors api/internal/paper/perp.go; perp.test.ts and its Go tests share the same hand-worked numbers.
 import { useState } from 'react'
 import { api } from './api'
+import { initialMargin, liquidationPrice, maintenanceMargin } from './perpMargin'
 import type { PerpRules, Portfolio, Side } from './types'
 import { usePoll } from './usePoll'
 
@@ -25,29 +26,31 @@ export function previewOrder(p: Portfolio, rules: PerpRules, o: PerpOrder): Perp
   const fee = o.notional * rules.feeRate
   const equity = b.equity + signed * (o.price - b.fill) - fee
   const value = Math.abs(qty) * o.price
-  const own = value / (grows ? o.leverage : b.leverage) // an order that only reduces keeps the position's leverage
-  const maintenance = b.otherMaintenance + value * b.rate
-  const liq = qty && (qty * o.price - (equity - b.otherMaintenance)) / (qty - Math.abs(qty) * b.rate)
+  const own = initialMargin(b.terms, value, grows ? o.leverage : b.leverage) // an order that only reduces keeps the position's leverage
+  const maintenance = b.otherMaintenance + maintenanceMargin(b.terms, value, rules.feeRate)
   return {
     qty,
     margin: own - b.ownUsed,
     fee,
     ratioPct: maintenance > 0 ? (equity > 0 ? Math.min(1000, (maintenance / equity) * 100) : 1000) : null,
-    liquidationPrice: liq > 0 && Number.isFinite(liq) ? liq : null,
+    liquidationPrice: liquidationPrice(b.terms, rules.feeRate, qty, o.price, equity, b.otherMaintenance),
     fits: !grows || (equity > 0 && equity >= b.otherUsed + own),
   }
 }
 
 /** The largest notional whose margin the account covers, on this side and at this leverage. */
 export function maxOrder(p: Portfolio, rules: PerpRules, o: Omit<PerpOrder, 'notional'>) {
-  const b = basis(p, rules, o)
-  if (!b) return 0
-  // equity − n × cost ≥ others' margin + (±|held| × price + n × v) / leverage, solved for n; v = the value a dollar of notional buys
-  const v = o.price / b.fill
-  const cost = rules.feeRate + Math.abs(v - 1)
-  const heldMargin = (Math.abs(b.held) * o.price) / o.leverage
-  const free = b.equity - b.otherUsed + (b.held * b.dir < 0 ? heldMargin : -heldMargin)
-  return Math.max(0, free / (cost + v / o.leverage))
+  const fits = (notional: number) => previewOrder(p, rules, { ...o, notional })?.fits ?? false
+  if (!fits(1)) return 0
+  let most = 1
+  let over = 2
+  while (over < 1e12 && fits(over)) [most, over] = [over, over * 2]
+  while (over - most > 1e-3) {
+    const mid = (most + over) / 2
+    if (fits(mid)) most = mid
+    else over = mid
+  }
+  return most
 }
 
 /** The account as the order meets it: this symbol at the order's price, the rest at their marks. */
@@ -64,9 +67,9 @@ function basis(p: Portfolio, rules: PerpRules, o: Omit<PerpOrder, 'notional'>) {
     leverage,
     dir,
     fill: o.price * (1 + dir * rules.slippage),
-    rate: terms.maintenanceRate,
+    terms,
     equity: p.perp.marginEquity + held * (o.price - (pos?.markPrice ?? o.price)),
-    ownUsed: (Math.abs(held) * o.price) / leverage,
+    ownUsed: initialMargin(terms, Math.abs(held) * o.price, leverage),
     otherUsed: others.reduce((a, x) => a + (x.perp?.marginUsed ?? 0), 0),
     otherMaintenance: others.reduce((a, x) => a + (x.perp?.maintenanceMargin ?? 0), 0),
   }

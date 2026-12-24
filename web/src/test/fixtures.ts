@@ -38,6 +38,7 @@ import type {
   NewsItem,
   OutcomeP,
   PerpRules,
+  PerpTerms,
   Plan,
   Point,
   Portfolio,
@@ -283,37 +284,48 @@ export const emptyPortfolio: Portfolio = {
   positions: [],
 }
 
-/** An account on perp exchange rules: $100,000 bought $1,000,000 of NVDA at a $200 mark, 20× (worked by hand in perp_test.go). */
+/** An account on perp exchange rules: $100,000 bought $400,000 of NVDA at a $200 mark, 20× (worked by hand in perp_test.go). */
 export const perpPosition: Position = {
-  symbol: 'NVDA', qty: 4999.0002, avgPrice: 200.04, markPrice: 200, marketValue: 999_800.04, unrealizedPnl: -199.96, unrealizedPnlPct: -0.02,
+  symbol: 'NVDA', qty: 1999.60008, avgPrice: 200.04, markPrice: 200, marketValue: 399_920.016, unrealizedPnl: -79.984, unrealizedPnlPct: -0.02,
   stopLoss: null, takeProfit: null,
-  perp: { leverage: 20, maxLeverage: 20, marginUsed: 49_990.002, maintenanceMargin: 24_995.001, liquidationPrice: 184.718, funding: -12.5 },
+  perp: { leverage: 20, maxLeverage: 20, marginUsed: 29_992.0016, maintenanceMargin: 18_123.1754, liquidationPrice: 156.5356, funding: -12.5 },
 }
 export const perpPortfolio: Portfolio = {
   ...portfolio,
   mode: 'perp',
-  cash: -900_320, equity: 99_480.04, unrealizedPnl: -199.96, realizedPnl: -320, totalPnl: -519.96, totalPnlPct: -0.52, grossExposure: 999_800.04,
-  buyingPower: 247_450.19,
+  cash: -300_128, equity: 99_792.016, unrealizedPnl: -79.984, realizedPnl: -128, totalPnl: -207.984, totalPnlPct: -0.21, grossExposure: 399_920.016,
+  buyingPower: 319_200.06,
   positions: [perpPosition],
-  perp: { feeRate: 0.00032, marginEquity: 99_480.04, marginUsed: 49_990.002, freeMargin: 49_490.038, maintenanceMargin: 24_995.001, marginRatioPct: 25.1256,
+  perp: { feeRate: 0.00032, marginEquity: 99_792.016, marginUsed: 29_992.0016, freeMargin: 69_800.0144, maintenanceMargin: 18_123.1754, marginRatioPct: 18.1609,
     funding: -12.5, fundingMissedHours: 0, unpriced: [] },
 }
 export const flatPerpPortfolio: Portfolio = {
   ...emptyPortfolio,
   mode: 'perp',
-  buyingPower: 500_000,
+  buyingPower: 440_000,
   perp: { feeRate: 0.00032, marginEquity: 100_000, marginUsed: 0, freeMargin: 100_000, maintenanceMargin: 0, marginRatioPct: null, funding: 0, fundingMissedHours: 0, unpriced: [] },
+}
+const ladder = (...tiers: [upTo: number, maxLeverage: number, maintenanceRate: number][]): Omit<PerpTerms, 'contract'> => ({
+  maxLeverage: tiers[0][1],
+  tiers: tiers.map(([upTo, maxLeverage, maintenanceRate]) => ({ upTo, maxLeverage, maintenanceRate })),
+})
+/** Three of the venue's tables (api/internal/paper/perp_terms.go): most stocks, the most cautious, and SOL's. */
+export const perpLadders = {
+  stock: ladder([200e3, 20, 0.03], [500e3, 10, 0.06], [1e6, 5, 0.12], [2.5e6, 3, 0.2], [5e6, 2, 0.3], [10e6, 1, 0.6]),
+  low: ladder([200e3, 5, 0.12], [500e3, 4, 0.15], [1e6, 3, 0.2], [5e6, 2, 0.3], [10e6, 1, 0.6]),
+  major: ladder([100e3, 100, 0.004], [500e3, 75, 0.007], [1e6, 50, 0.01], [3e6, 25, 0.02], [5e6, 20, 0.03], [10e6, 10, 0.06], [30e6, 5, 0.12], [50e6, 3, 0.2], [100e6, 2, 0.3], [200e6, 1, 0.6]),
 }
 export const perpRules: PerpRules = {
   asOf: '2026-12-24', feeRate: 0.00032, slippage: 0.0002,
   symbols: {
-    NVDA: { maxLeverage: 20, maintenanceRate: 0.025, reported: true },
-    AAPL: { maxLeverage: 10, maintenanceRate: 0.05, reported: false },
-    BTC: { maxLeverage: 20, maintenanceRate: 0.025, reported: false },
-    ETH: { maxLeverage: 20, maintenanceRate: 0.025, reported: false },
-    SOL: { maxLeverage: 5, maintenanceRate: 0.1, reported: false },
+    NVDA: { ...perpLadders.stock, contract: 'NVDAUSDT' },
+    AAPL: { ...perpLadders.stock, contract: 'AAPLUSDT' },
+    PLTR: { ...perpLadders.low, contract: '' },
+    BTC: { ...perpLadders.major, contract: 'BTCUSDT' },
+    ETH: { ...perpLadders.major, contract: 'ETHUSDT' },
+    SOL: { ...perpLadders.major, contract: 'SOLUSDT' },
   },
-  estimates: ['Funding uses Hyperliquid’s hourly rate as an estimate.', 'Maintenance margin is our estimate.'],
+  estimates: ['Funding uses Hyperliquid’s hourly rate as an estimate.', 'PopDEX has no contract for some symbols here. They use its most cautious table.'],
 }
 
 export const trade = (over: Partial<Trade> = {}): Trade => ({

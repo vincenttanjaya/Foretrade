@@ -46,19 +46,20 @@ func TestIntegrationPerpAccount(t *testing.T) {
 
 	rules := c.call("GET", "/api/portfolio/perp-rules", nil, 200)
 	shape(t, rules, "", "asOf feeRate slippage symbols estimates")
-	shape(t, rules, "symbols.NVDA", "maxLeverage maintenanceRate reported")
-	if num(t, rules, "feeRate") != 0.00032 || num(t, rules, "symbols.NVDA.maxLeverage") != 20 || at(t, rules, "symbols.AAPL.reported") != false ||
+	shape(t, rules, "symbols.NVDA", "maxLeverage tiers contract")
+	shapeAll(t, rules, "symbols.NVDA.tiers", "upTo maxLeverage maintenanceRate")
+	if num(t, rules, "feeRate") != 0.00032 || num(t, rules, "symbols.NVDA.maxLeverage") != 20 || str(t, rules, "symbols.NVDA.contract") != "NVDAUSDT" || str(t, rules, "symbols.PLTR.contract") != "" ||
 		len(list(t, rules, "estimates")) == 0 || at(t, rules, "symbols").(map[string]any)["KIA"] != nil {
 		t.Fatalf("rules: %v", rules)
 	}
 
-	o := c.call("POST", "/api/orders", `{"symbol":"NVDA","side":"buy","notional":1500000,"leverage":18,"stopLoss":200,"takeProfit":260}`, 200)
+	o := c.call("POST", "/api/orders", `{"symbol":"NVDA","side":"buy","notional":700000,"leverage":18,"stopLoss":200,"takeProfit":260}`, 200)
 	shape(t, o, "portfolio.positions.0", positionKeys+" perp")
 	shape(t, o, "portfolio.positions.0.perp", perpPositionKeys)
 	mark := num(t, o, "portfolio.positions.0.markPrice")
 	liq := num(t, o, "portfolio.positions.0.perp.liquidationPrice")
-	if !near(num(t, o, "trade.fee"), 1_500_000*0.00032) || num(t, o, "portfolio.positions.0.perp.leverage") != 18 || num(t, o, "portfolio.positions.0.stopLoss") != 200 ||
-		!(liq > 0.94*mark && liq < 0.98*mark) || !(num(t, o, "portfolio.perp.marginRatioPct") > 37) {
+	if !near(num(t, o, "trade.fee"), 700_000*0.00032) || num(t, o, "portfolio.positions.0.perp.leverage") != 18 || num(t, o, "portfolio.positions.0.stopLoss") != 200 ||
+		!(liq > 0.90*mark && liq < 0.93*mark) || !(num(t, o, "portfolio.perp.marginRatioPct") > 48) {
 		t.Fatalf("order at %v: %v", mark, o)
 	}
 	for body, code := range map[string]string{

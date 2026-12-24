@@ -29,28 +29,29 @@ describe('the ticket on perp exchange rules', () => {
     const { user } = await manual()
     const slider = await screen.findByRole('slider', { name: 'Leverage' })
     expect(slider).toHaveValue('5') // a new position starts at the lowest cap, not the highest
-    expect(slider).toHaveAttribute('max', '20')
+    expect(slider).toHaveAttribute('max', '100')
     fireEvent.change(slider, { target: { value: '20' } })
     expect(slider).toHaveAttribute('aria-valuetext', '20×')
     expect(screen.queryByText('Est. liquidation')).toBeNull() // the standard ticket's isolated margin and its stop
 
-    await user.type(screen.getByLabelText('Order size (USD)'), '1000000')
-    // By hand (api/internal/paper/perp_test.go): the same dollars as $1,000,000 of NVDA at 20×.
-    expect(row('Margin needed')).toHaveTextContent('$49,990.00')
-    expect(row('Est. fee (0.032%)')).toHaveTextContent('$320.00')
-    expect(row('Est. funding per day')).toHaveTextContent('You pay $239.95') // 999,800.04 × 0.00001 × 24
-    expect(row('Margin ratio after')).toHaveTextContent('25.1%')
-    expect(row('Account liquidated at')).toHaveTextContent('BTC $77,778.45 (-7.6%)') // 84,213.20 × 184.71796 / 200
-    expect(screen.getByText(/At 20×, a 5% move against you is the whole margin of this order/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Order size (USD)'), '400000')
+    // By hand: 399,920.016 at the mark. Margin / 20. Maintenance 100,000 × 0.432% + 299,920.016 × 0.732% = 2,627.41 of 99,792.02.
+    expect(row('Margin needed')).toHaveTextContent('$19,996.00')
+    expect(row('Est. fee (0.032%)')).toHaveTextContent('$128.00')
+    expect(row('Est. funding per day')).toHaveTextContent('You pay $95.98') // 399,920.016 × 0.00001 × 24
+    expect(row('Margin ratio after')).toHaveTextContent('2.6%')
+    expect(row('Account liquidated at')).toHaveTextContent('BTC $63,601.88 (-24.5%)')
+    expect(screen.getByText(/At 20×, a 5% move against you is the whole margin of a position up to \$5M/)).toBeInTheDocument()
+    expect(screen.getByText(/100× on the first \$100K, 75× to \$500K, .* PopDEX’s terms for BTCUSDT\./)).toBeInTheDocument()
 
-    await user.type(screen.getByLabelText('Stop loss'), '77000')
-    expect(screen.getByText(/This stop is past \$77,778\.45, where the account is liquidated/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Stop loss'), '63000')
+    expect(screen.getByText(/This stop is past \$63,601\.88, where the account is liquidated/)).toBeInTheDocument()
     await user.clear(screen.getByLabelText('Stop loss'))
 
     await user.click(confirm())
     expect(order).toHaveBeenCalledWith({
       proposalId: expect.any(String),
-      symbol: 'BTC', side: 'buy', notional: 1_000_000, leverage: 20, stopLoss: undefined, takeProfit: undefined, source: 'manual', note: undefined,
+      symbol: 'BTC', side: 'buy', notional: 400_000, leverage: 20, stopLoss: undefined, takeProfit: undefined, source: 'manual', note: undefined,
     })
   })
 
@@ -58,7 +59,7 @@ describe('the ticket on perp exchange rules', () => {
     const { user } = await manual()
     await screen.findByRole('slider', { name: 'Leverage' })
     await user.type(screen.getByLabelText('Order size (USD)'), '600000') // 5×: 119,976 of margin on 100,000
-    expect(screen.getByText(/^Not enough margin\. The most you can buy at 5× is about \$496,\d{3}\.\d\d\.$/)).toBeInTheDocument()
+    expect(screen.getByText(/^Not enough margin\. The most you can buy at 5× is about \$49[6-8],\d{3}\.\d\d\.$/)).toBeInTheDocument()
     expect(confirm()).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Max' }))
     expect(screen.queryByText(/Not enough margin/)).toBeNull()
@@ -74,6 +75,13 @@ describe('the ticket on perp exchange rules', () => {
     await user.type(screen.getByLabelText('Order size (USD)'), '2000')
     await user.click(screen.getByRole('button', { name: /^Place limit buy/ }))
     expect(alert).toHaveBeenCalledWith(expect.objectContaining({ symbol: 'BTC', op: 'below', notional: 2000, leverage: 12 }))
+  })
+
+  it('marks a cap the venue does not publish as an estimate', async () => {
+    vi.mocked(api.perpRules).mockResolvedValue({ ...fx.perpRules, symbols: { BTC: fx.perpRules.symbols.PLTR } })
+    await manual()
+    expect(await screen.findByText('up to 5× (our estimate, not on PopDEX)')).toBeInTheDocument()
+    expect(screen.getByText(/PopDEX has no contract for this one, so its most cautious terms stand in/)).toBeInTheDocument()
   })
 
   it('refuses an instrument without a perpetual and points to the account', async () => {
@@ -98,6 +106,6 @@ it('the positions table shows leverage, liquidation price and funding', async ()
   await manual(fx.perpPortfolio)
   const cells = within((await screen.findByRole('button', { name: 'Close NVDA position at market' })).closest('tr')!)
   expect(cells.getByText('Long · 20×')).toBeInTheDocument()
-  expect(cells.getByText('$184.718')).toBeInTheDocument()
+  expect(cells.getByText('$156.5356')).toBeInTheDocument()
   expect(cells.getByText('-$12.50')).toBeInTheDocument()
 })

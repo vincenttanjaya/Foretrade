@@ -215,7 +215,9 @@ func (e *Engine) bookFunding(ctx context.Context, userID string, due time.Time, 
 				case !r.priced:
 					hourMissed++
 				default:
-					c := charge{symbol, held[symbol], r.rate, r.price, -held[symbol] * r.price * r.rate}
+					most := perpTermsFor(symbol).fundingCap / 8 // the venue's bound, for one hour
+					rate := max(-most, min(r.rate, most))
+					c := charge{symbol, held[symbol], rate, r.price, -held[symbol] * r.price * rate}
 					charges = append(charges, c)
 					total += c.usd
 				}

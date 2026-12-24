@@ -374,7 +374,7 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 	}
 	grows := math.Abs(f.Qty) > math.Abs(pos.Qty)
 	if acct.Mode == ModePerp {
-		next.Leverage = cmp.Or(pos.Leverage, perpTermsFor(o.symbol).MaxLeverage)
+		next.Leverage = cmp.Or(pos.Leverage, min(perpDefaultLeverage, perpTermsFor(o.symbol).MaxLeverage))
 		if o.leverage != nil && grows {
 			next.Leverage = *o.leverage
 		}

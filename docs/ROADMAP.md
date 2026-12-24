@@ -5,8 +5,6 @@ owner.
 
 ## Next
 
-- *Needs you:* PopDEX's own margin tables. Its site could not be opened from where this was built, so most leverage caps,
-  the maintenance margin and the funding rate are estimates (`api/internal/paper/perp.go`, "PERP TERMS").
 - *Needs you:* a real alert from OpenMarket. Its message format is not published, so the reader was written from the
   documentation of others.
 
@@ -39,8 +37,8 @@ owner.
 - Script alerts: a private webhook address turns an OpenMarket or TradingView alert into a buy, sell or close signal on the
   Signals page and in the bell. A signal opens a ticket; it never places an order.
 - Leveraged stock perps: an account can be reset onto perp exchange rules modelled on PopDEX: 0.032% taker fee, cross
-  margin, leverage caps, hourly funding and liquidation on the server. Figures that could not be read from PopDEX itself
-  are marked as estimates in the app. Other accounts keep their rules.
+  margin, its published leverage caps and margin tiers, hourly funding and liquidation on the server. What is still an
+  estimate (the funding rate, symbols PopDEX doesn't list) is marked in the app. Other accounts keep their rules.
 - Codex CLI as an AI provider, signed in on the server and for admins only. Foretrade uses it as a model: its shell, file
   and web tools are off, and it gets none of Foretrade's secrets.
 - Web and admin in a real browser: text typed before a session expired comes back, an outage no longer signs people out,

@@ -3,6 +3,7 @@ package paper
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"strings"
 	"testing"
@@ -33,67 +34,106 @@ func perpEngine(t *testing.T) (e *Engine, user string, set func(pair string, pri
 
 func near(a, b float64) bool { return math.Abs(a-b) < 0.005 }
 
+// The venue's published figures: a few read by eye, then what must hold for every one.
 func TestPerpTerms(t *testing.T) {
-	for symbol, want := range map[string]perpTerms{
-		"NVDA": {20, 0.025, true}, "XYZ100": {20, 0.025, true}, "AAPL": {10, 0.05, false}, "SMSN": {10, 0.05, false},
-		"BTC": {20, 0.025, false}, "DOGE": {5, 0.1, false},
+	for symbol, want := range map[string]struct {
+		cap      int
+		contract string
+		second   perpTier
+	}{
+		"NVDA": {20, "NVDAUSDT", perpTier{500_000, 10, 0.06}}, "XYZ100": {20, "TECH100USDT", perpTier{1_000_000, 10, 0.06}},
+		"SMSN": {5, "SAMSUNGUSDT", perpTier{500_000, 4, 0.15}}, "BTC": {100, "BTCUSDT", perpTier{500_000, 75, 0.007}},
+		"DOGE": {50, "DOGEUSDT", perpTier{100_000, 40, 0.013}}, "PLTR": {5, "", perpTier{500_000, 4, 0.15}},
 	} {
-		if got := perpTermsFor(symbol); got != want {
+		if got := perpTermsFor(symbol); got.MaxLeverage != want.cap || got.Contract != want.contract || got.Tiers[1] != want.second {
 			t.Errorf("%s: %+v, want %+v", symbol, got, want)
 		}
 	}
-	for sym := range perpReported {
-		if info, ok := market.Lookup(sym); !ok || !info.Perp() || info.QuoteFeed() {
-			t.Errorf("%s is not a perp here", sym)
+	if len(perpContracts) != 114 {
+		t.Errorf("%d contracts", len(perpContracts))
+	}
+	for symbol, contract := range perpAlias {
+		if _, ok := market.Lookup(symbol); !ok || perpContracts[contract].Contract == "" || perpContracts[symbol].Contract != "" {
+			t.Errorf("alias %s: %s", symbol, contract)
 		}
 	}
 	if _, ok := perpTermsOf(market.Listed[0]); ok {
 		t.Errorf("%s is a Yahoo listing, not a perp", market.Listed[0].Symbol)
 	}
-	for _, a := range market.Universe { // buyingPower promises every symbol the lowest cap
-		if terms, ok := perpTermsOf(a); ok == a.QuoteFeed() || ok && (terms.MaxLeverage < perpLevCoin || !(terms.MaintenanceRate*float64(terms.MaxLeverage) < 1)) {
-			t.Errorf("%s: %+v %v", a.Symbol, terms, ok)
+	all := map[string]perpTerms{"unlisted": perpUnlisted}
+	maps.Copy(all, perpContracts)
+	for name, terms := range all {
+		var before perpTier
+		for i, x := range terms.Tiers { // liquidationPrice relies on the order; margin must cover maintenance at the cap
+			if i > 0 && (x.UpTo <= before.UpTo || x.MaxLeverage >= before.MaxLeverage || x.MaintenanceRate <= before.MaintenanceRate) ||
+				(x.MaintenanceRate+PerpFeeRate)*float64(x.MaxLeverage) >= 1 {
+				t.Errorf("%s tier %d: %+v after %+v", name, i, x, before)
+			}
+			before = x
+		}
+		if !(terms.fundingCap > 0) || terms.MaxLeverage != terms.Tiers[0].MaxLeverage {
+			t.Errorf("%s: %+v", name, terms)
+		}
+	}
+	for _, a := range market.Universe {
+		terms, ok := perpTermsOf(a)
+		if ok == a.QuoteFeed() {
+			t.Errorf("%s: perp %v", a.Symbol, ok)
+		}
+		for _, value := range []float64{1000, 200_000, 750_000, 3e6} { // buyingPower promises every symbol the most cautious terms
+			if ok && terms.initial(value, terms.MaxLeverage) > perpUnlisted.initial(value, perpUnlisted.MaxLeverage)+1e-6 {
+				t.Errorf("%s at %v: needs more than an unlisted symbol", a.Symbol, value)
+			}
+		}
+	}
+	for _, m := range []float64{0, 39_999, 40_000, 69_800.0144, 5e6, 5e7} {
+		if back := perpUnlisted.initial(perpUnlisted.carries(m), 5); !near(back, m) {
+			t.Errorf("%v of margin carries a position that needs %v", m, back)
 		}
 	}
 }
 
-// By hand: $100,000 buys $1,000,000 of NVDA at a $200 mark, 20x.
-// Fill 200 × 1.0002 = 200.04 → 4,999.000200 shares (value at the mark 999,800.04).
-// Fee 1,000,000 × 0.032% = 320. Equity 100,000 − 320 − 199.96 slippage = 99,480.04.
-// Initial margin 999,800.04 / 20 = 49,990.00; maintenance at 2.5% = 24,995.00; ratio 25.1256%.
-// Liquidation: (999,800.04 − 99,480.04) / (4,999.0002 × 0.975) = 900,320 / 4,874.025195 = 184.7180.
+// By hand: $100,000 buys $400,000 of NVDA at a $200 mark, 20x.
+// Fill 200 × 1.0002 = 200.04 → 1,999.600080 shares (value at the mark 399,920.016).
+// Fee 400,000 × 0.032% = 128. Equity 100,000 − 128 − 79.984 slippage = 99,792.016.
+// Initial margin 200,000 / 20 + 199,920.016 / 10 = 29,992.0016.
+// Maintenance 200,000 × 3.032% + 199,920.016 × 6.032% = 6,064 + 12,059.1754 = 18,123.1754; ratio 18.1609%.
+// Liquidation, in the second tier: (399,920.016 − 99,792.016 + 6,064 − 200,000 × 6.032%) / (1,999.60008 × 0.93968) = 156.5356.
+// The $69,800.0144 left carry 200,000 at 5x and 119,200.0576 at 4x of any symbol.
 func TestPerpMarginByHand(t *testing.T) {
 	e, user, set := perpEngine(t)
 	ctx := t.Context()
 	set("xyz:NVDA", 200)
-	tr, p, err := e.Order(ctx, user, OrderRequest{Symbol: "NVDA", Side: "buy", Notional: ptr(1_000_000), Leverage: new(20)})
+	tr, p, err := e.Order(ctx, user, OrderRequest{Symbol: "NVDA", Side: "buy", Notional: ptr(400_000), Leverage: new(20)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !near(tr.Fee, 320) || !near(tr.Price, 200.04) || !near(tr.Qty, 4999.0002) || !near(tr.RealizedPnl, -320) {
+	if !near(tr.Fee, 128) || !near(tr.Price, 200.04) || !near(tr.Qty, 1999.60008) || !near(tr.RealizedPnl, -128) {
 		t.Errorf("fill %+v", tr)
 	}
 	m, pos := p.Perp, p.Positions[0]
-	if !near(p.Equity, 99_480.04) || !near(m.MarginEquity, 99_480.04) || !near(m.MarginUsed, 49_990.002) || !near(m.MaintenanceMargin, 24_995.001) ||
-		!near(m.FreeMargin, 49_490.038) || !near(*m.MarginRatioPct, 25.1256) || !near(p.BuyingPower, 49_490.038*5) {
+	if !near(p.Equity, 99_792.016) || !near(m.MarginEquity, 99_792.016) || !near(m.MarginUsed, 29_992.0016) || !near(m.MaintenanceMargin, 18_123.1754) ||
+		!near(m.FreeMargin, 69_800.0144) || !near(*m.MarginRatioPct, 18.1609) || !near(p.BuyingPower, 319_200.0576) {
 		t.Errorf("margin %+v ratio %v buying power %v equity %v", m, *m.MarginRatioPct, p.BuyingPower, p.Equity)
 	}
-	if pos.Perp.Leverage != 20 || pos.Perp.MaxLeverage != 20 || !near(*pos.Perp.LiquidationPrice, 184.7180) || !near(pos.Perp.MarginUsed, 49_990.002) {
+	if pos.Perp.Leverage != 20 || pos.Perp.MaxLeverage != 20 || !near(*pos.Perp.LiquidationPrice, 156.5356) || !near(pos.Perp.MarginUsed, 29_992.0016) {
 		t.Errorf("position %+v liq %v", pos.Perp, *pos.Perp.LiquidationPrice)
 	}
 
-	// A second, short position shares the collateral: AAPL $300,000 short at 332, 10x, 5% maintenance.
-	// Fill 331.9336 → 903.795410 shares, value 300,060.012; fee 96; equity 99,480.04 − 96 − 60.012 = 99,324.028.
-	// Maintenance 24,995.001 + 15,003.0006 = 39,998.0016. NVDA's own price: others 15,003.0006,
-	// (999,800.04 − (99,324.028 − 15,003.0006)) / 4,874.025195 = 915,479.0126 / 4,874.025195 = 187.8281.
-	// AAPL's: (300,060.012 + 99,324.028 − 24,995.001) / (903.795410 × 1.05) = 374,389.039 / 948.985180 = 394.5152.
-	_, p, err = e.Order(ctx, user, OrderRequest{Symbol: "AAPL", Side: "sell", Notional: ptr(300_000)})
+	// A second, short position shares the collateral: AAPL $300,000 short at 332, 10x.
+	// Fill 331.9336 → 903.795217 shares, value 300,060.012; fee 96; equity 99,792.016 − 96 − 60.012 = 99,636.004.
+	// Maintenance 6,064 + 100,060.012 × 6.032% = 12,099.6199, in all 30,222.7953.
+	// NVDA alone breaks it at 163.0581, AAPL alone at 404.4328.
+	_, p, err = e.Order(ctx, user, OrderRequest{Symbol: "AAPL", Side: "sell", Notional: ptr(300_000), Leverage: new(10)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	aapl, nvda := p.Positions[0], p.Positions[1]
-	if aapl.Perp.Leverage != 10 || !near(p.Perp.MaintenanceMargin, 39_998.0016) || !near(p.Perp.MarginEquity, 99_324.028) ||
-		!near(*nvda.Perp.LiquidationPrice, 187.8281) || !near(*aapl.Perp.LiquidationPrice, 394.5152) {
+	nvda, aapl := p.Positions[0], p.Positions[1]
+	if nvda.Symbol != "NVDA" {
+		nvda, aapl = aapl, nvda
+	}
+	if aapl.Perp.Leverage != 10 || !near(p.Perp.MaintenanceMargin, 30_222.7953) || !near(p.Perp.MarginEquity, 99_636.004) ||
+		!near(*nvda.Perp.LiquidationPrice, 163.0581) || !near(*aapl.Perp.LiquidationPrice, 404.4328) {
 		t.Errorf("cross margin: %+v; NVDA liq %v, AAPL %+v liq %v", p.Perp, *nvda.Perp.LiquidationPrice, aapl.Perp, *aapl.Perp.LiquidationPrice)
 	}
 
@@ -103,7 +143,7 @@ func TestPerpMarginByHand(t *testing.T) {
 		symbol string
 		price  float64
 		want   bool
-	}{{"NVDA", 187.83, false}, {"NVDA", 187.82, true}, {"AAPL", 394.51, false}, {"AAPL", 394.52, true}} {
+	}{{"NVDA", 163.06, false}, {"NVDA", 163.05, true}, {"AAPL", 404.43, false}, {"AAPL", 404.44, true}} {
 		marks := map[string]float64{"NVDA": 200, "AAPL": 332}
 		marks[c.symbol] = c.price
 		if got := breached(acct, positions, marks, nil); got != c.want {
@@ -140,7 +180,7 @@ func TestPerpOrderRules(t *testing.T) {
 	refuse("a Yahoo listing", market.Listed[0].Symbol+" has no perpetual here", OrderRequest{Symbol: market.Listed[0].Symbol, Side: "buy", Notional: ptr(100)})
 	refuse("over the cap", "from 1 to 20", OrderRequest{Symbol: "NVDA", Side: "buy", Notional: ptr(100), Leverage: new(21)})
 	refuse("zero leverage", "from 1 to 20", OrderRequest{Symbol: "NVDA", Side: "buy", Notional: ptr(100), Leverage: new(0)})
-	refuse("a stock on our own cap", "from 1 to 10", OrderRequest{Symbol: "AAPL", Side: "buy", Notional: ptr(100), Leverage: new(20)})
+	refuse("a stock with a low cap", "from 1 to 5", OrderRequest{Symbol: "SMSN", Side: "buy", Notional: ptr(100), Leverage: new(20)})
 
 	// $100,000 at 5x carries at most ~$500,000 less the costs: 500,000/5 = 100,000 of margin, 99,740 of equity.
 	var short *MarginError
@@ -153,12 +193,12 @@ func TestPerpOrderRules(t *testing.T) {
 	if _, _, err := e.Order(ctx, user, OrderRequest{Symbol: "NVDA", Side: "buy", Qty: ptr(1e308)}); !errors.Is(err, ErrInsufficient) {
 		t.Errorf("overflowing size: %v", err)
 	}
-	// The same size fits at 20x, and the promised buying power fits in the least leveraged symbol.
+	// The same size fits at 20x, and the promised buying power fits in a symbol on the most cautious terms.
 	_, p, err := e.Order(ctx, user, OrderRequest{Symbol: "NVDA", Side: "buy", Notional: ptr(500_000), Leverage: new(20)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, p, err = e.Order(ctx, user, OrderRequest{Symbol: "DOGE", Side: "buy", Notional: ptr(p.BuyingPower * MaxFill)}); err != nil {
+	if _, p, err = e.Order(ctx, user, OrderRequest{Symbol: "PLTR", Side: "buy", Notional: ptr(p.BuyingPower * MaxFill)}); err != nil {
 		t.Fatalf("buying power %v: %v", p.BuyingPower, err)
 	}
 	if p.Perp.FreeMargin > 1000 {
@@ -176,8 +216,10 @@ func TestPerpOrderRules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reducing: %v", err)
 	}
-	if p.Positions[1].Symbol != "NVDA" || p.Positions[1].Perp.Leverage != 20 {
-		t.Errorf("after a reduction: %+v", p.Positions[1].Perp)
+	for _, x := range p.Positions {
+		if want := map[string]int{"NVDA": 20, "PLTR": 5}[x.Symbol]; x.Perp.Leverage != want {
+			t.Errorf("%s after a reduction: %+v", x.Symbol, x.Perp)
+		}
 	}
 	// A stake spends free margin, not the borrowed cash.
 	if _, err := e.Stake(ctx, user, p.Perp.FreeMargin+1, nil); !errors.Is(err, ErrInsufficient) {
@@ -219,14 +261,14 @@ func TestStandardModeUnchanged(t *testing.T) {
 	}
 }
 
-// The book of TestPerpMarginByHand breaks at 184.718. At 184 the server closes
-// it: fill 183.9632, proceeds 919,632.07, fee 294.28; equity after
-// 99,480.04 − 4,999.0002 × 16.0368 − 294.28 = 19,017.79 (rounded below).
+// The book of TestPerpMarginByHand breaks at 156.5356. At 156 the server closes
+// it: fill 155.9688, fee 99.80; equity after
+// 99,792.016 − 1,999.60008 × 44.0312 − 99.80 = 11,647.42.
 func TestPerpLiquidation(t *testing.T) {
 	e, user, set := perpEngine(t)
 	ctx := t.Context()
 	set("xyz:NVDA", 200)
-	if _, _, err := e.Order(ctx, user, OrderRequest{Symbol: "NVDA", Side: "buy", Notional: ptr(1_000_000), Leverage: new(20)}); err != nil {
+	if _, _, err := e.Order(ctx, user, OrderRequest{Symbol: "NVDA", Side: "buy", Notional: ptr(400_000), Leverage: new(20)}); err != nil {
 		t.Fatal(err)
 	}
 	other := storetest.User(t, e.db) // a standard account in the same symbol is never touched
@@ -244,17 +286,17 @@ func TestPerpLiquidation(t *testing.T) {
 		}
 		return p
 	}
-	set("xyz:NVDA", 184.8)
+	set("xyz:NVDA", 156.6)
 	if p := check(); len(p.Positions) != 1 {
 		t.Fatalf("liquidated above the price: %+v", p)
 	}
-	set("xyz:NVDA", 184)
+	set("xyz:NVDA", 156)
 	p := check()
-	if len(p.Positions) != 0 || !near(p.Equity, 100_000-320-999_800.04-199.96+919_632.073-294.282) || p.Perp.MarginRatioPct != nil {
+	if len(p.Positions) != 0 || !near(p.Equity, 11_647.4249) || p.Perp.MarginRatioPct != nil {
 		t.Fatalf("after liquidation: %+v", p)
 	}
 	trades, err := e.Trades(ctx, user, 10)
-	if err != nil || len(trades) != 2 || trades[0].Source != "liquidation" || trades[0].Side != "sell" || !near(trades[0].Fee, 294.282) ||
+	if err != nil || len(trades) != 2 || trades[0].Source != "liquidation" || trades[0].Side != "sell" || !near(trades[0].Fee, 99.8001) ||
 		!strings.HasPrefix(trades[0].Note, "Liquidated: ") {
 		t.Fatalf("trades %+v %v", trades, err)
 	}
@@ -271,7 +313,7 @@ func TestPerpLiquidationGap(t *testing.T) {
 	e, user, set := perpEngine(t)
 	ctx := t.Context()
 	set("xyz:NVDA", 200)
-	if _, _, err := e.Order(ctx, user, OrderRequest{Symbol: "NVDA", Side: "buy", Notional: ptr(1_500_000)}); err != nil {
+	if _, _, err := e.Order(ctx, user, OrderRequest{Symbol: "NVDA", Side: "buy", Notional: ptr(700_000)}); err != nil {
 		t.Fatal(err)
 	}
 	set("xyz:NVDA", 150)

@@ -26,7 +26,29 @@ type perpNaive struct {
 
 func newPerpNaive() *perpNaive { return &perpNaive{naive: *newNaive(), leverage: map[string]float64{}} }
 
-var perpCaps = map[string]float64{"BTC": 20, "NVDA": 20, "AAPL": 10, "DOGE": 5}
+// perpLadders are the venue's tiers typed in again, apart from the engine's
+// table: up to this value, leverage, maintenance rate in percent. PLTR stands for what the venue doesn't list.
+var perpLadders = map[string][][3]float64{
+	"BTC":  {{100e3, 100, .4}, {500e3, 75, .7}, {2e6, 50, 1}, {5e6, 25, 2}, {10e6, 20, 3}, {20e6, 10, 6}, {50e6, 5, 12}, {100e6, 3, 20}, {200e6, 2, 30}, {1e18, 1, 60}},
+	"NVDA": {{200e3, 20, 3}, {500e3, 10, 6}, {1e6, 5, 12}, {2.5e6, 3, 20}, {5e6, 2, 30}, {1e18, 1, 60}},
+	"DOGE": {{50e3, 50, 1}, {100e3, 40, 1.3}, {200e3, 20, 3}, {1e6, 10, 6}, {3e6, 5, 12}, {5e6, 3, 20}, {10e6, 2, 30}, {1e18, 1, 60}},
+	"PLTR": {{200e3, 5, 12}, {500e3, 4, 15}, {1e6, 3, 20}, {5e6, 2, 30}, {1e18, 1, 60}},
+}
+
+// perpHourCaps bound an hour's funding rate: the 8-hour caps 0.3%, 2.25%, 0.75% and 2.25%.
+var perpHourCaps = map[string]float64{"BTC": .003 / 8, "NVDA": .0225 / 8, "DOGE": .0075 / 8, "PLTR": .0225 / 8}
+
+// perpMargins walks a ladder for a position worth v at the user's leverage.
+func perpMargins(sym string, v, leverage float64) (initial, maintenance float64) {
+	from := 0.0
+	for _, x := range perpLadders[sym] {
+		part := max(0, min(v, x[0])-from)
+		initial += part / min(leverage, x[1])
+		maintenance += part * (x[2]/100 + 0.00032)
+		from = x[0]
+	}
+	return
+}
 
 // trade fills like naive.fill, whose fee is 0.1%: the difference to 0.032% is given back.
 func (n *perpNaive) trade(sym string, signed, price float64) {
@@ -51,8 +73,8 @@ func (n *perpNaive) state(marks map[string]float64) (equity, initial, maintenanc
 	for sym := range n.units {
 		v := n.qty(sym) * marks[sym]
 		equity += v
-		initial += math.Abs(v) / n.leverage[sym]
-		maintenance += math.Abs(v) / perpCaps[sym] / 2
+		i, m := perpMargins(sym, math.Abs(v), n.leverage[sym])
+		initial, maintenance = initial+i, maintenance+m
 	}
 	return
 }
@@ -65,9 +87,9 @@ func TestRandomPerpLedger(t *testing.T) {
 	bin := markettest.New(t)
 	e := NewEngine(pool, testMarketClient(bin.URL))
 	ctx := t.Context()
-	pairs := map[string]string{"BTC": "BTCUSDT", "NVDA": "xyz:NVDA", "AAPL": "xyz:AAPL", "DOGE": "DOGEUSDT"}
-	coins := map[string]string{"BTC": "BTC", "NVDA": "xyz:NVDA", "AAPL": "xyz:AAPL", "DOGE": "DOGE"}
-	symbols := []string{"BTC", "NVDA", "AAPL", "DOGE"}
+	pairs := map[string]string{"BTC": "BTCUSDT", "NVDA": "xyz:NVDA", "PLTR": "xyz:PLTR", "DOGE": "DOGEUSDT"}
+	coins := map[string]string{"BTC": "BTC", "NVDA": "xyz:NVDA", "PLTR": "xyz:PLTR", "DOGE": "DOGE"}
+	symbols := []string{"BTC", "NVDA", "PLTR", "DOGE"}
 	liquidations, gaps, fundings := 0, 0, 0
 	for seed := range uint64(4) {
 		r := rand.New(rand.NewPCG(seed, 4242))
@@ -76,7 +98,7 @@ func TestRandomPerpLedger(t *testing.T) {
 			t.Fatal(err)
 		}
 		model := newPerpNaive()
-		marks := map[string]float64{"BTC": 100_000, "NVDA": 200, "AAPL": 300, "DOGE": 0.2}
+		marks := map[string]float64{"BTC": 100_000, "NVDA": 200, "PLTR": 180, "DOGE": 0.2}
 		move := func(vol float64) {
 			for _, sym := range symbols {
 				marks[sym] *= math.Exp(r.NormFloat64() * vol)
@@ -109,7 +131,7 @@ func TestRandomPerpLedger(t *testing.T) {
 					}
 				}
 			case k < 8: // an hour passes: the account is set back to one unsettled hour, held as it stands now
-				rate := r.NormFloat64() * 0.0005
+				rate := r.NormFloat64() * 0.001
 				due := time.Now().UTC().Truncate(time.Hour)
 				for _, coin := range coins {
 					bin.SetFunding(coin, func(time.Time) (float64, bool) { return rate, true })
@@ -132,7 +154,7 @@ func TestRandomPerpLedger(t *testing.T) {
 				for _, sym := range symbols {
 					if q := model.qty(sym); q != 0 {
 						fundings++
-						paid := -q * hourClose(t, e, sym, due) * rate
+						paid := -q * hourClose(t, e, sym, due) * max(-perpHourCaps[sym], min(rate, perpHourCaps[sym]))
 						model.funding += paid
 						model.pay(paid)
 					}
@@ -156,9 +178,10 @@ func TestRandomPerpLedger(t *testing.T) {
 			default:
 				sym := symbols[r.IntN(4)]
 				equity, _, _ := model.state(marks)
-				lev := 1 + r.IntN(int(perpCaps[sym]))
+				most := perpLadders[sym][0][1]
+				lev := 1 + r.IntN(int(most))
 				req := OrderRequest{Symbol: sym, Side: []string{"buy", "sell"}[r.IntN(2)], Leverage: &lev,
-					Notional: ptr(max(10, equity*r.Float64()*perpCaps[sym]*0.7))}
+					Notional: ptr(max(10, equity*r.Float64()*min(most, 20)*0.7))}
 				tr, _, err := e.Order(ctx, user, req)
 				after := newPerpNaive()
 				after.cash, after.realized, after.opens = model.cash, model.realized, model.opens
@@ -269,7 +292,7 @@ func TestConcurrentPerpWriters(t *testing.T) {
 			t.Fatal(err)
 		}
 		due := time.Now().UTC().Truncate(time.Hour)
-		if _, _, err := engines[0].Order(ctx, user, OrderRequest{Symbol: "NVDA", Side: "buy", Notional: ptr(1_800_000)}); err != nil {
+		if _, _, err := engines[0].Order(ctx, user, OrderRequest{Symbol: "NVDA", Side: "buy", Notional: ptr(780_000)}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := pool.Exec(ctx, "update trades set created_at = $2 where user_id = $1", user, due.Add(-30*time.Hour)); err != nil {
