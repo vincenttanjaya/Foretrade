@@ -106,7 +106,7 @@ func backtestFrom(s Spec, candles []market.Candle, from int) (Result, error) {
 		px *= 1 - float64(side)*paper.Slippage
 		pnl := float64(side) * units * (px - entry)
 		exitFee := units * px * fee
-		cash += pnl - exitFee
+		cash = max(cash+pnl-exitFee, 0) // a short that gapped past twice its entry loses the account, no more
 		fees += exitFee
 		net := pnl - exitFee - units*entry*fee
 		if net > 0 {

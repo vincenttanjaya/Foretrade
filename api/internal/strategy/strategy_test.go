@@ -107,6 +107,26 @@ func TestStopFillsAtOpenOnGap(t *testing.T) {
 	}
 }
 
+// A short that gaps to more than twice its entry loses the account and no
+// more: equity stops at zero, whichever fill closes it.
+func TestShortGapCannotLoseMoreThanEverything(t *testing.T) {
+	stopped, signalled := crossSpec(10, true), crossSpec(10, true)
+	stopped.StopLossPct = 5
+	signalled.LongEntry, signalled.ShortExit = nil, all(when(price, ">", k(9.5)))
+	for name, tc := range map[string]struct {
+		s Spec
+		c []market.Candle
+	}{
+		"stop":   {stopped, series(flat(11), bar{11, 11, 9, 9}, flat(9), flat(30), flat(30))},
+		"signal": {signalled, series(flat(11), bar{11, 11, 9, 9}, bar{9, 9.6, 9, 9.6}, flat(30), flat(30))},
+	} {
+		res := run(t, tc.s, tc.c)
+		if m := res.Metrics; m.TotalReturnPct != -100 || m.MaxDrawdownPct != 100 || res.Equity[len(res.Equity)-1].V != 0 {
+			t.Errorf("%s: %+v, equity %+v", name, m, res.Equity)
+		}
+	}
+}
+
 func TestTakeProfit(t *testing.T) {
 	s := crossSpec(10, false)
 	s.TakeProfitPct = 3
