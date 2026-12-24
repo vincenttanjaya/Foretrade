@@ -17,8 +17,13 @@ leaderboard), **AI portfolios** (one sentence → weighted basket + actual-windo
 Persistent trust cues: a "PAPER TRADING" badge in the top bar and a small "Simulated · not financial advice"
 line on every AI card.
 
-The forecast specialists are personas on one configured model, not separate models. Outcome resolution,
-Brier scoring and empirical calibration are not implemented; describe the output as probability estimates.
+The forecast specialists are personas on one configured model, not separate models. Describe the output as
+probability estimates. They are scored (`api/internal/forecast/track.go`, `TrackRecord.tsx`): a binary question with
+a price rule resolves itself from Binance daily closes, any other completed forecast when its owner marks what
+happened, and the Track record card reads the Brier score with its 90% range, the volatility-only formula beside it
+and a reliability chart. The card shows a score only when the server's `claim` is `ahead` (50 or more questions, better
+over the whole 90% range); otherwise it says how far the record has come. The record measures calibration; it does
+not adjust any probability.
 
 ## Visual direction
 Editorial-fintech: warm paper light theme by default (dark theme toggle), serif display headlines, mono
