@@ -244,6 +244,12 @@ func (b *Binance) serve(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
+			// The fixture's clock stops at End: a window reaching past it is as wide, ending at End.
+			// Otherwise it slides off the fixed bars as the caller's clock moves on.
+			if late := in.Req.EndTime - End.UnixMilli(); late > 0 {
+				in.Req.StartTime -= late
+				in.Req.EndTime -= late
+			}
 			out := []map[string]any{}
 			for k := retained - 1; k >= 0; k-- {
 				ms := (End.Unix() - int64(k)*iv) * 1000
