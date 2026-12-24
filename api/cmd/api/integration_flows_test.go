@@ -456,6 +456,20 @@ func TestIntegrationStrategies(t *testing.T) {
 		t.Fatal("generate: strategy row or credits not stored")
 	}
 
+	// Following its signal shows on the strategy until it stops.
+	for _, on := range []bool{true, false} {
+		if on {
+			w := c.call("PUT", "/api/strategies/"+id+"/watch", map[string]any{}, 200)
+			shape(t, w, "", "watching signal")
+			shape(t, w, "signal", signalKeys)
+		} else {
+			c.call("DELETE", "/api/strategies/"+id+"/watch", nil, 204)
+		}
+		if got := at(t, c.call("GET", "/api/strategies/"+id, nil, 200), "strategy.watching"); got != on {
+			t.Fatalf("watching: %v, want %v", got, on)
+		}
+	}
+
 	// The same spec backtests to the same numbers, for free.
 	bt := c.call("POST", "/api/strategies/backtest", map[string]any{"spec": json.RawMessage(emaSpec)}, 200)
 	shape(t, bt, "", "metrics equity benchmark trades")

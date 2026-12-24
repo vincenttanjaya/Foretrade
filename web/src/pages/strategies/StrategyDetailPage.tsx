@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useToast } from '../../components/toast'
 import { AssetIcon } from '../../components/ui/AssetIcon'
@@ -44,11 +44,17 @@ export function StrategyDetailPage() {
 
 function Detail({ id }: { id: string }) {
   // Coming straight from Generate, the new strategy rides along in router state: no refetch.
-  const seeded = (useLocation().state as { strategy?: Strategy } | null)?.strategy
+  const location = useLocation()
+  const navigate = useNavigate()
+  const seeded = (location.state as { strategy?: Strategy } | null)?.strategy
   const { data: s, error, retry } = useLoad(
     (signal) => api.strategy(id, signal).then((r) => r.strategy),
     seeded?.id === id ? seeded : null,
   )
+  // Used once: a reload or Back must load it again, not show it as it was before it was followed or published.
+  useEffect(() => {
+    if (seeded) navigate(location.pathname, { replace: true, state: null })
+  }, [seeded])
 
   // Back to where it is listed: another user's on Community, a built-in on the Labs board, an own one in the studio.
   const back =
