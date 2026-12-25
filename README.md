@@ -14,7 +14,8 @@ What is in the app:
 - **Agent chat.** The AI reads live prices, news and your paper portfolio. You can attach files and images. Replies
   end in cards you confirm: a paper order, a price alert, a stop-loss or take-profit, a forecast, a strategy
   backtest or a portfolio.
-- **Trade terminal.** Charts, an order ticket, positions and open orders, and an AI copilot that drafts a trade plan.
+- **Trade terminal.** Charts you can draw on, with stops, targets and alerts you can drag; an order ticket, trailing stops,
+  staged entries, positions and open orders; and an AI copilot that drafts a trade plan.
   Go computes the analysis and checks the levels; the model picks the direction and writes the plan.
 - **Perp exchange rules (opt-in).** Reset your paper account into this mode to practise leveraged stock perpetuals on
   rules modelled on PopDEX: its published taker fee, leverage caps and margin tiers, cross margin, liquidation and its
@@ -42,6 +43,15 @@ What is in the app:
   address, positions you enter by hand from any exchange, or a CSV file of your trades. You see how far each position is
   from liquidation, which have no stop, your real leverage and what funding costs you. Foretrade can read it and can
   never trade it: it asks for no key, and refuses a private key or seed phrase if one is pasted.
+- **Today.** The page to open first: positions in danger, your own rules, what happened overnight, what is coming up, and
+  your watchlists.
+- **Conviction ideas and the holding planner.** Good businesses at a low price for their earnings, under pressure for a
+  reason that looks temporary, with the case against each. The planner shows how often holding one at your leverage would
+  have been liquidated in the past, and how much collateral would have carried it.
+- **My rules.** Set your risk per trade, loss limits, a cool-down after losses and more. Each one reminds you or stops you
+  on the paper account, and the ticket works out the size from your stop.
+- **Journal.** Every paper trade from its first fill to flat, with your notes, your habits and a weekly review.
+- **Calendar.** Company results, central banks, exchange holidays and options expiry, next to the positions they touch.
 - **Market views.** A news wire with an AI market brief, a momentum signals board, and an Asia stock screener.
 - **Admin console.** Accounts, daily AI credits, usage, system health, an audit log, and the AI provider settings.
 

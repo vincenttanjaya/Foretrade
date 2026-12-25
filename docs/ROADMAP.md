@@ -8,14 +8,17 @@ owner.
 The goal: a partner for trading US and Asian stock perps with leverage, on PopDEX or Binance, from a phone. It plans with
 you, watches the position, speaks up, and reviews afterwards. It never places a real order.
 
-Being built, each on its own:
+Started, not finished and not in this repository's main line. [HANDOVER.md](../HANDOVER.md) says how far each got and where the
+code is:
 
-- A journal with an honest review of habits. Practice on past charts, bar by bar.
-- A Today page and watchlists. Drawings and draggable levels on the chart.
+- The agent chat using every new feature: "can I hold NVDA 20×?", "how am I doing this week?".
+- A watch on open positions that speaks up: liquidation close, no stop, before a weekend.
+- Real trades in the journal, and the owner's rules checked against the real account.
 - What an order would cost on the real order book, and a board of all stock perps.
+- "Is my reason still true?": the business behind a saved idea, then against now.
+- Practice on past charts, bar by bar.
 
-Then: every feature as a tool of the agent chat, a watch on open positions that speaks up, and a full review of the
-money maths, the security and the phone screens.
+Then a full review of the money maths, the security and the phone screens.
 
 Follow-ups of what is done below:
 
@@ -24,6 +27,8 @@ Follow-ups of what is done below:
 - Conviction ideas: test the picks against the past. The company's accounts beside the chart on the trade page.
 - Backtests: a luck check (would random entries have done as well?), and higher-timeframe and benchmark filters.
 - Calendar: Asian report dates the company itself confirmed, and a user's own date in the "before earnings" rule.
+- PopDEX's margin steps are typed into the code. Read its public list once a day and say when a stock's terms change.
+- Phones: a position's profit, stop and Close button are off-screen in the positions table.
 - Phone alerts: a changed password should drop the old devices; a failed push is not tried again.
 - Never seen live, because this project's machines can't reach them: Binance futures, Yahoo's earnings dates, SEC filings,
   a PopDEX account with open positions. Compare each with the source on first use.
@@ -33,6 +38,11 @@ Follow-ups of what is done below:
 
 ## Done
 
+- Today, a page to start the day on: danger first, then what happened, what is coming and watchlists. The navigation is
+  grouped, with four tabs and "More" on a phone.
+- The chart: drawings that are saved, indicators, comparison with another market, and stops, targets and alerts moved by
+  dragging.
+- A journal of every paper trade, with notes, habits (once there are 20 trades), a profit calendar and a weekly review.
 - Real positions, read-only: a PopDEX account by its public address, positions typed in by hand, fills from a CSV file.
 - Rules you set for yourself: risk per trade, daily and weekly loss, cool-down, a stop on every position, no new trade
   before earnings. Each reminds you or stops you, a looser rule waits for tomorrow, and the ticket works out the size from
