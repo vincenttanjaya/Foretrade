@@ -91,7 +91,7 @@ export function Reviews({ account }: { account: Account }) {
               {latest && <Written review={latest} known={known} onDelete={remove} />}
               {!running && (
                 <div className={latest ? 'mt-5 border-t border-border pt-4' : ''}>
-                  <p className="mb-3 max-w-2xl text-[13.5px] leading-relaxed text-muted">The AI reads this week's measured numbers and your notes, nothing else. Every number it writes is checked against yours, and what doesn't match is thrown out.</p>
+                  <p className="mb-3 max-w-2xl text-[13.5px] leading-relaxed text-muted">The AI reads this week's measured numbers and your notes, nothing else. A figure that isn't in your data is thrown out.</p>
                   <Button loading={asking} className="min-h-11" variant={latest?.status === 'completed' ? 'secondary' : 'primary'} onClick={ask}>{latest?.status === 'completed' ? 'Write it again' : 'Write my review'} · {REVIEW_COST} credits</Button>
                   {error && <p role="alert" className="mt-3 text-[13px] text-down">{error}</p>}
                 </div>
