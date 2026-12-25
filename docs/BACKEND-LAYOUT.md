@@ -109,7 +109,12 @@ internal/yahoo/             keyless Yahoo Finance client (charts, quotes, FX) be
                             helpers over daily bars; yahootest fakes it
 internal/paper/             the simulated ledger: market orders at the latest mark ± 2 bps with a 0.1% fee, signed
                             average-cost positions in Postgres, the TP/SL watcher, history and P&L by source,
-                            prediction stakes, portfolio review, overlap. Nothing reaches a real venue
+                            prediction stakes, portfolio review, overlap. Nothing reaches a real venue.
+                            guard.go asks the user's rules before a fill adds risk; preview.go works an order out
+                            without booking it
+internal/plan/              "My rules": /api/plan/*. check.go (Check) and size.go (Size) are pure functions of plain data;
+                            rules.go says what a rule may be and what counts from tomorrow; service.go stands guard in
+                            the paper engine and keeps the reminders a trade went past
 internal/research/          market intelligence: Brave Search, article reads (crawl4ai, else an SSRF-guarded direct
                             fetch), the stored news wire a background loop refreshes every 2 h, the AI market brief;
                             GET /api/news, /api/news/brief, /api/news/pulse; SetSearch takes new keys at runtime
