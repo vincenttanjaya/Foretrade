@@ -1,0 +1,185 @@
+// Conviction ideas (docs/API-CONTRACT.md "Conviction ideas"): the types, the client and the few formatters its views share.
+import { request } from './api'
+import type { Alert, Credits } from './types'
+
+export type Fit = 'fits' | 'fits_warnings' | 'close' | 'no' | 'not_enough'
+export type Verdict = 'pass' | 'mixed' | 'fail' | 'unknown'
+export type PartSum = { verdict: Verdict; passed: number; made: number }
+
+export type Idea = {
+  symbol: string
+  name: string
+  venue: string
+  perp: boolean
+  region: string
+  sector: string
+  currency: string
+  price: number
+  priceDate: string
+  fit: Fit
+  reason: string // why there is not enough data, else ''
+  business: PartSum
+  cheap: PartSum
+  pressure: PartSum
+  warnings: string[]
+  serious: boolean
+  pe: number | null
+  peMedian: number | null
+  peDiscountPct: number | null
+  epsGrowthPct: number | null
+  from52wPct: number | null
+  accountsTo: string
+  spark: number[]
+  saved: boolean
+  summary: string
+}
+
+export type IdeaPick = { symbol: string; name: string; fit: string; pickedOn: string; lastOn: string; changePct: number; lowPct: number; indexPct: number | null }
+
+export type IdeaRecord = {
+  picks: IdeaPick[] // newest 50
+  count: number // of the picks with at least one close since
+  since: string
+  up: number
+  medianChangePct: number | null
+  medianIndexPct: number | null
+  medianLowPct: number | null
+  note: string
+}
+
+export type IdeaBoard = {
+  ideas: Idea[]
+  total: number
+  counts: Record<Fit, number> // under every filter but fit
+  covered: number
+  read: number
+  sectors: string[]
+  asOf: string | null
+  rankedBy: string
+  tested: string
+  record: IdeaRecord
+  sec: boolean
+  running: boolean
+}
+
+export type CheckState = 'pass' | 'fail' | 'unknown' | 'na'
+export type Check = { key: string; label: string; state: CheckState; text: string; to: string; filed: string; filedEstimated: boolean; source: string; url: string; must: boolean }
+export type Part = { verdict: Verdict; passed: number; failed: number; unknown: number; checks: Check[] }
+export type TrapCheck = { key: string; label: string; state: 'raised' | 'clear' | 'unknown'; text: string }
+export type MeasureGroup = 'valuation' | 'growth' | 'quality' | 'balance' | 'price'
+export type ValueMeasure = { key: string; group: MeasureGroup; label: string; value: number; unit: string; text: string; note: string; to: string; filed: string; filedEstimated: boolean; source: string; url: string }
+export type ValueQuarter = { to: string; half?: boolean; revenue: number | null; revenueGrowthPct: number | null; operatingMarginPct: number | null; eps: number | null; epsYearAgo: number | null; filed: string; filedEstimated: boolean; derived: boolean }
+export type DatedValue = { date: string; value: number }
+
+export type Claim = { text: string; by: string; sources: number[] } // sources: 1-based into the note's sources
+export type WhyDown = {
+  whatHappened: Claim[]
+  verdict: 'temporary' | 'structural' | 'mixed' | 'unclear'
+  verdictWhy: Claim
+  marketFears: Claim[]
+  provesRight: Claim[]
+  provesWrong: Claim[]
+  bearCase: Claim
+  thesis: { statement: string; invalidation: string }
+  dropped: number
+}
+export type IdeaNote = {
+  id: string
+  symbol: string
+  status: 'running' | 'done' | 'failed'
+  createdAt: string
+  finishedAt: string | null
+  price: number
+  priceDate: string
+  currency: string
+  note: WhyDown | null
+  sources: { title: string; url: string; source: string; publishedAt: string | null; read: boolean }[]
+  error: string
+  credits: number
+  refunded: boolean
+}
+
+export type IdeaSave = { at: string; price: number | null; currency: string }
+
+export type IdeaStock = {
+  symbol: string
+  name: string
+  venue: string
+  perp: boolean
+  region: string
+  sector: string
+  cyclical: boolean
+  currency: string
+  accountsCurrency: string
+  price: number
+  priceDate: string
+  high52wOn: string
+  fit: Fit
+  reason: string
+  summary: string
+  business: Part
+  cheap: Part
+  pressure: Part
+  trap: TrapCheck[]
+  warnings: number
+  serious: boolean
+  measures: ValueMeasure[]
+  quarters: ValueQuarter[] // newest 8, oldest first
+  peHistory: { median: number; low: number; high: number; percentile: number; since: string; weeks: number; skipped: number; points: DatedValue[] } | null
+  prices: DatedValue[]
+  leverage: { days: number; dips: { pct: number; weekPct: number; monthPct: number }[]; worstDay: { pct: number; date: string } | null; text: string } | null
+  source: string
+  sourceUrl: string
+  measuredAt: string | null
+  tested: string
+  saved: IdeaSave | null
+  note: IdeaNote | null
+  noteCost: number
+  canNote: boolean
+}
+
+export type IdeaQuery = { fit?: 'ideas' | Fit; perp?: boolean; region?: string; sector?: string; q?: string; saved?: boolean; sort?: string; limit?: number; offset?: number }
+
+const id = encodeURIComponent
+
+export const valueApi = {
+  ideas: (query: IdeaQuery = {}, signal?: AbortSignal) => {
+    const q = new URLSearchParams()
+    for (const [k, v] of Object.entries(query)) if (v) q.set(k, String(v))
+    const s = q.toString()
+    return request<IdeaBoard>('GET', `/api/value/ideas${s && `?${s}`}`, undefined, signal)
+  },
+  stock: (symbol: string, signal?: AbortSignal) => request<IdeaStock>('GET', `/api/value/stocks/${id(symbol)}`, undefined, signal),
+  save: (symbol: string) => request<IdeaSave>('PUT', `/api/value/saves/${id(symbol)}`),
+  unsave: (symbol: string) => request<void>('DELETE', `/api/value/saves/${id(symbol)}`),
+  askWhy: (symbol: string) => request<{ note: IdeaNote; credits: Credits }>('POST', '/api/value/notes', { symbol }),
+  note: (noteId: string) => request<IdeaNote>('GET', `/api/value/notes/${id(noteId)}`),
+  /** The existing scheduled thesis review (Automations), filled in. */
+  review: (symbol: string, thesis: { statement: string; invalidation: string }) =>
+    request<{ alert: Alert }>('POST', '/api/alerts', {
+      trigger: 'schedule', action: 'research', symbol, thesis, notifyWhen: 'changed', ...REVIEW,
+      prompt: `Review the investment thesis for ${symbol} against current evidence and its invalidation condition.`,
+    }),
+}
+
+/** When a tracked thesis is reviewed: off the hour, when scheduled runs are not queueing. */
+export const REVIEW = { every: 'week', weekday: 1, at: '13:07' } as const
+export const REVIEW_CREDITS = 2 // docs/API-CONTRACT.md: what one scheduled research run costs
+
+export const FIT_LABEL: Record<Fit, string> = {
+  fits: 'Fits',
+  fits_warnings: 'Fits, with warnings',
+  close: 'Close',
+  no: 'Does not fit',
+  not_enough: 'Not enough data',
+}
+
+/** "USD 104.52", "KRW 272,000": a listing's own currency, by its code, since the app's $ figures are US dollars. */
+export function fmtLocal(n: number | null | undefined, currency: string) {
+  if (typeof n !== 'number' || !Number.isFinite(n) || n === 0) return '—'
+  const d = Math.abs(n) >= 10_000 ? 0 : 2
+  return `${currency} ${n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })}`
+}
+
+/** "16.0×"; a dash when there is none. */
+export const fmtTimes = (n: number | null | undefined) => (typeof n === 'number' && Number.isFinite(n) ? `${n.toFixed(n >= 100 ? 0 : 1)}×` : '—')

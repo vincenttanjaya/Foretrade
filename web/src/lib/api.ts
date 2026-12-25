@@ -129,7 +129,7 @@ async function send(method: string, path: string, body?: unknown, signal?: Abort
   throw new ApiError(res.status, err?.code ?? 'internal', err?.message ?? `Request failed (${res.status})`)
 }
 
-async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await send(method, path, body, signal)
   return (res.status === 204 ? undefined : await res.json()) as T
 }

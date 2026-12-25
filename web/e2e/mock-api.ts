@@ -9,6 +9,7 @@ import { initialMargin, liquidationPrice, maintenanceMargin as maintenanceOf } f
 import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
+import { valueRoutes } from './mock-value'
 import type {
   AIPortfolio,
   Alert,
@@ -3563,5 +3564,6 @@ export function seedAccountFixture(s: State, scenario: 'ledger' | 'references' |
   if (boundedFixture) for (let i = 0; i < 55; i++) s.portfolios.unshift(fx.aiPortfolio({ id: `uninvested-${i}`, createdAt: now() }))
   if (scenario === 'unavailable') accountUnavailable.add(s)
 }
+valueRoutes(on, { fail: (status, code, message) => new Fail(status, code, message), spend })
 on('POST', '/__e2e/account-fixture', ({ s, body }) => { seedAccountFixture(s, body.scenario); return { revision: s.revision } })
 // ── Prediction-market odds triggers ── end
