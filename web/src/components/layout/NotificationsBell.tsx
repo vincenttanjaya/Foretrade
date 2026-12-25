@@ -99,7 +99,7 @@ export function NotificationsBell() {
         popoverTarget="notifications"
         onClick={opened}
         aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}
-        className="relative grid size-8 place-items-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text"
+        className="relative grid size-8 place-items-center rounded-full text-muted transition-colors after:absolute after:-inset-x-1 after:-inset-y-1.5 hover:bg-surface-2 hover:text-text"
       >
         <IconBell size={18} />
         {unread > 0 && (

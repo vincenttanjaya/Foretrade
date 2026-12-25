@@ -1,4 +1,4 @@
-import { Component, Suspense, useEffect, useRef, type ComponentType, type ReactNode } from 'react'
+import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../../lib/auth'
 import { cx } from '../../lib/cx'
@@ -7,54 +7,18 @@ import { usePortfolio } from '../../lib/portfolio'
 import { useTheme } from '../../lib/theme'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
-import {
-  IconAccount,
-  IconAgent,
-  IconAlert,
-  IconBolt,
-  IconForecast,
-  IconLogout,
-  IconMoon,
-  IconNews,
-  IconPortfolio,
-  IconScreener,
-  IconSignal,
-  IconStrategy,
-  IconSun,
-  IconTrade,
-} from '../ui/icons'
+import { IconAccount, IconAgent, IconAlert, IconLogout, IconMoon, IconMore, IconSun, IconX } from '../ui/icons'
 import { LogoMark } from '../ui/Logo'
-import { NotificationsBell } from './NotificationsBell'
 import { PriceChange } from '../ui/PriceChange'
 import { Skeleton } from '../ui/Spinner'
+import { NAV, navItem, TABS, type NavItem } from './nav'
+import { NotificationsBell } from './NotificationsBell'
 
-type NavItem = {
-  to: string
-  label: string
-  title: string
-  icon: ComponentType<{ size?: number }>
-  match: (path: string) => boolean
-  mobile?: false // rail only: the bottom bar keeps eight tabs (Signals is linked from News there, Automations from the bell)
-}
-
-const NAV: NavItem[] = [
-  { to: '/', label: 'Agent', title: 'Agent', icon: IconAgent, match: (p) => p === '/' || p.startsWith('/chat') },
-  { to: '/trade/BTC', label: 'Trade', title: 'Trade', icon: IconTrade, match: (p) => p.startsWith('/trade') },
-  { to: '/screener', label: 'Screener', title: 'Asia screener', icon: IconScreener, match: (p) => p.startsWith('/screener') },
-  { to: '/news', label: 'News', title: 'Market wire', icon: IconNews, match: (p) => p.startsWith('/news') },
-  { to: '/signals', label: 'Signals', title: 'Signals board (momentum screen)', icon: IconSignal, match: (p) => p.startsWith('/signals'), mobile: false },
-  { to: '/automations', label: 'Automations', title: 'Automations', icon: IconBolt, match: (p) => p.startsWith('/automations'), mobile: false },
-  { to: '/forecasts', label: 'Forecasts', title: 'Forecast desk', icon: IconForecast, match: (p) => p.startsWith('/forecasts') },
-  { to: '/strategies', label: 'Strategies', title: 'Strategy studio', icon: IconStrategy, match: (p) => p.startsWith('/strategies') },
-  { to: '/portfolios', label: 'Portfolios', title: 'AI portfolios', icon: IconPortfolio, match: (p) => p.startsWith('/portfolios') },
-  { to: '/account', label: 'Account', title: 'Paper account', icon: IconAccount, match: (p) => p.startsWith('/account') },
-]
-
-/** Rail (bottom tab bar under 768px) + top bar + scrolling content. Pages set their own max-width. */
+/** Rail (bottom tab bar under 768px) + top bar + scrolling content. Pages set their own max-width. nav.ts lists the pages. */
 export function AppShell() {
   const { pathname } = useLocation()
   const main = useRef<HTMLElement>(null)
-  const current = NAV.find((n) => n.match(pathname))
+  const current = navItem(pathname)
 
   useEffect(() => {
     main.current?.scrollTo(0, 0)
@@ -74,46 +38,29 @@ export function AppShell() {
       </a>
 
       <aside className="hidden w-[76px] shrink-0 flex-col items-center overflow-y-auto border-r border-border bg-surface md:flex print:hidden">
-        <Link to="/" aria-label="Foretrade home" className="flex h-[76px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg">
-          <LogoMark size={34} />
+        <Link to="/" aria-label="Foretrade home" className="flex h-16 shrink-0 flex-col items-center justify-center gap-1 rounded-lg">
+          <LogoMark size={32} />
           <span className="hidden font-mono text-[8.5px] font-medium tracking-[0.16em] text-muted lg:block">FORETRADE</span>
         </Link>
-        <div className="mb-3 h-px w-8 shrink-0 bg-border" />
-        <nav aria-label="Primary" className="flex shrink-0 flex-col gap-1">
-          {NAV.map((item) => {
-            const active = item.match(pathname)
-            return (
-              <Link
-                key={item.to}
-                to={item.to}
-                aria-current={active ? 'page' : undefined}
-                className="group relative flex w-16 flex-col items-center gap-1 rounded-xl py-2"
-              >
-                {active && <span className="absolute top-1/2 -left-1.5 h-6 w-[3px] -translate-y-1/2 rounded-r-full bg-accent" />}
-                <span
-                  className={cx(
-                    'grid h-8 w-11 place-items-center rounded-lg transition-colors duration-150',
-                    active ? 'bg-accent-soft text-accent-ink' : 'text-muted group-hover:bg-surface-2 group-hover:text-text',
-                  )}
-                >
-                  <item.icon size={19} />
+        <div className="mb-1.5 h-px w-8 shrink-0 bg-border" />
+        <nav aria-label="Primary" className="flex shrink-0 flex-col pb-3">
+          {NAV.map(({ group, items }, i) => (
+            <div key={group} role="group" aria-label={group} className={cx('flex flex-col items-center', i > 0 && 'mt-2')}>
+              {i > 0 && (
+                <span aria-hidden="true" className="mb-0.5 font-mono text-[9px] font-medium tracking-[0.1em] text-muted uppercase">
+                  {group}
                 </span>
-                <span
-                  className={cx(
-                    'text-[10.5px] leading-none transition-colors',
-                    active ? 'font-semibold text-text' : 'text-muted group-hover:text-text',
-                  )}
-                >
-                  {item.label}
-                </span>
-              </Link>
-            )
-          })}
+              )}
+              {items.map((item) => (
+                <RailLink key={item.to} item={item} active={item === current} />
+              ))}
+            </div>
+          ))}
         </nav>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar title={current?.title} />
+        <TopBar item={current} />
         {/* `relative` contains absolutely-positioned sr-only text, so it can't widen the page on mobile. */}
         <main id="main" ref={main} tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto focus:outline-none print:overflow-visible">
           <PageErrorBoundary pathname={pathname}>
@@ -124,30 +71,126 @@ export function AppShell() {
         </main>
         <nav
           aria-label="Primary"
-          className="grid grid-cols-8 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
+          className="grid grid-cols-5 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
         >
-          {NAV.filter((item) => item.mobile !== false).map((item) => {
-            const active = item.match(pathname)
+          {TABS.map((item) => {
+            const active = item === current
             return (
-              <Link
-                key={item.to}
-                to={item.to}
-                aria-current={active ? 'page' : undefined}
-                className={cx(
-                  'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 text-[9.5px] leading-none tracking-[-0.01em] transition-colors max-[399px]:text-[9px] max-[399px]:tracking-[-0.035em]',
-                  active ? 'font-semibold text-accent-ink' : 'text-muted',
-                )}
-              >
-                {active && <span className="absolute top-0 h-[2px] w-8 rounded-b-full bg-accent" />}
-                <item.icon size={20} />
-                {/* Eight tabs: labels go screen-reader-only on the narrowest phones. */}
-                <span className="max-w-full truncate max-[359px]:sr-only">{item.label}</span>
+              <Link key={item.to} to={item.to} aria-current={active ? 'page' : undefined} className={tab(active)}>
+                {active && <TabMark />}
+                <item.icon size={21} />
+                <span className="max-w-full truncate">{item.label}</span>
               </Link>
             )
           })}
+          <MoreSheet current={current} />
         </nav>
       </div>
     </div>
+  )
+}
+
+function RailLink({ item, active }: { item: NavItem; active: boolean }) {
+  return (
+    <Link to={item.to} aria-current={active ? 'page' : undefined} className="group relative flex w-[72px] flex-col items-center gap-0.5 rounded-xl py-1">
+      {active && <span className="absolute top-1/2 -left-0.5 h-6 w-[3px] -translate-y-1/2 rounded-r-full bg-accent" />}
+      <span
+        className={cx(
+          'grid h-6 w-10 place-items-center rounded-lg transition-colors duration-150',
+          active ? 'bg-accent-soft text-accent-ink' : 'text-muted group-hover:bg-surface-2 group-hover:text-text',
+        )}
+      >
+        <item.icon size={18} />
+      </span>
+      <span className={cx('text-[11px] leading-tight transition-colors', active ? 'font-semibold text-text' : 'text-muted group-hover:text-text')}>
+        {item.label}
+      </span>
+    </Link>
+  )
+}
+
+const tab = (active: boolean) =>
+  cx(
+    'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 text-[11px] leading-none transition-colors',
+    active ? 'font-semibold text-accent-ink' : 'text-muted',
+  )
+const TabMark = () => <span className="absolute top-0 h-[2px] w-9 rounded-b-full bg-accent" />
+
+/**
+ * The bar's last tab: a sheet with every page, grouped as in the rail, so nothing is more than two taps away. A native
+ * modal dialog: focus stays inside, Escape closes it, and focus returns to the tab. Its links mount only while it is open.
+ */
+function MoreSheet({ current }: { current?: NavItem }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [open, setOpen] = useState(false)
+  const active = !!current && !TABS.includes(current) // the page in view is one of the sheet's own
+  const close = () => dialog.current?.close()
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={active ? `More, now on ${current.label}` : 'More'}
+        onClick={() => {
+          setOpen(true)
+          dialog.current?.showModal()
+        }}
+        className={tab(active)}
+      >
+        {active && <TabMark />}
+        <IconMore size={21} />
+        <span>More</span>
+      </button>
+      <dialog
+        ref={dialog}
+        aria-labelledby="more-title"
+        onClose={() => setOpen(false)}
+        onClick={(e) => e.target === e.currentTarget && close()} // the backdrop
+        className="mx-auto mt-auto mb-0 max-h-[88dvh] w-full max-w-lg animate-fade-up overflow-y-auto overscroll-contain rounded-t-2xl border border-b-0 border-border bg-surface text-text backdrop:bg-[rgb(15_27_45/0.45)]"
+      >
+        {open && (
+          <div className="px-4 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+            <div className="flex items-center justify-between">
+              <h2 id="more-title" className="font-display text-[19px] font-medium">
+                All pages
+              </h2>
+              <button type="button" onClick={close} aria-label="Close" className="-mr-2 grid size-11 place-items-center rounded-full text-muted">
+                <IconX size={18} />
+              </button>
+            </div>
+            <nav aria-label="All pages">
+              {NAV.map(({ group, items }, i) => (
+                <div key={group} role="group" aria-label={group}>
+                  {i > 0 && (
+                    <div aria-hidden="true" className="label mt-3 mb-1.5">
+                      {group}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-3 gap-2">
+                    {items.map((item) => (
+                      <Link
+                        key={item.to}
+                        to={item.to}
+                        onClick={close}
+                        aria-current={item === current ? 'page' : undefined}
+                        className={cx(
+                          'flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border px-1 text-[12.5px] leading-none',
+                          item === current ? 'border-accent/45 bg-accent-soft font-semibold text-accent-ink' : 'border-border text-text',
+                        )}
+                      >
+                        <item.icon size={19} />
+                        <span className="max-w-full truncate">{item.label}</span>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </nav>
+          </div>
+        )}
+      </dialog>
+    </>
   )
 }
 
@@ -190,54 +233,44 @@ class PageErrorBoundary extends Component<{ pathname: string; children: ReactNod
   }
 }
 
-function TopBar({ title }: { title?: string }) {
+function TopBar({ item }: { item?: NavItem }) {
   const { credits } = useAuth()
-  const { portfolio } = usePortfolio()
   const left = credits ? Math.max(0, credits.limit - credits.used) : null
   const low = credits != null && left != null && left < credits.limit * 0.1
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-bg/85 px-4 backdrop-blur-md md:px-6 print:hidden">
-      <Link to="/" aria-label="Foretrade home" className="rounded-md md:hidden">
-        <LogoMark size={28} />
+      {/* A partner is one tap away: on a phone the agent stands here, on every page. */}
+      <Link
+        to="/"
+        aria-label="Ask the agent"
+        aria-current={item?.to === '/' ? 'page' : undefined}
+        className={cx('grid size-9 place-items-center rounded-full bg-accent-soft text-accent-ink md:hidden', finger)}
+      >
+        <IconAgent size={20} />
       </Link>
       <div className="hidden min-w-0 items-center gap-2.5 sm:flex">
         <span className="label hidden lg:inline">Foretrade</span>
-        {title && (
+        {item && (
           <>
             <span aria-hidden="true" className="hidden text-border lg:inline">
               /
             </span>
-            <span className="truncate text-[15px] font-medium text-text">{title}</span>
+            <span className="truncate text-[15px] font-medium text-text">{item.title}</span>
           </>
         )}
       </div>
 
       <div className="ml-auto flex items-center gap-2 sm:gap-2.5">
-        <span
-          className="inline-flex h-6 items-center gap-1.5 rounded-md border border-accent/35 bg-accent-soft px-2 font-mono text-[10px] font-semibold tracking-[0.14em] text-accent-ink"
-          title="Simulated fills only. Nothing executes on a real venue."
-        >
-          <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
-          PAPER<span className="hidden sm:inline"> TRADING</span>
-        </span>
-
-        <Link
-          to="/account"
-          className="inline-flex h-8 items-center gap-2 rounded-full border border-border bg-surface px-3 font-mono text-[12.5px] tabular-nums transition-colors hover:border-muted/45 hover:bg-surface-2"
-        >
-          <span className="sr-only">Paper equity</span>
-          {portfolio ? (
-            <>
-              <span className="font-medium text-text">{fmtUsd(portfolio.equity)}</span>
-              <span className="hidden sm:inline">
-                <PriceChange value={portfolio.totalPnlPct} className="text-[11.5px]" />
-              </span>
-            </>
-          ) : (
-            <Skeleton className="h-3 w-20" />
-          )}
-        </Link>
+        {item?.money === 'real' && (
+          <span
+            className="inline-flex h-6 items-center rounded-md border border-border bg-surface px-2 font-mono text-[10px] font-semibold tracking-[0.14em] text-text"
+            title="Your real trades. Foretrade can read them and can never trade them."
+          >
+            REAL<span className="hidden whitespace-pre sm:inline"> · READ ONLY</span>
+          </span>
+        )}
+        {!item?.money && <PaperMoney />}
 
         <div className="group relative hidden sm:block">
           <span
@@ -264,6 +297,42 @@ function TopBar({ title }: { title?: string }) {
     </header>
   )
 }
+
+/** The badge and the balance of the paper account. */
+function PaperMoney() {
+  const { portfolio } = usePortfolio()
+  return (
+    <>
+      <span
+        className="inline-flex h-6 items-center gap-1.5 rounded-md border border-accent/35 bg-accent-soft px-2 font-mono text-[10px] font-semibold tracking-[0.14em] text-accent-ink"
+        title="Simulated fills only. Nothing executes on a real venue."
+      >
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
+        PAPER<span className="hidden sm:inline"> TRADING</span>
+      </span>
+
+      <Link
+        to="/account"
+        className="inline-flex h-8 items-center gap-2 rounded-full border border-border bg-surface px-3 font-mono text-[12.5px] tabular-nums transition-colors hover:border-muted/45 hover:bg-surface-2"
+      >
+        <span className="sr-only">Paper equity</span>
+        {portfolio ? (
+          <>
+            <span className="font-medium text-text">{fmtUsd(portfolio.equity)}</span>
+            <span className="hidden sm:inline">
+              <PriceChange value={portfolio.totalPnlPct} className="text-[11.5px]" />
+            </span>
+          </>
+        ) : (
+          <Skeleton className="h-3 w-20" />
+        )}
+      </Link>
+    </>
+  )
+}
+
+/** Widens a small round control of the top bar to a finger's size, without moving its neighbours. */
+const finger = 'relative after:absolute after:-inset-x-1 after:-inset-y-1.5'
 
 export function ThemeToggle({ className }: { className?: string }) {
   const { theme, toggle } = useTheme()
@@ -301,7 +370,7 @@ function UserMenu({ creditsLeft }: { creditsLeft: number | null }) {
         type="button"
         popoverTarget="user-menu"
         aria-label="Account menu"
-        className="grid size-8 place-items-center rounded-full bg-ink text-[11.5px] font-semibold tracking-wide text-ink-fg transition-transform hover:scale-105"
+        className={cx('grid size-8 place-items-center rounded-full bg-ink text-[11.5px] font-semibold tracking-wide text-ink-fg transition-transform hover:scale-105', finger)}
       >
         {initials}
       </button>

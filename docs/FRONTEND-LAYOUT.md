@@ -56,14 +56,20 @@ text-accent bg-accent-soft text-up text-down`. Fonts (self-hosted: `src/fonts.cs
 (try/catch) and applied as `data-theme` on `<html>`; default follows `prefers-color-scheme`.
 
 ## App shell
-- Left icon rail (76 px, labels under icons, active item highlighted): Agent `/`, Trade `/trade/BTC`, Screener
-  `/screener` (title "Asia screener"), News `/news`, Signals `/signals`, Automations `/automations`, Forecasts
-  `/forecasts`, Strategies `/strategies`, Portfolios `/portfolios`, Account `/account`.
-  Logo mark at top (three gold candlesticks in a gold-bordered navy square, the favicon's mark; "FORETRADE" under it on
-  wide screens). The top bar reads "Foretrade / <page title>"; `document.title` is "<page title> · Foretrade".
-  On < 768 px the rail becomes a bottom tab bar of eight tabs (`grid-cols-8`; labels go screen-reader-only under
-  360 px): Signals and Automations are rail-only (Signals is linked from News there, Automations from the bell).
-- Top bar (56 px): page title slot (left), then right side: `PAPER TRADING` badge, equity pill
+- **The map of the app is one array**, `src/components/layout/nav.ts`: every area once, in the groups Start, Trade, Research,
+  Automate and Me, with its label, page title and icon. The rail, the phone's bottom bar, its "More" sheet and the page titles
+  are all drawn from it. A new page is one line there and one route in `App.tsx`; pages that are being built stand there as
+  comments. The area with the longest matching path is the current one (`/account/rules` is My rules, `/account` is Account).
+- From 768 px a left rail (76 px, labels under icons, grouped, active item highlighted), the logo mark at its top (three gold
+  candlesticks in a gold-bordered navy square, the favicon's mark; "FORETRADE" under it on wide screens). The top bar reads
+  "Foretrade / <page title>"; `document.title` is "<page title> · Foretrade".
+- Below 768 px a bottom bar of four tabs (`TABS`) and **More**: a native modal `<dialog>` with every page, grouped, so nothing is
+  more than two taps away; its tab is highlighted while a page that has no tab of its own is open. The bar is 56 px + 1 px
+  border: the trade page's order bar and the toasts stand on that height. The agent chat is one tap away on every page, at
+  the left of the top bar.
+- A page about real money (`money: 'real'`: `/live`) shows `REAL` in the top bar and neither the paper badge nor the paper
+  balance; one about both (`money: 'both'`) shows none of them and labels every figure itself.
+- Top bar (56 px): page title slot (left), then right side: `PAPER TRADING` badge, paper equity pill
   (`$100,000.00` + ▲/▼ total P&L %, links to /account), credits pill (`● 482 cr`, tooltip "Daily AI credits,
   resets 00:00 UTC"), theme toggle, user menu (name/email, Log out).
 - Content area scrolls; pages set their own max-width.
@@ -71,7 +77,7 @@ text-accent bg-accent-soft text-up text-down`. Fonts (self-hosted: `src/fonts.cs
 - The top bar's **notifications bell**
   (`NotificationsBell.tsx`, desktop and mobile) polls `GET /api/notifications` every 30 s and on focus, swallows errors
   (no badge, no toast), badge = unread (99+); its dropdown lists 20 items (kind icon, title, body, time, link; an
-  `alert` item adds "Ask the agent"), POSTs `/seen` on open and links "All automations →" (the mobile way in).
+  `alert` item adds "Ask the agent"), POSTs `/seen` on open and links "All automations →".
   `/?bell=open` opens it (where a digest on the phone leads).
 - **Installable** (`public/manifest.json`, icons drawn from the logo). `public/sw.js` shows pushes, opens what they point to
   in the window that is there, and has an offline page; it stores nothing. It is registered only once this browser takes
@@ -120,6 +126,7 @@ src/components/ui/AssetIcon.tsx      bundled logo per symbol from src/assets/{co
 src/components/ui/Disclaimer.tsx     "Simulated · not financial advice"
 src/components/ui/Markdown.tsx       react-markdown + remark-gfm with styled tables/lists/code
 src/components/layout/AppShell.tsx   rail + top bar + <Outlet/>; PageHeader({title, subtitle, actions}) export
+src/components/layout/nav.ts         the map of the app: every page, its group, label, title and icon
 src/components/toast.tsx             ToastProvider/useToast()
 src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade with an AI desk." + three feature bullets),
                                      right login card (email, password, Sign in); errors inline
