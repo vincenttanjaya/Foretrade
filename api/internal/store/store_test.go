@@ -82,7 +82,7 @@ func TestMigrateFreshSchema(t *testing.T) {
 	rows, _ = pool.Query(ctx, "select table_name from information_schema.tables where table_schema = $1 order by 1", schema)
 	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	want := []string{"accounts", "admin_audit", "ai_portfolios", "ai_settings", "ai_usage", "alert_runs", "alerts", "arena_runs", "arena_steps", "autopilots", "chat_messages", "chats", "copy_deliveries", "copy_plans", "forecasts", "live_agents", "live_attempts", "live_bars", "live_desk", "live_steps",
-		"market_briefs", "market_positions", "news_items", "notification_deliveries", "perp_cash", "positions", "profile_memory_receipts", "research_worker_slots", "schema_migrations", "screener_rows", "screener_runs", "script_signals", "script_webhooks", "sessions", "signal_boards", "signal_ledger_sync", "signal_picks", "signals_refresh", "strategies", "strategy_flips", "strategy_stars", "strategy_watches", "trades", "user_profiles", "users"}
+		"market_briefs", "market_positions", "news_items", "notification_deliveries", "perp_cash", "positions", "profile_memory_receipts", "research_worker_slots", "schema_migrations", "screener_rows", "screener_runs", "script_signals", "script_webhooks", "sessions", "signal_boards", "signal_ledger_sync", "signal_picks", "signals_refresh", "strategies", "strategy_flips", "strategy_stars", "strategy_watches", "trades", "user_profiles", "users", "value_companies", "value_facts", "value_notes", "value_picks", "value_saves"}
 	if err != nil || !slices.Equal(tables, want) {
 		t.Fatalf("tables %v %v", tables, err)
 	}
