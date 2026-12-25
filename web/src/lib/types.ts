@@ -380,6 +380,7 @@ export type OrderRequest = {
   note?: string
   leverage?: number // perp accounts only: 1..the symbol's cap, for the whole position
   proposalId?: string // the agent card being confirmed, or a ticket's own id (lib/retryId.ts): a repeat is 409 conflict
+  accept?: string[] // the user's own reminders they ticked to go past (lib/plan.ts)
 }
 
 // ── Agent chat ──────────────────────────────────────────────────────────────
