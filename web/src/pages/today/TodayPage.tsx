@@ -4,10 +4,12 @@ import { Button } from '../../components/ui/Button'
 import { IconAgent } from '../../components/ui/icons'
 import type { TodayItem } from '../../lib/today'
 import { ComingCard, HappenedCard, IdeasCard, NowCard } from './cards'
+import { WatchCard } from './WatchCard'
+import { WatchProvider } from './watching'
 
 /**
  * "/today": what a partner says first in the morning and last at night. Danger and decisions, then what happened, what is
- * coming, and ideas. Each card reads its own section, so none waits for another, and one with nothing to say is not there.
+ * coming, ideas, and the markets they watch. Each card reads its own section, so none waits for another, and one with nothing to say is not there.
  */
 export function TodayPage() {
   const navigate = useNavigate()
@@ -31,6 +33,9 @@ export function TodayPage() {
         <HappenedCard />
         <ComingCard />
         <IdeasCard />
+        <WatchProvider>
+          <WatchCard />
+        </WatchProvider>
       </div>
     </div>
   )

@@ -108,6 +108,19 @@ export const IconInfo = (p: IconProps) => (
   </Svg>
 )
 
+/** A watched market: filled once it is. */
+export const IconStar = ({ filled, ...p }: IconProps & { filled?: boolean }) => (
+  <Svg fill={filled ? 'currentColor' : 'none'} {...p}>
+    <path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4.1-4 5.7-.8z" />
+  </Svg>
+)
+
+export const IconEdit = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4.5 19.5l.9-4L15.9 5a2 2 0 0 1 2.8 0l.3.3a2 2 0 0 1 0 2.8L8.5 18.6zM14 7l3 3" />
+  </Svg>
+)
+
 export const IconArrowRight = (p: IconProps) => (
   <Svg {...p}>
     <path d="M5 12h14M13 6l6 6-6 6" />

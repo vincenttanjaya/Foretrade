@@ -51,6 +51,37 @@ test('talking it through asks the agent about the lines on the page', async ({ p
   await expect(page.getByText(/My Today page says:/).first()).toBeVisible()
 })
 
+test('the star on a market puts it on Today, where it is arranged', { tag: '@mobile' }, async ({ page }) => {
+  await page.goto('/trade/NVDA')
+  const main = page.getByRole('main')
+  await main.getByRole('button', { name: 'Watch NVDA' }).first().click()
+  await expect(main.getByRole('button', { name: 'Watching NVDA. Change or stop' }).first()).toBeVisible()
+  await page.goto('/trade/BTC')
+  await main.getByRole('button', { name: 'Watch BTC' }).first().click()
+  await main.getByRole('button', { name: 'Watching BTC. Change or stop' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Watching BTC' })
+  await dialog.getByLabel(/^Target price/).fill('90,000')
+  await dialog.getByLabel(/^Note/).fill('Only after the Fed')
+  await expectAccessible(page, { main: false })
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toBeHidden()
+
+  await page.goto('/today')
+  const card = page.getByRole('region', { name: 'Watching' })
+  await expect(card.getByRole('listitem')).toHaveCount(2)
+  await expect(card.getByRole('listitem').nth(1)).toContainText('Target $90,000.00, 7.5% below the price')
+  await expect(card.getByRole('listitem').nth(1)).toContainText('Only after the Fed')
+  await expectAccessible(page)
+  await expectNoHorizontalScroll(page)
+  await card.getByRole('button', { name: 'Arrange' }).click()
+  await card.getByRole('button', { name: 'Move BTC up' }).click()
+  await expect(card.getByRole('button', { name: 'Move NVDA down' })).toBeDisabled()
+  await expectAccessible(page)
+  await expectNoHorizontalScroll(page)
+  await page.reload()
+  await expect(card.getByRole('listitem').first()).toContainText('BTC')
+})
+
 test.describe('signing in', () => {
   test.use({ signedIn: false, allowedErrors: [httpError(401)] })
   test('leads to Today', { tag: '@mobile' }, async ({ page }) => {

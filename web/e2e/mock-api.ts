@@ -16,6 +16,7 @@ import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './ac
 import { valueRoutes } from './mock-value'
 import { registerLive } from './mock-live'
 import { registerToday } from './mock-today'
+import { registerWatch } from './mock-watch'
 import type {
   AIPortfolio,
   Alert,
@@ -2181,6 +2182,7 @@ on('POST', '/api/script-alerts/test', ({ s, body }): Res<'testScriptAlert'> => {
 
 registerLive(on, Fail)
 registerToday(on, Fail)
+registerWatch(on, Fail)
 
 // Asia screener (contract "Asia screener"): the fixture rows filtered, sorted and paged as the API does. The
 // cursor is an offset here; the client treats it as opaque either way.
