@@ -98,11 +98,11 @@ export function RulesForm({ settings, onSaved }: { settings: RuleSettings; onSav
   return (
     <form onSubmit={save} noValidate>
       <Card>
-        <CardHeader label="Paper account" title="My rules" />
+        <CardHeader label="Your limits" title="What you hold yourself to" />
         <p className="px-5 pb-4 text-[13px] leading-relaxed text-muted">
           You set them with a clear head; they speak up when it counts. <strong className="font-medium text-text">Remind me</strong> asks before you go on.{' '}
           <strong className="font-medium text-text">Stop me</strong> refuses the order. Reducing and closing always work. Tightening counts at once; loosening a “stop me” rule or a loss limit
-          counts from tomorrow. Autopilots and copy plans only answer to the daily limit, and only as “stop me”.
+          counts from tomorrow. Autopilots and copy plans only answer to the daily limit, and only as “stop me”. Stakes on predictions aren’t checked yet, but they count in the day’s result.
         </p>
         <div className="border-t border-border px-5 py-4">
           <Label htmlFor={`${id}-zone`}>Your day starts at 00:00 in</Label>
@@ -185,7 +185,7 @@ function RuleRow({ row, draft, onChange }: { row: Row; draft: Draft; onChange: (
                 onClick={() => onChange({ mode: m.value })}
                 className={cx(
                   'min-h-11 rounded-md text-[13px] font-medium whitespace-nowrap transition-colors',
-                  draft.mode === m.value ? 'bg-surface text-text shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-muted hover:text-text',
+                  draft.mode !== m.value ? 'text-muted hover:text-text' : m.value === 'off' ? 'bg-surface text-text shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'bg-accent-soft text-text ring-1 ring-accent/60',
                 )}
               >
                 {m.label}
@@ -195,36 +195,42 @@ function RuleRow({ row, draft, onChange }: { row: Row; draft: Draft; onChange: (
           {on && spec.unit && (
             <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[13px] text-muted">
               {spec.unit === 'at most' && <span>at most</span>}
-              <Input
-                type="number"
-                inputMode="decimal"
-                step="any"
-                value={draft.value}
-                onChange={(e) => onChange({ value: e.target.value })}
-                aria-label={`${spec.name}, ${draft.unit === 'usd' ? 'dollars' : spec.unit === '%' ? 'percent' : spec.unit === '×' ? 'times' : spec.unit}`}
-                aria-invalid={wrong ? true : undefined}
-                aria-describedby={wrong ? `${id}-wrong` : undefined}
-                className="h-11 w-28 font-mono tabular-nums"
-              />
+              <div className="w-24">
+                <Input
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  value={draft.value}
+                  onChange={(e) => onChange({ value: e.target.value })}
+                  aria-label={`${spec.name}, ${draft.unit === 'usd' ? 'dollars' : spec.unit === '%' ? 'percent' : spec.unit === '×' ? 'times' : spec.unit}`}
+                  aria-invalid={wrong ? true : undefined}
+                  aria-describedby={wrong ? `${id}-wrong` : undefined}
+                  className="h-11 font-mono tabular-nums"
+                />
+              </div>
               {isLossLimit(key) ? (
-                <Select aria-label={`${spec.name} unit`} value={draft.unit} onChange={(e) => onChange({ unit: e.target.value as Draft['unit'], value: '' })} className="h-11 w-auto">
-                  <option value="pct">% of equity</option>
-                  <option value="usd">US dollars</option>
-                </Select>
+                <div className="w-40">
+                  <Select aria-label={`${spec.name} unit`} value={draft.unit} onChange={(e) => onChange({ unit: e.target.value as Draft['unit'], value: '' })} className="h-11">
+                    <option value="pct">% of equity</option>
+                    <option value="usd">US dollars</option>
+                  </Select>
+                </div>
               ) : (
                 spec.unit !== 'at most' && <span>{spec.unit === '%' ? '% of equity' : spec.unit}</span>
               )}
               {key === 'coolDown' && (
                 <>
                   <span>after</span>
-                  <Input
-                    type="number"
-                    inputMode="numeric"
-                    value={draft.losses}
-                    onChange={(e) => onChange({ losses: e.target.value })}
-                    aria-label="Losing trades in a row that start the cool-down"
-                    className="h-11 w-16 font-mono tabular-nums"
-                  />
+                  <div className="w-16">
+                    <Input
+                      type="number"
+                      inputMode="numeric"
+                      value={draft.losses}
+                      onChange={(e) => onChange({ losses: e.target.value })}
+                      aria-label="Losing trades in a row that start the cool-down"
+                      className="h-11 font-mono tabular-nums"
+                    />
+                  </div>
                   <span>losses in a row</span>
                 </>
               )}

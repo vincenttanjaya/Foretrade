@@ -129,7 +129,7 @@ export function RuleCheck({ order, later = false, onGate }: { order: CheckReques
       </div>
       {(fine.length > 0 || unknown.length > 0) && (
         <details className="group text-[12.5px] text-muted">
-          <summary className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md">
             <span aria-hidden="true" className="transition-transform group-open:rotate-90">
               ›
             </span>

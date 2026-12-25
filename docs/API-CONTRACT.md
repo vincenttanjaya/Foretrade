@@ -5212,6 +5212,7 @@ value counts (a short can lose more).
   never gets past a stop-me rule.
 - **Alerts, schedules, AI portfolio baskets**: every stop-me rule (the alert becomes `failed` with the sentence as its
   `error`, a basket fills nothing: 409). Nobody is there to tick a reminder, so the order fills and is noted as `ticked: false`.
+- **Paper stakes on prediction outcomes** aren't held to the rules yet; what they win or lose does count in the day's and week's P&L.
 - **Autopilots and copy plans**: only `dayLoss`, and only as stop-me. An autopilot logs "Entry skipped: …"; a flip still
   closes the old side.
 - **Stops.** `PATCH /api/portfolio/positions/{symbol}` that takes a stop off or moves it further from the price is held

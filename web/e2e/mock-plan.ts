@@ -1,6 +1,6 @@
 // The mock API's "My rules" (contract §3): the rules a session saves are held against its paper orders. It knows the rules
 // the browser tests use (stop, risk per trade, daily loss, total leverage, positions, earnings); the others read as fine.
-import { previewOrder } from '../src/lib/perp'
+import { liquidationPrice } from '../src/lib/perpMargin'
 import type { CheckLine, CheckRequest, OrderCheck, Override, Overrides, PlanToday, Rule, RuleKey, RuleSettings, SizeAnswer, SizeRequest } from '../src/lib/plan'
 import type { OrderRequest, PerpRules, Portfolio } from '../src/lib/types'
 import type { State } from './mock-api'
@@ -55,7 +55,9 @@ export function mockPlan({ on, refuse, portfolioOf, mark, perpRules }: Deps) {
     if (Math.abs(after) <= Math.abs(held?.qty ?? 0)) return answer([{ key: 'reduces', level: 'ok', tick: false, text: 'This only takes risk off, so no rule stands in its way.' }])
     const stop = o.stopLoss ?? held?.stopLoss ?? null
     const leverage = o.leverage ?? 5
-    const liq = previewOrder(p, perpRules(), { symbol: o.symbol, side: o.side, price, leverage, notional: Math.abs(qty) * price })?.liquidationPrice ?? null
+    const { feeRate, symbols } = perpRules()
+    const others = p.positions.filter((x) => x !== held).reduce((a, x) => a + (x.perp?.maintenanceMargin ?? 0), 0)
+    const liq = p.perp && symbols[o.symbol] ? liquidationPrice(symbols[o.symbol], feeRate, after, price, p.equity - Math.abs(qty) * price * (feeRate + SLIP), others) : null
     const lines: CheckLine[] = []
     for (const r of [...b.rules].sort((x, y) => ORDER.indexOf(x.key) - ORDER.indexOf(y.key))) {
       const say = (broken: string | null, fine: string) =>

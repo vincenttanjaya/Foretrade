@@ -98,7 +98,7 @@ function TodayCard({ today: polled }: { today: PlanToday | null }) {
   }, [polled])
   if (!own) return <Skeleton className="mt-6 h-32 w-full" />
   return (
-    <Card className="mt-6">
+    <Card className="mt-6 overflow-hidden">
       <CardHeader label="Where you stand" title="Today" actions={own.coolDownUntil ? <Badge tone="down">Cool-down until {clock(own.coolDownUntil)}</Badge> : undefined} />
       <dl className="grid grid-cols-2 gap-px border-t border-border bg-border md:grid-cols-4">
         <PeriodFact label="Today" period={own.day} />
