@@ -1048,6 +1048,7 @@ Everything in this section up to here is the `standard` account mode. An account
 ```ts
 type Position = { symbol: string; qty: number; avgPrice: number; markPrice: number; marketValue: number;
                   unrealizedPnl: number; unrealizedPnlPct: number; stopLoss: number | null; takeProfit: number | null;
+                  exits?: PositionExits; // "Exits and staged entries"
                   perp?: PerpPosition }  // perp accounts only
 type Portfolio = { revision: number; // account mutation count, see below
                    cash: number; equity: number; startingBalance: number; unrealizedPnl: number;
@@ -1129,7 +1130,7 @@ Optional `"accept"?: string[]`: the user's own reminders they ticked to go past;
 `409 rule_blocked` or `409 rule_reminder` (§3 "My rules").
 
 `POST /api/portfolio/close` `{ "symbol": "BTC" }` → closes the whole position at market →
-`200 { "trade": Trade, "portfolio": Portfolio }` (404 if no position).
+`200 { "trade": Trade, "portfolio": Portfolio }` (404 if no position). `pct` or `qty` closes a part ("Exits and staged entries").
 
 `PATCH /api/portfolio/positions/{symbol}` `{ "stopLoss"?: number | null, "takeProfit"?: number | null, "expect"?: { "stopLoss": number | null, "takeProfit": number | null } }` → edits the
 open position's protective orders → `200 { "portfolio": Portfolio }` (no credits). An absent key leaves that level as
@@ -3832,10 +3833,11 @@ type Alert = { id: string; symbol: string; // optional (empty) for general resea
                lastRun: AlertRun | null; // newest run; GET /api/alerts only
                action: "notify" | "buy" | "sell" | "research"; notional: number | null; stopLoss: number | null; takeProfit: number | null;
                note: string; source: "manual" | "ticket" | "agent"; proposalId: string | null;
-               status: "active" | "fired" | "failed" | "cancelled" | "paused"; tradeId: string | null; error: string | null;
+               status: "active" | "fired" | "failed" | "cancelled" | "paused" | "expired"; tradeId: string | null; error: string | null;
                firedPrice: number | null; createdAt: string; firedAt: string | null;
                currency: string | null;   // price triggers: the level's currency when not USD (price, firedPrice in it); null is USD
-               leverage?: number }        // a buy/sell in a perp account that asked for one (Paper trading, "Perp accounts")
+               leverage?: number;         // a buy/sell in a perp account that asked for one (Paper trading, "Perp accounts")
+               exits?: ExitPlan; expiresAt?: string; group?: object } // "Exits and staged entries"
 ```
 
 `GET /api/alerts?status=active|all` (default `all`; anything else 400) → `200 { "alerts": Alert[] }`: active first, then
@@ -3954,7 +3956,7 @@ plus the items other features post (`bell_items`, "Posted items" below).
 
 ```ts
 type Notification = { id: string; // "<kind>:<row id>"
-                      kind: "alert" | "alert_order" | "alert_failed" | "odds_alert" | "drawdown_alert" | "drawdown_order" | "drawdown_failed"
+                      kind: "alert" | "alert_order" | "alert_failed" | "order_expired" | "odds_alert" | "drawdown_alert" | "drawdown_order" | "drawdown_failed"
                           | "workflow" | "workflow_order" | "workflow_failed" | "workflow_research"
                           | "stop_loss" | "take_profit" | "liquidation" | "autopilot" | "copy_order" | "copy_stopped"
                           | "forecast_completed" | "forecast_failed" | "forecast_resolved"
@@ -5654,6 +5656,100 @@ read is left out and listed by its number, without its text. A fill keeps its id
 else the row's content), so importing again adds nothing twice and corrects what changed, for example the time zone.
 Coin-margined contracts are refused. A realized profit that does not fit the entry worked out from the file sets `partial`.
 
+### Exits and staged entries (auth required, 0 credits)
+Position management in the paper account, in both account modes, long and short: partial closes, scale-out targets, a move
+of the stop to break-even, a trailing stop, limit orders that carry all of it and expire, one-cancels-other pairs, and a
+position built in steps. Paper only, as everything here. The server looks at prices every 15 s and only at the last
+price; a real venue checks continuously, so a wick between two looks is missed and a gap fills past a level.
+
+**Partial close.** `POST /api/portfolio/close` `{ symbol, pct?: number, qty?: number, proposalId?: string }`: `pct` (0 < pct ≤ 100) or
+`qty` (> 0) of the position, or all of it with neither. The size is taken from the position under the account lock and never
+opens the other side: more than it holds closes it. `source: "manual"`, note "Closed 25%" or "Partial close" (a full close
+has none). A part worth under $1 → 400. `proposalId` is a client's own id: a repeat is `409 conflict` and changes nothing.
+
+**A position's exits.**
+
+```ts
+type ExitPlan = { targets?: { price?: number; r?: number; sharePct: number }[]; // up to 4, one of price or r each
+                  breakEven?: boolean;                                          // needs a target
+                  trail?: { pct?: number; atr?: number; interval?: "1h" | "4h" | "1d"; armPct?: number;
+                            distance?: number /* server-set, USD; ignored in a request */ } }
+type PositionExits = { // Position.exits; absent when the position has none
+  targets: { n: number; price: number; sharePct: number; qty: number; pnl: number;   // taken off and realized, or what it would
+             filledAt: string | null; fillPrice: number | null }[];                  // take off now and an estimate at `price`
+  breakEven: { price: number; done: boolean } | null;
+  trail: { pct: number; atr: number; interval: string; distance: number; armPct: number; armPrice: number | null;
+           best: number | null; armed: boolean } | null;
+  stopKind: "fixed" | "trail" | "break_even" | "" }                                  // what put stopLoss where it is
+```
+
+`PUT /api/portfolio/positions/{symbol}/exits` `ExitPlan & { stopLoss?: number | null, takeProfit?: number | null, expectQty?: number,
+dryRun?: boolean }` → `200 { "portfolio": Portfolio }`: replaces the exits of an open position (an empty plan clears them).
+An absent `stopLoss` / `takeProfit` keeps the position's, `null` clears it. `expectQty` (signed): `409 conflict` when the position is
+another size by now. `dryRun` returns the portfolio as it would be and stores nothing. No position → 404. `400` names the rule broken.
+`POST /api/orders` and a buy/sell `POST /api/alerts` at a price take the same plan as `exits`; it replaces those of the resulting
+position, and an order without it keeps them.
+
+- **Targets.** `sharePct` is a share of the position the ladder was set on; shares add up to at most 100, and what is left stays
+  open for the stop. `r` is a multiple of the distance from the average entry to the stop, turned into a price when the plan is
+  set. A target takes |qty| × share ÷ (100 − shares already taken), so a position made smaller or larger by anything else resizes
+  the rest of its ladder. Each books its own trade: `source: "take_profit"`, note "Target 1 of 3". `takeProfit` is still the one
+  target that closes everything left ("Take profit triggered").
+- **Break-even.** After the first target the stop moves, once, to the price at which closing nets zero: the average entry plus both
+  fees and the slippage. Funding is not in it. Refused when the first target is not past that price.
+- **Trailing stop.** `pct` (0.1 to 50) percent, or `atr` (0.1 to 10) × the ATR(14) of `interval` bars (default `1d`) read once when the
+  plan is set, from the best price since it armed: at once, or when the price is `armPct` past the average entry. It only ever
+  tightens `stopLoss`. Setting the same trail again keeps its best price. While one is armed, `PATCH …/positions/{symbol}` refuses a
+  looser stop (400).
+- **The stop** is always `stopLoss`. A stop trade has `source: "stop_loss"` and the note "Stop loss triggered", "Trailing stop
+  triggered" or "Break-even stop triggered".
+- **What ends them.** Exits live in the position's row: a close, a flip, a liquidation and a reset remove them in the same
+  transaction. One look applies every level the price has passed in one transaction, the stop first, then the targets nearest first,
+  from the row it reads under the account lock: a crash or a second server fills none of them twice. In a halted pair exits fill at
+  its last price and move no stop; on a quote feed with a stale quote they wait.
+
+**Orders that carry exits and expire.** A buy/sell price alert also takes `exits` and `expiresAt` (ISO 8601, a minute to a year ahead;
+absent = until cancelled). `r` counts from the trigger price. `Alert` gains `exits?: ExitPlan` (prices, trail measured), `expiresAt?: string`,
+`group?: { id: string; kind: "oco" | "staged"; step: number; size: number }`, and the status `expired` (then `firedAt` is when it
+ended). An order past its time never fills, not even in the pass that ends it.
+
+`POST /api/alerts/oco` `{ "orders": [order, order] }` (each as `POST /api/alerts`, both buy/sell at a price) → `201 { "alerts": [Alert, Alert] }`.
+The first to fill cancels the other in the same transaction (its `error`: "The other order of the pair filled first."). One that is
+refused when it fires leaves the other working, and so does cancelling one.
+
+**Staged entry.** Builds one position from a first price down to a last one (a short: up).
+
+```ts
+type StagedPlan = { symbol: string; side: "buy" | "sell"; from?: number; to: number; steps: number /* 2..10, evenly spaced */;
+                    notional: number /* USD, all steps; ≥ 10 each */; weighting?: "equal" | "rising" /* 1, 2, 3 … parts */;
+                    now?: boolean /* the first step at market */; leverage?: number; stopLoss?: number; takeProfit?: number; exits?: ExitPlan }
+type StagedPreview = { symbol: string; side: "buy" | "sell"; mark: number;
+  steps: { n: number; price: number; notional: number; now: boolean; status: "ok" | "no_margin" | "liquidated";
+           qty: number; avgPrice: number; value: number;             // the position after the step, any part already held included
+           margin: number | null; marginRatioPct: number | null;     // perp accounts; liquidated at 100
+           liquidationPrice: number | null }[];
+  stopPnl: number | null; stopPnlPct: number | null;                 // at stopLoss with every step filled; % of equity now
+  warnings: string[]; exits: ExitPlan | null }
+```
+
+`POST /api/alerts/staged/preview` `StagedPlan` → `200 { "preview": StagedPreview }`; places nothing. It runs the steps through the arithmetic
+of the fills on the account as it stands, so its figures are what the fills give if nothing else moves: other positions stay at
+their price now, and funding, other resting orders and exits that fire on the way are left out. `warnings` are sentences for
+the user: a step after the account's liquidation (`liquidated`), a step the account can't carry (`no_margin`), a stop past the
+liquidation price, a trailing stop that would close the position before step 2.
+
+`POST /api/alerts/staged` `StagedPlan & { expiresAt?, note?, source?, proposalId? }` → `201 { "trade": Trade | null, "alerts": Alert[], "preview": StagedPreview }`:
+the first step's market order (`now`; note "Step 1 of 4") and the rest as resting orders, all in one transaction. Targets in `r` count
+from the average of all steps. Each fill sets the plan's stop, targets and trail on the position as it then is (note "Alert: NVDA
+below $180.00 · step 2 of 4"). Once the position the steps were building ends, however it ends, the rest are cancelled in the same transaction (`error`: "The position these steps were building was closed."); before
+the first fill they wait on, a paper reset included. The other side held → 400; more than 20 active alerts with these → 409.
+
+`DELETE /api/alerts/groups/{id}` → `204`, cancels what is still working of a pair or a staged entry; 404 unknown or another user's; 409
+when nothing is left.
+
+Bell: `order_expired` "Order expired · NVDA" (a staged entry once, not per step), and the exit's own name for a stop or
+target ("Target 1 of 3 hit · NVDA", "Trailing stop hit · NVDA", "Break-even stop hit · NVDA").
+
 ### Admin console (admin role required)
 Separate SPA in `admin/`, served on `ADMIN_PORT` (§3 "Serving"; Docker: `http://localhost:8081`, this machine only;
 Vite dev server `http://localhost:5174`); pages in
@@ -6444,6 +6540,14 @@ create table notification_prefs (user_id uuid references users on delete cascade
 create table notification_quiet (user_id uuid primary key references users on delete cascade, enabled boolean, from_minute int, to_minute int,
   time_zone text, urgent_through boolean, check (from_minute <> to_minute));
 -- notification_deliveries.channel also takes 'push' and 'telegram'
+-- 0049_orders.sql: §3 "Exits and staged entries". A position's targets, break-even move and trailing stop live in its row and
+-- end with it; an order's are the ExitPlan it sets when it fills.
+alter table positions add column exits jsonb;
+alter table alerts add column exits jsonb, add column expires_at timestamptz, -- buy/sell price triggers only (alerts_entry_shape)
+  add column group_id uuid, add column group_kind text check (group_kind in ('oco', 'staged')),
+  add column group_step smallint, add column group_size smallint; -- all four or none; alerts.status gains 'expired'
+create index alerts_group on alerts (group_id) where group_id is not null;
+create index alerts_expiry on alerts (expires_at) where status = 'active' and expires_at is not null;
 ```
 
 ## 5. Configuration (env)

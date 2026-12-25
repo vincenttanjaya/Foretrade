@@ -296,3 +296,44 @@ func TestDailyCorrelations(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+// A stop loosened or taken off through the exits asks the rules as a stop
+// moved by hand does; tightening it, a dry run and a trailing stop at work don't.
+func TestGuardIsAskedAboutExits(t *testing.T) {
+	eachMode(t, func(t *testing.T, r *exitRig) {
+		ctx, g := t.Context(), &fakeGuard{}
+		r.e.Guard = g
+		ladder := &ExitPlan{Trail: &TrailPlan{Pct: 10}, Targets: []ExitTarget{{Price: 220, SharePct: 50}, {Price: 240, SharePct: 25}}}
+		r.open("buy", 10, nil, ladder)
+		if len(g.asked) != 1 || g.asked[0].StopLoss == nil || !near(*g.asked[0].StopLoss, 180) || !near(*g.asked[0].TakeProfit, (220*50+240*25)/75.0) {
+			t.Fatalf("the order: %+v", g.asked)
+		}
+		r.tick(210) // the trail moves the stop to 189
+		if g.asked = nil; *r.pos().StopLoss != 189 {
+			t.Fatalf("stop %v", *r.pos().StopLoss)
+		}
+		g.err = &RuleError{Msg: "No stop on NVDA.", Rules: []string{"stopRequired"}}
+		if _, err := r.e.SetExits(ctx, r.user, "NVDA", ExitRequest{StopLoss: LevelAt(ptr(195))}); err != nil {
+			t.Fatalf("a tighter stop: %v", err)
+		}
+		if _, err := r.e.SetExits(ctx, r.user, "NVDA", ExitRequest{StopLoss: LevelAt(nil), ExitPlan: ExitPlan{}, DryRun: true}); err != nil || len(g.asked) != 0 {
+			t.Fatalf("a dry run: %v, asked %+v", err, g.asked)
+		}
+		for name, stop := range map[string]*float64{"off": nil, "looser": ptr(150)} {
+			g.asked = nil
+			if _, err := r.e.SetExits(ctx, r.user, "NVDA", ExitRequest{StopLoss: LevelAt(stop)}); !errors.Is(err, g.err) {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if len(g.asked) != 1 || !g.asked[0].StopMove || !sameLevel(g.asked[0].StopLoss, stop) {
+				t.Fatalf("%s: asked %+v", name, g.asked)
+			}
+			if p := r.pos(); p.StopLoss == nil || *p.StopLoss != 195 {
+				t.Fatalf("%s was refused and stored: %+v", name, p)
+			}
+		}
+		pct := 50.0
+		if _, _, err := r.e.ClosePart(ctx, r.user, CloseRequest{Symbol: "NVDA", Pct: &pct}); err != nil {
+			t.Fatalf("a part close was refused: %v", err)
+		}
+	})
+}
