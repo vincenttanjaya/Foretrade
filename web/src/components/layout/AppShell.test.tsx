@@ -39,9 +39,9 @@ describe('AppShell', () => {
     expect(groups).toEqual([
       ['Start', ['Today /today', 'Agent /']],
       ['Trade', ['Trade /trade/BTC', 'My trades /live', 'Hold /hold']],
-      ['Research', ['Ideas /ideas', 'Screener /screener', 'News /news', 'Signals /signals', 'Forecasts /forecasts']],
+      ['Research', ['Ideas /ideas', 'Screener /screener', 'News /news', 'Calendar /calendar', 'Signals /signals', 'Forecasts /forecasts']],
       ['Automate', ['Strategies /strategies', 'Automations /automations', 'Portfolios /portfolios']],
-      ['Me', ['My rules /account/rules', 'Account /account']],
+      ['Me', ['Journal /journal', 'My rules /account/rules', 'Account /account']],
     ])
     expect(links(navs[1])).toEqual(['Today /today', 'Trade /trade/BTC', 'Ideas /ideas', 'My trades /live'])
     expect(navs[1]).toHaveClass('grid-cols-5') // no horizontal scroll on a phone
@@ -82,6 +82,9 @@ describe('AppShell', () => {
     ['/hold?symbol=NVDA', 'Hold', 'Holding planner'],
     ['/ideas/2330.TW', 'Ideas', 'Conviction ideas'],
     ['/screener?filter=deep', 'Screener', 'Asia screener'],
+    ['/calendar', 'Calendar', 'Calendar'],
+    ['/journal', 'Journal', 'Journal'],
+    ['/journal/trades/t1', 'Journal', 'Journal'],
     ['/account/rules', 'My rules', 'My rules'],
     ['/account', 'Account', 'Paper account'],
   ])('knows the area and the title of %s', async (route, label, title) => {

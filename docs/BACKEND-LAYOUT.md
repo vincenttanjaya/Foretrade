@@ -146,6 +146,8 @@ internal/aipf/              AI portfolios: /api/ai-portfolios*. The model picks 
 internal/arena/             AI backtest arena: /api/arena/*. Persona agents trade a past window step by step, each
                             seeing only closed bars. Also the live paper desk (live.go, LIVE_ARENA) and copy plans
                             (copy.go, /api/copy-plans*). Register, Recover, RunLive
+internal/journal/           /api/journal/*: rebuild.go turns any account's fills into round trips (pure); notes, statistics
+                            with their ranges, habits, weekly reviews. Other packages read Trades, Stats, Week, LatestReview
 internal/autopilot/         /api/autopilots*: runs a saved or built-in strategy on the paper engine each closed bar
                             with strategy.Decide; Go rules only, no model call, no credits
 internal/alerts/            Automations: /api/alerts*, /api/notifications*. Price, schedule, odds and drawdown triggers

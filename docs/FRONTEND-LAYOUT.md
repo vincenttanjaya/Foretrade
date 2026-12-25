@@ -71,7 +71,7 @@ text-accent bg-accent-soft text-up text-down`. Fonts (self-hosted: `src/fonts.cs
   app on a phone's home screen (`start_url`). `/` stays the agent chat: links, bookmarks and "Ask the agent" everywhere
   open it, and a session that ends there comes back to it, with the text that was being written.
 - A page about real money (`money: 'real'`: `/live`) shows `REAL` in the top bar and neither the paper badge nor the paper
-  balance; one about both (`money: 'both'`: `/today`) shows none of them and labels every figure itself.
+  balance; one about both (`money: 'both'`: `/today`, `/journal`) shows none of them and labels every figure itself.
 - Top bar (56 px): page title slot (left), then right side: `PAPER TRADING` badge, paper equity pill
   (`$100,000.00` + ▲/▼ total P&L %, links to /account), credits pill (`● 482 cr`, tooltip "Daily AI credits,
   resets 00:00 UTC"), theme toggle, user menu (name/email, Log out).
@@ -143,7 +143,7 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 | route | component (file) |
 |---|---|
 | `/login` | `LoginPage` (`src/pages/LoginPage.tsx`) |
-| `/today` (what needs the user now, the last 24 hours, what is coming, ideas; each card in `cards.tsx` reads its own section; its client and types are `src/lib/today.ts`, its mock `e2e/mock-today.ts`) | `TodayPage` (`src/pages/today/TodayPage.tsx`) |
+| `/today` (what needs the user now, the last 24 hours, what is coming, ideas, the watchlists; each card in `cards.tsx` reads its own section; its client and types are `src/lib/today.ts`, its mock `e2e/mock-today.ts`. The watchlists: `WatchCard.tsx`, and in `watching.tsx` the provider, the dialog and the star, which the trade page's header and market picker mount too; client `src/lib/watch.ts`, mock `e2e/mock-watch.ts`) | `TodayPage` (`src/pages/today/TodayPage.tsx`) |
 | `/`, `/chat/:chatId` | `AgentPage` (`src/pages/agent/AgentPage.tsx`) |
 | `/trade` → redirect `/trade/BTC`, `/trade/:symbol` (`?side=buy` or `sell` opens the manual ticket on that side; `from=hold&size=&lev=&stop=&take=&limit=` fills it from a holding plan) | `TradePage` (`src/pages/trade/TradePage.tsx`) |
 | `/account` | `AccountPage` (`src/pages/account/AccountPage.tsx`) |
@@ -152,6 +152,7 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 | `/strategies`, `/strategies/:id` | `StrategiesPage`, `StrategyDetailPage` (`src/pages/strategies/*.tsx`) |
 | `/portfolios`, `/portfolios/:id` | `PortfoliosPage`, `PortfolioDetailPage` (`src/pages/portfolios/*.tsx`) |
 | `/automations` (`?symbol=SOL` preselects; `?create=drawdown&symbol=SOL` opens the Drawdown form) | `AutomationsPage` (`src/pages/automations/AutomationsPage.tsx`) |
+| `/journal` (`?tab=patterns` or `reviews`, `?account=real`), `/journal/trades/:id` | `JournalPage`, `JournalTradePage` (`src/pages/journal/*.tsx`) |
 | `/live` ("My trades": real positions, the closest to liquidation first; its client and types are `src/lib/live.ts`, its mock `e2e/mock-live.ts`) | `LivePage` (`src/pages/live/LivePage.tsx`) |
 | `/screener` (`?filter=&market=&q=&sort=`) | `ScreenerPage` (`src/pages/screener/ScreenerPage.tsx`) |
 | `/ideas` (`?show=&region=&sector=&q=&sort=&perp=`), `/ideas/:symbol` (conviction ideas: the ranked list, one company in full) | `IdeasPage`, `IdeaPage` (`src/pages/ideas/*.tsx`) |
@@ -162,6 +163,10 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 | `/strategies/arena/:id` (one AI backtest arena run) | `ArenaRunPage` (`src/pages/arena/ArenaRunPage.tsx`) |
 
 Each area keeps its files in its own `src/pages/<area>/` folder and imports the shared code above.
+
+The journal's client, types and words are in `src/lib/journal.ts`, its test data (used by the unit tests and the mock)
+in `src/test/journal.ts`. `JournalPrompt` is mounted next to the shell in `App.tsx`: it asks three questions after a
+trade closes, on whatever page the user is, and shows nothing when the journal can't be reached.
 After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfolio().refresh()`.
 
 ## Page specs (summary)

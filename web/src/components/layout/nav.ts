@@ -10,6 +10,7 @@ import {
   IconForecast,
   IconHold,
   IconIdea,
+  IconJournal,
   IconNews,
   IconPortfolio,
   IconRules,
@@ -69,7 +70,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: 'Me',
     items: [
-      // { to: '/journal', label: 'Journal', title: 'Journal', icon: IconJournal, money: 'both' },
+      { to: '/journal', label: 'Journal', title: 'Journal', icon: IconJournal, money: 'both' },
       { to: '/account/rules', label: 'My rules', title: 'My rules', icon: IconRules },
       { to: '/account', label: 'Account', title: 'Paper account', icon: IconAccount },
     ],

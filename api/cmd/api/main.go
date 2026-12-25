@@ -38,6 +38,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/forecast"
 	"github.com/vincenttanjaya/Foretrade/api/internal/hold"
 	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
+	"github.com/vincenttanjaya/Foretrade/api/internal/journal"
 	"github.com/vincenttanjaya/Foretrade/api/internal/live"
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
@@ -217,6 +218,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	launch("scheduled_research", func() { researchScheduler.Run(ctx) })
 	launch("signals", func() { signals.Run(ctx, deps) })
 	launch("forecast_recovery", forecast.Recover(ctx, deps))
+	journal.Recover(ctx, deps)
 	launch("arena_recovery", arena.Recover(ctx, deps))
 	launch("live_arena", func() { arena.RunLive(ctx, deps) })
 	launch("autopilot", func() { autopilot.Run(ctx, deps) })
@@ -414,6 +416,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	autopilot.Register(mux, d)
 	alerts.Register(mux, d)
 	screener.Register(mux, d)
+	journal.Register(mux, d)
 	value.Register(mux, d)
 	calendar.Register(mux, d)
 	admin.Register(mux, d)
