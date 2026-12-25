@@ -58,6 +58,10 @@ describe('labels', () => {
     expect(placed.map((p) => [p.id, p.off])).toEqual([['far', 'up'], ['low', 'down']])
     for (const p of placed) expect(p.y >= 20 && p.y <= 300).toBe(true)
   })
+  it('keeps labels held at an edge in the order of their prices', () => {
+    const { placed } = placeChips([{ id: 'target', y: 10, rank: 1 }, { id: 'sell', y: -30, rank: 5 }, { id: 'alert', y: -20, rank: 6 }], 24, 50, 300)
+    expect(placed.toSorted((a, b) => a.y - b.y).map((p) => p.id)).toEqual(['sell', 'alert', 'target'])
+  })
   it('gives the room to the stop before the alerts, and counts the rest', () => {
     const many = Array.from({ length: 30 }, (_, i) => ({ id: `a${i}`, y: i * 10, rank: 6 }))
     const { placed, more } = placeChips([...many, { id: 'stop', y: 150, rank: 0 }], 24, 0, 240)

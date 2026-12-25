@@ -68,7 +68,8 @@ export type Placed = { id: string; y: number; at: number; off: 'up' | 'down' | n
 export function placeChips(chips: Chip[], gap: number, top: number, bottom: number): { placed: Placed[]; more: number } {
   const room = Math.max(1, Math.floor((bottom - top) / gap))
   const kept = chips.length > room ? [...chips].sort((a, b) => a.rank - b.rank).slice(0, room) : chips
-  const inside = kept.map((c) => ({ id: c.id, at: c.y, y: Math.min(Math.max(c.y, top), bottom) - top, off: c.y < 0 ? ('up' as const) : c.y > bottom + gap / 2 ? ('down' as const) : null }))
+  // In price order first: several held at one edge would otherwise keep the order they came in.
+  const inside = kept.toSorted((a, b) => a.y - b.y).map((c) => ({ id: c.id, at: c.y, y: Math.min(Math.max(c.y, top), bottom) - top, off: c.y < 0 ? ('up' as const) : c.y > bottom + gap / 2 ? ('down' as const) : null }))
   return { placed: stackLabels(inside, gap, bottom - top).map((c) => ({ ...c, y: c.y + top })), more: chips.length - kept.length }
 }
 
