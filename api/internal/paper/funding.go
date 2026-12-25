@@ -42,6 +42,7 @@ const (
 type hourRate struct {
 	rate, price float64
 	priced      bool
+	free        bool // the venue settles nothing at this hour
 }
 
 // fundingSeries is one symbol's settled rates and hourly closes up to the hour `to`.
@@ -49,6 +50,7 @@ type fundingSeries struct {
 	to     time.Time
 	rates  map[int64]float64 // by unix hour
 	prices []Point           // candle close time → close
+	free   map[int64]bool    // hours without a settlement, where a venue has them (perp_binance.go)
 }
 
 // runFunding settles the hours that have passed, at once (the server may have
@@ -140,6 +142,9 @@ func (e *Engine) fundingRates(ctx context.Context, symbol string, from, to time.
 
 // readFunding reads symbol's rates and hourly closes for the catch-up window ending at the hour to.
 func (e *Engine) readFunding(ctx context.Context, symbol string, to time.Time) (*fundingSeries, error) {
+	if f, ok := market.FuturesOf(symbol); ok {
+		return e.readBinanceFunding(ctx, f, to)
+	}
 	s := &fundingSeries{to: to, rates: map[int64]float64{}}
 	rates, listed, err := e.fundingRates(ctx, symbol, to.Add(-fundingCatchUp), to)
 	if err != nil || !listed {
@@ -148,11 +153,17 @@ func (e *Engine) readFunding(ctx context.Context, symbol string, to time.Time) (
 	for _, r := range rates {
 		s.rates[r.Hour.Unix()] = r.Rate
 	}
+	s.prices, err = e.hourlyCloses(ctx, symbol, to)
+	return s, err
+}
+
+// hourlyCloses are symbol's hourly closes over the catch-up window ending at the hour to.
+func (e *Engine) hourlyCloses(ctx context.Context, symbol string, to time.Time) (closes []Point, err error) {
 	bars, err := e.market.CandlesBefore(ctx, symbol, "1h", to, int(fundingCatchUp/time.Hour)+2)
 	for _, b := range bars {
-		s.prices = append(s.prices, Point{b.T + 3600, b.C})
+		closes = append(closes, Point{b.T + 3600, b.C})
 	}
-	return s, err
+	return closes, err
 }
 
 // at is the terms of one hour; ok is false while they can still turn up.
@@ -160,10 +171,13 @@ func (s *fundingSeries) at(hour, now time.Time) (r hourRate, ok bool) {
 	if s == nil || hour.After(s.to) {
 		return r, false
 	}
+	if s.free[hour.Unix()] {
+		return hourRate{free: true}, true
+	}
 	rate, published := s.rates[hour.Unix()]
 	price := closeAt(s.prices, hour.Unix())
 	if published && price > 0 {
-		return hourRate{rate, price, true}, true
+		return hourRate{rate: rate, price: price, priced: true}, true
 	}
 	return r, now.Sub(hour) >= fundingGiveUp
 }
@@ -226,10 +240,11 @@ func (e *Engine) bookFunding(ctx context.Context, userID string, due time.Time, 
 				switch {
 				case !ok:
 					need = append(need, symbol)
+				case r.free:
 				case !r.priced:
 					hourMissed++
 				default:
-					most := perpTermsFor(symbol).fundingCap / 8 // the venue's bound, for one hour
+					most := perpTermsFor(symbol).fundingBound()
 					rate := max(-most, min(r.rate, most))
 					c := charge{symbol, held[symbol], rate, r.price, -held[symbol] * r.price * rate}
 					charges = append(charges, c)

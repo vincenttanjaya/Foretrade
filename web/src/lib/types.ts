@@ -46,7 +46,7 @@ export type Asset = {
   low24h: number
   volume24hUsd: number
   class: 'crypto' | 'stock' | 'index'
-  venue: 'binance' | 'hyperliquid' | 'popdex' | 'yahoo' // popdex: the perps only PopDEX lists; yahoo: a quote-feed stock (contract §2), priced in USD from Yahoo
+  venue: 'binance' | 'hyperliquid' | 'popdex' | 'yahoo' | 'binance-futures' // popdex: the perps only PopDEX lists; binance-futures: a Binance stock perp (binance.ts); yahoo: a quote-feed stock (contract §2), priced in USD from Yahoo
   session: 'open' | 'closed' | null // regular session of `sessionVenue` (NYSE before the field existed)
   sessionChangeAt: string | null
   range24hSource: 'ticker' | 'hourly_candles' | 'session' | 'unavailable' // session: a quote feed's latest regular session
@@ -74,7 +74,7 @@ export type Instrument = {
   localCurrency: NonNullable<Asset['localCurrency']> | null
   underlying: string | null
   yahoo: string | null // the Yahoo ticker ("D05.SI", "6501.T"); null for crypto and XYZ100
-  listed: boolean
+  listed: boolean // outside the named universe: an Asian index stock, or a stock only Binance prices
   index: string | null // a listed row's index ("Nikkei 225"), '' once it left every list; null for every named row
 }
 
@@ -113,7 +113,7 @@ export type Candle = { t: number; o: number; h: number; l: number; c: number; v:
 /** Perp context from the venue that prices the symbol here (Hyperliquid for crypto), or PopDEX's own with `venue=popdex`. */
 export type Derivatives = {
   symbol: string
-  venue: 'Hyperliquid' | 'PopDEX'
+  venue: 'Hyperliquid' | 'PopDEX' | 'Binance'
   markPrice: number
   fundingRatePct: number // hourly × 100
   fundingAnnualizedPct: number
@@ -121,6 +121,8 @@ export type Derivatives = {
   premiumPct: number
   volume24hUsd: number
   asOf: string
+  fundingIntervalHours?: number // Binance: settled every 4 or 8 hours; fundingRatePct is that rate per hour
+  nextFundingAt?: string
 }
 
 export type Analysis = {
@@ -333,6 +335,12 @@ export type PerpTerms = {
   maxLeverage: number // of the first tier
   tiers: { upTo: number; maxLeverage: number; maintenanceRate: number }[] // each for the part of the position's value inside it
   contract: string // PopDEX's; '' = it lists none, and the terms are our estimate
+  venue?: 'Binance' // whose contract and terms, when not PopDEX's
+  asOf?: string
+  feeRate?: number // that venue's taker fee, in place of PerpRules.feeRate
+  estimated?: boolean // no tiers are known for the contract: the most cautious ones stand in
+  wholeTier?: boolean // the whole value takes the leverage of the tier it falls in
+  noClosingFee?: boolean // maintenance has no fee on top
 }
 /** GET /api/portfolio/perp-rules. A symbol that is missing has no perpetual here. */
 export type PerpRules = {

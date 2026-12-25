@@ -409,7 +409,7 @@ func (e *Engine) PlanEntry(ctx context.Context, userID, symbol, side string, ent
 	if err != nil {
 		return nil, err
 	}
-	if err := x.checkBreakEven(entry, dir, account{Mode: mode}.feeRate()); err != nil {
+	if err := x.checkBreakEven(entry, dir, account{Mode: mode}.feeRateOn(symbol)); err != nil {
 		return nil, err
 	}
 	return x.plan(), nil
@@ -529,11 +529,11 @@ func (e *Engine) SetExits(ctx context.Context, userID, symbol string, req ExitRe
 		if err != nil {
 			return err
 		}
-		if err := x.checkBreakEven(pos.AvgPrice, sign(pos.Qty), acct.feeRate()); err != nil {
+		if err := x.checkBreakEven(pos.AvgPrice, sign(pos.Qty), acct.feeRateOn(symbol)); err != nil {
 			return err
 		}
 		if pos.Exits = x; !halted {
-			pos.advance(mark, acct.feeRate())
+			pos.advance(mark, acct.feeRateOn(symbol))
 		}
 		return nil
 	})
@@ -645,7 +645,7 @@ func (e *Engine) checkStops(ctx context.Context) error {
 		if !ok { // no quote: a missing mark is not a price of 0
 			continue
 		}
-		if _, due := a.exitOrder(a.symbol, mark); !due && (halted[a.symbol] || !a.advance(mark, account{Mode: a.mode}.feeRate())) {
+		if _, due := a.exitOrder(a.symbol, mark); !due && (halted[a.symbol] || !a.advance(mark, account{Mode: a.mode}.feeRateOn(a.symbol))) {
 			continue
 		}
 		var paused *HaltedError // a stale quote feed fills nothing: the exits wait for a fresh quote
@@ -682,7 +682,7 @@ func (e *Engine) workExits(ctx context.Context, userID, symbol string) error {
 			}
 			o, due := pos.exitOrder(symbol, mark)
 			if !due {
-				if halted[symbol] || !pos.advance(mark, acct.feeRate()) {
+				if halted[symbol] || !pos.advance(mark, acct.feeRateOn(symbol)) {
 					return nil
 				}
 				return storeLevels(ctx, tx, userID, symbol, pos, &acct)

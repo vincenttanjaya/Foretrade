@@ -1120,6 +1120,10 @@ on('GET', '/api/market/instruments', ({ res }): Omit<Res<'instruments'>, 'etag'>
   res.setHeader('ETag', `"mock-${fx.instruments.length}"`)
   return { instruments: fx.instruments }
 })
+// Binance's stock perps are off in the mock; binance.spec.ts answers for a server that has them.
+on('GET', '/api/market/venues', (): Res<'priceVenues'> => ({
+  venues: [{ venue: 'binance-futures', name: 'Binance', state: 'off', message: 'Binance\'s stock perps are turned off on this server.', since: null, retryAt: null, only: 0, also: [] }],
+}))
 on('GET', '/api/market/candles', ({ q }): Res<'candles'> => {
   const interval = q.get('interval') as ChartInterval
   if (!Object.hasOwn(STEP, interval) && interval !== '1w' && interval !== '1M') throw new Fail(400, 'bad_request', 'unknown interval')

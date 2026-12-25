@@ -6,6 +6,8 @@ import { Input, Select } from '../../components/ui/Input'
 import { cx } from '../../lib/cx'
 import { dirOf, ladderOf, MAX_TARGETS, NO_EXITS, planText, planLevels, readExits, type ExitContext, type ExitDraft, type ExitRead, type TrailInterval, type TrailKind } from '../../lib/exits'
 import { fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
+import { BINANCE_FEE, onBinance } from '../../lib/binance'
+import { useInstruments } from '../../lib/instruments'
 import { usePortfolio } from '../../lib/portfolio'
 import type { Side } from '../../lib/types'
 import { FEE_RATE } from './util'
@@ -226,6 +228,13 @@ function Small({ id, label, children }: { id: string; label: string; children: R
   )
 }
 
+/** The share of its value a fill of `symbol` pays in this account: on a perp account, its exchange's own fee. */
+export function useFeeRate(symbol: string) {
+  const perp = usePortfolio().portfolio?.perp
+  const venue = useInstruments().bySymbol[symbol]?.venue
+  return !perp ? FEE_RATE : onBinance(symbol, venue) ? BINANCE_FEE : perp.feeRate
+}
+
 /**
  * The ticket's exits: one line, "Exits", with the form behind it. `field` is what to mount, `plan` what to send, and
  * `error` holds the order back while something typed can't be sent. `after` is the signed position the order would leave;
@@ -251,7 +260,7 @@ export function useTicketExits({
   const [draft, setDraft] = useState(NO_EXITS)
   const [open, setOpen] = useState(false)
   const id = useId()
-  const feeRate = usePortfolio().portfolio?.perp?.feeRate ?? FEE_RATE
+  const feeRate = useFeeRate(symbol)
   const dir = after > 0 ? 1 : after < 0 ? -1 : dirOf(side)
   const context: ExitContext = { dir, price, entry, stop, qty: Math.abs(after), feeRate }
   const read = readExits(draft, context)

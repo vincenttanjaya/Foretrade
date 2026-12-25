@@ -82,6 +82,7 @@ import type {
   ConfirmMemoryRequest,
   Memory,
 } from './types'
+import type { VenueStatus } from './binance'
 
 export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/+$/, '')
 
@@ -199,6 +200,8 @@ export const api = {
   /** `venue: 'popdex'`: PopDEX's own contract, null when it lists none for the symbol. */
   derivatives: (symbol: string, venue?: 'popdex', signal?: AbortSignal) =>
     get<{ derivatives: Derivatives | null }>(`/api/market/derivatives${qs({ symbol, venue })}`, signal),
+  /** How the optional price venues are doing (contract "Binance stock perps"). */
+  priceVenues: (signal?: AbortSignal) => get<{ venues: VenueStatus[] }>('/api/market/venues', signal),
 
   // Paper trading
   portfolio: (signal?: AbortSignal) => get<{ portfolio: Portfolio }>('/api/portfolio', signal),

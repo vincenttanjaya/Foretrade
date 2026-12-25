@@ -79,6 +79,9 @@ type Config struct {
 	HyperliquidBase string
 	// PopdexBase is PopDEX's public market-data API; "" → https://api.popdex.xyz.
 	PopdexBase string
+	// BinanceFuturesBase is Binance's futures API, the second venue of the stock perps
+	// (BINANCE_FUTURES_BASE): unset → https://fapi.binance.com, "off" → "", not read at all.
+	BinanceFuturesBase string
 
 	// YahooBase is the keyless Yahoo Finance chart/quote API; "" → https://query1.finance.yahoo.com.
 	YahooBase string
@@ -207,6 +210,8 @@ func FromEnv() Config {
 		HyperliquidBase: os.Getenv("HYPERLIQUID_BASE"),
 		PopdexBase:      os.Getenv("POPDEX_BASE"),
 
+		BinanceFuturesBase: cmp.Or(strings.TrimSpace(os.Getenv("BINANCE_FUTURES_BASE")), "https://fapi.binance.com"),
+
 		YahooBase: os.Getenv("YAHOO_BASE"),
 
 		ScreenerMaxTickers: screenerCap(os.Getenv("SCREENER_MAX_TICKERS")),
@@ -224,6 +229,9 @@ func FromEnv() Config {
 	c.CookieSecure, _ = strconv.ParseBool(strings.TrimSpace(os.Getenv("COOKIE_SECURE")))
 	c.TrustedProxies, _ = prefixes(os.Getenv("TRUSTED_PROXIES"))
 	c.QuotesRealtime, c.QuotesRealtimeUnknown = rtquote.ParseSwitches(os.Getenv("QUOTES_REALTIME"))
+	if offWord(c.BinanceFuturesBase) {
+		c.BinanceFuturesBase = ""
+	}
 	if from := strings.TrimSpace(os.Getenv("NOTIFY_EMAIL_FROM")); !offWord(from) {
 		c.NotifyEmailFrom = from
 	}

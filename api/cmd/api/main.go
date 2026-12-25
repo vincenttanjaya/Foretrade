@@ -55,6 +55,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/strategy"
 	"github.com/vincenttanjaya/Foretrade/api/internal/usage"
 	"github.com/vincenttanjaya/Foretrade/api/internal/value"
+	"github.com/vincenttanjaya/Foretrade/api/internal/venues"
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo"
 )
 
@@ -135,6 +136,12 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	mkt := market.NewClient(cfg.BinanceBase)
 	mkt.HyperliquidBase = cfg.HyperliquidBase
 	mkt.PopdexBase = cfg.PopdexBase
+	if cfg.BinanceFuturesBase != "" {
+		mkt.Futures = market.NewBinanceFutures(cfg.BinanceFuturesBase)
+	}
+	if err := venues.Restore(ctx, pool); err != nil {
+		return err
+	}
 	meter := usage.NewMeter(pool, cfg.AIDailyCredits)
 	authSvc := auth.NewService(pool, meter, cfg.CookieSecure)
 	authSvc.TrustedProxies = cfg.TrustedProxies
@@ -218,6 +225,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	launch("value", func() { value.Of(deps).Run(ctx) })
 	launch("calendar", func() { events.Run(ctx) })
 	launch("calendar_reminders", func() { events.RunReminders(ctx) })
+	launch("venues", func() { venues.Run(ctx, pool, mkt) })
 	launch("quote_feeds", func() { mkt.RunFeeds(ctx) })
 	launch("realtime_quotes", func() { mkt.RunRealtime(ctx) })
 

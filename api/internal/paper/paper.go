@@ -102,6 +102,9 @@ type Portfolio struct {
 // FeeRate is what the account pays on every fill, as a share of notional.
 func (p Portfolio) FeeRate() float64 { return account{Mode: p.Mode}.feeRate() }
 
+// FeeRateOn is FeeRate for a fill of symbol: a perp account pays its venue's own.
+func (p Portfolio) FeeRateOn(symbol string) float64 { return account{Mode: p.Mode}.feeRateOn(symbol) }
+
 type ValidationError struct{ Msg string }
 
 func (e *ValidationError) Error() string { return e.Msg }
@@ -400,7 +403,7 @@ func decide(o order, acct account, positions map[string]position, marks map[stri
 			qty, signed = math.Abs(pos.Qty), -pos.Qty
 		}
 	}
-	f := BookAt(pos.Qty, pos.AvgPrice, signed, price, acct.feeRate())
+	f := BookAt(pos.Qty, pos.AvgPrice, signed, price, acct.feeRateOn(o.symbol))
 	if pos.Qty == 0 && f.Qty == 0 {
 		return leg{}, invalid("qty is too small to trade")
 	}
@@ -460,7 +463,7 @@ func decide(o order, acct account, positions map[string]position, marks map[stri
 		next.Exits.Targets[o.target-1].Fill = &targetFill{At: time.Now().UTC(), Qty: qty, Price: price, Realized: f.Realized}
 	}
 	if !halted[o.symbol] { // a frozen price moves no stop
-		next.advance(mark, acct.feeRate())
+		next.advance(mark, acct.feeRateOn(o.symbol))
 	}
 
 	// Risk: trades that grow exposure must leave gross ≤ 2 × equity and
