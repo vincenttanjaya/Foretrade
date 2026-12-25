@@ -30,7 +30,7 @@ export function PushSettings({ channels, onChange, test }: Props) {
     try {
       await work()
     } catch (err) {
-      setError(errorMessage(err, failed))
+      if (pushSupport() !== 'denied') setError(errorMessage(err, failed)) // else what to do about it shows below
     } finally {
       setSupport(pushSupport()) // the answer to the permission question changes it
       setBusy(null)
@@ -126,7 +126,7 @@ function Blocked({ why }: { why: Exclude<PushSupport, 'ok'> }) {
     )
   }
   return (
-    <p className="rounded-lg bg-surface-2 px-4 py-3 text-[13px] leading-relaxed text-muted">
+    <p role="status" className="rounded-lg bg-surface-2 px-4 py-3 text-[13px] leading-relaxed text-muted">
       {why === 'insecure' &&
         'Browsers allow notifications only on a secure address (https://). This page is open over plain http, so ask whoever runs this server to put it behind https. Telegram, below, works either way.'}
       {why === 'denied' &&

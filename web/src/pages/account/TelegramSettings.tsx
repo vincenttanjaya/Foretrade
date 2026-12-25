@@ -152,8 +152,13 @@ export function TelegramSettings({ channels, onChange, update, disabled }: Props
                     )}
                   </div>
                 )}
-                <details className="mt-3">
-                  <summary className="flex min-h-11 items-center text-accent-ink">I know the chat ID</summary>
+                <details className="group mt-1">
+                  <summary className="flex min-h-11 list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+                    <span aria-hidden="true" className="font-mono transition-transform group-open:rotate-90">
+                      ›
+                    </span>
+                    I know the chat ID
+                  </summary>
                   <form
                     className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-end"
                     onSubmit={(e) => {

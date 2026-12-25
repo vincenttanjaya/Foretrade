@@ -1,6 +1,6 @@
 // Foretrade's service worker: it shows notifications, opens what they point to, and has a small page for when the
 // phone is offline. It stores nothing: no API data and no copy of the app, so it can never show an old price or an old
-// version. src/lib/push.ts registers it; src/lib/sw.test.ts runs it.
+// version. src/lib/push.ts registers it; e2e/sw.test.ts runs it.
 const HOME = '/'
 const API = new URL(self.location.href).searchParams.get('api') ?? '' // only when the API is on another origin (development)
 

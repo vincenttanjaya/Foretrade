@@ -8,6 +8,7 @@ import { isStockPerp, POPDEX_PERPS } from '../src/pages/strategies/strategy'
 import { initialMargin, liquidationPrice, maintenanceMargin as maintenanceOf } from '../src/lib/perpMargin'
 import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
+import { registerPush } from './mock-push'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
 import type {
   AIPortfolio,
@@ -49,7 +50,6 @@ import type {
   NewsItem,
   OrderRequest,
   PerpCashEntry,
-  UpdateNotificationChannels,
   Point,
   Portfolio,
   PortfolioReview,
@@ -2404,34 +2404,7 @@ on('GET', '/api/notifications', ({ s, q }): Res<'notifications'> => {
 })
 on('POST', '/api/notifications/seen', ({ s }) => void bellSeen.add(s), 204)
 
-// Notification channels: email "available" like a server with SES; Lark accepts a custom-bot URL and never posts.
-type Channels = Res<'notificationChannels'>['channels']
-const channelState = new WeakMap<State, Channels>()
-const channelsOf = (s: State): Channels => {
-  let c = channelState.get(s)
-  if (!c) channelState.set(s, (c = { email: { enabled: false, address: fx.user.email, available: true }, lark: { enabled: false, webhook: null, signed: false } }))
-  return c
-}
-on('GET', '/api/notifications/channels', ({ s }): Res<'notificationChannels'> => ({ channels: channelsOf(s) }))
-on('PUT', '/api/notifications/channels', ({ s, body }): Res<'updateNotificationChannels'> => {
-  const b = body as UpdateNotificationChannels
-  const c = structuredClone(channelsOf(s))
-  if (b.larkWebhook !== undefined) {
-    if (b.larkWebhook && !/^https:\/\/open\.(larksuite\.com|feishu\.cn)\/open-apis\/bot\/v2\/hook\/[^/?#\s]+$/.test(b.larkWebhook))
-      throw new Fail(400, 'bad_request', 'Paste the webhook URL of a Lark custom bot (https://open.larksuite.com/open-apis/bot/v2/hook/…).')
-    c.lark.webhook = b.larkWebhook ? b.larkWebhook.replace(/hook\/.*?(.{0,4})$/, 'hook/…$1') : null
-  }
-  if (b.larkSecret !== undefined) c.lark.signed = !!b.larkSecret
-  if (b.email !== undefined) c.email.enabled = b.email
-  if (b.lark !== undefined) c.lark.enabled = b.lark
-  if (c.lark.enabled && !c.lark.webhook) throw new Fail(400, 'bad_request', "Add your Lark bot's webhook URL to turn Lark on.")
-  channelState.set(s, c)
-  return { channels: c }
-})
-on('POST', '/api/notifications/channels/test', ({ s }): Res<'testNotificationChannels'> => {
-  const c = channelsOf(s)
-  return { email: c.email.enabled ? 'sent' : 'off', lark: c.lark.enabled ? 'sent' : 'off' }
-})
+registerPush(on, Fail) // notification channels: mock-push.ts
 
 // ── All-time-high drawdown triggers. The mock high is a fixed 1.6 × the fixture price on Jan 19, 2025 (test
 // data, labelled like the API's sources); the mock never fires a trigger. A quote feed's high and price are its

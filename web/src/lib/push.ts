@@ -38,11 +38,9 @@ export function pushSupport(): PushSupport {
 
 /** "iPhone, Safari": what the user knows this device by in the list. */
 export function deviceName(ua = navigator.userAgent): string {
-  const device = isIOS()
-    ? /iPhone|iPod/.test(ua) ? 'iPhone' : 'iPad'
-    : (/Android|Windows|CrOS|Macintosh|Linux/.exec(ua)?.[0] ?? 'Device').replace('Macintosh', 'Mac').replace('CrOS', 'Chromebook')
-  const browser = [['Edg', 'Edge'], ['OPR', 'Opera'], ['SamsungBrowser', 'Samsung Internet'], ['Firefox', 'Firefox'], ['FxiOS', 'Firefox'], ['CriOS', 'Chrome'], ['Chrome', 'Chrome'], ['Safari', 'Safari']]
-    .find(([mark]) => ua.includes(mark))?.[1]
+  const named = (list: string[][]) => list.find(([mark]) => ua.includes(mark))?.[1] // the first match: Chrome says Safari too
+  const device = isIOS() && !/iP(hone|od)/.test(ua) ? 'iPad' : named([['iPhone', 'iPhone'], ['iPod', 'iPhone'], ['Android', 'Android'], ['Windows', 'Windows'], ['CrOS', 'Chromebook'], ['Macintosh', 'Mac'], ['Linux', 'Linux']]) ?? 'Device'
+  const browser = named([['Edg', 'Edge'], ['OPR', 'Opera'], ['SamsungBrowser', 'Samsung Internet'], ['Firefox', 'Firefox'], ['FxiOS', 'Firefox'], ['CriOS', 'Chrome'], ['Chrome', 'Chrome'], ['Safari', 'Safari']])
   return [device, browser].filter(Boolean).join(', ')
 }
 
@@ -99,7 +97,7 @@ async function subscribe(reg: ServiceWorkerRegistration, publicKey: string, user
 export async function enablePush(publicKey: string, userId: string): Promise<NotificationChannels> {
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') {
-    throw new Error(permission === 'denied' ? 'Notifications are blocked for this site.' : 'Your browser asked for permission and did not get it. Try again, then choose Allow.')
+    throw new ApiError(0, 'permission', permission === 'denied' ? 'Notifications are blocked for this site.' : 'Your browser asked for permission and did not get it. Try again, then choose Allow.')
   }
   await register()
   const reg = await navigator.serviceWorker.ready
@@ -107,7 +105,7 @@ export async function enablePush(publicKey: string, userId: string): Promise<Not
     return await subscribe(reg, publicKey, userId)
   } catch (err) {
     if (err instanceof ApiError) throw err
-    throw new Error("This browser couldn't reach its notification service. Private windows and some browsers block it.")
+    throw new ApiError(0, 'push_service', "This browser couldn't reach its notification service. Private windows and some browsers block it.")
   }
 }
 

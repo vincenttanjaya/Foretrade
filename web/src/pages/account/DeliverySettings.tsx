@@ -20,19 +20,22 @@ export function ChannelChoices({ channel, name, channels, update, disabled }: { 
 
   function save(next: NotificationTopic[]) {
     setWarning(next.length === 0)
-    if (next.length) update({ prefs: { [channel]: { topics: next } } }, `prefs ${channel}`, `Saved what ${name} sends.`)
+    if (next.length) update({ prefs: { [channel]: { topics: next } } }, `prefs ${channel}`, 'Saved what to send.')
   }
 
   const summary = all ? 'everything' : TOPICS.filter(([t]) => topics.includes(t)).map(([, label]) => label).join(', ')
   return (
-    <details className="rounded-lg border border-border">
-      <summary className="flex min-h-11 items-center gap-1 px-3 py-2 text-[13px]">
+    <details className="group rounded-lg border border-border">
+      <summary className="flex min-h-11 list-none items-center gap-2 px-3 py-2 text-[13px] [&::-webkit-details-marker]:hidden">
+        <span aria-hidden="true" className="font-mono text-muted transition-transform group-open:rotate-90">
+          ›
+        </span>
         <span className="text-muted">
-          {name} sends: <span className="font-medium text-text">{summary}</span>
+          What to send: <span className="font-medium text-text">{summary}</span>
         </span>
       </summary>
       <fieldset disabled={disabled} className="border-t border-border px-3 py-1">
-        <legend className="sr-only">What {name} sends</legend>
+        <legend className="sr-only">What to send: {name}</legend>
         <Check checked={all} onChange={(on) => save(on ? ['everything'] : ['positions', 'alerts'])} label="Everything" />
         {!all &&
           TOPICS.map(([topic, label, hint]) => (
@@ -44,13 +47,13 @@ export function ChannelChoices({ channel, name, channels, update, disabled }: { 
               onChange={(on) => save(on ? [...topics, topic] : topics.filter((t) => t !== topic))}
             />
           ))}
-        {warning && <p role="alert" className="pb-2 text-[12.5px] text-down">Keep at least one, or turn {name} off.</p>}
+        {warning && <p role="alert" className="pb-2 text-[12.5px] text-down">Keep at least one, or turn this off.</p>}
         <div className="border-t border-border">
           <Check
             checked={digest}
             label="Group them when many come at once"
             hint="after three in five minutes the rest arrive as one message; urgent ones always come on their own"
-            onChange={(on) => update({ prefs: { [channel]: { digest: on } } }, `prefs ${channel}`, on ? `${name} groups many notifications into one.` : `${name} sends each notification on its own.`)}
+            onChange={(on) => update({ prefs: { [channel]: { digest: on } } }, `prefs ${channel}`, on ? 'Many at once now arrive as one message.' : 'Each notification now arrives on its own.')}
           />
         </div>
       </fieldset>

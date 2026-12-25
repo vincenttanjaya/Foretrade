@@ -106,7 +106,7 @@ export function NotificationSettings() {
         {channels && choices && (
           <>
             <PushSettings channels={channels} onChange={changed} test={(device) => api.testNotificationChannels({ device })} />
-            {channels.push.devices.length > 0 && <ChannelChoices channel="push" name="Your devices" {...choices} />}
+            {channels.push.devices.length > 0 && <ChannelChoices channel="push" name="your devices" {...choices} />}
 
             <TelegramSettings onChange={changed} {...choices} />
             {channels.telegram.enabled && <ChannelChoices channel="telegram" name="Telegram" {...choices} />}
