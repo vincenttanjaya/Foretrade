@@ -19,9 +19,12 @@ type naive struct {
 	cash, realized float64
 	opens          int                     // trades that opened or added
 	units          map[string][][2]float64 // signed qty, price
+	exits          map[string]*naiveExits  // exits_random_test.go
 }
 
-func newNaive() *naive { return &naive{cash: 100_000, units: map[string][][2]float64{}} }
+func newNaive() *naive {
+	return &naive{cash: 100_000, units: map[string][][2]float64{}, exits: map[string]*naiveExits{}}
+}
 
 func (n *naive) qty(sym string) (q float64) {
 	for _, u := range n.units[sym] {
@@ -53,6 +56,7 @@ func (n *naive) fill(sym string, signed, price float64) {
 	default: // close, or flip and open the rest
 		n.realized += held*price - n.cost(sym)
 		delete(n.units, sym)
+		delete(n.exits, sym)
 		if signed += held; over < 1+1e-9 {
 			return
 		}
@@ -61,8 +65,8 @@ func (n *naive) fill(sym string, signed, price float64) {
 	n.units[sym] = append(n.units[sym], [2]float64{signed, price})
 }
 
-// Random opens, adds, partial closes, flips, baskets, refusals, closes and
-// resets through the real engine must agree with the naive model after every
+// Random opens, adds, partial closes, flips, baskets, refusals, closes, exits
+// with the watcher working them, and resets through the real engine must agree with the naive model after every
 // step, and the trade log must rebuild the same account: replayed equity, and
 // P&L by source summing to the total. Seeded, so a failure repeats.
 func TestRandomOrdersMatchANaiveLedger(t *testing.T) {
@@ -74,6 +78,7 @@ func TestRandomOrdersMatchANaiveLedger(t *testing.T) {
 	symbols := []string{"BTC", "SOL", "DOGE"}
 	sources := []string{"manual", "agent", "copilot", "portfolio", "autopilot"}
 
+	stops, targets, parts := 0, 0, 0
 	for seed := range uint64(4) {
 		r := rand.New(rand.NewPCG(seed, 42))
 		user := storetest.User(t, pool)
@@ -90,9 +95,16 @@ func TestRandomOrdersMatchANaiveLedger(t *testing.T) {
 		}
 		move()
 		filled, refused, flips := 0, 0, 0
-		for step := range 120 {
-			if r.IntN(4) == 0 {
+		for step := range 200 {
+			if r.IntN(2) == 0 {
 				move()
+				if err := e.checkStops(ctx); err != nil {
+					t.Fatal(err)
+				}
+				for _, sym := range symbols {
+					s, n := model.work(sym, marks[sym], 0.001, func(signed, price float64) { model.fill(sym, signed, price) })
+					stops, targets = stops+s, targets+n
+				}
 			}
 			var trades []Trade
 			var p Portfolio
@@ -101,7 +113,15 @@ func TestRandomOrdersMatchANaiveLedger(t *testing.T) {
 			for _, sym := range symbols {
 				before[sym] = model.qty(sym)
 			}
-			switch k := r.IntN(40); {
+			switch k := r.IntN(66); {
+			case k >= 50:
+				sym := symbols[r.IntN(3)]
+				if k < 61 {
+					model.setExits(t, r, e, user, sym, marks[sym], 0.001)
+				} else if model.closePart(t, r, e, user, sym, marks[sym], 0.001, func(signed, price float64) { model.fill(sym, signed, price) }) {
+					parts++
+				}
+				p, err = e.Portfolio(ctx, user)
 			case k == 0 && step > 60:
 				p, err = e.Reset(ctx, user)
 				model = newNaive()
@@ -142,6 +162,7 @@ func TestRandomOrdersMatchANaiveLedger(t *testing.T) {
 				}
 				wantRealized, held := model.realized, model.qty(tr.Symbol)
 				model.fill(tr.Symbol, signed, price)
+				model.follow(tr.Symbol, marks[tr.Symbol], 0.001)
 				if held*model.qty(tr.Symbol) < 0 {
 					flips++
 				}
@@ -167,6 +188,7 @@ func TestRandomOrdersMatchANaiveLedger(t *testing.T) {
 				}
 				if q != 0 {
 					held++
+					model.sameExits(t, pos)
 				}
 				if (q == 0) != (pos.Qty == 0) || !cents(pos.Qty*marks[sym], q*marks[sym]) || !cents(pos.Qty*pos.AvgPrice, model.cost(sym)) ||
 					!cents(pos.UnrealizedPnl, q*marks[sym]-model.cost(sym)) {
@@ -208,6 +230,9 @@ func TestRandomOrdersMatchANaiveLedger(t *testing.T) {
 		if filled < 60 || refused == 0 || flips == 0 {
 			t.Errorf("seed %d exercised too little: %d fills, %d refusals, %d flips", seed, filled, refused, flips)
 		}
+	}
+	if stops < 15 || targets < 20 || parts < 40 {
+		t.Errorf("exercised too little: %d stops, %d targets, %d partial closes", stops, targets, parts)
 	}
 }
 
