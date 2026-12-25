@@ -139,6 +139,10 @@ internal/alerts/            Automations: /api/alerts*, /api/notifications*. Pric
 internal/scriptalerts/      Script alerts: the public POST /api/hooks/alerts/{token} and /api/script-alerts*. Reads a
                             message from OpenMarket or TradingView into a buy/sell/close signal (parse.go), maps its
                             symbol (symbols.go) and feeds the bell (bell.go); no model or market call, never an order
+internal/live/              My trades: /api/live*, the user's real positions, read-only. venue.go holds the reader
+                            interface and PopDEX's (by public address); sync.go reads due accounts and their past;
+                            manual.go positions by hand; importcsv.go files of fills; view.go the maths. Exports
+                            Snapshot, Fills, Funding. Register + Run; never an order, and a private key is refused
 internal/signals/           GET /api/signals: the shared momentum board, rebuilt every 4 h; one low-effort model call
                             writes the new picks' descriptions (at most 12 a UTC day); no user credits. Register + Run
 internal/screener/          Asia screener: GET /api/screener/asia, /api/screener/asia/quotes. A weekday job screens

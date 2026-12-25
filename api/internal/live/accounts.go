@@ -238,7 +238,8 @@ func (s *Service) room(ctx context.Context, q querier, a row) error {
 	return nil
 }
 
-// insert stores a new account under the user's lock, so the cap holds when two come at once.
+// insert stores a new account under the user's lock, so the cap holds when two
+// come at once. add reads it at once; the background only if add did not.
 func (s *Service) insert(ctx context.Context, a row, read bool) (id string, err error) {
 	err = pgx.BeginFunc(ctx, s.d.DB, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "select from users where id = $1 for no key update", a.UserID); err != nil {
@@ -248,7 +249,7 @@ func (s *Service) insert(ctx context.Context, a row, read bool) (id string, err 
 			return err
 		}
 		return tx.QueryRow(ctx, `insert into live_accounts (user_id, venue, label, address, balance, balance_at, next_sync_at, seen_at)
-			values ($1, $2, $3, $4, $5, case when $5::float8 is not null then now() end, case when $6 then now() end, now()) returning id::text`,
+			values ($1, $2, $3, $4, $5, case when $5::float8 is not null then now() end, case when $6 then now() + interval '5 seconds' end, now()) returning id::text`,
 			a.UserID, a.Venue, a.Label, a.Address, a.Balance, read).Scan(&id)
 	})
 	return id, err

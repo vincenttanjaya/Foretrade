@@ -324,6 +324,36 @@ func TestCadence(t *testing.T) {
 	}
 }
 
+// A shutdown, or the time limit, in the middle of the past keeps what was read and gives the account back.
+func TestInterruptedReadKeepsItsProgress(t *testing.T) {
+	e := newEnv(t)
+	e.v.accounts[wallet] = map[string]any{"overview": overviewOf("1000", "0")}
+	e.follow(t, wallet)
+	rows, err := e.claim(t.Context(), "", 1)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("read twice at once: %d %v", len(rows), err)
+	}
+	e.due(t)
+	if rows, err = e.claim(t.Context(), "", 1); err != nil || len(rows) != 1 {
+		t.Fatalf("claimed %d %v", len(rows), err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	e.v.set(func() {
+		e.v.fail = func(_, path string) int {
+			if path == "history/funding-rate" {
+				cancel()
+			}
+			return 0
+		}
+	})
+	e.sync(ctx, rows[0], true)
+	var free bool
+	var read time.Time
+	if err := e.Deps.DB.QueryRow(t.Context(), "select claimed_until is null, (history->'fills'->>'to')::timestamptz from live_accounts").Scan(&free, &read); err != nil || !free || !read.Equal(e.v.now) {
+		t.Errorf("free %v, fills read to %v, want %v: %v", free, read, e.v.now, err)
+	}
+}
+
 func TestHistoryLimit(t *testing.T) {
 	e := newEnv(t)
 	e.v.accounts[wallet] = map[string]any{"overview": overviewOf("1000", "0")}

@@ -2,8 +2,8 @@
 
 Foretrade is a self-hosted AI paper-trading workspace: an agent chat and trade copilot, a strategy studio, a forecast
 desk, AI portfolios, a backtest arena and a live arena, alerts and an Asia screener, plus an admin console. **Paper
-trading only — nothing ever executes on a real venue.** This file is the HTTP contract between the Go API and the two
-React apps.
+trading only — nothing ever executes on a real venue.** A real account can be read, never traded (§3 "My trades"). This
+file is the HTTP contract between the Go API and the two React apps.
 
 - Backend: Go 1.27 in `api/` (module `github.com/vincenttanjaya/Foretrade/api`), stdlib `net/http` (1.22 routing
   patterns), pgx v5, bcrypt. It reads its configuration from environment variables only (§5); Docker passes them from
@@ -58,7 +58,7 @@ React apps.
   `/api/notifications/channels` (BREACH; `internal/httpx/gzip.go` has the reasoning).
 - All `/api/*` routes except `POST /api/auth/login` and `POST /api/hooks/alerts/{token}` (its token stands in for one)
   require a session (401 `unauthorized`).
-- Request bodies are capped at 65,536 bytes, except a script alert at 8,192 and chat streaming and forecast creation and update at 33,554,432 bytes (32 MiB) for file and image attachments (forecast creation was 524,288 bytes; a draft still obeys its own rune limits, so complete linked Unicode rules fit with room to spare). Bodies over 4 MiB share one process-wide upload budget across chat and forecasts (429 `rate_limited` when it stays full for 30 s, at no cost). Caps include trailing whitespace; a body must contain exactly one JSON value. A body has 30 s plus a second per 32 KiB of its declared size (of 32 MiB when chunked) to arrive; a slower one is a `400`, or the connection closes.
+- Request bodies are capped at 65,536 bytes, except a script alert at 8,192, an import of real trades at 4,194,304 (4 MiB) and chat streaming and forecast creation and update at 33,554,432 bytes (32 MiB) for file and image attachments (forecast creation was 524,288 bytes; a draft still obeys its own rune limits, so complete linked Unicode rules fit with room to spare). Bodies over 4 MiB share one process-wide upload budget across chat and forecasts (429 `rate_limited` when it stays full for 30 s, at no cost). Caps include trailing whitespace; a body must contain exactly one JSON value. A body has 30 s plus a second per 32 KiB of its declared size (of 32 MiB when chunked) to arrive; a slower one is a `400`, or the connection closes.
 
 ## 2. Asset universe
 
@@ -1187,7 +1187,7 @@ A perp account's cash entries join it the same way as `source: "funding"` and `s
 #### Perp accounts (exchange rules, opt-in)
 
 `POST /api/portfolio/reset` `{ "mode": "perp" }` starts an account on rules modelled on PopDEX's stock perpetuals. It is
-paper like everything else: no venue is connected, no key or wallet exists. The mode changes only at a reset, so one
+paper: it trades on no venue and holds no key or wallet. The mode changes only at a reset, so one
 history never mixes two. The rules apply in the engine, so to every order source (ticket, agent, alerts, schedules,
 autopilots, copy plans, AI portfolios, stops).
 
@@ -5159,6 +5159,107 @@ fetched at most once an hour (in-memory cache, 5 s timeout); a failed refresh ke
 fetch has succeeded. The web shows "Fear & Greed 71 · Greed" with a 0–100 meter in neutral tones (agent home "Market now",
 News header) and hides it on `null` or an error. ETF flows and trending tokens: deferred.
 
+### My trades (real accounts, read-only)
+What the user really holds on an exchange, beside the paper account and never mixed with it. Foretrade reads; there is
+no code that places, changes or cancels an order, and no field that takes a key. Three kinds of account, 5 in all per user:
+
+| `venue` | where its positions come from |
+|---|---|
+| `popdex` | PopDEX's public account API, by wallet address. The address is public information (the exchange shows any account to anyone who knows it); the server sends it to PopDEX |
+| `manual` | positions the user enters, from any exchange |
+| `import` | worked out from a CSV file of fills |
+
+**Keys are refused.** Any text field that holds a run of 48 or more letters and digits (a private key, an API secret) or 11
+or more short words (a seed phrase) is a 400 that says so and advises to treat the key as exposed if it was shared. It is
+not stored, logged or repeated in the answer. The web app makes the same check before anything is sent.
+
+**Routes.** A resource of another user is a 404.
+
+| route | body → answer |
+|---|---|
+| `GET /api/live` | → `LiveSnapshot`. Never waits for an exchange. Tells the background reader that the user is looking |
+| `GET /api/live/fills?account=&limit=` | → `{ "fills": LiveFill[] }`, the newest first, 1..200 (default 50) |
+| `POST /api/live/accounts` | `{ "venue", "address"?, "label"?, "balance"? }` → 201 `{ "account": LiveAccount, "subaccounts": string[] }`. PopDEX: 400 when it has no such account, 409 when it does not answer; the positions are read before the answer, the past afterwards. `subaccounts`: the wallet's own, each an address to add by itself. `balance`: manual and import only |
+| `PATCH /api/live/accounts/{id}` | `{ "label"?, "balance"? }` → `{ "account" }`. `balance: null` forgets it; 400 for a PopDEX account |
+| `DELETE /api/live/accounts/{id}` | → 204. Deletes everything stored for it |
+| `POST /api/live/positions` | `PositionInput` → 201 `{ "account", "positionId" }` |
+| `PUT /api/live/positions/{id}` | `PositionInput`, whole → `{ "account" }`. Once part of it is closed, its symbol, side, entry and opening time are fixed (409) |
+| `POST /api/live/positions/{id}/close` | `{ "price", "qty"?, "fee"?, "at"? }` → `{ "account", "realizedPnl" }` (before fees). Without `qty`, all of it |
+| `DELETE /api/live/positions/{id}` | → 204. A mistake: its fills go too |
+| `POST /api/live/import/preview` | `ImportInput` → what importing would do, storing nothing: `{ "rows", "fills", "known", "errorCount", "errors": [{ "row", "message" }] (20 at most), "timeZone", "first", "last", "symbols": [{ "venueSymbol", "symbol", "fills" }], "sample": LiveFill[], "open": LivePosition[] }` |
+| `POST /api/live/import` | `ImportInput` → `{ "account", "added", "known", "skipped" }` |
+
+409 `conflict`: a sixth account, an address followed already, more than 10 PopDEX accounts added in a minute, a closed
+position, 200 positions by hand or 100,000 fills in one account.
+
+`PositionInput` = `{ "accountId"?, "label"?, "symbol", "side": "long"|"short", "qty", "entry", "leverage" (1..200), "stop"?, "target"?,
+"fees"?, "openedAt"? }`; `ImportInput` = `{ "csv", "accountId"?, "label"?, "utcOffset"? (minutes) }`. Without `accountId`, `label`
+makes a new account; without either, the user's first account of that kind is used, or made.
+
+```ts
+type LiveSnapshot = { at: string; accounts: LiveAccount[] } // the account with the position closest to liquidation first
+type LiveAccount = {
+  id: string; venue: 'popdex' | 'manual' | 'import'; label: string; address: string; createdAt: string
+  estimated: boolean // equity, margin and liquidation are worked out by Foretrade, not read from the venue
+  syncedAt: string | null; problem: '' | 'unreachable' | 'no_account' // the last whole read, and why a later one failed
+  balance: number | null; balanceAt: string | null
+  equity: number | null; freeMargin: number | null
+  marginRatioPct: number | null // maintenance margin / equity of the cross margin; liquidation at 100. Null with no cross position
+  notional: number; effectiveLeverage: number | null // Σ |size| × mark, and that / equity
+  unrealizedPnl: number | null; fundingPerDay: number | null // < 0 = pays
+  positions: LivePosition[] // closest to liquidation first, unknown last
+  history: { fills: number; first: string | null; last: string | null; complete: boolean; limited: boolean }
+}
+type LivePosition = {
+  id: string // of one entered by hand, else ''
+  accountId: string; symbol: string; known: boolean; venueSymbol: string // known: /trade/{symbol} exists
+  side: 'long' | 'short'; qty: number; entry: number
+  mark: number | null; markSource: string; notional: number | null
+  leverage: number | null; marginMode: 'cross' | 'isolated' | ''; margin: number | null // leverage: the setting
+  unrealizedPnl: number | null; unrealizedPctMargin: number | null; unrealizedPctEquity: number | null
+  liquidationPrice: number | null; liquidationMovePct: number | null; liquidationEstimated: boolean // move from the mark, < 0 = a fall
+  stops: 'set' | 'none' | 'unknown'; stop: LiveExit | null; target: LiveExit | null
+  fundingPaid: number | null; fundingRatePct: number | null; fundingPerDay: number | null // paid < 0; the rate is hourly
+  fees: number | null; openedAt: string | null
+  partial: boolean // the imported file starts after this position was opened
+}
+type LiveExit = { price: number; movePct: number | null; change: number | null; pnl: number; coversPct: number; pastLiquidation: boolean }
+type LiveFill = {
+  accountId: string; id: string; symbol: string; venueSymbol: string; side: 'buy' | 'sell'; positionSide: 'long' | 'short' | ''
+  qty: number; price: number; fee: number; feeAsset: string; realizedPnl: number | null; orderId: string; maker: boolean | null
+  cause: '' | 'liquidation' | 'adl' | 'stop' | 'delisting'; at: string
+}
+```
+
+A number that is not known is null, never 0. `LiveExit`: the nearest of the resting orders of its kind; `change` is the
+equity won or lost from here to there and `pnl` the position's result there, over all of them and before fees and
+slippage; `pastLiquidation`: the liquidation comes first, so the stop would not protect.
+
+**Reading PopDEX.** A background task reads each account whole (margin, positions, stops): every 30 s while its page is
+open, every minute while it holds a position or the user was here in the last 10 minutes, else every 15 minutes. One
+server at a time reads an account (a claim in the database, 2 minutes long). A failed read keeps the last state, sets
+`problem` and waits 30 s, doubling to 5 minutes. Account reads take at most 500 of PopDEX's 1,200 weight a minute, so the
+market data keeps its share, and stop for a minute when told to. Fills and funding go back 89 days (PopDEX serves 90), in
+pages, a few with each read; then fills are read when a position changed or 10 minutes passed, funding once an hour. An
+account with 100,000 fills is no longer read for more (`limited`). *Unverified:* the shape of a resting stop order, isolated
+positions and hedge mode follow PopDEX's documentation and were not seen on a live account.
+
+**Estimates.** For `manual` and `import`, the price is Foretrade's own mark for the symbol (`markSource`), else PopDEX's
+contract of that name; margin and liquidation use PopDEX's published tiers, or a flat 60% of the initial margin where the
+leverage or contract is not PopDEX's. With a `balance` (stated by the user without open profit; what is realized
+afterwards, less fees in dollars, is added) all positions share it as cross margin. Without one, each stands on the margin
+its leverage implies. An imported account has no leverage, so its liquidation is unknown until a balance is stated.
+
+**Files.** CSV split by commas, semicolons or tabs, at most 20,000 rows, with the column names in one of the first 20 lines:
+`time, symbol, side, qty, price`, and optionally `fee, fee_asset, realized_pnl, position_side, id, order_id, maker`. Common
+other names are understood (`importcsv.go`, `columns`), among them those of Binance futures' trade history
+(`Time, Symbol, Side, Price, Quantity, Amount, Fee, Realized Profit, …`): *unverified*, taken from descriptions, not from
+Binance. PopDEX documents no export. Times start with the year, or count seconds or milliseconds; a zone in the time
+column's name wins over `utcOffset` (default UTC). An ambiguous date or number is refused, never guessed. A row that can't be
+read is left out and listed by its number, without its text. A fill keeps its id in every file (the exchange's trade id,
+else the row's content), so importing again adds nothing twice and corrects what changed, for example the time zone.
+Coin-margined contracts are refused. A realized profit that does not fit the entry worked out from the file sets `partial`.
+
 ### Admin console (admin role required)
 Separate SPA in `admin/`, served on `ADMIN_PORT` (§3 "Serving"; Docker: `http://localhost:8081`, this machine only;
 Vite dev server `http://localhost:5174`); pages in
@@ -5874,6 +5975,27 @@ create table perp_cash (user_id uuid not null references users on delete cascade
 -- 0042_strategy_import.sql: where a strategy read from a pasted script came from (StrategyImport, §3 "Strategy studio");
 -- null for every other one, and never the script itself
 alter table strategies add column imported jsonb;
+-- 0044_live.sql: §3 "My trades". Real accounts, read-only: no row holds anything that could trade or withdraw.
+-- Deleting an account deletes its rows in the other three; (account_id, user_id) references live_accounts (id, user_id).
+create table live_accounts (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
+  venue text not null, label text not null, address text not null default '', -- 'popdex' | 'manual' | 'import'; the public address
+  balance double precision, balance_at timestamptz, created_at timestamptz not null default now(),
+  next_sync_at timestamptz, claimed_until timestamptz, seen_at timestamptz, synced_at timestamptz,
+  failures int not null default 0, problem text not null default '', state jsonb, history jsonb not null default '{}',
+  unique (id, user_id));  -- and unique (user_id, venue, address) where address <> ''
+create table live_fills (account_id uuid not null, user_id uuid not null, ext_id text not null, symbol text not null,
+  venue_symbol text not null, side text not null, position_side text not null default '', qty double precision not null,
+  price double precision not null, fee double precision not null default 0, fee_asset text not null default '',
+  realized_pnl double precision, order_id text not null default '', maker boolean, cause text not null default '',
+  at timestamptz not null, primary key (account_id, ext_id));
+create table live_funding (account_id uuid not null, user_id uuid not null, ext_id text not null, symbol text not null,
+  venue_symbol text not null, position_side text not null default '', qty double precision not null default 0,
+  rate double precision not null default 0, amount double precision not null, at timestamptz not null, primary key (account_id, ext_id));
+create table live_manual (id uuid primary key default gen_random_uuid(), account_id uuid not null, user_id uuid not null,
+  symbol text not null, venue_symbol text not null, side text not null, qty double precision not null, -- still open
+  closed_qty double precision not null default 0, closes int not null default 0, entry double precision not null,
+  leverage double precision not null, stop double precision, target double precision, fees double precision not null default 0,
+  opened_at timestamptz not null, closed_at timestamptz, created_at timestamptz not null default now());
 ```
 
 ## 5. Configuration (env)

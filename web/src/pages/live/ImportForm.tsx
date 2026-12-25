@@ -8,7 +8,7 @@ import { live, type LiveAccount, type LiveImportPreview } from '../../lib/live'
 import { Problem } from './Dialog'
 import { zoneName } from './words'
 
-const MAX_BYTES = 5 * 1024 * 1024
+const MAX_BYTES = 3.5 * 1024 * 1024 // the server takes 4 MiB, with the JSON around it
 const HERE = -new Date().getTimezoneOffset()
 
 /** Import a file of fills: choose it, look at what would be stored, then store it. */
@@ -43,7 +43,7 @@ export function ImportForm({ accounts, onDone }: { accounts: LiveAccount[]; onDo
     if (!picked) return
     setPreview(null)
     setFile(null)
-    if (picked.size > MAX_BYTES) return setError('The file is larger than 5 MB. Split it by date and import the parts.')
+    if (picked.size > MAX_BYTES) return setError('The file is larger than 3.5 MB. Split it by date and import the parts.')
     try {
       const csv = await picked.text()
       setFile({ name: picked.name, csv })

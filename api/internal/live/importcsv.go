@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	importBody    = 6 << 20 // of the request
+	importBody    = 4 << 20 // of the request
 	maxImportRows = 20_000  // of one file
 	maxFills      = 100_000 // stored per account, imported or read
 	shownErrors   = 20

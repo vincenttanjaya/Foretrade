@@ -18,8 +18,8 @@ What is in the app:
   Go computes the analysis and checks the levels; the model picks the direction and writes the plan.
 - **Perp exchange rules (opt-in).** Reset your paper account into this mode to practise leveraged stock perpetuals on
   rules modelled on PopDEX: its published taker fee, leverage caps and margin tiers, cross margin, liquidation and its
-  hourly funding rates. The stocks PopDEX lists can be traded on paper too. Foretrade only reads PopDEX's public prices:
-  it never connects an account there or sends an order, and the app lists which figures are estimates.
+  hourly funding rates. The stocks PopDEX lists can be traded on paper too. This mode uses only PopDEX's
+  public prices: it never sends an order there, and the app lists which figures are estimates.
 - **Forecast desk.** A rough question becomes a resolvable one. Three specialist agents and an aggregator turn it
   into a probability with an audit trail, set next to Polymarket odds when a matching market exists.
 - **Strategy studio.** Describe a strategy in plain words. The AI writes it as a JSON rule spec (never code), Go
@@ -36,6 +36,10 @@ What is in the app:
 - **Script alerts.** Give a chart script on OpenMarket or TradingView your private address, and each of its alerts
   shows up as a buy, sell or close signal. Nothing is ordered until you confirm a paper ticket.
   [How to set it up](#script-alerts).
+- **My trades (your real positions, read-only).** Follow what you really hold: a PopDEX account by its public wallet
+  address, positions you enter by hand from any exchange, or a CSV file of your trades. You see how far each position is
+  from liquidation, which have no stop, your real leverage and what funding costs you. Foretrade can read it and can
+  never trade it: it asks for no key, and refuses a private key or seed phrase if one is pasted.
 - **Market views.** A news wire with an AI market brief, a momentum signals board, and an Asia stock screener.
 - **Admin console.** Accounts, daily AI credits, usage, system health, an audit log, and the AI provider settings.
 
@@ -45,8 +49,8 @@ exception: change their passwords there and restart.
 
 ## Disclaimer
 
-- **Paper trading only.** Foretrade never connects to a broker or exchange account and never places a real order.
-  All fills are simulated.
+- **Paper trading only.** Foretrade never places a real order; every fill it makes is simulated. It can read a real
+  exchange account, by its public address and only if you add it (My trades). It holds no key and can never trade it.
 - **Not financial advice.** The AI can be wrong. Nothing the app shows is a recommendation to buy or sell anything.
 - **Market data may be delayed or wrong.** Prices come from free public sources (Binance, Hyperliquid, PopDEX,
   Yahoo Finance, Polymarket). Many stock quotes are delayed.
@@ -391,7 +395,7 @@ api/
   internal/llm/         AI client, provider presets, agent loop
   internal/aiconfig/    AI and search settings, ChatGPT sign-in
   internal/...          features: paper, market, research, chat, copilot, forecast, strategy,
-                        arena, aipf, autopilot, alerts, scriptalerts, signals, screener, admin, auth, usage
+                        arena, aipf, autopilot, alerts, scriptalerts, live, signals, screener, admin, auth, usage
   internal/store/       Postgres pool and embedded migrations
   ci/                   CI's Go test-result checker (REQUIRED_TESTS)
   scripts/              smoke.sh, seed-demo.py, eval-outlook.sh

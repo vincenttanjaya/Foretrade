@@ -128,18 +128,16 @@ func (s *Service) sync(ctx context.Context, a row, past bool) error {
 	}
 	r := open(a)
 	now, err := read(ctx, r)
-	done, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second) // what was read is kept, also at shutdown
-	defer stop()
 	if err != nil {
 		if errors.Is(err, market.ErrPopdexBusy) || errors.Is(err, context.Canceled) { // nothing was asked: not the venue's fault
-			_, dbErr := s.d.DB.Exec(done, "update live_accounts set claimed_until = null, next_sync_at = now() + interval '20 seconds' where id = $1", a.ID)
+			dbErr := s.keep(ctx, "update live_accounts set claimed_until = null, next_sync_at = now() + interval '20 seconds' where id = $1", a.ID)
 			return dbErr
 		}
 		problem, wait := "unreachable", min(watchedEvery<<min(a.Failures, 8), 5*time.Minute)
 		if errors.Is(err, errNoAccount) {
 			problem, wait = "no_account", idleEvery
 		}
-		_, dbErr := s.d.DB.Exec(done, `update live_accounts set failures = failures + 1, problem = $2, claimed_until = null,
+		dbErr := s.keep(ctx, `update live_accounts set failures = failures + 1, problem = $2, claimed_until = null,
 			next_sync_at = now() + make_interval(secs => $3) where id = $1`, a.ID, problem, wait.Seconds())
 		return errors.Join(err, dbErr)
 	}
@@ -148,7 +146,7 @@ func (s *Service) sync(ctx context.Context, a row, past bool) error {
 		return err
 	}
 	// The claim stays while history is read.
-	if _, err := s.d.DB.Exec(done, "update live_accounts set state = $2, synced_at = now(), failures = 0, problem = '' where id = $1", a.ID, stored); err != nil {
+	if err := s.keep(ctx, "update live_accounts set state = $2, synced_at = now(), failures = 0, problem = '' where id = $1", a.ID, stored); err != nil {
 		return err
 	}
 	soon := time.Second // the past of an account just added
@@ -163,13 +161,21 @@ func (s *Service) sync(ctx context.Context, a row, past bool) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.d.DB.Exec(done, `update live_accounts set history = $2, claimed_until = null, next_sync_at = now() + make_interval(secs => case
+	err = s.keep(ctx, `update live_accounts set history = $2, claimed_until = null, next_sync_at = now() + make_interval(secs => case
 			when $3 > 0 then $3
 			when seen_at > now() - make_interval(secs => $4) then $5
 			when $6 or seen_at > now() - make_interval(secs => $7) then $8
 			else $9 end) where id = $1`,
 		a.ID, hist, soon.Seconds(), watchedFor.Seconds(), watchedEvery.Seconds(), len(now.Positions) > 0, activeFor.Seconds(), activeEvery.Seconds(), idleEvery.Seconds())
 	return errors.Join(historyErr, err)
+}
+
+// keep writes what was read, also when ctx has ended: at shutdown, or after a slow venue.
+func (s *Service) keep(ctx context.Context, sql string, args ...any) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	_, err := s.d.DB.Exec(ctx, sql, args...)
+	return err
 }
 
 // read is the account's whole state now.
