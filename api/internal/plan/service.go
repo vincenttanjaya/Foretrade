@@ -112,7 +112,7 @@ func (s *Service) read(ctx context.Context, userID string) (AccountState, paper.
 func (s *Service) state(ctx context.Context, q querier, userID string, p paper.Portfolio, loc *time.Location, now time.Time, rules []Rule) (AccountState, error) {
 	st := AccountState{Account: "paper", At: now, Zone: loc, Equity: p.Equity, FeeRate: p.FeeRate(), Slippage: paper.Slippage, Positions: []Position{}}
 	for _, x := range p.Positions {
-		q := Position{Symbol: x.Symbol, Qty: x.Qty, Entry: x.AvgPrice, Mark: x.MarkPrice, Stop: x.StopLoss}
+		q := Position{Symbol: x.Symbol, Qty: x.Qty, Entry: x.AvgPrice, Mark: x.MarkPrice, Stop: x.StopLoss, FeeRate: p.FeeRateOn(x.Symbol)}
 		if x.Perp != nil {
 			q.Leverage, q.Liquidation = x.Perp.Leverage, x.Perp.LiquidationPrice
 		}
@@ -376,7 +376,7 @@ func intent(p paper.Portfolio, o paper.PreviewOrder) (Intent, paper.Preview, err
 		return Intent{}, v, err
 	}
 	info, _ := market.Lookup(o.Symbol)
-	in := Intent{Symbol: info.Symbol, Side: o.Side, Qty: v.Qty, Price: o.Price, Stop: o.StopLoss, Target: o.TakeProfit}
+	in := Intent{Symbol: info.Symbol, Side: o.Side, Qty: v.Qty, Price: o.Price, Stop: o.StopLoss, Target: o.TakeProfit, FeeRate: p.FeeRateOn(info.Symbol)}
 	if x := v.Position.Perp; x != nil {
 		in.Leverage, in.Liquidation = x.Leverage, x.LiquidationPrice
 	}
