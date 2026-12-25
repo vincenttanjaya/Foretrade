@@ -5242,9 +5242,9 @@ interface Idea { symbol, name, venue: string; perp: boolean; region, sector, cur
   peHistory: { median, low, high, percentile: number; since: string; weeks, skipped: number; points: { date: string; value: number }[] } | null;
   prices: { date: string; value: number }[];                   // weekly closes, three years
   leverage: { days: number; dips: { pct, weekPct, monthPct: number }[]; worstDay: { pct: number; date: string } | null; text: string } | null;
-  source, sourceUrl, measuredAt, tested: string;
+  source, sourceUrl, tested: string; measuredAt: string | null;
   saved: { at: string; price: number | null; currency: string } | null; note: Note | null; noteCost: number; canNote: boolean }
-// a check: { key, label, state, text, to, filed, source, url: string; must?: boolean; filedEstimated: boolean }
+// a check: { key, label, state, text, to, filed, source, url: string; must, filedEstimated: boolean }
 ```
 `leverage` is what the stock's own last three years would have done to a leveraged long: the share of days after which it
 fell 5, 10 or 20% (by daily lows) within a week and within a month.

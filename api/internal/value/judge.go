@@ -703,7 +703,7 @@ type Snapshot struct {
 
 	Source     string    `json:"source"`
 	SourceURL  string    `json:"sourceUrl"`
-	MeasuredAt time.Time `json:"measuredAt"`
+	MeasuredAt *time.Time `json:"measuredAt"` // null: never measured
 	Tested     string    `json:"tested"` // what is known about how such picks did
 }
 
@@ -743,7 +743,10 @@ func assess(r record, info market.AssetInfo, p peers, measuredAt, now time.Time)
 		Currency: r.Currency, Accounts: r.Accounts, Price: r.Price, PriceDate: r.PriceDate,
 		Business: j.business(), Cheap: j.cheap(), Pressure: j.pressure(), Trap: j.trap(),
 		Measures: j.measures(), Quarters: r.Quarters, PEHistory: r.PEHistory, Prices: r.Prices,
-		Source: sourceName(r.Source), MeasuredAt: measuredAt, Tested: notTested}
+		Source: sourceName(r.Source), Tested: notTested}
+	if !measuredAt.IsZero() {
+		s.MeasuredAt = &measuredAt
+	}
 	if info.Listing != nil {
 		s.Region = info.Listing.Region
 		s.SourceURL = yahooPage(info.Listing.Yahoo)
