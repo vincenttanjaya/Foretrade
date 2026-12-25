@@ -37,6 +37,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/forecast"
 	"github.com/vincenttanjaya/Foretrade/api/internal/hold"
 	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
+	"github.com/vincenttanjaya/Foretrade/api/internal/live"
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market/rtquote"
@@ -203,6 +204,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	launch("live_arena", func() { arena.RunLive(ctx, deps) })
 	launch("autopilot", func() { autopilot.Run(ctx, deps) })
 	launch("strategy_watches", func() { strategy.RunWatches(ctx, deps) })
+	launch("live_accounts", func() { live.New(deps).Run(ctx) })
 	launch("screener", func() { screener.Run(ctx, deps, screener.Options{MaxTickers: cfg.ScreenerMaxTickers}) })
 	launch("value", func() { value.Of(deps).Run(ctx) })
 	launch("quote_feeds", func() { mkt.RunFeeds(ctx) })
@@ -271,11 +273,13 @@ func useRealtime(mkt *market.Client, cfg config.Config) {
 }
 
 // feedInterest is the quote-feed poller's interest set: every symbol a user
-// holds, has an active alert on, or runs an autopilot on (strategy.Spec's
-// JSON key is "symbol"). Those rows are read every minute while open.
+// holds, on paper or as a real position entered by hand, has an active alert
+// on, or runs an autopilot on (strategy.Spec's JSON key is "symbol"). Those
+// rows are read every minute while open.
 func feedInterest(pool *pgxpool.Pool) func(context.Context) ([]string, error) {
 	return func(ctx context.Context) ([]string, error) {
 		rows, err := pool.Query(ctx, `select symbol from positions where qty <> 0
+			union select symbol from live_manual where closed_at is null
 			union select symbol from alerts where status = 'active' and symbol <> ''
 			union select spec->>'symbol' from autopilots where status = 'running' and spec->>'symbol' is not null`)
 		if err != nil {
@@ -384,6 +388,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	strategy.Register(mux, d)
 	aipf.Register(mux, d)
 	arena.Register(mux, d)
+	live.New(d).Register(mux)
 	autopilot.Register(mux, d)
 	alerts.Register(mux, d)
 	screener.Register(mux, d)
