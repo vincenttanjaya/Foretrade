@@ -7,7 +7,9 @@ import { Input } from '../../components/ui/Input'
 import { IconAlert, IconPlus } from '../../components/ui/icons'
 import { Skeleton } from '../../components/ui/Spinner'
 import { Tabs } from '../../components/ui/Tabs'
+import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
+import { fmtPct, fmtUsd } from '../../lib/format'
 import { live, SECRET_REFUSAL, secretLike, type LiveAccount, type LivePosition, type LiveSnapshot } from '../../lib/live'
 import { usePoll } from '../../lib/usePoll'
 import { AccountCard } from './AccountCard'
@@ -116,7 +118,7 @@ export function LivePage() {
                 </p>
               )}
             </div>
-            <ReadAt accounts={accounts} fresh={fresh} />
+            <InShort accounts={accounts} fresh={fresh} />
             {positions.length ? (
               <div className="space-y-4">
                 {positions.map(({ account, p }) => (
@@ -195,21 +197,28 @@ export function LivePage() {
   )
 }
 
-/** On a phone the accounts are far below, so their age is told here too: every stale one, else the one age. */
-function ReadAt({ accounts, fresh }: { accounts: LiveAccount[]; fresh: Map<string, Freshness | null> }) {
-  const read = accounts.flatMap((a) => (fresh.get(a.id) ? [{ a, f: fresh.get(a.id)! }] : []))
-  const stale = read.filter(({ f }) => f.stale)
-  if (stale.length)
-    return (
-      <div role="status" className="mb-3 space-y-1 rounded-lg bg-down/8 px-3 py-2.5 text-sm font-medium text-down lg:hidden">
-        {stale.map(({ a, f }) => (
-          <p key={a.id}>
-            {a.label}: {f.text}
-          </p>
-        ))}
-      </div>
-    )
-  return read.length === 1 ? <p className="mb-3 text-[13px] text-muted lg:hidden">{read[0].f.text}</p> : null
+/** On a phone the account cards are far below, so the numbers that decide, and their age, are told here too. */
+function InShort({ accounts, fresh }: { accounts: LiveAccount[]; fresh: Map<string, Freshness | null> }) {
+  return (
+    <ul className="mb-4 space-y-2 lg:hidden">
+      {accounts.map((a) => {
+        const f = fresh.get(a.id)
+        const facts = [
+          a.equity != null && `equity ${fmtUsd(a.equity)}`,
+          a.effectiveLeverage != null && `${a.effectiveLeverage.toFixed(1)}× real leverage`,
+          a.marginRatioPct != null && `${fmtPct(a.marginRatioPct, { decimals: 0 })} of margin used up`,
+        ].filter((x) => x)
+        if (!f && !facts.length) return null
+        return (
+          <li key={a.id} className={cx('rounded-lg px-3 py-2.5 text-[13px] leading-relaxed', f?.stale ? 'bg-down/8' : 'bg-surface-2')}>
+            <span className="font-medium">{a.label}</span>
+            {facts.length > 0 && <span className="tabular-nums">: {facts.join(', ')}</span>}
+            {f && <span className={cx('block', f.stale ? 'font-medium text-down' : 'text-muted')}>{f.text}</span>}
+          </li>
+        )
+      })}
+    </ul>
+  )
 }
 
 /** The first visit. */
@@ -224,7 +233,7 @@ function Start({ done }: { done: () => void }) {
       </Card>
       <div className="px-1 text-sm leading-relaxed">
         <h2 className="font-display text-xl font-medium">What you get</h2>
-        <ul className="mt-3 space-y-2.5">
+        <ul className="mt-3 list-disc space-y-2 pl-5 marker:text-muted">
           <li>How far the price is from liquidating each position, the closest first.</li>
           <li>Which positions have no stop, and what a stop would cost you from here.</li>
           <li>Your real leverage: everything you hold against your equity, not the setting.</li>

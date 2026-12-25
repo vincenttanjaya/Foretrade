@@ -12,7 +12,9 @@ import { danger, exitText, liquidationText } from './words'
 
 /** Beside every number from a real account, so it is never taken for a paper one. */
 export function RealBadge() {
-  return <Badge className="bg-ink text-ink-fg">Real</Badge>
+  return (
+    <span className="inline-flex h-5 shrink-0 items-center rounded-md bg-ink px-1.5 font-mono text-[10.5px] font-semibold tracking-[0.08em] whitespace-nowrap text-ink-fg uppercase">Real</span>
+  )
 }
 
 const FLAGS = { past: 'Past liquidation', close: 'Very close', near: 'Close', far: '', unknown: '' }
@@ -114,7 +116,7 @@ export function PositionCard({ p, account, showAccount, stale, onEdit, onClose, 
           <Fact label="Margin" value={fmtUsd(p.margin)} sub={p.marginMode && (p.marginMode === 'cross' ? 'shared (cross)' : 'its own (isolated)')} />
           <Fact label="Entry" value={fmtPrice(p.entry)} />
           <Fact label="Price now" value={fmtPrice(p.mark)} sub={p.markSource && `from ${p.markSource}`} />
-          <Fact label="Profit of equity" value={fmtPct(p.unrealizedPctEquity, { sign: true })} />
+          <Fact label="Profit, % of equity" value={fmtPct(p.unrealizedPctEquity, { sign: true })} />
           <Fact
             label={account.estimated ? 'Funding a day, about' : 'Funding a day, now'}
             value={fmtUsd(p.fundingPerDay, { sign: true })}
