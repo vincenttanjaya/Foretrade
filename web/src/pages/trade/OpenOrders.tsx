@@ -5,6 +5,7 @@ import { useToast } from '../../components/toast'
 import { Button } from '../../components/ui/Button'
 import { api } from '../../lib/api'
 import { errorMessage } from '../../lib/errors'
+import { carriedText } from '../../lib/exits'
 import { fmtPrice, fmtUsd } from '../../lib/format'
 import { usePortfolio } from '../../lib/portfolio'
 import type { Alert } from '../../lib/types'
@@ -48,17 +49,18 @@ export function OpenOrders({ symbol, version }: { symbol: string; version: numbe
       <ul className="space-y-1.5">
         {orders.map((a) => (
           <li key={a.id} className="flex items-center gap-2 rounded-lg bg-surface-2 py-1.5 pr-1.5 pl-3 text-[12.5px]">
-            <span className="min-w-0 flex-1 truncate font-mono text-text tabular-nums">
+            <span className="min-w-0 flex-1 font-mono text-text tabular-nums">
               <span className={a.action === 'buy' ? 'text-up' : 'text-down'}>{a.action === 'buy' ? 'Buy' : 'Sell'}</span>{' '}
               {fmtUsd(a.notional, { decimals: 0 })} at {a.op === 'below' ? '≤' : '≥'} {fmtPrice(a.price)}
               {a.leverage != null && <span className="text-muted"> · {a.leverage}×</span>}
               {a.stopLoss != null && <span className="text-muted"> · SL {fmtPrice(a.stopLoss)}</span>}
               {a.takeProfit != null && <span className="text-muted"> · TP {fmtPrice(a.takeProfit)}</span>}
+              {carriedText(a) && <span className="block font-sans text-[12px] text-muted">{carriedText(a)}</span>}
             </span>
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 px-2"
+              className="h-11 px-3 sm:h-7 sm:px-2"
               onClick={() => cancel(a)}
               aria-label={`Cancel limit ${a.action} at ${fmtPrice(a.price)}`}
             >

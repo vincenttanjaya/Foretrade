@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../lib/api'
@@ -103,6 +103,45 @@ describe('OpenOrders', () => {
     expect(cancel).toHaveBeenCalledWith('al1')
     expect(await screen.findByText('Limit buy cancelled.')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Open orders' })).toBeNull())
+  })
+})
+
+describe('a limit order with exits and an expiry', () => {
+  it('sends both, and the list says what waits with it', async () => {
+    const list = vi.spyOn(api, 'alerts').mockResolvedValue({ alerts: [] })
+    const exits = { targets: [{ price: 155, sharePct: 50 }], breakEven: true }
+    const create = vi.spyOn(api, 'createAlert').mockResolvedValue({ alert: fx.alert({ price: 140 }) })
+    const { user } = renderPage(<Harness />)
+    await screen.findByText('$194,388.00')
+    await user.click(screen.getByRole('button', { name: 'Limit' }))
+    await user.type(screen.getByLabelText('Amount (USD)'), '1000')
+    await user.clear(screen.getByLabelText('Trigger price'))
+    await user.type(screen.getByLabelText('Trigger price'), '140')
+    await user.selectOptions(screen.getByLabelText('Good for'), 'Until a time…')
+    const submit = screen.getByRole('button', { name: 'Place limit buy · $1,000 at $140.00' })
+    expect(submit).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Expires at, your local time'), { target: { value: '2020-01-01T10:00' } })
+    expect(screen.getByText('Pick a time from two minutes to a year ahead.')).toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Good for'), '7 days')
+    await user.click(screen.getByRole('button', { name: /^Exits/ }))
+    await user.click(screen.getByRole('button', { name: 'Add a target' }))
+    // The target is measured from the trigger, not from the price now: 145 is under the live 150 and still a profit.
+    await user.type(screen.getByLabelText('Target 1 price'), '139')
+    expect(screen.getByText('Set this above $140.00.')).toBeInTheDocument()
+    await user.clear(screen.getByLabelText('Target 1 price'))
+    await user.type(screen.getByLabelText('Target 1 price'), '145')
+
+    list.mockResolvedValue({
+      alerts: [fx.alert({ price: 140, stopLoss: null, takeProfit: null, exits, expiresAt: '2027-01-05T14:00:00Z', group: { id: 'g', kind: 'staged', step: 2, size: 4 } })],
+    })
+    const before = Date.now()
+    await user.click(submit)
+    const sent = create.mock.calls[0][0]
+    expect(sent).toMatchObject({ price: 140, exits: { targets: [{ price: 145, sharePct: 50 }] } })
+    expect(Date.parse(sent.expiresAt!) - before).toBeGreaterThanOrEqual(7 * 86_400_000)
+    expect(Date.parse(sent.expiresAt!) - before).toBeLessThan(7 * 86_400_000 + 60_000)
+    const orders = await screen.findByRole('region', { name: 'Open orders' })
+    expect(within(orders).getByText(/^step 2 of 4 · 1 target · break-even after the first · until Jan 5, 2027, /)).toBeInTheDocument()
   })
 })
 

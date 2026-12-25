@@ -61,3 +61,28 @@ test('the ticket sends exits with a market order, and closes part of what is hel
   await expect(page.getByRole('status').filter({ hasText: /^Closed 5 SOL at/ })).toBeVisible()
   await expectAccessible(page)
 })
+
+test('a limit order carries its exits and an expiry, and lists both until it is cancelled', { tag: '@mobile' }, async ({ page }) => {
+  await post(page, '/api/portfolio/reset', {})
+  await page.goto('/trade/SOL')
+  await page.getByRole('button', { name: 'Manual', exact: true }).click()
+  await page.getByRole('button', { name: 'Limit', exact: true }).click()
+  await page.getByLabel('Amount (USD)').fill('3000')
+  await page.getByLabel('Trigger price').fill('140')
+  await page.getByLabel('Stop loss').fill('133')
+  await page.getByLabel('Good for').selectOption({ label: '7 days' })
+  await page.getByRole('button', { name: /^Exits/ }).click()
+  await page.getByRole('button', { name: 'Three equal steps' }).click()
+  await expect(page.getByText(/^\$147\.00: sells/)).toBeVisible() // 1R from the trigger, not from the price now
+  await page.getByRole('button', { name: 'Place limit buy · $3,000 at $140.00' }).click()
+  const orders = page.getByRole('region', { name: 'Open orders' })
+  await expect(orders).toContainText(/3 targets · break-even after the first · until /)
+  await expectNoHorizontalScroll(page)
+
+  await page.goto('/automations?symbol=SOL')
+  await expect(page.getByText(/3 targets · break-even after the first · until /)).toBeVisible()
+  await page.goto('/trade/SOL')
+  await page.getByRole('button', { name: 'Manual', exact: true }).click()
+  await orders.getByRole('button', { name: 'Cancel limit buy at $140.00' }).click()
+  await expect(orders).toHaveCount(0)
+})

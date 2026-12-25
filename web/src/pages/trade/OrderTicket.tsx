@@ -16,6 +16,7 @@ import { alreadySent, useRetryId } from '../../lib/retryId'
 import type { Side } from '../../lib/types'
 import { feedPriceState } from '../strategies/quoteFeeds'
 import { useTicketExits } from './ExitsFields'
+import { useExpiry } from './LimitTerms'
 import { OpenOrders } from './OpenOrders'
 import { LeverageSlider, NoPerp, PerpNotes, PerpSummary } from './PerpTicket'
 import { ReducePosition } from './PositionExits'
@@ -142,7 +143,8 @@ export function OrderTicket({
     entry: adds ? (posQty * held.avgPrice + (after - posQty) * fillPx) / after : !limit && held && after * posQty > 0 ? held.avgPrice : fillPx,
     stop: (stopAtLiq ? liq : stop) ?? (limit || after * posQty <= 0 ? null : (held?.stopLoss ?? null)),
   })
-  const ready = portfolio != null && (!perp || terms != null) && px > 0 && Object.keys(errors).length === 0 && !triggerError && !exits.error
+  const expiry = useExpiry()
+  const ready = portfolio != null && (!perp || terms != null) && px > 0 && Object.keys(errors).length === 0 && !triggerError && !exits.error && !(limit && expiry.error)
   const amountError = ticket.amount !== '' ? errors.amount : undefined
   const qty = fillPx > 0 && amount > 0 ? amount / fillPx : NaN
 
@@ -157,6 +159,7 @@ export function OrderTicket({
     const done = () => {
       retry.answered()
       exits.reset()
+      expiry.reset()
       onChange(limit ? blankTicket(ticket.side) : { ...blankTicket(ticket.side), leverage: ticket.leverage })
       if (!limit) return onFilled()
       setTrigger(null)
@@ -177,6 +180,7 @@ export function OrderTicket({
           source: 'ticket',
           proposalId,
           exits: exits.plan,
+          expiresAt: expiry.expiresAt(),
         })
         toast(`Limit ${ticket.side} placed`)
         done()
@@ -347,6 +351,8 @@ export function OrderTicket({
             </p>
           </div>
         )}
+
+        {limit && expiry.field}
 
         <div className="grid grid-cols-2 gap-3">
           <LevelInput id="ticket-stop" label="Stop loss" value={ticket.stop} error={errors.stop} onChange={(v) => set({ stop: v })} />

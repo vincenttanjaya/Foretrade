@@ -1,7 +1,7 @@
 // Position exits (contract "Exits and staged entries"): the client, its types, and what the exits form makes of what is
 // typed. Pure but for the client; checked by exits.test.ts. The API checks everything again under the account lock.
 import { request } from './api'
-import { fmtPct, fmtPrice, fmtQty } from './format'
+import { fmtDate, fmtPct, fmtPrice, fmtQty } from './format'
 import type { Alert, AlertRequest, Portfolio, Position, Side, Trade } from './types'
 
 export type TrailInterval = '1h' | '4h' | '1d'
@@ -250,6 +250,16 @@ export function planText(plan: ExitPlan | undefined) {
 
 export const trailText = (t: { pct?: number; atr?: number; interval?: string }) =>
   t.pct ? `${rounded(t.pct, 2)}% trail` : `${rounded(t.atr ?? 0, 2)} × ATR trail${t.interval && t.interval !== '1d' ? ` (${t.interval})` : ''}`
+
+/** What a resting order carries besides its price: its place in a group, its exits and when it ends. */
+export const carriedText = (a: Pick<Alert, 'exits' | 'expiresAt' | 'group'>) =>
+  [
+    a.group && (a.group.kind === 'staged' ? `step ${a.group.step} of ${a.group.size}` : 'cancels its pair when it fills'),
+    planText(a.exits),
+    a.expiresAt && `until ${fmtDate(a.expiresAt, { time: true })}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
 /** Which way an order's position points once it fills. */
 export const dirOf = (side: Side): 1 | -1 => (side === 'buy' ? 1 : -1)
