@@ -86,7 +86,7 @@ func titles(got []notifytest.Push) string {
 func TestPushDevices(t *testing.T) {
 	phone, laptop := notifytest.NewBrowser(t, "web.push.apple.com"), notifytest.NewBrowser(t, "fcm.googleapis.com")
 	e, svc, _ := phoneEnv(t, phone, laptop)
-	if c := getChannels(t, e); !c.Push.Available || c.Push.PublicKey == nil || len(c.Push.Devices) != 0 || !c.Push.Digest || c.Push.Topics[0] != "everything" || c.Email.Digest || c.Lark.Digest {
+	if c := getChannels(t, e); !c.Push.Available || c.Push.PublicKey == nil || len(c.Push.Devices) != 0 || !c.Prefs["push"].Digest || !c.Prefs["telegram"].Digest || c.Prefs["push"].Topics[0] != "everything" || c.Prefs["email"].Digest || c.Prefs["lark"].Digest {
 		t.Fatalf("defaults %+v", c)
 	}
 	post(t, e, "", "", "before any device")
@@ -310,8 +310,8 @@ func TestTopicsDigestQuiet(t *testing.T) {
 		put(body, 400)
 	}
 	put(`{"prefs":{"push":{"topics":["alerts","positions","alerts"]},"email":{"digest":true}}}`, 200)
-	if c := getChannels(t, e); strings.Join(c.Push.Topics, ",") != "positions,alerts" || !c.Push.Digest || !c.Email.Digest || c.Email.Topics[0] != "everything" {
-		t.Fatalf("saved %+v %+v", c.Push.ChannelPrefs, c.Email.ChannelPrefs)
+	if c := getChannels(t, e); strings.Join(c.Prefs["push"].Topics, ",") != "positions,alerts" || !c.Prefs["push"].Digest || !c.Prefs["email"].Digest || c.Prefs["email"].Topics[0] != "everything" {
+		t.Fatalf("saved %+v", c.Prefs)
 	}
 	post(t, e, "", bell.Positions, "position")
 	post(t, e, "", bell.Signals, "signal")

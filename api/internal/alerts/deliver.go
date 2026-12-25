@@ -300,19 +300,16 @@ type Channels struct {
 		Enabled   bool   `json:"enabled"`
 		Address   string `json:"address"`
 		Available bool   `json:"available"` // this server can send email
-		ChannelPrefs
 	} `json:"email"`
 	Lark struct {
 		Enabled bool    `json:"enabled"`
 		Webhook *string `json:"webhook"` // masked: host and the token's last 4 characters
 		Signed  bool    `json:"signed"`  // a signing secret is saved
-		ChannelPrefs
 	} `json:"lark"`
 	Push struct {
 		Available bool     `json:"available"` // SECRET_KEY is set
 		PublicKey *string  `json:"publicKey"` // what a browser subscribes with (applicationServerKey)
 		Devices   []Device `json:"devices"`   // on for each; none = off
-		ChannelPrefs
 	} `json:"push"`
 	Telegram struct {
 		Available bool    `json:"available"` // SECRET_KEY is set
@@ -322,9 +319,9 @@ type Channels struct {
 		StartURL  *string `json:"startUrl"` // opens the bot with its code; null once a chat is connected
 		Chat      *string `json:"chat"`     // the connected chat's name
 		Error     *string `json:"error"`    // why it is not working, null when it is
-		ChannelPrefs
 	} `json:"telegram"`
-	Quiet Quiet `json:"quiet"`
+	Prefs map[string]ChannelPrefs `json:"prefs"` // by channel, each of them
+	Quiet Quiet                   `json:"quiet"`
 }
 
 func (h *handler) channels(ctx context.Context, uid string) (Channels, error) {
@@ -340,12 +337,10 @@ func (h *handler) channels(ctx context.Context, uid string) (Channels, error) {
 		c.Lark.Webhook = &masked
 	}
 	c.Lark.Signed = secret != ""
-	prefs, quiet, err := readPrefs(ctx, h.d.DB, uid)
-	if err != nil {
+	var err error
+	if c.Prefs, c.Quiet, err = readPrefs(ctx, h.d.DB, uid); err != nil {
 		return c, err
 	}
-	c.Email.ChannelPrefs, c.Lark.ChannelPrefs, c.Push.ChannelPrefs, c.Telegram.ChannelPrefs = prefs["email"], prefs["lark"], prefs["push"], prefs["telegram"]
-	c.Quiet = quiet
 	if c.Push.Devices, err = devices(ctx, h.d, uid); err != nil {
 		return c, err
 	}

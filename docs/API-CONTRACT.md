@@ -740,10 +740,12 @@ and admin console (the Docker image sets both); `ADMIN_PORT` opens a second list
   and a `Permissions-Policy` that denies camera, geolocation, microphone, payment and USB.
 - `index.html` carries a `Content-Security-Policy`: everything from the app's own origin, scripts without
   `unsafe-inline` or `unsafe-eval` (the inline theme script goes by its hash, computed from the file served). The web
-  app's also allows what it needs and no more: `data:` and `blob:` images, inline styles (the chart library's) and
-  `wss://data-stream.binance.vision` (the live candle). A page that loads or calls anything new needs its entry in
+  app's also allows what it needs and no more: `data:` and `blob:` images, inline styles (the chart library's),
+  `wss://data-stream.binance.vision` (the live candle), and its own web app manifest and service worker. A page that loads or calls anything new needs its entry in
   `cmd/api/serve.go`; the Vite dev servers send no policy, so check against the Go server. The policy assumes the apps
   call the API on their own origin (`VITE_API_URL=/`, as the image is built).
+- The web app installs on a phone's home screen (`/manifest.json`, icons from the logo). Its service worker (`/sw.js`)
+  shows pushes and a small offline page, and stores nothing: no API data, no old version of the app.
 
 ### Health
 `GET /healthz` → `200 ok` (text). No auth. Header `X-Api-Commit`: the serving build's commit id, its first 12 hex
@@ -3940,9 +3942,10 @@ alert on a quote feed whose quote is stale (halted) is not fired until a fresh q
 reset leaves alerts alone (`tradeId` becomes null when the reset deletes the trade); deleting a user deletes them.
 
 `GET /api/notifications?limit=30` (1..50, else 400) → `200 { "items": Notification[], "unread": number }`: the bell's
-feed of the last 14 days, newest first, derived on read (no notifications table) from fired and failed alerts, schedule
+feed of the last 14 days, newest first, derived on read from fired and failed alerts, schedule
 runs (`alert_runs`), trades with source `stop_loss` / `take_profit` / `liquidation` / `autopilot`, the user's forecasts
-completed or failed and resolved, received script alerts (§3 "Script alerts") and followed strategies (`strategy_flips`).
+completed or failed and resolved, received script alerts (§3 "Script alerts") and followed strategies (`strategy_flips`),
+plus the items other features post (`bell_items`, "Posted items" below).
 `unread` counts items newer than `users.notifications_seen_at`, capped at 99.
 
 ```ts
@@ -3951,8 +3954,10 @@ type Notification = { id: string; // "<kind>:<row id>"
                           | "workflow" | "workflow_order" | "workflow_failed" | "workflow_research"
                           | "stop_loss" | "take_profit" | "liquidation" | "autopilot" | "copy_order" | "copy_stopped"
                           | "forecast_completed" | "forecast_failed" | "forecast_resolved"
-                          | "script_alert" | "script_alert_unread" | "script_alert_more" | "strategy_signal";
-                      title: string; body: string; symbol: string | null; link: string; at: string }
+                          | "script_alert" | "script_alert_unread" | "script_alert_more" | "strategy_signal"
+                          | string; // a posted item's own kind: show it like any other
+                      title: string; body: string; symbol: string | null; link: string; at: string;
+                      urgency: "low" | "normal" | "urgent" }
 ```
 
 | kind | title | body | link |
@@ -3981,38 +3986,100 @@ type Notification = { id: string; // "<kind>:<row id>"
 
 `POST /api/notifications/seen` `{}` → `204`; sets `users.notifications_seen_at = now()`.
 
-#### Notification channels (email and Lark)
+**Urgency and topic.** `urgent` is what may wake someone: `liquidation` and `stop_loss`. Low: finished forecasts,
+briefs, scheduled research, `copy_stopped`, `script_alert_unread` and `script_alert_more`. The rest is `normal`. A topic is what
+the user picks per channel (below): `positions` (stops, targets, liquidations, autopilot and copied fills), `alerts` (price, odds
+and drawdown alerts, scheduled orders), `signals` (followed strategies, script alerts), `reviews` (briefs, research, forecasts).
 
-Every bell item can also go out by **email** (Amazon SES, from `NOTIFY_EMAIL_FROM`) and to the user's own **Lark
-custom bot** (a group bot's webhook the user pastes in; Lark or Feishu). Each channel is off until the user turns it on
-and sends only items newer than the moment it was last turned on (or its Lark webhook changed), so enabling never
+**Posted items.** Any package puts an item in the bell with `bell.Post(ctx, db, bell.Item{UserID, Kind, Key, Title, Body, Symbol,
+Link, Urgency, Topic})` (`internal/bell`; `db` may be the caller's transaction). It returns false when that user already has the
+same `Kind` and `Key`; an empty `Key` always posts. `Urgency` and `Topic` default by kind (`normal`, none: sent only where the
+channel sends everything). `Link` is a path in the web app. Pruned after 90 days.
+
+#### Notification channels (email, Lark, phones and browsers, Telegram)
+
+Every bell item can also go out by **email** (Amazon SES, from `NOTIFY_EMAIL_FROM`), to the user's own **Lark
+custom bot** (a group bot's webhook the user pastes in; Lark or Feishu), to their **phones and browsers** (Web Push) and through
+their own **Telegram bot**. Each channel is off until the user turns it on
+and sends only items newer than the moment it was last turned on (or its Lark webhook, Telegram chat or list of topics changed;
+for a device, newer than its subscription), so enabling never
 replays the 14-day feed. A background pass every 15 s (beside the alert checks, so a slow send never holds them) reads
-each enabled, not-disabled account's feed, oldest first, and sends each new item once per channel, at most 10 per user per channel per pass (the
+each enabled, not-disabled account's feed, oldest first, and sends each new item once per channel, at most 10 messages per user per channel per pass (the
 rest go next pass): the item is claimed in `notification_deliveries` before it is sent, so it is never sent twice, and a
-failed send keeps its error there and is not retried. The message is the item's title, body and absolute link (the web
+failed send keeps its error there and is not retried. Channels are sent side by side: a mail server that hangs does not hold up a
+phone. The message is the item's title, body and absolute link (the web
 app's origin, `APP_URL`, + `link`). Lark posts are rich-text `post` messages, signed when the user saved the bot's
 signing secret.
 
+- **Topics** (`prefs[channel].topics`): which items the channel sends; `everything` by default.
+- **Digest** (`prefs[channel].digest`, on for push and Telegram, off for email and Lark): after 3 messages in 5 minutes the rest
+  wait, and more waiting items than still fit arrive as one ("7 updates": the first 8 titles, then "and 4 more"; it opens the
+  items' page when they share one, else `/?bell=open`). `urgent` items always go at once, on their own.
+- **Quiet hours** (`quiet`, one setting for all channels, in the user's time zone, may run over midnight): only `urgent` items
+  are sent, or none when `urgentThrough` is off. The others wait until quiet hours end, then arrive with the time they happened
+  in front ("23:10 · Now $174.80").
+- **Web Push**: RFC 8291 (aes128gcm) and RFC 8292 (VAPID, ES256). The server makes its key pair on first use and keeps it in
+  `push_keys`, encrypted under `SECRET_KEY`. Endpoints are accepted only over https at `fcm.googleapis.com`,
+  `updates.push.services.mozilla.com`, `web.push.apple.com` and `*.notify.windows.com`; no redirects. The encrypted payload is
+  `{ title, body, url /* a path */, tag, urgency }`; fills of the paper account start "Paper · ". A 404 or 410 from the push
+  service forgets the device. Browsers offer push only over https (localhost excepted), and an iPhone or iPad only to a web app
+  opened from its Home Screen.
+- **Telegram**: the user's own bot, over `https://api.telegram.org`. The token is encrypted under `SECRET_KEY` and never
+  logged or returned. Plain text; `low` items arrive silently. A bot is public, so only the chat that sends it the one-time
+  code in `startUrl` is connected by itself; any other chat needs the user to pick it.
+
 ```ts
+type Channel = "email" | "lark" | "push" | "telegram"
+type NotificationTopic = "everything" | "positions" | "alerts" | "signals" | "reviews"
 type NotificationChannels = {
   email: { enabled: boolean; address: string /* the account's email */; available: boolean /* this server can send email */ }
   lark: { enabled: boolean; webhook: string | null /* masked: "https://open.larksuite.com/open-apis/bot/v2/hook/…4e5f" */;
           signed: boolean /* a signing secret is saved */ }
+  push: { available: boolean /* SECRET_KEY is set */; publicKey: string | null /* the browser's applicationServerKey */;
+          devices: PushDevice[] /* on for each; [] = off */ }
+  telegram: { available: boolean; enabled: boolean; token: string | null /* masked: "…wxyz"; null = no bot */; bot: string | null /* its username */;
+              startUrl: string | null /* "https://t.me/<bot>?start=<code>" until a chat is connected */;
+              chat: string | null /* the connected chat's name */; error: string | null /* why the last message failed */ }
+  prefs: Record<Channel, { topics: NotificationTopic[]; digest: boolean }>
+  quiet: { enabled: boolean; from: string /* "HH:MM" */; to: string; timeZone: string /* IANA */; urgentThrough: boolean }
 }
+type PushDevice = { id: string; name: string /* "iPhone, Safari" */; createdAt: string; sentAt: string | null; error: string | null }
 ```
 
 `GET /api/notifications/channels` → `200 { "channels": NotificationChannels }`.
 
-`PUT /api/notifications/channels` `{ "email"?: boolean, "lark"?: boolean, "larkWebhook"?: string, "larkSecret"?: string }`
+`PUT /api/notifications/channels` `{ "email"?: boolean, "lark"?: boolean, "larkWebhook"?: string, "larkSecret"?: string,
+"telegram"?: boolean, "prefs"?: Partial<Record<Channel, { topics?, digest? }>>, "quiet"?: Partial<Quiet> }`
 → `200 { "channels": NotificationChannels }`. An omitted field keeps its value; `larkWebhook` or `larkSecret` `""`
-clears it. 400 when `larkWebhook` is not `https://open.larksuite.com/open-apis/bot/v2/hook/<token>` or the
+clears it. All of it is saved, or none. 400 when `larkWebhook` is not `https://open.larksuite.com/open-apis/bot/v2/hook/<token>` or the
 `open.feishu.cn` equivalent ("Paste the webhook URL of a Lark custom bot (…)."), when `larkSecret` is over 128
-characters, when Lark would be on with no webhook ("Add your Lark bot's webhook URL to turn Lark on."), or when email is
-turned on and the server has no sender ("Email notifications are not set up on this server.").
+characters, when Lark would be on with no webhook ("Add your Lark bot's webhook URL to turn Lark on."), when email is
+turned on and the server has no sender ("Email notifications are not set up on this server."), when Telegram is turned on with no
+chat connected, for an unknown channel or topic, no topic at all, an unknown time zone, or quiet hours that end when they start.
 
-`POST /api/notifications/channels/test` `{}` → `200 { "email": string, "lark": string }`: sends "Test notification"
-to each channel that is on, now; each value is `"sent"`, `"off"` or the send's error (e.g. Lark's "sign match fail
-(code 19021)"). At most one test per user per 10 s, else `429 rate_limited`.
+`POST /api/notifications/channels/push` `{ "endpoint": string, "p256dh": string, "auth": string, "publicKey": string, "name": string,
+"replaces"?: string }` → `200 { "id": string, "channels": NotificationChannels }`: subscribes this browser (a `PushSubscription`'s
+endpoint and keys, and the server key it subscribed with). The same endpoint again updates it; one that belonged to another account
+moves to this one, since the browser now does. With `replaces` (the endpoint it had before) it only renews a device the user still
+has, else 404. 400 for an endpoint that is not a push service's or bad keys; 409 when `publicKey` is no longer the server's, or past
+10 devices.
+
+`DELETE /api/notifications/channels/push/{id}` → `200 { "channels": NotificationChannels }`; 404 for a device that is not the user's.
+
+`PUT /api/notifications/channels/telegram` `{ "token"?: string, "chatId"?: string }` → `200 { "channels": NotificationChannels }`. A
+`token` is checked with Telegram and replaces the bot and its chat. A `chatId` gets a first message ("Foretrade is connected") and
+turns Telegram on once it arrives. 400 with what to do when Telegram refuses either; 502 when it can't be reached.
+
+`POST /api/notifications/channels/telegram/find` `{}` → `200 { "channels": NotificationChannels, "chats": { id: string, name: string }[] }`:
+reads what was sent to the bot. The chat that sent the code is connected as above and `chats` is empty; otherwise `chats` are
+those that wrote, for the user to pick one (`chatId`).
+
+`DELETE /api/notifications/channels/telegram` → `200 { "channels": NotificationChannels }`: forgets the bot, its token and the chat.
+
+`POST /api/notifications/channels/test` `{ "channel"?: Channel, "device"?: string }` → `200 { "email": string, "lark": string, "push": string,
+"telegram": string }`: sends "Test notification"
+to each channel that is on (or the one named, or the one device), now, quiet hours or not; each value is `"sent"`, `"off"` or the send's error (e.g. Lark's "sign match fail
+(code 19021)"). At most one test per user per 10 s, else `429 rate_limited`; the Telegram calls above, one per second.
 
 Agent tool `set_price_alert(symbol, op, price, currency?, action? = notify, notional_usd?, stop_loss?, take_profit?, note ≤ 200)`:
 validated like `POST /api/alerts` against the live price (errors go back to the model). It never mutates: it emits a
@@ -5660,7 +5727,7 @@ alter table users add column notify_email boolean not null default false, add co
   add column notify_lark boolean not null default false, add column notify_lark_since timestamptz not null default now(),
   add column lark_webhook text, add column lark_secret text;  -- check (not notify_lark or lark_webhook is not null)
 create table notification_deliveries (user_id uuid references users on delete cascade, item_id text, -- "<kind>:<row id>"
-  channel text check (channel in ('email','lark')), sent_at timestamptz default now(), error text,
+  channel text check (channel in ('email','lark')) /* 0048 adds 'push','telegram' */, sent_at timestamptz default now(), error text,
   primary key (user_id, item_id, channel));  -- pruned after 15 days
 -- 0014_forecast_updates.sql
 alter table forecasts add column parent_id uuid references forecasts on delete set null;  -- the run this one updates
@@ -5874,6 +5941,21 @@ create table perp_cash (user_id uuid not null references users on delete cascade
 -- 0042_strategy_import.sql: where a strategy read from a pasted script came from (StrategyImport, §3 "Strategy studio");
 -- null for every other one, and never the script itself
 alter table strategies add column imported jsonb;
+-- 0048_push.sql: notifications on the phone (contract "Notification channels")
+create table bell_items (id uuid primary key, user_id uuid references users on delete cascade, kind text, key text, title text, body text,
+  symbol text, link text check (link like '/%'), urgency text check (urgency in ('low','normal','urgent')),
+  topic text check (topic in ('','positions','alerts','signals','reviews')), at timestamptz, unique (user_id, kind, key)); -- pruned after 90 days
+create table push_keys (id int generated always as identity primary key, public_key text, private_key bytea, -- sealed under SECRET_KEY
+  created_at timestamptz);  -- the first one SECRET_KEY opens is in use
+create table push_subscriptions (id uuid primary key, user_id uuid references users on delete cascade, key_id int references push_keys on delete cascade,
+  endpoint text unique, p256dh bytea, auth bytea, name text, created_at timestamptz, sent_at timestamptz, error text);
+create table telegram_links (user_id uuid primary key references users on delete cascade, token bytea /* sealed under SECRET_KEY */, token_hint text,
+  bot text, code text, chat_id text, chat_name text, enabled boolean, since timestamptz, check (not enabled or chat_id is not null));
+create table notification_prefs (user_id uuid references users on delete cascade, channel text, topics text[], digest boolean, since timestamptz,
+  primary key (user_id, channel));  -- no row: the defaults
+create table notification_quiet (user_id uuid primary key references users on delete cascade, enabled boolean, from_minute int, to_minute int,
+  time_zone text, urgent_through boolean, check (from_minute <> to_minute));
+-- notification_deliveries.channel also takes 'push' and 'telegram'
 ```
 
 ## 5. Configuration (env)
@@ -5885,7 +5967,7 @@ alter table strategies add column imported jsonb;
 | `WEB_DIR` | — | the built web app (`web/dist`) to serve on `PORT`; unset, no SPA. The Docker image sets `/web` |
 | `ADMIN_DIR` | — | the built admin console (`admin/dist`) to serve on `ADMIN_PORT`; unset, no SPA. The Docker image sets `/admin` |
 | `DATABASE_URL` | — | |
-| `SECRET_KEY` | — | 64 hex characters (`openssl rand -hex 32`) that encrypt the secrets saved in the admin console's Settings (§3). Missing or invalid: the API boots, logs a warning and refuses to save a secret (400). Changing it makes the stored secrets unreadable: enter them again, or set `SECRET_KEY_PREVIOUS` |
+| `SECRET_KEY` | — | 64 hex characters (`openssl rand -hex 32`) that encrypt the secrets saved in the admin console's Settings (§3), the server's push key and users' Telegram bot tokens (§3 "Notification channels"). Missing or invalid: the API boots, logs a warning and refuses to save a secret (400), and push and Telegram are `available: false`. Changing it makes the stored secrets unreadable: enter them again (and turn notifications on again on each device), or set `SECRET_KEY_PREVIOUS` |
 | `SECRET_KEY_PREVIOUS` | — | Optional, to rotate `SECRET_KEY`: the key it replaced. At boot the stored secrets that only it opens are stored again under `SECRET_KEY` (§3); remove it afterwards. Invalid: ignored with a warning |
 | `AI_PROVIDER` | — | when set, the environment controls the whole AI config and the console's AI settings are read-only (§3 "Settings"); unset, the console's saved settings rule (none = AI off). A provider id from the presets, lower-cased |
 | `AI_MODEL` | — (the preset's) | the model id. Optional with `codex` (its own default). `BEDROCK_MODEL` is a deprecated alias, read only when `AI_PROVIDER=bedrock` and `AI_MODEL` is unset |
@@ -5921,7 +6003,7 @@ alter table strategies add column imported jsonb;
 | `QUOTES_REALTIME_TWSE_YAHOO` | on | Yahoo Taiwan as TWSE's second source after MIS; `off`, `0`, `false` or `no` drops it. robots.txt disallows the path and Yahoo's terms ban automated collection |
 | `QUOTES_REALTIME_BASE` | — | tests only: every real-time source's requests go to this one host; never set in production |
 | `NOTIFY_EMAIL_FROM` | — (off) | the SES sender of notification emails, e.g. `Foretrade <alerts@example.com>` (its domain verified in SES, the account out of the SES sandbox, AWS credentials allowed `ses:SendEmail`); unset, `off`, `0`, `false` or `no` turns email off (`available: false`) |
-| `APP_URL` | the first `ALLOWED_ORIGINS` entry that is not an `ADMIN_ORIGINS` one | the web app's origin for links in notification emails and Lark posts. `compose.yaml` defaults it to `http://localhost:${WEB_PORT}` and also builds it into the admin console's link to the app |
+| `APP_URL` | the first `ALLOWED_ORIGINS` entry that is not an `ADMIN_ORIGINS` one | the web app's origin for links in notification emails, Lark posts and Telegram messages, and (when https) how a push service's operator can reach this server. `compose.yaml` defaults it to `http://localhost:${WEB_PORT}` and also builds it into the admin console's link to the app |
 | `MODEL_KNOWLEDGE_CUTOFF` | — (2026-06-30) | the model's training cutoff (UTC date `YYYY-MM-DD`) when the env sets the AI config; the console has its own field. Arena windows starting on or before it are flagged. An invalid value fails boot. Check it against the model card |
 
 `POSTGRES_PASSWORD`, `WEB_PORT` and `APP_VERSION` in the root `.env.example` are read by `compose.yaml`, not by the
