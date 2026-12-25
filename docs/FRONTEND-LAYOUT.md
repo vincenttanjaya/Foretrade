@@ -168,6 +168,13 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   Short / Auto → plan card: direction, entry/SL/TP, R:R, confidence meter, rationale bullets, invalidation,
   price-outlook ProbabilityBars → "Use plan" pre-fills the ticket) and **Manual** (buy/sell, USD amount with
   25/50/100% of buying power, optional SL/TP, Confirm (paper)). Bottom: Positions (close button) / Trade history.
+  **On the chart** (`src/pages/trade/chart/`, client `src/lib/chartnotes.ts`): `CandleChart` draws the bars and takes `tools`
+  and `events` as optional props; without `tools` it only shows. `ChartLayer.tsx` lays HTML over the canvas and puts it back on
+  its prices after every redraw (`view.ts`, which also paints the drawings): the stop, target, alerts, limit orders and the
+  ticket's own levels as labels (`levels.ts`: what each is, what it costs, why it can't go there). A mouse drags the label; a
+  finger taps it, then uses a 44 px handle; the level moves after one question. The ticket's levels change at once. A tap on
+  the chart offers what can go at that price; the Levels panel does the same for a typed one. Drawings are kept by the API
+  per symbol. Indicators (`indicators.ts`, the Go formulas) and hidden levels are kept on the device per account (`prefs.ts`).
 - **Automations** — create form (asset, rises above / falls below, price with its % from live, Notify me / Buy /
   Sell with amount and optional SL/TP, note), Active / History tabs, each alert a node graph Trigger → Action → status
   chip (Active / Fired … → Filled / Failed: … / Cancelled), Cancel on active ones; empty state chips prefill the form

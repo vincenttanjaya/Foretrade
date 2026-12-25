@@ -99,7 +99,7 @@ export function TradePage() {
   const holdings: Holdings = { symbol, price, position, leverage: position ? (position.perp?.leverage ?? 1) : (ticket?.leverage ?? 1), alerts, ticket, plan, local }
   const levels = buildLevels(holdings)
   const events = (trades.trades ?? []).filter((t) => t.symbol === symbol).map((t): ChartEvent => ({
-    t: Date.parse(t.createdAt) / 1000, kind: t.side, text: `${t.side === 'buy' ? 'Bought' : 'Sold'} ${fmtQty(t.qty)} at ${fmtIn(t.price * priceScale, currency)} (paper)`,
+    t: Date.parse(t.createdAt) / 1000, kind: t.side, text: `${t.side === 'buy' ? 'Bought' : 'Sold'} ${fmtQty(t.qty)} at ${fmtPrice(t.price)} (paper)`,
   }))
 
   return (

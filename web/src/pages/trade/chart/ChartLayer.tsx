@@ -404,6 +404,7 @@ export function ChartLayer({
   function deleteDrawing(d: Drawing) {
     change(d, null)
     select(null)
+    onPanel('draw') // where Undo is
   }
 
   // ---- Putting the HTML on its prices, after every redraw of the chart and every render here.
@@ -679,6 +680,7 @@ export function ChartLayer({
                   </span>
                   {l.drag && (
                     <ToolButton
+                      disabled={!set && !base.price}
                       aria-label={`${set ? 'Move' : 'Set'} ${l.title.toLowerCase()}${set ? ` at ${show(l.price * priceScale)}` : ''}`}
                       onClick={() => {
                         const long = (base.position?.qty ?? 1) > 0

@@ -291,8 +291,15 @@ export function CandleChart({
   })
   useEffect(() => redraw(), [indicators])
   useEffect(() => {
-    h.current!.overlays.compare(peer.bars)
-    setLegend((l) => ({ ...l }))
+    const { chart, overlays } = h.current!
+    const refresh = () => setLegend((l) => ({ ...l }))
+    overlays.compare(peer.bars)
+    refresh()
+    if (!peer.bars) return
+    chart.timeScale().subscribeVisibleLogicalRangeChange(refresh) // both changes count from the left edge
+    return () => {
+      if (h.current) chart.timeScale().unsubscribeVisibleLogicalRangeChange(refresh)
+    }
   }, [peer.bars])
   useEffect(() => mark(), [JSON.stringify(marked)]) // eslint-disable-line react-hooks/exhaustive-deps -- keyed on the values, like the levels below
 
@@ -544,7 +551,7 @@ export function CandleChart({
     atr: () => `ATR ${prefs.atr.length}  ${num(value('atr'))}${shown ? ` (${fmtPct((value('atr') / shown.c) * 100)})` : ''}`,
   }
   // The compared symbol's change over what is on screen, as its axis has it.
-  const from = Math.max(0, Math.ceil(h.current?.chart.timeScale().getVisibleLogicalRange()?.from ?? 0))
+  const from = Math.max(0, Math.floor(h.current?.chart.timeScale().getVisibleLogicalRange()?.from ?? 0))
   const change = (at: (i: number) => number) => fmtPct((at(index) / at(from) - 1) * 100, { sign: true })
 
   return (
@@ -561,7 +568,7 @@ export function CandleChart({
                 aria-pressed={on}
                 onClick={() => setPrefs({ averages: prefs.averages.map((a, j) => (i === j ? { ...a, on: !on } : a)) as typeof prefs.averages })}
                 className={cx(
-                  'inline-flex h-7 items-center gap-1.5 rounded-md px-2 font-mono text-[11px] tracking-wide transition-colors',
+                  'tap inline-flex h-7 items-center gap-1.5 rounded-md px-2 font-mono text-[11px] tracking-wide transition-colors',
                   on ? 'bg-surface-2 text-text' : 'text-muted hover:bg-surface-2 hover:text-text',
                 )}
               >
