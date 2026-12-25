@@ -5654,6 +5654,54 @@ read is left out and listed by its number, without its text. A fill keeps its id
 else the row's content), so importing again adds nothing twice and corrects what changed, for example the time zone.
 Coin-margined contracts are refused. A realized profit that does not fit the entry worked out from the file sets `partial`.
 
+### Today (auth required, 0 credits)
+The page a person opens in the morning and before bed. Everything on it is measured from what other features keep: no AI, no
+order. Real money and paper are never mixed: every item that is about an account says which.
+
+- `GET /api/today/{section}` → `{ "section": TodaySection }`; section `now` | `happened` | `coming` | `ideas`, else 404. The
+  page asks for each by itself, so a slow one holds nothing back.
+- `GET /api/today` → `{ "sections": TodaySection[] }`, all four in that order.
+
+```ts
+type TodaySection = {
+  key: 'now' | 'happened' | 'coming' | 'ideas'; at: string
+  items: TodayItem[]  // ranked; at most 8, 8, 6 and 3
+  more: number        // further ones left out
+  checked: string[]   // what was looked at ("2 real positions"), so that a quiet day can name it; empty sources are left out
+  skipped: string[]   // what could not be read just now ("your real positions"): the section is not complete
+  notes: { text: string; action: TodayAction | null }[] // now: no real account is followed, so only paper was checked
+  markets: { venue: string; open: boolean; dayOff: boolean; changesAt: string | null }[] // coming only
+}
+type TodayItem = {
+  key: string         // the same thing keeps its key between reads
+  kind: string        // liquidation | stop | margin | stale | rule | order_failed | result | brief | alert_near | schedule | forecast | idea, or a Notification kind
+  level: 'danger' | 'careful' | 'info'
+  account: 'real' | 'paper' | ''; symbol: string // '' = none, or one without a page here
+  text: string; detail: string; value: string    // one sentence, the rest of it, the number behind it
+  at: string | null   // when it happened, or will
+  action: TodayAction | null
+}
+type TodayAction = { label: string; to: string } // a path of the web app
+```
+
+**The order** is the same in every section: `danger`, then `careful`, then `info`; within a level real money before paper;
+then what is closest to happening; then the newest.
+
+- `now`: **positions**, real (as last read, "My trades") and paper with leverage. Under 5% of price from the liquidation is
+  `danger`, under 12% `careful`; a stop that closes the whole position before that lowers the first to `careful` and silences the
+  second, and a stop beyond the liquidation is said as such. Leveraged positions without a stop share one line; a whole
+  account's margin ratio is said from 50% (`danger` from 80%) when no single position tells of it. An account the exchange has
+  not answered for is `stale` (over 5 minutes with something open). **Rules**: the day's or week's loss limit once 70% is used
+  (`danger` when reached), and a running break. **Alerts** of the last 24 hours that ask for a decision (price, drawdown, odds,
+  script, followed strategy) and orders that were not filled; of one kind about one symbol only the newest, with how often it came.
+- `happened`, the last 24 hours: what the real positions stand at (left out when one of them has no price), the real trades, the
+  paper account since the user's day began, everything else the notifications bell got, and the newest market brief.
+- `coming`: the regular hours of New York, Tokyo, Seoul, Hong Kong and Taipei (`market` calendars; a day nobody verified is left
+  out), alerts less than 2% from their level, schedules of the next 24 hours, forecasts decided within 7 days.
+- `ideas`: the first three conviction ideas that trade as a perpetual, else the first three.
+
+Sources are read at once with 4 seconds each. One that fails, panics or is slow is named in `skipped`; what it did find is shown.
+
 ### Admin console (admin role required)
 Separate SPA in `admin/`, served on `ADMIN_PORT` (§3 "Serving"; Docker: `http://localhost:8081`, this machine only;
 Vite dev server `http://localhost:5174`); pages in
