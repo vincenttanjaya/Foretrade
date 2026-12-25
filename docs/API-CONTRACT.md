@@ -5179,6 +5179,11 @@ and no calculation uses a figure before that day.
   most 5 requests a second, weekly for each company, and used only when at least as recent as Yahoo's.
 - Twelve months are a reported year, or shorter periods that tile one without a gap. A fourth quarter nobody files is the
   year less nine months. A gap means no twelve months, and the newest full year is used and named as one.
+- When twelve months have no counterpart a year earlier (usual with Yahoo's few quarters), full years are compared and the
+  twelve months since are set against the newest one: over 1% lower fails the check and says so, and for the core line 10%
+  lower fails the part.
+- Yahoo can have a quarter's net income weeks before its per-share figure. The quarter's EPS is then net income over the
+  share count, only if the quarter before agrees with that sum, and the P/E check says so until Yahoo's own figure arrives.
 - Splits are applied to per-share figures by date. For 14 days after a split there is no P/E from Yahoo's accounts, and a
   price history that was divided without a split on record keeps the last good measurement instead.
 - A company whose accounts and price are in different currencies is converted at each day's Yahoo rate.

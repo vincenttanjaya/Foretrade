@@ -302,3 +302,58 @@ func TestPeersLeaveTheCompanyOut(t *testing.T) {
 		t.Fatalf("%+v", p)
 	}
 }
+
+// Yahoo often reaches back only far enough to compare full years. What the
+// quarters since then did must not be lost: here the last full year still
+// grew, and the twelve months since are 40% lower.
+func TestASlideSinceTheLastFullYear(t *testing.T) {
+	_, in := sold(t)
+	var facts []Fact
+	for _, f := range steady(date("2026-09-30"), 0.10) {
+		switch y := f.End.Year(); {
+		case f.balance():
+			facts = append(facts, f)
+		case f.End.After(date("2025-09-01")): // the five newest quarters
+			if y == 2026 && f.Concept != cShares {
+				f.Value *= 0.5
+			}
+			facts = append(facts, f)
+		}
+	}
+	for y, k := 2022, 1.0; y <= 2025; y, k = y+1, k*1.1 {
+		for c, v := range map[string]float64{cRevenue: 3000, cOperating: 600, cEPS: 4.7, cNet: 470, cShares: 100} {
+			if c != cShares {
+				v *= k
+			}
+			facts = append(facts, Fact{Concept: c, Start: time.Date(y, 1, 1, 0, 0, 0, 0, time.UTC), End: time.Date(y, 12, 31, 0, 0, 0, 0, time.UTC),
+				Value: v, Filed: time.Date(y+1, 3, 1, 0, 0, 0, 0, time.UTC), Basis: today})
+		}
+	}
+	in.acc.Facts = facts
+	r, _ := measure(in)
+	if c := r.Operating; c == nil || !c.Year || *c.Pct < 9 || c.SincePct == nil || *c.SincePct > steepFall {
+		t.Fatalf("%+v", r.Operating)
+	}
+	s := assess(r, in.info, peers{}, today, today)
+	c := check(t, s.Business, "operating")
+	if c.State != fail || !c.Must || s.Business.Verdict != fail || !strings.Contains(c.Text, "Since then it fell: the twelve months to 30 Sep 2026") {
+		t.Fatalf("%+v", c)
+	}
+	if w := warning(t, s, "eps_falling"); w.State != raised || !strings.Contains(w.Text, "lower.") {
+		t.Fatalf("%+v", w)
+	}
+}
+
+func TestAProfitThatBecameALossHasNoRate(t *testing.T) {
+	if got := moved(-108); got != "turned negative" {
+		t.Fatal(got)
+	}
+	c := &change{Now: figure{To: "2025-12-31"}, Pct: ptr(3.0), Year: true, Since: &figure{To: "2026-09-30"}, SincePct: ptr(-140.0)}
+	if got := slipped(c); !strings.Contains(got, "turned negative") {
+		t.Fatal(got)
+	}
+	c.SincePct = ptr(12.0)
+	if got := slipped(c); got != "" {
+		t.Fatal(got)
+	}
+}

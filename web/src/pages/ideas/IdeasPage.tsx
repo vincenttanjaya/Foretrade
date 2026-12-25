@@ -227,7 +227,7 @@ function IdeaCard({ idea: i, busy, onSave }: { idea: Idea; busy: boolean; onSave
           <dl className="grid grid-cols-3 gap-3 text-[13.5px]">
             <Fact label="P/E" sub={i.peMedian != null ? `usual ${fmtTimes(i.peMedian)}` : undefined}>{fmtTimes(i.pe)}</Fact>
             <Fact label="From its high" sub={fmtLocal(i.price, i.currency)}>{fmtPct(i.from52wPct, { decimals: 0 })}</Fact>
-            <Fact label="Earnings, year">{fmtPct(i.epsGrowthPct, { sign: true, decimals: 0 })}</Fact>
+            <Fact label="Earnings, year">{i.epsGrowthPct != null && i.epsGrowthPct <= -100 ? 'To a loss' : fmtPct(i.epsGrowthPct, { sign: true, decimals: 0 })}</Fact>
           </dl>
           {i.warnings.length > 0 && (
             <p className="flex min-w-0 gap-1.5 text-[13px] leading-snug text-text md:col-span-2">

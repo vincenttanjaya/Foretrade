@@ -169,6 +169,7 @@ const (
 	goodBankROE   = 8.0   // percent
 	marginSlip    = 2.0   // points
 	steepFall     = -10.0 // percent: operating income (a bank's earnings) down this much fails the part alone
+	sinceSlip     = -1.0  // percent: the twelve months since the last full year this much below it fails
 	quarterSlip   = -5.0  // percent: a latest quarter this much below last year's fails
 	belowOwn      = 15.0  // percent under its own median P/E
 	lowThird      = 33.0  // percentile of its own P/E range
@@ -186,6 +187,7 @@ const (
 	peakEarnings  = 1.5   // earnings over their own average
 	peakMargin    = 1.4   // margin over its own average
 	oneOffShare   = 130.0 // net income as a percent of taxed operating income
+	missingShare  = 60.0  // the same: under it, something outside the business took much of the profit
 	staleDays     = 200
 	maxAccountAge = 550 // days: older accounts say nothing about today's price
 )
@@ -267,6 +269,17 @@ func money(v float64, ccy string) string {
 	return sign + ccy + " " + num(a)
 }
 
+// few counts the others in a sector that is too small to compare with.
+func few(n int) string {
+	switch n {
+	case 0:
+		return "There is no other company"
+	case 1:
+		return "There is only one other company"
+	}
+	return fmt.Sprintf("There are only %d other companies", n)
+}
+
 func longDate(s string) string { return parse(s).Format("2 Jan 2006") }
 
 func over(c *change) string {
@@ -278,12 +291,27 @@ func over(c *change) string {
 
 func moved(p float64) string {
 	switch {
+	case p <= -100:
+		return "turned negative" // "fell 108%" says nothing about a profit that became a loss
 	case p >= 0.05:
 		return "rose " + pct(p)
 	case p <= -0.05:
 		return "fell " + pct(-p)
 	}
 	return "was flat"
+}
+
+// slipped says what the twelve months since the last full year did to it when
+// they are lower: Yahoo's few quarters often allow only full years to be
+// compared, and the newest of those can be most of a year old. "" otherwise.
+func slipped(c *change) string {
+	if c.Since == nil || c.SincePct == nil || *c.SincePct >= sinceSlip {
+		return ""
+	}
+	if *c.SincePct <= -100 {
+		return " Since then it turned negative (the twelve months to " + longDate(c.Since.To) + ")."
+	}
+	return " Since then it fell: the twelve months to " + longDate(c.Since.To) + " were " + pct(-*c.SincePct) + " lower."
 }
 
 // growth is a check that a figure did not shrink. A steep fall in the core
@@ -298,6 +326,10 @@ func (j judge) growth(key, label, what string, c *change, core bool) Check {
 	case c.Pct != nil:
 		k.State, k.Text = state(*c.Pct >= 0), what+" "+moved(*c.Pct)+" "+over(c)+"."
 		k.Must = core && *c.Pct <= steepFall
+		if t := slipped(c); t != "" {
+			k.State, k.Text = fail, k.Text+t
+			k.Must = k.Must || core && *c.SincePct <= steepFall
+		}
 	case c.Now.V > 0:
 		k.State, k.Text = pass, what+" turned positive "+over(c)+", so no growth rate can be stated."
 	default:
@@ -393,6 +425,9 @@ func (j judge) cheap() Part {
 		has, pe = j.fromFigure(has, r.EPS), j.fromFigure(pe, r.EPS)
 		has.State = pass
 		has.Text = "P/E " + num(*r.PE) + ": the price of " + longDate(r.PriceDate) + " over earnings for the twelve months to " + longDate(r.EPS.To) + "."
+		if r.EPS.Form == perShareForm {
+			has.Text += " Yahoo has no per-share figure for the newest quarter yet, so that one is its net income over the share count."
+		}
 		pe.State, pe.Text = state(*r.PE <= fairPE), "It costs "+num(*r.PE)+" times its earnings."
 	}
 
@@ -423,7 +458,7 @@ func (j judge) cheap() Part {
 	case has.State == fail:
 		peer.State, peer.Text = notApp, has.Text
 	case j.p.sector != "" && j.p.n < minPeers:
-		peer.Text = fmt.Sprintf("Only %d others in %s have a P/E: too few to compare.", j.p.n, j.p.sector)
+		peer.Text = few(j.p.n) + " in " + j.p.sector + " with a P/E: too few to compare."
 	case j.p.sector != "" && r.PE != nil:
 		peer = j.priced(peer)
 		peer.State = state(*r.PE < j.p.pe)
@@ -462,12 +497,15 @@ func (j judge) pressure() Part {
 	if r.Ret6m != nil && r.Index6m != nil {
 		lag = j.priced(lag)
 		lag.State = state(*r.Index6m-*r.Ret6m >= lagIndex)
-		lag.Text = "It " + moved(*r.Ret6m) + " in six months; the S&P 500 " + moved(*r.Index6m) + ". Each in its own currency."
+		lag.Text = "It " + moved(*r.Ret6m) + " in six months; the S&P 500 " + moved(*r.Index6m) + "."
+		if r.Currency != "USD" {
+			lag.Text += " Each in its own currency."
+		}
 	}
 	sect := Check{Key: "vs_sector", Label: fmt.Sprintf("%.0f points or more behind its sector over six months", lagPeers), State: unknown, Text: "We have not sorted this company into a sector, so it has no peers here."}
 	switch {
 	case j.p.sector != "" && j.p.retN < minPeers:
-		sect.Text = fmt.Sprintf("Only %d others in %s have prices here: too few to compare.", j.p.retN, j.p.sector)
+		sect.Text = few(j.p.retN) + " in " + j.p.sector + " with prices here: too few to compare."
 	case j.p.sector != "" && r.Ret6m != nil:
 		sect = j.priced(sect)
 		sect.State = state(j.p.ret6m-*r.Ret6m >= lagPeers)
@@ -506,8 +544,9 @@ func (j judge) trap() []Warning {
 	known := r.Earnings != nil
 	if known {
 		c := r.Earnings
-		falling = c.Pct != nil && *c.Pct < 0 || c.Now.V <= 0
-		text = "Earnings per share went from " + money(c.Then.V, ccy) + " to " + money(c.Now.V, ccy) + " " + over(c) + "."
+		since := slipped(c)
+		falling = c.Pct != nil && *c.Pct < 0 || c.Now.V <= 0 || since != ""
+		text = "Earnings per share went from " + money(c.Then.V, ccy) + " to " + money(c.Now.V, ccy) + " " + over(c) + "." + since
 		if falling {
 			text += " A low P/E on falling earnings can rise by itself."
 		}
@@ -600,6 +639,8 @@ func (j judge) trap() []Warning {
 		text = "Net income is " + pct(*r.OneOff) + " of what operations earned after tax."
 		if bad {
 			text += " Part of the profit came from outside the business (a sale, a revaluation, a tax credit), so the P/E looks lower than it is."
+		} else if *r.OneOff < missingShare {
+			text += " Interest, tax or a one-off charge such as a write-down took the rest. If it does not come back, the P/E looks higher than it is."
 		}
 	}
 	add("one_off", "Profit includes one-off gains", known, bad, text, "The source has no operating income to set net income against.")
@@ -849,10 +890,16 @@ func (j judge) measures() []Measure {
 	}
 	x := func(v float64) string { return num(v) + "×" }
 	signed := func(v float64) string {
-		if v > 0 {
-			return "+" + pct(v)
+		if s := pct(v); v > 0 && s != "0%" {
+			return "+" + s
 		}
 		return pct(v)
+	}
+	grew := func(v float64) string {
+		if v <= -100 {
+			return "a loss"
+		}
+		return signed(v)
 	}
 	if r.PE != nil {
 		acct("valuation", "pe", "P/E, last twelve months", *r.PE, "x", x(*r.PE), "Price over diluted earnings per share.", r.EPS)
@@ -874,7 +921,7 @@ func (j judge) measures() []Measure {
 		acct("valuation", "evEbit", "EV/EBIT", *r.EVEBIT, "x", x(*r.EVEBIT), note, &r.Operating.Now)
 	}
 	if r.FCFYield != nil {
-		acct("valuation", "fcfYield", "Free cash flow yield", *r.FCFYield, "%", signed(*r.FCFYield), "", r.FCF)
+		acct("valuation", "fcfYield", "Free cash flow yield", *r.FCFYield, "%", pct(*r.FCFYield), "", r.FCF)
 	}
 	if r.PB != nil && j.co.Bank && r.EPS != nil {
 		acct("valuation", "pb", "Price to book", *r.PB, "x", x(*r.PB), "", r.EPS)
@@ -892,7 +939,7 @@ func (j judge) measures() []Measure {
 	}{{"revenueGrowth", "Revenue growth", r.Revenue}, {"operatingGrowth", "Operating income growth", r.Operating}, {"epsGrowth", "Earnings per share growth", r.Earnings},
 		{"revenueQuarter", "Revenue growth, latest report", r.RevQuarter}, {"epsQuarter", "Earnings per share growth, latest report", r.EPSQuarter}} {
 		if g.c != nil && g.c.Pct != nil {
-			acct("growth", g.key, g.label, *g.c.Pct, "%", signed(*g.c.Pct), "From "+longDate(g.c.Now.From)+" to "+longDate(g.c.Now.To)+".", &g.c.Now)
+			acct("growth", g.key, g.label, *g.c.Pct, "%", grew(*g.c.Pct), "From "+longDate(g.c.Now.From)+" to "+longDate(g.c.Now.To)+".", &g.c.Now)
 		}
 	}
 	if r.Margin != nil && r.Operating != nil {

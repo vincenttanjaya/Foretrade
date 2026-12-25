@@ -47,6 +47,10 @@ type change struct {
 	Then figure   `json:"then"`
 	Pct  *float64 `json:"pct"`  // nil when the earlier figure was zero or negative
 	Year bool     `json:"year"` // both are the newest full fiscal year, since the last twelve months had no counterpart
+	// Since is the last twelve months when Now is an older full year, and
+	// SincePct what they add to it: a business can turn after its last full year.
+	Since    *figure  `json:"since,omitempty"`
+	SincePct *float64 `json:"sincePct,omitempty"`
 }
 
 // ratioHistory is a valuation ratio against the company's own past.
@@ -194,7 +198,11 @@ func (in inputs) compare(spans []span) *change {
 			continue
 		}
 		if then, ok := matching(spans, spans[i], yearBefore(spans[i].End)); ok {
-			return in.change(spans[i], then, true)
+			c := in.change(spans[i], then, true)
+			if now.End.Sub(spans[i].End) > slack*day && spans[i].V > 0 {
+				c.Since, c.SincePct = ptr(in.figure(now)), ptr((now.V/spans[i].V-1)*100)
+			}
+			return c
 		}
 	}
 	return nil

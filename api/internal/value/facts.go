@@ -68,6 +68,61 @@ var yahooConcepts = map[string]string{"TotalRevenue": cRevenue, "OperatingIncome
 // basicOf fills in for a line a loss-making or Asian filer leaves empty.
 var basicOf = map[string]string{"DilutedEPS": "BasicEPS", "DilutedAverageShares": "BasicAverageShares", "OperatingIncome": "EBIT"}
 
+// perShareForm marks earnings per share we worked out from net income.
+const perShareForm = "net income over shares"
+
+// fillEPS works out a quarter's earnings per share when Yahoo has its net
+// income but no per-share figure yet, which it can lack for weeks after a
+// report: a P/E would then miss the newest quarter without a word. It is done
+// only when the quarter before agrees with the same sum. The real figure
+// replaces it once Yahoo has one.
+func fillEPS(facts []Fact) []Fact {
+	type quarter struct{ net, eps, shares *Fact }
+	by := map[time.Time]*quarter{}
+	for i := range facts {
+		f := &facts[i]
+		if days := f.End.Sub(f.Start) / day; days < 75 || days > 110 {
+			continue
+		}
+		q := by[f.End]
+		if q == nil {
+			q = &quarter{}
+			by[f.End] = q
+		}
+		switch f.Concept {
+		case cNet:
+			q.net = f
+		case cEPS:
+			q.eps = f
+		case cShares:
+			q.shares = f
+		}
+	}
+	var out []Fact
+	for end, q := range by {
+		if q.net == nil || q.eps != nil {
+			continue
+		}
+		var last *quarter
+		for e, o := range by {
+			if d := end.Sub(e); d >= 80*day && d <= 100*day {
+				last = o
+			}
+		}
+		if last == nil || last.net == nil || last.eps == nil || last.shares == nil || last.shares.Value <= 0 ||
+			math.Abs(last.eps.Value*last.shares.Value-last.net.Value) > 0.01*last.shares.Value+0.05*math.Abs(last.net.Value) {
+			continue
+		}
+		f, shares := *q.net, last.shares.Value
+		if q.shares != nil && q.shares.Value > 0 {
+			shares = q.shares.Value
+		}
+		f.Concept, f.Value, f.Form, f.SourceName = cEPS, q.net.Value/shares, perShareForm, "NetIncomeCommonStockholders / DilutedAverageShares"
+		out = append(out, f)
+	}
+	return append(facts, out...)
+}
+
 // fromYahoo turns Yahoo's points into facts read at now, with the currency
 // most of them are in. A point in another currency is left out, never mixed.
 func fromYahoo(points []yahoo.FundamentalPoint, now time.Time) (facts []Fact, currency string) {
@@ -124,6 +179,7 @@ func fromYahoo(points []yahoo.FundamentalPoint, now time.Time) (facts []Fact, cu
 		}
 		facts = append(facts, f)
 	}
+	facts = fillEPS(facts)
 	sortFacts(facts)
 	return facts, currency
 }
@@ -168,7 +224,11 @@ func mergeYahoo(stored, fresh []Fact) []Fact {
 	}
 	for _, f := range fresh {
 		k := key{f.Concept, f.Start, f.End}
-		if old, ok := by[k]; ok && old.Filed.Before(f.Filed) {
+		old, ok := by[k]
+		if ok && f.Form == perShareForm && old.Form != perShareForm {
+			continue // the source's own figure stands, even in a week it leaves it out
+		}
+		if ok && old.Filed.Before(f.Filed) {
 			f.Filed = old.Filed
 		}
 		by[k] = f

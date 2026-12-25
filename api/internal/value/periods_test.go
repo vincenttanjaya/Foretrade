@@ -251,3 +251,38 @@ func TestSECOffWithoutContact(t *testing.T) {
 		}
 	}
 }
+
+// Read from Yahoo on 2026-12-25: Pfizer's September quarter had its net income
+// weeks before its per-share figure and share count.
+func TestMissingEPSIsWorkedOutFromNetIncome(t *testing.T) {
+	q := func(item, end string, v float64) yahoo.FundamentalPoint {
+		return yahoo.FundamentalPoint{Item: item, Months: 3, End: date(end), Value: v, Currency: "USD"}
+	}
+	june := []yahoo.FundamentalPoint{q("NetIncomeCommonStockholders", "2026-06-30", -248e6), q("DilutedEPS", "2026-06-30", -0.04), q("DilutedAverageShares", "2026-06-30", 5.699e9)}
+	sept := q("NetIncomeCommonStockholders", "2026-09-30", 3.242e9)
+	eps := func(facts []Fact) *Fact {
+		for _, f := range facts {
+			if f.Concept == cEPS && f.End.Equal(date("2026-09-30")) {
+				return &f
+			}
+		}
+		return nil
+	}
+	first, _ := fromYahoo(append(june, sept), today)
+	got := eps(first)
+	if got == nil || math.Abs(got.Value-0.569) > 0.001 || got.Form != perShareForm {
+		t.Fatalf("%+v", got)
+	}
+	real, _ := fromYahoo(append(june, sept, q("DilutedEPS", "2026-09-30", 0.56)), today)
+	if f := eps(mergeYahoo(first, real)); f.Value != 0.56 || f.Form != "" {
+		t.Fatalf("Yahoo's own figure replaces ours: %+v", f)
+	}
+	if f := eps(mergeYahoo(real, first)); f.Value != 0.56 {
+		t.Fatalf("ours never replaces Yahoo's: %+v", f)
+	}
+	// An ADR whose share count is of ordinary shares: the quarter before disagrees, so nothing is worked out.
+	june[2].Value *= 5
+	if facts, _ := fromYahoo(append(june, sept, q("DilutedEPS", "2026-03-31", 0.47)), today); eps(facts) != nil {
+		t.Fatalf("%+v", eps(facts))
+	}
+}
