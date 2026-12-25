@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../../lib/api'
 import { exitsApi, type StagedPlan, type StagedPreview } from '../../lib/exits'
+import { plan as rules } from '../../lib/plan'
 import type { Portfolio } from '../../lib/types'
 import * as fx from '../../test/fixtures'
 import { renderPage, stubSession } from '../../test/utils'
@@ -35,6 +36,7 @@ const place = () => screen.getByRole('button', { name: /^Place/ })
 beforeEach(() => {
   vi.spyOn(api, 'alerts').mockResolvedValue({ alerts: [] })
   vi.spyOn(api, 'perpRules').mockResolvedValue(fx.perpRules)
+  vi.spyOn(rules, 'check').mockResolvedValue({ level: 'ok', rules: 0, fits: true, price: 200, lines: [] })
 })
 
 describe('a staged entry', () => {
@@ -76,6 +78,21 @@ describe('a staged entry', () => {
     expect(within(table).getByText('step refused')).toBeInTheDocument()
     expect(within(table).getAllByText('after liquidation')).toHaveLength(2)
     expect(within(table).getByText(warning)).toBeInTheDocument()
+  })
+
+  it('holds the whole position to the user’s own rules, at its average price, without holding up the button', async () => {
+    vi.spyOn(exitsApi, 'previewSteps').mockImplementation(async (p) => ({ preview: answer(p, {}, ['ok', 'ok', 'ok', 'no_margin']) }))
+    const check = vi.mocked(rules.check).mockResolvedValue({ level: 'blocked', rules: 1, fits: true, price: 186, lines: [{ key: 'riskPerTrade', level: 'blocked', tick: false, text: 'This risks 4% of the account. Your limit is 2%.' }] })
+    const { user } = await steps()
+    await user.click(screen.getByRole('button', { name: '−20%' }))
+    await user.type(screen.getByLabelText('Total size (USD)'), '8000')
+    await user.type(screen.getByLabelText('Stop loss'), '150')
+    const own = await screen.findByRole('region', { name: 'Your rules, for the whole position' })
+    expect(await within(own).findByText('This risks 4% of the account. Your limit is 2%.')).toBeInTheDocument()
+    expect(within(own).getByText('Would be blocked')).toBeInTheDocument()
+    // The three steps that would fill: $2,000 each at $200, $186.67 and $173.33.
+    expect(check).toHaveBeenLastCalledWith({ symbol: 'NVDA', side: 'buy', notional: 6000, price: 186.03, stopLoss: 150 })
+    await waitFor(() => expect(place()).toBeEnabled())
   })
 
   it('refuses prices in the wrong order before asking, for a long and a short', async () => {

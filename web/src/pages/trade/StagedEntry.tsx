@@ -13,12 +13,14 @@ import { fmtPct, fmtPrice, fmtUsd } from '../../lib/format'
 import { usePortfolio } from '../../lib/portfolio'
 import { alreadySent, useRetryId } from '../../lib/retryId'
 import type { PerpTerms, Side } from '../../lib/types'
+import { RuleCheck } from '../plan/RuleCheck'
 import { Affix, Choice, useTicketExits } from './ExitsFields'
 import { useExpiry } from './LimitTerms'
 import { LeverageSlider } from './PerpTicket'
 import { MIN_NOTIONAL, roundPrice } from './util'
 
 const MAX_STEPS = 10
+const noGate = () => {} // steps wait for their price: the rules are held to when each fills, so nothing blocks the button
 
 export function StagedEntry({
   symbol,
@@ -105,6 +107,8 @@ export function StagedEntry({
   const current = key !== '' && seen?.key === key
   const preview = key ? seen?.preview : undefined
   const ready = current && preview != null && !expiry.error
+  const fills = preview?.steps.filter((s) => s.status === 'ok') ?? []
+  const total = fills.reduce((a, s) => a + s.notional, 0)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -245,6 +249,24 @@ export function StagedEntry({
       {expiry.field}
 
       {preview && <Preview preview={preview} perp={perp} stale={!current} stop={stopAt} />}
+      {plan && total > 0 && (
+        <section aria-label="Your rules, for the whole position" className="space-y-1.5">
+          <span className="label block">Your rules, with every step filled</span>
+          <RuleCheck
+            later
+            onGate={noGate}
+            order={{
+              symbol,
+              side,
+              notional: Math.round(total * 100) / 100,
+              price: roundPrice(total / fills.reduce((a, s) => a + s.notional / s.price, 0)), // what the steps cost on average
+              ...(stopAt != null && { stopLoss: stopAt }),
+              ...(exits.levels.take != null && { takeProfit: exits.levels.take }),
+              ...(perp && { leverage }),
+            }}
+          />
+        </section>
+      )}
       {current && seen.error && (
         <p role="alert" className="text-[12.5px] text-down">
           {seen.error}
