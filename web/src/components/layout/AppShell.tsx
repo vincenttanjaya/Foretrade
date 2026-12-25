@@ -1,4 +1,5 @@
 import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../../lib/auth'
 import { cx } from '../../lib/cx'
@@ -142,54 +143,58 @@ function MoreSheet({ current }: { current?: NavItem }) {
         <IconMore size={21} />
         <span>More</span>
       </button>
-      <dialog
-        ref={dialog}
-        aria-labelledby="more-title"
-        onClose={() => setOpen(false)}
-        onClick={(e) => e.target === e.currentTarget && close()} // the backdrop
-        className="mx-auto mt-auto mb-0 max-h-[88dvh] w-full max-w-lg animate-fade-up overflow-y-auto overscroll-contain rounded-t-2xl border border-b-0 border-border bg-surface text-text backdrop:bg-[rgb(15_27_45/0.45)]"
-      >
-        {open && (
-          <div className="px-4 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-            <div className="flex items-center justify-between">
-              <h2 id="more-title" className="font-display text-[19px] font-medium">
-                All pages
-              </h2>
-              <button type="button" onClick={close} aria-label="Close" className="-mr-2 grid size-11 place-items-center rounded-full text-muted">
-                <IconX size={18} />
-              </button>
-            </div>
-            <nav aria-label="All pages">
-              {NAV.map(({ group, items }, i) => (
-                <div key={group} role="group" aria-label={group}>
-                  {i > 0 && (
-                    <div aria-hidden="true" className="label mt-3 mb-1.5">
-                      {group}
+      {/* On the body: inside the bar it would vanish, and still hold the page, when a turned phone is wide enough for the rail. */}
+      {createPortal(
+        <dialog
+          ref={dialog}
+          aria-labelledby="more-title"
+          onClose={() => setOpen(false)}
+          onClick={(e) => e.target === e.currentTarget && close()} // the backdrop
+          className="mx-auto mt-auto mb-0 max-h-[88dvh] w-full max-w-lg animate-fade-up overflow-y-auto overscroll-contain rounded-t-2xl border border-b-0 border-border bg-surface text-text backdrop:bg-[rgb(15_27_45/0.45)]"
+        >
+          {open && (
+            <div className="px-4 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+              <div className="flex items-center justify-between">
+                <h2 id="more-title" className="font-display text-[19px] font-medium">
+                  All pages
+                </h2>
+                <button type="button" onClick={close} aria-label="Close" className="-mr-2 grid size-11 place-items-center rounded-full text-muted">
+                  <IconX size={18} />
+                </button>
+              </div>
+              <nav aria-label="All pages">
+                {NAV.map(({ group, items }, i) => (
+                  <div key={group} role="group" aria-label={group}>
+                    {i > 0 && (
+                      <div aria-hidden="true" className="label mt-3 mb-1.5">
+                        {group}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-3 gap-2">
+                      {items.map((item) => (
+                        <Link
+                          key={item.to}
+                          to={item.to}
+                          onClick={close}
+                          aria-current={item === current ? 'page' : undefined}
+                          className={cx(
+                            'flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border px-1 text-[12.5px] leading-none',
+                            item === current ? 'border-accent/45 bg-accent-soft font-semibold text-accent-ink' : 'border-border text-text',
+                          )}
+                        >
+                          <item.icon size={19} />
+                          <span className="max-w-full truncate">{item.label}</span>
+                        </Link>
+                      ))}
                     </div>
-                  )}
-                  <div className="grid grid-cols-3 gap-2">
-                    {items.map((item) => (
-                      <Link
-                        key={item.to}
-                        to={item.to}
-                        onClick={close}
-                        aria-current={item === current ? 'page' : undefined}
-                        className={cx(
-                          'flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border px-1 text-[12.5px] leading-none',
-                          item === current ? 'border-accent/45 bg-accent-soft font-semibold text-accent-ink' : 'border-border text-text',
-                        )}
-                      >
-                        <item.icon size={19} />
-                        <span className="max-w-full truncate">{item.label}</span>
-                      </Link>
-                    ))}
                   </div>
-                </div>
-              ))}
-            </nav>
-          </div>
-        )}
-      </dialog>
+                ))}
+              </nav>
+            </div>
+          )}
+        </dialog>,
+        document.body,
+      )}
     </>
   )
 }
