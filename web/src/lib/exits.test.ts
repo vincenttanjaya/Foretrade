@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { draftOf, ladderOf, NO_EXITS, planText, pnlAt, readExits, rungsOf, type ExitContext, type ExitDraft, type PositionExits } from './exits'
+import { draftOf, ladderOf, NO_EXITS, planLevels, planText, pnlAt, readExits, rungsOf, type ExitContext, type ExitDraft, type PositionExits } from './exits'
 import type { Position } from './types'
 
 const long: ExitContext = { dir: 1, price: 100, entry: 100, stop: 95, qty: 10, feeRate: 0.001 }
@@ -113,4 +113,22 @@ it('starts a ladder from the risk when there is a stop, else from the price', ()
 it('says a plan in a few words', () => {
   expect(planText(undefined)).toBe('')
   expect(planText({ targets: [{ r: 1, sharePct: 50 }], breakEven: true, trail: { atr: 2, interval: '4h' } })).toBe('1 target · break-even after the first · 2 × ATR trail (4h)')
+})
+
+describe('planLevels', () => {
+  const levels = (d: ExitDraft, c: ExitContext) => planLevels(readExits(d, c), c)
+
+  it('aims at the average target, each by its share', () => {
+    expect(levels(draft({ unit: 'r', rows: rows(['1', '50'], ['3', '25']) }), long)).toEqual({ stop: 95, take: (105 * 50 + 115 * 25) / 75 })
+    expect(levels(NO_EXITS, long)).toEqual({ stop: 95, take: null })
+  })
+
+  it('takes a percent trail that starts at once as the stop, where it is the tighter one', () => {
+    const trail = (by: string, arm = '') => draft({ trail: 'pct', by, arm })
+    expect(levels(trail('10'), { ...long, stop: null }).stop).toBeCloseTo(90, 9)
+    expect(levels(trail('10'), long).stop).toBe(95)
+    expect(levels(trail('2'), long).stop).toBeCloseTo(98, 9)
+    expect(levels(trail('2'), { ...long, dir: -1, stop: 104 }).stop).toBeCloseTo(102, 9)
+    expect(levels(trail('2', '5'), { ...long, stop: null }).stop).toBeNull() // not until it is 5% ahead
+  })
 })

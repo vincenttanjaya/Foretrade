@@ -4,7 +4,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { IconChevron, IconPlus, IconX } from '../../components/ui/icons'
 import { Input, Select } from '../../components/ui/Input'
 import { cx } from '../../lib/cx'
-import { dirOf, ladderOf, MAX_TARGETS, NO_EXITS, planText, readExits, type ExitContext, type ExitDraft, type ExitRead, type TrailInterval, type TrailKind } from '../../lib/exits'
+import { dirOf, ladderOf, MAX_TARGETS, NO_EXITS, planText, planLevels, readExits, type ExitContext, type ExitDraft, type ExitRead, type TrailInterval, type TrailKind } from '../../lib/exits'
 import { fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
 import { usePortfolio } from '../../lib/portfolio'
 import type { Side } from '../../lib/types'
@@ -287,5 +287,5 @@ export function useTicketExits({
       )}
     </div>
   )
-  return { field, plan: read.plan, error, reset: () => setDraft(NO_EXITS) }
+  return { field, plan: read.plan, levels: planLevels(read, context), error, reset: () => setDraft(NO_EXITS) }
 }

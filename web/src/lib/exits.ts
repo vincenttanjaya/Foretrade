@@ -165,6 +165,20 @@ export function readExits(d: ExitDraft, c: ExitContext): ExitRead {
   return { ...read, plan }
 }
 
+/**
+ * What a plan does to the order's stop and target, for the user's own rules: the average target by share, and the stop
+ * a percent trail sets at once where it is the tighter one. As the server reads them (paper/exits.go: planTarget, advance).
+ * ponytail: an ATR trail's distance is only known to the server, so the ticket still asks for a stop beside it.
+ */
+export function planLevels(read: ExitRead, c: ExitContext): { stop: number | null; take: number | null } {
+  const targets = read.plan?.targets ?? [], trail = read.plan?.trail
+  const share = targets.reduce((a, t) => a + t.sharePct, 0)
+  const take = share > 0 ? targets.reduce((a, t, i) => a + (read.rows[i].price ?? 0) * t.sharePct, 0) / share : null
+  const trailed = trail?.pct && !trail.armPct ? c.price * (1 - (c.dir * trail.pct) / 100) : null
+  const stop = trailed != null && (c.stop == null || c.dir * (trailed - c.stop) > 0) ? trailed : c.stop
+  return { stop, take }
+}
+
 /** A position's exits as the form shows them: the targets still to come, their shares of the position as it is now. */
 export function draftOf(x: PositionExits | undefined): ExitDraft {
   if (!x) return NO_EXITS

@@ -436,8 +436,8 @@ export function OrderTicket({
           symbol={symbol}
           side={ticket.side}
           notional={amount}
-          stop={stopAtLiq ? liq : stop}
-          take={take}
+          stop={stopAtLiq ? liq : exits.levels.stop}
+          take={take ?? exits.levels.take}
           price={limit ? fillPx : undefined}
           leverage={perp ? perpLev : undefined}
           onNotional={(usd) => set({ amount: String(Math.floor((usd / lev) * 100) / 100) })}
