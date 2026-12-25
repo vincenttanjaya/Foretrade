@@ -20,6 +20,7 @@ import { useExpiry } from './LimitTerms'
 import { OpenOrders } from './OpenOrders'
 import { LeverageSlider, NoPerp, PerpNotes, PerpSummary } from './PerpTicket'
 import { ReducePosition } from './PositionExits'
+import { StagedEntry } from './StagedEntry'
 import { checkTicket, FEE_RATE, MAX_FILL, MIN_NOTIONAL, resultingQty, roundPrice } from './util'
 
 /**
@@ -82,7 +83,7 @@ export function OrderTicket({
   const { toast } = useToast()
   const [busy, setBusy] = useState(false)
   const retry = useRetryId()
-  const [mode, setMode] = useState<'market' | 'limit'>('market')
+  const [mode, setMode] = useState<'market' | 'limit' | 'steps'>('market')
   const [trigger, setTrigger] = useState<string | null>(null) // null = the default: last price −1% for a buy, +1% for a sell
   const [picked, setPicked] = useState<number | null>(null) // perp rules: null = the position's leverage, else the default
   const [placed, setPlaced] = useState(0) // bumps OpenOrders after a limit order
@@ -216,6 +217,41 @@ export function OrderTicket({
     }
   }
 
+  const tabs = (
+    <Tabs
+      aria-label="Order type"
+      size="sm"
+      value={mode}
+      onChange={setMode}
+      items={[
+        { value: 'market', label: 'Market' },
+        { value: 'limit', label: 'Limit' },
+        { value: 'steps', label: 'Steps' },
+      ]}
+    />
+  )
+  if (mode === 'steps')
+    return (
+      <>
+        <StagedEntry
+          symbol={symbol}
+          price={px}
+          tabs={tabs}
+          side={ticket.side}
+          onSide={(side) => set({ side })}
+          leverage={perpLev}
+          onLeverage={setPicked}
+          terms={perp ? terms : undefined}
+          onPlaced={() => (setPlaced((n) => n + 1), onFilled())}
+        />
+        {perp && rules && !terms && (
+          <div className="px-4 pb-4">
+            <NoPerp symbol={symbol} />
+          </div>
+        )}
+        <OpenOrders symbol={symbol} version={placed} />
+      </>
+    )
   return (
     <>
       <form onSubmit={submit} noValidate className="space-y-4 p-4">
@@ -235,16 +271,7 @@ export function OrderTicket({
           </div>
         )}
 
-        <Tabs
-          aria-label="Order type"
-          size="sm"
-          value={mode}
-          onChange={setMode}
-          items={[
-            { value: 'market', label: 'Market' },
-            { value: 'limit', label: 'Limit' },
-          ]}
-        />
+        {tabs}
 
         <div role="group" aria-label="Side" className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-2 p-1">
           {(['buy', 'sell'] as const).map((s) => {
