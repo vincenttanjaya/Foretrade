@@ -9,9 +9,10 @@ import { Spinner } from '../../components/ui/Spinner'
 import { useAuth } from '../../lib/auth'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
-import { fmtDate, timeAgo } from '../../lib/format'
+import { timeAgo } from '../../lib/format'
 import { usePoll } from '../../lib/usePoll'
-import { fmtLocal, REVIEW, REVIEW_CREDITS, valueApi, type Claim, type IdeaNote, type IdeaStock, type WhyDown as Note } from '../../lib/value'
+import { fmtDay, fmtLocal, REVIEW, REVIEW_CREDITS, valueApi, type Claim, type IdeaNote, type IdeaStock, type WhyDown as Note } from '../../lib/value'
+import { Fold } from './parts'
 
 const VERDICT: Record<Note['verdict'], { label: string; tone: BadgeTone }> = {
   temporary: { label: 'Looks temporary', tone: 'up' },
@@ -125,7 +126,7 @@ function NoteBody({ view, note }: { view: IdeaNote; note: Note }) {
   return (
     <div className="mt-2 text-[14px] leading-relaxed text-text [overflow-wrap:anywhere]">
       <p className="text-[12.5px] text-muted">
-        Written by AI {timeAgo(view.finishedAt ?? view.createdAt)}, against a price of {fmtLocal(view.price, view.currency)} ({fmtDate(view.priceDate)}).
+        Written by AI {timeAgo(view.finishedAt ?? view.createdAt)}, against a price of {fmtLocal(view.price, view.currency)} ({fmtDay(view.priceDate)}).
       </p>
       <div className="mt-4 grid gap-x-10 gap-y-5 md:grid-cols-2">
         <Block title="What happened">{list(note.whatHappened)}</Block>
@@ -145,20 +146,19 @@ function NoteBody({ view, note }: { view: IdeaNote; note: Note }) {
           {note.dropped} {note.dropped === 1 ? 'claim was' : 'claims were'} left out: no source, or a number that did not match the measured one.
         </p>
       )}
-      <details className="mt-3">
-        <summary className="flex min-h-11 cursor-pointer items-center text-[13.5px] font-medium text-text">Sources ({view.sources.length})</summary>
+      <Fold title={`Sources (${view.sources.length})`}>
         <ol className="space-y-1 text-[13px]">
           {view.sources.map((s, i) => (
             <li key={i} className="flex gap-2">
               <span className="w-5 shrink-0 text-right font-mono text-[11.5px] leading-[1.7] text-muted">{i + 1}</span>
               <span className="min-w-0">
                 <a href={s.url} target="_blank" rel="noopener noreferrer nofollow" className="text-text underline underline-offset-2 hover:text-accent-ink">{s.title}</a>
-                <span className="text-muted"> · {s.source}{s.publishedAt && `, ${fmtDate(s.publishedAt)}`}{!s.read && ' · summary only'}</span>
+                <span className="text-muted"> · {s.source}{s.publishedAt && `, ${fmtDay(s.publishedAt)}`}{!s.read && ' · summary only'}</span>
               </span>
             </li>
           ))}
         </ol>
-      </details>
+      </Fold>
     </div>
   )
 }

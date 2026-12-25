@@ -411,7 +411,11 @@ func (j judge) cheap() Part {
 		own.State = state(off >= belowOwn)
 		own.Text = fmt.Sprintf("P/E %s is %s its own median of %s since %s (%d weeks).", num(*r.PE), side, num(h.Median), longDate(h.Since), h.Weeks)
 		low.State = state(h.Percentile <= lowThird)
-		low.Text = "It was cheaper in " + pct(h.Percentile) + " of those weeks; its P/E ran from " + num(h.Low) + " to " + num(h.High) + "."
+		cheaper := fmt.Sprintf("cheaper in %s of %d weeks", pct(h.Percentile), h.Weeks)
+		if h.Percentile < 0.5 {
+			cheaper = fmt.Sprintf("hardly ever cheaper in %d weeks", h.Weeks)
+		}
+		low.Text = "It was " + cheaper + "; its P/E ran from " + num(h.Low) + " to " + num(h.High) + "."
 	}
 
 	peer := Check{Key: "peers", Label: "P/E is below its sector's middle", State: unknown, Text: "We have not sorted this company into a sector, so it has no peers here."}
@@ -701,10 +705,10 @@ type Snapshot struct {
 	Prices    []Point       `json:"prices"`
 	Leverage  *Leverage     `json:"leverage"`
 
-	Source     string    `json:"source"`
-	SourceURL  string    `json:"sourceUrl"`
+	Source     string     `json:"source"`
+	SourceURL  string     `json:"sourceUrl"`
 	MeasuredAt *time.Time `json:"measuredAt"` // null: never measured
-	Tested     string    `json:"tested"` // what is known about how such picks did
+	Tested     string     `json:"tested"`     // what is known about how such picks did
 }
 
 // Measure is one number with where and when it comes from.

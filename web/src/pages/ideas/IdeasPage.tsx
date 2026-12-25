@@ -11,9 +11,9 @@ import { Skeleton } from '../../components/ui/Spinner'
 import { Sparkline } from '../../components/ui/Sparkline'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
-import { fmtDate, fmtPct } from '../../lib/format'
-import { fmtLocal, fmtTimes, valueApi, type Idea, type IdeaBoard, type IdeaQuery, type IdeaRecord } from '../../lib/value'
-import { FitBadge, PartAnswer, QUESTIONS } from './parts'
+import { fmtPct } from '../../lib/format'
+import { fmtDay, fmtLocal, fmtTimes, valueApi, type Idea, type IdeaBoard, type IdeaQuery, type IdeaRecord } from '../../lib/value'
+import { FitBadge, Fold, PartAnswer, QUESTIONS } from './parts'
 import { useSave } from './useSave'
 
 const PAGE = 30
@@ -22,6 +22,7 @@ const VIEWS = [
   { key: 'no', label: 'Do not fit', count: (b: IdeaBoard) => b.counts.no },
   { key: 'not_enough', label: 'Not enough data', count: (b: IdeaBoard) => b.counts.not_enough },
   { key: 'all', label: 'All', count: (b: IdeaBoard) => Object.values(b.counts).reduce((a, n) => a + n, 0) },
+  { key: 'saved', label: 'Saved', count: null }, // everything saved, whether it fits or not
 ] as const
 type View = (typeof VIEWS)[number]['key']
 
@@ -37,7 +38,7 @@ export function IdeasPage() {
   const [params, setParams] = useSearchParams()
   const view = VIEWS.find((v) => v.key === params.get('show'))?.key ?? 'ideas'
   const query: IdeaQuery = {
-    fit: view === 'all' ? undefined : view, perp: params.has('perp'), saved: params.has('saved'), region: params.get('region') ?? '',
+    fit: view === 'all' || view === 'saved' ? undefined : view, saved: view === 'saved', perp: params.has('perp'), region: params.get('region') ?? '',
     sector: params.get('sector') ?? '', q: params.get('q') ?? '', sort: params.get('sort') ?? '', limit: PAGE,
   }
   const key = JSON.stringify(query)
@@ -103,7 +104,7 @@ export function IdeasPage() {
 
   const data = board?.data
   const fresh = board?.key === key
-  const filtered = Boolean(query.perp || query.saved || query.region || query.sector || query.q)
+  const filtered = Boolean(query.perp || query.region || query.sector || query.q)
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
       <PageHeader
@@ -115,10 +116,9 @@ export function IdeasPage() {
         {VIEWS.map((v) => (
           <Chip key={v.key} on={view === v.key} onClick={() => set('show', v.key === 'ideas' ? '' : v.key)}>
             {v.label}
-            {data && <span className="font-mono text-[12px] text-muted">{v.count(data)}</span>}
+            {data && v.count && view !== 'saved' && <span className="font-mono text-[12px] text-muted">{v.count(data)}</span>}
           </Chip>
         ))}
-        <Chip on={Boolean(query.saved)} onClick={() => set('saved', query.saved ? '' : '1')}>Saved</Chip>
         <button type="button" aria-expanded={filters} aria-controls="idea-filters" onClick={() => setFilters(!filters)}
           className="inline-flex min-h-11 items-center px-2 text-[13.5px] font-medium text-accent-ink sm:hidden">
           {filters ? 'Hide filters' : 'Filters'}
@@ -168,7 +168,7 @@ export function IdeasPage() {
               <p>{data.rankedBy}</p>
               <p>{data.tested}</p>
               <p>
-                {data.read} of {data.covered} companies have been read{data.asOf ? `, the latest on ${fmtDate(data.asOf, { time: true })}` : ''}. Accounts and
+                {data.read} of {data.covered} companies have been read{data.asOf ? `, the latest on ${fmtDay(data.asOf)}` : ''}. Accounts and
                 prices are from Yahoo Finance{data.sec ? ', and US filings from the SEC' : ''}. {data.running ? 'They are read again after each US close.' : 'The daily read is switched off on this server.'}
               </p>
             </div>
@@ -195,6 +195,7 @@ function Nothing({ board, view, filtered, onAll, onClear }: { board: IdeaBoard; 
   if (view === 'ideas')
     return <EmptyState title="Nothing fits today." description="No company is good, cheap and under pressure at once. That is an answer too: most days few are."
       action={<Button variant="secondary" className="min-h-11" onClick={onAll}>See what falls short, and why</Button>} />
+  if (view === 'saved') return <EmptyState title="Nothing saved yet." description="The + on an idea keeps it here, with the price of that day." />
   return <EmptyState title="None." />
 }
 
@@ -204,9 +205,10 @@ function IdeaCard({ idea: i, busy, onSave }: { idea: Idea; busy: boolean; onSave
       <div className="flex items-start gap-3">
         <AssetIcon symbol={i.symbol} name={i.name} size={34} />
         <div className="min-w-0 flex-1">
-          <h2 className="text-[16px] leading-snug font-semibold text-text">
+          <h2 className="mr-2.5 inline text-[16px] leading-snug font-semibold text-text">
             <Link to={`/ideas/${encodeURIComponent(i.symbol)}`} className="after:absolute after:inset-0 after:rounded-[14px] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-accent">{i.name}</Link>
           </h2>
+          <FitBadge fit={i.fit} />
           <p className="mt-0.5 text-[12.5px] text-muted">{[i.symbol, i.sector, i.perp && `perp on ${i.venue}`].filter(Boolean).join(' · ')}</p>
         </div>
         <Sparkline values={i.spark} width={110} height={34} className="mt-1 hidden shrink-0 sm:block" />
@@ -216,7 +218,7 @@ function IdeaCard({ idea: i, busy, onSave }: { idea: Idea; busy: boolean; onSave
         </button>
       </div>
       {i.fit === 'not_enough' ? (
-        <p className="mt-3 text-[13.5px] leading-relaxed text-muted"><FitBadge fit={i.fit} /> <span className="ml-1.5">{i.reason}</span></p>
+        <p className="mt-3 text-[13.5px] leading-relaxed text-muted">{i.reason}</p>
       ) : (
         <div className="mt-3.5 grid gap-x-8 gap-y-3.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
           <dl className="grid grid-cols-3 gap-3">
@@ -227,14 +229,11 @@ function IdeaCard({ idea: i, busy, onSave }: { idea: Idea; busy: boolean; onSave
             <Fact label="From its high" sub={fmtLocal(i.price, i.currency)}>{fmtPct(i.from52wPct, { decimals: 0 })}</Fact>
             <Fact label="Earnings, year">{fmtPct(i.epsGrowthPct, { sign: true, decimals: 0 })}</Fact>
           </dl>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 md:col-span-2">
-            <FitBadge fit={i.fit} />
-            {i.warnings.length > 0 && (
-              <p className="flex min-w-0 gap-1.5 text-[13px] leading-snug text-text">
-                <IconAlert size={15} className="mt-px shrink-0 text-down" /> <span className="sr-only">Warnings: </span>{i.warnings.join(' · ')}
-              </p>
-            )}
-          </div>
+          {i.warnings.length > 0 && (
+            <p className="flex min-w-0 gap-1.5 text-[13px] leading-snug text-text md:col-span-2">
+              <IconAlert size={15} className="mt-px shrink-0 text-down" /> <span className="sr-only">Warnings: </span>{i.warnings.join(' · ')}
+            </p>
+          )}
         </div>
       )}
     </article>
@@ -259,14 +258,13 @@ function Record({ record: r }: { record: IdeaRecord }) {
       {r.count > 0 && (
         <dl className="mt-3 grid grid-cols-3 gap-3 text-[13.5px]">
           <Fact label="Now higher">{r.up} of {r.count}</Fact>
-          <Fact label="Middle result" sub={r.medianIndexPct != null ? `S&P 500 ${signed(r.medianIndexPct)}` : undefined}>{signed(r.medianChangePct)}</Fact>
-          <Fact label="Middle worst fall">{signed(r.medianLowPct)}</Fact>
+          <Fact label="Typical result" sub={r.medianIndexPct != null ? `S&P 500 ${signed(r.medianIndexPct)}` : undefined}>{signed(r.medianChangePct)}</Fact>
+          <Fact label="Typical worst fall">{signed(r.medianLowPct)}</Fact>
         </dl>
       )}
-      <p className="mt-3 text-[13.5px] leading-relaxed text-muted">{r.note}</p>
+      <p className="mt-3 text-[13.5px] leading-relaxed text-muted">{r.note}{r.count > 0 && ' Typical is the median.'}</p>
       {r.picks.length > 0 && (
-        <details className="mt-1">
-          <summary className="flex min-h-11 cursor-pointer items-center text-[13.5px] font-medium text-text">Every one since {fmtDate(r.since)}</summary>
+        <Fold title={`Every one since ${fmtDay(r.since)}`}>
           <table className="w-full text-[13px] tabular-nums">
             <thead className="text-left text-[12px] text-muted">
               <tr><th className="pb-1 font-normal">First fitted</th><th className="pb-1 text-right font-normal">Since</th><th className="pb-1 text-right font-normal">Worst</th><th className="pb-1 text-right font-normal">S&P 500</th></tr>
@@ -274,7 +272,7 @@ function Record({ record: r }: { record: IdeaRecord }) {
             <tbody className="divide-y divide-border">
               {r.picks.map((p) => (
                 <tr key={`${p.symbol} ${p.pickedOn}`}>
-                  <td className="py-2 pr-2"><Link to={`/ideas/${encodeURIComponent(p.symbol)}`} className="font-medium text-text hover:underline">{p.name}</Link><span className="block text-[12px] text-muted">{fmtDate(p.pickedOn)}</span></td>
+                  <td className="py-2 pr-2"><Link to={`/ideas/${encodeURIComponent(p.symbol)}`} className="font-medium text-text hover:underline">{p.name}</Link><span className="block text-[12px] text-muted">{fmtDay(p.pickedOn)}</span></td>
                   <td className="py-2 text-right">{p.lastOn > p.pickedOn ? signed(p.changePct) : 'New'}</td>
                   <td className="py-2 text-right">{p.lastOn > p.pickedOn ? signed(p.lowPct) : '—'}</td>
                   <td className="py-2 text-right">{signed(p.indexPct)}</td>
@@ -282,7 +280,7 @@ function Record({ record: r }: { record: IdeaRecord }) {
               ))}
             </tbody>
           </table>
-        </details>
+        </Fold>
       )}
     </section>
   )

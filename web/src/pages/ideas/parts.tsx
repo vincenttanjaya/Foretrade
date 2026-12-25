@@ -1,7 +1,7 @@
 // Small pieces the ideas list, a stock's page and the trade page's card share.
 import type { ComponentType, ReactNode } from 'react'
 import { Badge, type BadgeTone } from '../../components/ui/Badge'
-import { IconAlert, IconCheck, IconInfo, IconX } from '../../components/ui/icons'
+import { IconAlert, IconCheck, IconChevron, IconInfo, IconX } from '../../components/ui/icons'
 import { cx } from '../../lib/cx'
 import { FIT_LABEL, type Check, type Fit, type Part, type PartSum, type Verdict } from '../../lib/value'
 
@@ -41,6 +41,17 @@ const STATE = {
   raised: { icon: IconAlert, tone: 'text-down', word: 'Warning' },
   clear: { icon: IconCheck, tone: 'text-muted', word: 'Clear' },
 } as const
+
+/** A fold-out with a full-height touch target and a chevron that says it opens. */
+export const Fold = ({ title, children }: { title: ReactNode; children: ReactNode }) => (
+  <details className="group/fold">
+    <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-[13.5px] font-medium text-text hover:text-accent-ink [&::-webkit-details-marker]:hidden">
+      <IconChevron size={15} className="shrink-0 text-muted transition-transform group-open/fold:rotate-90" />
+      {title}
+    </summary>
+    {children}
+  </details>
+)
 
 /** One line of evidence: its state (an icon with a name), what was asked, and the numbers behind the answer. */
 export function Evidence({ state, label, children, must }: { state: keyof typeof STATE; label: string; children: ReactNode; must?: boolean }) {

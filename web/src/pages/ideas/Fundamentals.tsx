@@ -5,8 +5,7 @@ import { IconAlert, IconArrowRight } from '../../components/ui/icons'
 import { Skeleton } from '../../components/ui/Spinner'
 import { ApiError } from '../../lib/api'
 import { cx } from '../../lib/cx'
-import { fmtDate } from '../../lib/format'
-import { valueApi, type IdeaStock, type MeasureGroup, type ValueMeasure } from '../../lib/value'
+import { fmtDay, valueApi, type IdeaStock, type MeasureGroup, type ValueMeasure } from '../../lib/value'
 import { FitBadge, PartAnswer, partSum, QUESTIONS } from './parts'
 
 const GROUPS: { key: MeasureGroup; label: string }[] = [
@@ -17,8 +16,14 @@ const GROUPS: { key: MeasureGroup; label: string }[] = [
   { key: 'price', label: 'Price' },
 ]
 
-const when = (m: ValueMeasure) =>
-  [m.to && `to ${fmtDate(m.to)}`, m.filed && `public ${m.filedEstimated ? 'by about' : 'on'} ${fmtDate(m.filed)}`].filter(Boolean).join(', ')
+/** "Price over diluted earnings per share · to 30 Sep 2026 · public by about 29 Nov 2026 · Yahoo Finance" */
+const about = (m: ValueMeasure) =>
+  [
+    m.note.replace(/\.$/, ''),
+    m.to && !/^From .+ to /.test(m.note) && `${m.group === 'price' ? 'on' : 'to'} ${fmtDay(m.to)}`, // a growth's note is its period already
+    m.filed && `public ${m.filedEstimated ? 'by about' : 'on'} ${fmtDay(m.filed)}`,
+    m.source,
+  ].filter(Boolean).join(' · ')
 
 /** Every measure with the period it covers, when it became public and where it is from. */
 export function Measures({ measures }: { measures: ValueMeasure[] }) {
@@ -37,8 +42,7 @@ export function Measures({ measures }: { measures: ValueMeasure[] }) {
                     <dd className="shrink-0 text-[14px] font-semibold text-text tabular-nums">{m.text}</dd>
                   </div>
                   <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted">
-                    {m.note && `${m.note} `}
-                    {[when(m), m.source].filter(Boolean).join(' · ')}
+                    {about(m)}
                     {m.url && <> · <a className="underline underline-offset-2 hover:text-text" href={m.url} target="_blank" rel="noopener noreferrer">filing</a></>}
                   </p>
                 </div>
@@ -103,7 +107,7 @@ export function Fundamentals({ symbol, className }: { symbol: string; className?
           </>
         )}
         <div className="flex flex-wrap items-center justify-between gap-x-4">
-          <p className="text-[12.5px] text-muted">{s.source}{s.priceDate && `, prices to ${fmtDate(s.priceDate)}`}</p>
+          <p className="text-[12.5px] text-muted">{s.source}{s.priceDate && `, prices to ${fmtDay(s.priceDate)}`}</p>
           <Link to={`/ideas/${encodeURIComponent(s.symbol)}`} className="inline-flex min-h-11 items-center gap-1.5 text-[13.5px] font-medium text-accent-ink hover:underline">
             Every check <IconArrowRight size={15} />
           </Link>

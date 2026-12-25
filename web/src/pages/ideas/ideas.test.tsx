@@ -54,6 +54,9 @@ describe('the ideas list', () => {
     await screen.findAllByRole('article')
     expect(ideas).toHaveBeenLastCalledWith(expect.objectContaining({ fit: 'no', sector: 'Chips' }), expect.anything())
     await user.click(screen.getByRole('button', { name: /^All/ }))
+    await user.click(screen.getByRole('button', { name: 'Saved' }))
+    await waitFor(() => expect(ideas).toHaveBeenLastCalledWith(expect.objectContaining({ fit: undefined, saved: true }), expect.anything())) // whether it fits or not
+    await user.click(screen.getByRole('button', { name: /^All/ }))
     await user.click(screen.getByRole('button', { name: 'Trades as a perpetual' }))
     await user.selectOptions(screen.getByLabelText('Order'), 'pe')
     await user.type(screen.getByLabelText('Search by name or symbol'), ' micron ')
@@ -107,7 +110,7 @@ describe('one stock', () => {
     const holding = screen.getByRole('region', { name: 'Holding it with leverage' })
     expect(within(holding).getByRole('row', { name: /^5% 20× and above 21% 54%$/ })).toBeInTheDocument()
     expect(within(holding).getByRole('row', { name: /^10% 10× and above/ })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Every number, its date and its source' })).toHaveTextContent('public by about Nov 29, 2026')
+    expect(screen.getByRole('region', { name: 'Every number, its date and its source' })).toHaveTextContent('public by about 29 Nov 2026')
   })
 
   it('says why a stock cannot be judged, without a P/E or a leverage claim', async () => {

@@ -174,6 +174,13 @@ export const FIT_LABEL: Record<Fit, string> = {
   not_enough: 'Not enough data',
 }
 
+/** "23 Dec 2026", as the server's sentences on these pages write a day. Date-only strings are calendar dates: no time zone. */
+export function fmtDay(iso: string | null | undefined) {
+  const d = new Date(iso ?? '')
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', ...(iso!.length === 10 ? { timeZone: 'UTC' } : {}) }).replace('Sept', 'Sep')
+}
+
 /** "USD 104.52", "KRW 272,000": a listing's own currency, by its code, since the app's $ figures are US dollars. */
 export function fmtLocal(n: number | null | undefined, currency: string) {
   if (typeof n !== 'number' || !Number.isFinite(n) || n === 0) return '—'

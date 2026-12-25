@@ -33,7 +33,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.getByRole('region', { name: 'Is it cheap for a good reason?' })).toContainText('Look these up yourself')
     await expect(page.getByText(/At 20×, a 5% fall takes the whole margin/)).toHaveCount(1)
     await page.getByRole('button', { name: /Ask why it is down/ }).click()
-    await expect(page.getByText('Looks temporary')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText('Looks temporary', { exact: true })).toBeVisible({ timeout: 15_000 }) // the intro says "looks temporary" too
     await expectAccessible(page)
     await expectNoHorizontalScroll(page)
     await shot(page, `idea-${scheme}`)

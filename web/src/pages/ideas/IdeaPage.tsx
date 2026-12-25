@@ -9,10 +9,10 @@ import { Skeleton } from '../../components/ui/Spinner'
 import { ApiError } from '../../lib/api'
 import { useAssetsIfAny } from '../../lib/assets'
 import { errorMessage } from '../../lib/errors'
-import { fmtCompact, fmtDate, fmtPct } from '../../lib/format'
-import { fmtLocal, fmtTimes, valueApi, type DatedValue, type Fit, type IdeaStock, type ValueQuarter } from '../../lib/value'
+import { fmtCompact, fmtPct } from '../../lib/format'
+import { fmtDay, fmtLocal, fmtTimes, valueApi, type DatedValue, type Fit, type IdeaStock, type ValueQuarter } from '../../lib/value'
 import { Measures } from './Fundamentals'
-import { Evidence, FitBadge, PartCard, QUESTIONS } from './parts'
+import { Evidence, FitBadge, Fold, PartCard, QUESTIONS } from './parts'
 import { useSave } from './useSave'
 import { WhyDown } from './WhyDown'
 
@@ -93,10 +93,10 @@ export function IdeaPage() {
         <p className="min-w-0 text-text">{MEANING[s.fit]} {s.fit === 'not_enough' && s.reason}</p>
       </div>
       <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
-        {s.priceDate ? `${fmtLocal(s.price, s.currency)} at the close of ${fmtDate(s.priceDate)}. ` : ''}
-        {s.saved && `You saved it on ${fmtDate(s.saved.at)}${s.saved.price ? ` at ${fmtLocal(s.saved.price, s.saved.currency)}` : ''}. `}
+        {s.priceDate ? `${fmtLocal(s.price, s.currency)} at the close of ${fmtDay(s.priceDate)}. ` : ''}
+        {s.saved && `You saved it on ${fmtDay(s.saved.at)}${s.saved.price ? ` at ${fmtLocal(s.saved.price, s.saved.currency)}` : ''}. `}
         Accounts from <a href={s.sourceUrl} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-text">{s.source}</a>
-        {s.measuredAt && `, measured ${fmtDate(s.measuredAt)}`}.
+        {s.measuredAt && `, measured ${fmtDay(s.measuredAt)}`}.
       </p>
 
       {judged && (
@@ -125,12 +125,11 @@ export function IdeaPage() {
               </>
             )}
             {clear.length > 0 && (
-              <details className="mt-1">
-                <summary className="flex min-h-11 cursor-pointer items-center text-[13.5px] font-medium text-text">{clear.length} signs checked and clear</summary>
+              <Fold title={`${clear.length} signs checked and clear`}>
                 <ul className="grid gap-x-10 md:grid-cols-2">
                   {clear.map((t) => <Evidence key={t.key} state="clear" label={t.label}>{t.text}</Evidence>)}
                 </ul>
-              </details>
+              </Fold>
             )}
           </section>
         </>
@@ -148,7 +147,7 @@ export function IdeaPage() {
             <section className="card min-w-0 p-5" aria-labelledby="pe-history">
               <h2 id="pe-history" className="font-display text-[19px] font-medium text-text">Its P/E over time</h2>
               <p className="mt-1 mb-3 text-[13px] leading-relaxed text-muted">
-                Usually {fmtTimes(s.peHistory.median)}; between {fmtTimes(s.peHistory.low)} and {fmtTimes(s.peHistory.high)} since {fmtDate(s.peHistory.since)}.
+                Usually {fmtTimes(s.peHistory.median)}; between {fmtTimes(s.peHistory.low)} and {fmtTimes(s.peHistory.high)} since {fmtDay(s.peHistory.since)}.
                 {s.peHistory.skipped > 0 && ` ${s.peHistory.skipped} weeks without a meaningful P/E are left out.`}
               </p>
               <LineChart height={220} format={(v) => fmtTimes(v)} series={[
@@ -160,7 +159,7 @@ export function IdeaPage() {
           {s.prices.length > 1 && (
             <section className="card min-w-0 p-5" aria-labelledby="price-history">
               <h2 id="price-history" className="font-display text-[19px] font-medium text-text">Its price, three years</h2>
-              <p className="mt-1 mb-3 text-[13px] leading-relaxed text-muted">Weekly closes in {s.currency}, adjusted for splits.{s.high52wOn && ` Its 52-week high was on ${fmtDate(s.high52wOn)}.`}</p>
+              <p className="mt-1 mb-3 text-[13px] leading-relaxed text-muted">Weekly closes in {s.currency}, adjusted for splits.{s.high52wOn && ` Its 52-week high was on ${fmtDay(s.high52wOn)}.`}</p>
               <LineChart height={220} format={(v) => v.toLocaleString('en-US', { maximumFractionDigits: v >= 1000 ? 0 : 2 })} series={[{ name: s.symbol, points: points(s.prices) }]} />
             </section>
           )}
@@ -171,8 +170,8 @@ export function IdeaPage() {
 
       {s.measures.length > 0 && (
         <section className="card mt-4 p-5" aria-labelledby="measures">
-          <h2 id="measures" className="mb-4 font-display text-[19px] font-medium text-text">Every number, its date and its source</h2>
-          <Measures measures={s.measures} />
+          <h2 id="measures" className="font-display text-[19px] font-medium text-text">Every number, its date and its source</h2>
+          <Fold title={`Show all ${s.measures.length}`}><div className="pt-2"><Measures measures={s.measures} /></div></Fold>
         </section>
       )}
       <p className="mt-5 max-w-3xl text-[13px] leading-relaxed text-muted">{s.tested} Nothing here is advice.</p>
@@ -192,24 +191,24 @@ function Holding({ leverage: l }: { leverage: NonNullable<IdeaStock['leverage']>
         <table className="w-full text-[13.5px] tabular-nums">
           <thead className="text-left text-[12px] text-muted">
             <tr>
-              <th className="pb-1.5 font-normal">Fall</th>
-              <th className="pb-1.5 font-normal">Takes the margin at</th>
-              <th className="pb-1.5 text-right font-normal">Within a week</th>
+              <th className="pr-3 pb-1.5 align-bottom font-normal">Fall</th>
+              <th className="pr-3 pb-1.5 align-bottom font-normal">Takes the margin at</th>
+              <th className="pr-3 pb-1.5 text-right font-normal">Within a week</th>
               <th className="pb-1.5 text-right font-normal">Within a month</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {l.dips.map((d) => (
               <tr key={d.pct}>
-                <td className="py-2 font-medium text-text">{d.pct}%</td>
-                <td className="py-2 text-muted">{Math.round(100 / d.pct)}× and above</td>
-                <td className="py-2 text-right text-text">{share(d.weekPct)}</td>
+                <td className="py-2 pr-3 font-medium text-text">{d.pct}%</td>
+                <td className="py-2 pr-3 text-muted">{Math.round(100 / d.pct)}× and above</td>
+                <td className="py-2 pr-3 text-right text-text">{share(d.weekPct)}</td>
                 <td className="py-2 text-right text-text">{share(d.monthPct)}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        {l.worstDay && <p className="mt-2 text-[13px] text-muted">Its worst day was {fmtPct(l.worstDay.pct, { decimals: 1 })}, on {fmtDate(l.worstDay.date)}.</p>}
+        {l.worstDay && <p className="mt-2 text-[13px] text-muted">Its worst day was {fmtPct(l.worstDay.pct, { decimals: 1 })}, on {fmtDay(l.worstDay.date)}.</p>}
       </div>
       {/* ── MOUNT POINT: hold planner ──────────────────────────────────────────────────────────────────────────────
           "Can I survive holding this at N×?" (the `hold` agent's component) goes here, given the page's symbol, e.g.
@@ -239,11 +238,11 @@ function Quarters({ quarters, currency }: { quarters: ValueQuarter[]; currency: 
         <tbody className="divide-y divide-border">
           {[...quarters].reverse().map((q) => (
             <tr key={q.to} className="align-top">
-              <td className="py-2 pr-2 text-text">{fmtDate(q.to)}{(q.half || q.derived) && <span className="block text-[12px] text-muted">{q.half ? 'half year' : 'the year less nine months'}</span>}</td>
-              <td className="py-2 text-right text-text">{fmtCompact(q.revenue)}<span className="block text-[12px] text-muted">{fmtPct(q.revenueGrowthPct, { sign: true, decimals: 0 })}</span></td>
+              <td className="py-2 pr-2 text-text">{fmtDay(q.to)}{(q.half || q.derived) && <span className="block text-[12px] text-muted">{q.half ? 'half year' : 'the year less nine months'}</span>}</td>
+              <td className="py-2 text-right text-text">{fmtCompact(q.revenue)}{q.revenueGrowthPct != null && <span className="block text-[12px] text-muted">{fmtPct(q.revenueGrowthPct, { sign: true, decimals: 0 })}</span>}</td>
               <td className="py-2 text-right text-text">{fmtPct(q.operatingMarginPct, { decimals: 0 })}</td>
-              <td className="py-2 text-right text-text">{perShare(q.eps)}<span className="block text-[12px] text-muted">{q.epsYearAgo != null ? `was ${perShare(q.epsYearAgo)}` : ''}</span></td>
-              <td className="hidden py-2 text-right text-muted sm:table-cell">{q.filed ? `${q.filedEstimated ? 'by about ' : ''}${fmtDate(q.filed)}` : '—'}</td>
+              <td className="py-2 text-right text-text">{perShare(q.eps)}{q.epsYearAgo != null && <span className="block text-[12px] text-muted">was {perShare(q.epsYearAgo)}</span>}</td>
+              <td className="hidden py-2 text-right text-muted sm:table-cell">{q.filed ? `${q.filedEstimated ? 'by about ' : ''}${fmtDay(q.filed)}` : '—'}</td>
             </tr>
           ))}
         </tbody>
