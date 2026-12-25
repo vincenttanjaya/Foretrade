@@ -50,7 +50,7 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 48 || !strings.HasSuffix(files[21], "0022_strategy_community.sql") {
+	if len(files) != 49 || !strings.HasSuffix(files[21], "0022_strategy_community.sql") {
 		t.Fatalf("immutable full-stem inventory %v", files)
 	}
 	if _, err := pool.Exec(ctx, "create table schema_migrations (version text primary key, applied_at timestamptz not null default now())"); err != nil {
@@ -124,6 +124,9 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 			if table == "accounts" || table == "positions" {
 				projection += " - 'mode' - 'funding' - 'funding_missed' - 'funded_to' - 'leverage'"
 			} // 0041's perp mode: every existing account stays 'standard' (checked below), the rest zero or null
+			if table == "positions" {
+				projection += " - 'exits'"
+			} // 0049's targets and trailing stop: null at the upgrade
 			rows, err := pool.Query(ctx, "select ("+projection+")::text from "+pgx.Identifier{table}.Sanitize()+" r order by ("+projection+")::text")
 			if err != nil {
 				t.Fatal(err)
@@ -149,7 +152,7 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 		}
 	}
 	after := ledger()
-	if len(after) != 48 {
+	if len(after) != 49 {
 		t.Fatalf("full final ledger %v", after)
 	}
 	for _, row := range before {

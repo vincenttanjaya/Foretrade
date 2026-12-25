@@ -1,5 +1,5 @@
 // Positions and trade-history tables plus their data hooks, shared by the Trade and Account pages.
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useToast } from '../../components/toast'
 import { AssetIcon } from '../../components/ui/AssetIcon'
@@ -17,6 +17,7 @@ import { useOlder, withNewest, type Paged } from '../../lib/paged'
 import { usePortfolio } from '../../lib/portfolio'
 import type { Position, Trade, TradeRef, TradeSource } from '../../lib/types'
 import { feedPriceLine } from '../strategies/quoteFeeds'
+import { PositionExitsRow } from './PositionExits'
 
 const page = (r: Awaited<ReturnType<typeof api.trades>>): Paged<Trade> => ({ rows: r.trades ?? [], next: r.nextCursor ?? null })
 
@@ -128,19 +129,21 @@ export function PositionsTable({
   onClose,
   empty,
   active,
+  onChanged,
 }: {
   positions: Position[] | null
   closing: string | null
   onClose: (symbol: string) => void
   empty: ReactNode
   active?: string
+  onChanged?: () => void // after a partial close
 }) {
   const navigate = useNavigate()
   const quotes = useAssetsIfAny()?.bySymbol // a quote feed's mark says how fresh it is, as the Trade page does
   if (positions && positions.length === 0) return <div className="p-4">{empty}</div>
   const perp = positions?.some((p) => p.perp)
   return (
-    <div className="relative overflow-x-auto">
+    <div className="@container relative overflow-x-auto">
       <table className="w-full min-w-[600px] text-[13px]">
         <thead className="bg-surface-2 text-left">
           <tr>
@@ -155,15 +158,15 @@ export function PositionsTable({
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-border">
+        <tbody>
           {!positions ? (
             <SkeletonRows cols={6} />
           ) : (
-            positions.map((p) => (
+            positions.flatMap((p) => [
               <tr
                 key={p.symbol}
                 onClick={() => navigate(`/trade/${p.symbol}`)}
-                className={cx('cursor-pointer transition-colors hover:bg-surface-2/60', p.symbol === active && 'bg-accent-soft/40')}
+                className={cx('cursor-pointer border-t border-border transition-colors hover:bg-surface-2/60', p.symbol === active && 'bg-accent-soft/40')}
               >
                 <td className={td}>
                   <Market symbol={p.symbol} sub={<Direction long={p.qty > 0}>{`${p.qty > 0 ? 'Long' : 'Short'}${p.perp ? ` · ${p.perp.leverage}×` : ''}`}</Direction>} />
@@ -210,8 +213,9 @@ export function PositionsTable({
                     Close
                   </Button>
                 </td>
-              </tr>
-            ))
+              </tr>,
+              <PositionExitsRow key={`${p.symbol} exits`} position={p} cols={perp ? 7 : 6} onChanged={onChanged} />,
+            ])
           )}
         </tbody>
       </table>
@@ -234,8 +238,9 @@ function LevelEdit({ position: p, level, className }: { position: Position; leve
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const input = useRef<HTMLInputElement>(null)
-  // A refused save hands focus back to the field (the disabled ✓ dropped it), so the user can fix it or press Esc.
-  useEffect(() => {
+  // A refused save hands focus back to the field (the disabled ✓ dropped it), so the user can fix it or press Esc:
+  // before the message paints, or an Esc right after it would go nowhere.
+  useLayoutEffect(() => {
     if (error && !busy) input.current?.focus()
   }, [error, busy])
 

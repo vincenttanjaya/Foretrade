@@ -12,7 +12,7 @@ export function uuid(): string {
 
 /** The server fills an id once: this is its answer to an order that already went through. */
 export const alreadySent = (err: unknown) =>
-  err instanceof ApiError && err.status === 409 && (err.message === 'This proposal was already filled.' || err.message === 'This alert was already set.')
+  err instanceof ApiError && err.status === 409 && ['This proposal was already filled.', 'This alert was already set.', 'This entry was already placed.'].includes(err.message)
 
 /**
  * Ids that make an order safe to send again. While the answer to an order never came (no connection, a server error), the
