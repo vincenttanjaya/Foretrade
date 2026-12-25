@@ -6,11 +6,15 @@ import { expect, expectAccessible, expectNoHorizontalScroll, test, type Page } f
 const status: VenueStatus = { venue: 'binance-futures', name: 'Binance', state: 'ok', message: '', since: null, retryAt: null, only: 1, also: [{ of: 'NVDA', symbol: 'NVDA@BINANCE', contract: 'NVDAUSDT' }] }
 
 const shots = process.env.BINANCE_SHOTS // a directory for the review screenshots, when set
-/** Both themes pass the accessibility check; with a directory to put them in, each is photographed. */
+/** The page as it loads in each theme passes the accessibility check; with a directory to put them in, each is photographed. */
 async function check(page: Page, name: string, mobile: boolean) {
   await expectNoHorizontalScroll(page)
   for (const theme of ['light', 'dark']) {
-    await page.evaluate((t) => { document.documentElement.dataset.theme = t }, theme)
+    await page.evaluate((t) => localStorage.setItem('theme', t), theme)
+    await page.reload()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    await expect(page.getByText(/^Perps · /)).toBeVisible()
+    await expect(page.getByText('Polled · 30s')).toBeVisible() // the chart's bars are in
     await expectAccessible(page)
     if (shots) await page.screenshot({ path: `${shots}/${name}-${mobile ? 'phone' : 'desktop'}-${theme}.png` })
   }
@@ -38,6 +42,7 @@ async function withBinance(page: Page, over: Partial<VenueStatus> = {}) {
     return symbol === 'KO' || symbol === 'NVDA@BINANCE' ? at.href : null
   }
   await page.route('**/api/market/candles*', (r) => r.continue({ url: asNvda(r.request().url()) ?? undefined })) // the mock's NVDA bars
+  await page.route('**/api/copilot/desk*', (r) => r.continue({ url: asNvda(r.request().url()) ?? undefined }))
   await page.route('**/api/market/derivatives*', (r) => (asNvda(r.request().url()) ? r.fulfill({ json: { derivatives: {
     ...fx.derivatives({ symbol: 'NVDA@BINANCE', markPrice: 180.18, venue: 'Binance' }), fundingIntervalHours: 8, nextFundingAt: new Date(Date.now() + 5 * 3600_000).toISOString() } } }) : r.continue()))
   await page.route('**/api/market/instruments', async (r) => {
