@@ -148,10 +148,14 @@ func TestPushDevices(t *testing.T) {
 	svc.Add(renewed)
 	body := subscription(t, e, renewed, "iPhone, Safari")
 	body["replaces"] = phone.Endpoint
-	for range 2 { // the service worker and the open page may both report it
+	delete(body, "name") // a service worker doesn't know it
+	for range 2 {        // the service worker and the open page may both report it
 		if w := e.Do("POST", "/api/notifications/channels/push", body); w.Code != 200 || apptest.JSON[channelsReply](t, w).ID != phoneID {
 			t.Fatalf("renew: %d %s", w.Code, w.Body)
 		}
+	}
+	if list := getChannels(t, e).Push.Devices; len(list) != 1 || list[0].Name != "iPhone, Safari" {
+		t.Fatalf("renewed device %+v", list)
 	}
 	post(t, e, "", "", "renewed")
 	deliver(t, e)

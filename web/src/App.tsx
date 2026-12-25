@@ -8,6 +8,7 @@ import { AssetsProvider } from './lib/assets'
 import { InstrumentsProvider } from './lib/instruments'
 import { useAuth } from './lib/auth'
 import { PortfolioProvider } from './lib/portfolio'
+import { usePush } from './lib/usePush'
 import { LoginPage } from './pages/LoginPage'
 
 // Route pages load on demand (AppShell wraps the outlet in Suspense), so charts and markdown stay out of the
@@ -32,6 +33,7 @@ const PortfolioDetailPage = page(() => import('./pages/portfolios/PortfolioDetai
 const AutomationsPage = page(() => import('./pages/automations/AutomationsPage'), 'AutomationsPage')
 
 export function App() {
+  usePush()
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />

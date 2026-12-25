@@ -297,7 +297,7 @@ func (h *handler) addDevice(w http.ResponseWriter, r *http.Request) {
 		app.WriteError(w, &app.Conflict{Msg: "This server's push key changed. Reload the page and turn notifications on again."})
 		return
 	}
-	name := cmp.Or(clip(strings.Join(strings.Fields(in.Name), " "), 60), "Browser")
+	name := clip(strings.Join(strings.Fields(in.Name), " "), 60)
 	var id string
 	err = pgx.BeginFunc(ctx, h.d.DB, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "select 1 from users where id = $1 for no key update", uid); err != nil { // counts one request at a time
@@ -307,7 +307,7 @@ func (h *handler) addDevice(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec(ctx, "delete from push_subscriptions where endpoint = $1 and user_id <> $2", sub.Endpoint, uid); err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `update push_subscriptions set key_id = $3, endpoint = $4, p256dh = $5, auth = $6, name = $7, error = null
+		err := tx.QueryRow(ctx, `update push_subscriptions set key_id = $3, endpoint = $4, p256dh = $5, auth = $6, name = coalesce(nullif($7, ''), name), error = null
 			where id = (select id from push_subscriptions where user_id = $1 and endpoint in ($4, $2) order by endpoint = $4 desc limit 1) returning id::text`,
 			uid, in.Replaces, keyID, sub.Endpoint, sub.P256DH, sub.Auth, name).Scan(&id)
 		if !errors.Is(err, pgx.ErrNoRows) {
@@ -324,7 +324,7 @@ func (h *handler) addDevice(w http.ResponseWriter, r *http.Request) {
 			return &app.Conflict{Msg: "You have 10 devices. Remove one first."}
 		}
 		return tx.QueryRow(ctx, `insert into push_subscriptions (user_id, key_id, endpoint, p256dh, auth, name) values ($1, $2, $3, $4, $5, $6)
-			returning id::text`, uid, keyID, sub.Endpoint, sub.P256DH, sub.Auth, name).Scan(&id)
+			returning id::text`, uid, keyID, sub.Endpoint, sub.P256DH, sub.Auth, cmp.Or(name, "Browser")).Scan(&id)
 	})
 	if err != nil {
 		app.WriteError(w, err)

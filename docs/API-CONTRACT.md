@@ -4057,7 +4057,7 @@ characters, when Lark would be on with no webhook ("Add your Lark bot's webhook 
 turned on and the server has no sender ("Email notifications are not set up on this server."), when Telegram is turned on with no
 chat connected, for an unknown channel or topic, no topic at all, an unknown time zone, or quiet hours that end when they start.
 
-`POST /api/notifications/channels/push` `{ "endpoint": string, "p256dh": string, "auth": string, "publicKey": string, "name": string,
+`POST /api/notifications/channels/push` `{ "endpoint": string, "p256dh": string, "auth": string, "publicKey": string, "name"?: string,
 "replaces"?: string }` → `200 { "id": string, "channels": NotificationChannels }`: subscribes this browser (a `PushSubscription`'s
 endpoint and keys, and the server key it subscribed with). The same endpoint again updates it; one that belonged to another account
 moves to this one, since the browser now does. With `replaces` (the endpoint it had before) it only renews a device the user still
