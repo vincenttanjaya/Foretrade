@@ -472,15 +472,15 @@ var (
 	figure     = regexp.MustCompile(`(\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)\s?([kK]\b)?`)
 )
 
-type written struct {
+type numeral struct {
 	text   string
 	value  float64
 	within float64 // half a unit of its last digit
 }
 
-func readFigures(text string) []written {
+func readFigures(text string) []numeral {
 	text = notFigures.ReplaceAllString(text, " ")
-	var out []written
+	var out []numeral
 	for _, m := range figure.FindAllStringSubmatchIndex(text, -1) {
 		if i := m[0]; i > 0 && (text[i-1] >= 'a' && text[i-1] <= 'z' || text[i-1] >= 'A' && text[i-1] <= 'Z') {
 			continue // part of a word: T3, KR200, US500
@@ -497,7 +497,7 @@ func readFigures(text string) []written {
 		if m[4] >= 0 {
 			v, unit = v*1000, unit*1000
 		}
-		out = append(out, written{strings.TrimSpace(text[m[0]:m[1]]), v, unit / 2})
+		out = append(out, numeral{strings.TrimSpace(text[m[0]:m[1]]), v, unit / 2})
 	}
 	return out
 }

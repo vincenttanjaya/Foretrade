@@ -40,7 +40,8 @@ const (
 	maxBars      = 700 // of one trade: the candle size grows with the holding time
 	maxReads     = 40  // trades read in one pass
 	readTimeout  = 20 * time.Second
-	restAfter    = 2 * time.Minute // after an upstream failure
+	maxFailed    = 3               // symbols that can't be read, before the pass gives up
+	restAfter    = 2 * time.Minute // after a pass with a failure
 	priceLeeway  = 0.03            // fills may lie this far outside the candles: another venue, the edges
 	quoteFeedGap = 5 * 24 * time.Hour
 )
@@ -213,28 +214,34 @@ func (s *Service) measureSoon(ctx context.Context, userID string, trades []Trade
 		return 0
 	}
 	s.work.Go(func() {
-		failed := true
+		failed := map[string]bool{} // symbols: one that can't be read must not hold up the others
 		defer done()
 		defer func() {
 			if v := recover(); v != nil {
 				slog.Error("journal: excursion read panicked", "err", v)
+				failed["panic"] = true
 			}
-			free(failed)
+			free(len(failed) > 0)
 		}()
 		for i := range todo[:min(len(todo), maxReads)] {
 			t := &todo[i]
+			if failed[t.Symbol] {
+				continue
+			}
 			best, worst, bar, reason, err := s.readExtremes(wctx, t, *t.ClosedAt)
 			if err == nil {
 				err = s.storeExcursion(wctx, userID, t, best, worst, bar, reason)
 			}
-			if err != nil {
-				if wctx.Err() == nil {
-					slog.Warn("journal: candles for a trade's best and worst price", "symbol", t.Symbol, "err", err)
-				}
+			if wctx.Err() != nil {
 				return
 			}
+			if err != nil {
+				slog.Warn("journal: candles for a trade's best and worst price", "symbol", t.Symbol, "err", err)
+				if failed[t.Symbol] = true; len(failed) == maxFailed {
+					return
+				}
+			}
 		}
-		failed = false
 	})
 	return len(todo)
 }

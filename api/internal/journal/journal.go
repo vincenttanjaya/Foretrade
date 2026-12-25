@@ -19,7 +19,8 @@ import (
 
 // Source is where an account's fills come from: every fill of the user at or
 // after since (zero = all of them), oldest first, slices of one order
-// included. It may also implement FundingSource and LevelSource.
+// included. It may also implement FundingSource and LevelSource. A venue that
+// can't be reached is an error wrapping market.ErrUpstream, never fewer fills.
 type Source interface {
 	Fills(ctx context.Context, userID string, since time.Time) ([]Fill, error)
 }
