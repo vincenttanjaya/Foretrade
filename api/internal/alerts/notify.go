@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
+	"github.com/vincenttanjaya/Foretrade/api/internal/bell"
 	"github.com/vincenttanjaya/Foretrade/api/internal/forecast"
 	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
@@ -23,15 +24,19 @@ import (
 
 // Notification is one item of the bell (contract Notification): derived on
 // read from fired alerts, schedule runs, stop/target/autopilot fills,
-// forecast results, received script alerts and followed strategies; there is no notifications table and no hook in other packages.
+// forecast results, received script alerts and followed strategies, plus what
+// any other feature posts with bell.Post.
 type Notification struct {
 	ID     string    `json:"id"`   // "<kind>:<row id>"
-	Kind   string    `json:"kind"` // alert | alert_order | alert_failed | odds_alert | drawdown_alert | drawdown_order | drawdown_failed | workflow | workflow_order | workflow_failed | stop_loss | take_profit | liquidation | autopilot | copy_order | copy_stopped | forecast_completed | forecast_failed | forecast_resolved | script_alert | script_alert_unread | script_alert_more | strategy_signal
+	Kind   string    `json:"kind"` // alert | alert_order | alert_failed | odds_alert | drawdown_alert | drawdown_order | drawdown_failed | workflow | workflow_order | workflow_failed | stop_loss | take_profit | liquidation | autopilot | copy_order | copy_stopped | forecast_completed | forecast_failed | forecast_resolved | script_alert | script_alert_unread | script_alert_more | strategy_signal, or a poster's own
 	Title  string    `json:"title"`
 	Body   string    `json:"body"`
 	Symbol *string   `json:"symbol"`
 	Link   string    `json:"link"`
 	At     time.Time `json:"at"`
+
+	Urgency string `json:"urgency"` // low | normal | urgent (package bell)
+	topic   string // which of the user's topics it is, "" for none (ChannelPrefs)
 }
 
 // feed is the user's notifications of the last 14 days, newest first, and how
@@ -40,7 +45,8 @@ type Notification struct {
 func feed(ctx context.Context, db *pgxpool.Pool, userID string) ([]Notification, int, error) {
 	out := []Notification{}
 	add := func(kind, id, title, body string, symbol *string, link string, at time.Time) {
-		out = append(out, Notification{kind + ":" + id, kind, title, body, symbol, link, at})
+		topic, urgency := bell.Defaults(kind)
+		out = append(out, Notification{kind + ":" + id, kind, title, body, symbol, link, at, urgency, topic})
 	}
 
 	var (
@@ -289,6 +295,14 @@ func feed(ctx context.Context, db *pgxpool.Pool, userID string) ([]Notification,
 		sym := f.Symbol
 		add("strategy_signal", f.ID, fmt.Sprintf("Signal: %s is now %s", f.Symbol, f.Side),
 			fmt.Sprintf("%s · was %s · last %s close %s · nothing is ordered", f.Name, f.Was, f.Interval, paper.Money(f.Price)), &sym, "/strategies/"+f.Strategy, f.At)
+	}
+
+	posted, err := bell.List(ctx, db, userID)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, p := range posted {
+		out = append(out, Notification{p.Kind + ":" + p.ID, p.Kind, p.Title, p.Body, p.Symbol, p.Link, p.At, p.Urgency, p.Topic})
 	}
 
 	slices.SortStableFunc(out, func(a, b Notification) int { return b.At.Compare(a.At) })

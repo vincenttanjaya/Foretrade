@@ -295,16 +295,16 @@ func TestNotifications(t *testing.T) {
 	got := apptest.JSON[page](t, e.Do("GET", "/api/notifications", nil))
 	sol, btc, eth := "SOL", "BTC", "ETH"
 	want := []Notification{
-		{"alert:" + notify, "alert", "SOL fell below $175.00", "Now $174.80 · Dip buy zone", &sol, "/automations", time.Time{}},
-		{"alert:" + rose, "alert", "BTC rose above $110,000", "Now $110,250", &btc, "/automations", time.Time{}},
-		{"alert_order:" + order, "alert_order", "Alert order filled · SOL", "Bought $1,000 at $174.83 (trigger $175.00)", &sol, "/account", time.Time{}},
-		{"alert_failed:" + failed, "alert_failed", "Alert order not filled · ETH", "Not enough buying power when the alert fired.", &eth, "/automations", time.Time{}},
-		{"stop_loss:" + stop, "stop_loss", "Stop loss hit · SOL", "Sold 12.4 SOL at $118.20 · realized −$1,084.10", &sol, "/account", time.Time{}},
-		{"take_profit:" + target, "take_profit", "Target hit · SOL", "Bought 0.5 SOL at $96.00 · realized +$0.32", &sol, "/account", time.Time{}},
-		{"autopilot:" + pilot, "autopilot", "Autopilot bought SOL", "Autopilot · SOL EMA cross", &sol, "/account", time.Time{}},
-		{"forecast_completed:" + ready, "forecast_completed", "Forecast ready · Yes 28%", "Will SOL close above $250 on Dec 31?", nil, "/forecasts/" + ready, time.Time{}},
-		{"forecast_failed:" + broke, "forecast_failed", "Forecast failed", "Will SOL close above $250 on Dec 31?", nil, "/forecasts/" + broke, time.Time{}},
-		{"forecast_resolved:" + resolved, "forecast_resolved", "Forecast resolved · Mid", "Will SOL close above $250 on Dec 31?", nil, "/forecasts/" + resolved, time.Time{}},
+		{"alert:" + notify, "alert", "SOL fell below $175.00", "Now $174.80 · Dip buy zone", &sol, "/automations", time.Time{}, "normal", "alerts"},
+		{"alert:" + rose, "alert", "BTC rose above $110,000", "Now $110,250", &btc, "/automations", time.Time{}, "normal", "alerts"},
+		{"alert_order:" + order, "alert_order", "Alert order filled · SOL", "Bought $1,000 at $174.83 (trigger $175.00)", &sol, "/account", time.Time{}, "normal", "alerts"},
+		{"alert_failed:" + failed, "alert_failed", "Alert order not filled · ETH", "Not enough buying power when the alert fired.", &eth, "/automations", time.Time{}, "normal", "alerts"},
+		{"stop_loss:" + stop, "stop_loss", "Stop loss hit · SOL", "Sold 12.4 SOL at $118.20 · realized −$1,084.10", &sol, "/account", time.Time{}, "urgent", "positions"},
+		{"take_profit:" + target, "take_profit", "Target hit · SOL", "Bought 0.5 SOL at $96.00 · realized +$0.32", &sol, "/account", time.Time{}, "normal", "positions"},
+		{"autopilot:" + pilot, "autopilot", "Autopilot bought SOL", "Autopilot · SOL EMA cross", &sol, "/account", time.Time{}, "normal", "positions"},
+		{"forecast_completed:" + ready, "forecast_completed", "Forecast ready · Yes 28%", "Will SOL close above $250 on Dec 31?", nil, "/forecasts/" + ready, time.Time{}, "low", "reviews"},
+		{"forecast_failed:" + broke, "forecast_failed", "Forecast failed", "Will SOL close above $250 on Dec 31?", nil, "/forecasts/" + broke, time.Time{}, "low", "reviews"},
+		{"forecast_resolved:" + resolved, "forecast_resolved", "Forecast resolved · Mid", "Will SOL close above $250 on Dec 31?", nil, "/forecasts/" + resolved, time.Time{}, "low", "reviews"},
 	}
 	if len(got.Items) != len(want) || got.Unread != 4 {
 		t.Fatalf("%d items, unread %d: %+v", len(got.Items), got.Unread, got.Items)
@@ -313,7 +313,7 @@ func TestNotifications(t *testing.T) {
 		at := n.At
 		n.At = time.Time{}
 		w := want[i]
-		if n.ID != w.ID || n.Kind != w.Kind || n.Title != w.Title || n.Body != w.Body || n.Link != w.Link || deref(n.Symbol) != deref(w.Symbol) {
+		if n.ID != w.ID || n.Kind != w.Kind || n.Title != w.Title || n.Body != w.Body || n.Link != w.Link || deref(n.Symbol) != deref(w.Symbol) || n.Urgency != w.Urgency {
 			t.Errorf("item %d\n got %+v\nwant %+v", i, n, w)
 		}
 		if i > 0 && at.After(got.Items[i-1].At) {

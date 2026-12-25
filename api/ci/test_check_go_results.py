@@ -71,6 +71,7 @@ NAMES = (
     "TestIntegrationValueIdeas",
     "TestIntegrationRealtimeQuotes",
     "TestIntegrationRealtimeVenues",
+    "TestIntegrationPush",
     "TestIntegrationListeners",
     "TestIntegrationHistory",
     "TestIntegrationAccountSecurity",

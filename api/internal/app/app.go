@@ -21,6 +21,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
+	"github.com/vincenttanjaya/Foretrade/api/internal/secretbox"
 	"github.com/vincenttanjaya/Foretrade/api/internal/usage"
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo"
 )
@@ -64,11 +65,16 @@ type Deps struct {
 	LiveArena bool // LIVE_ARENA: the shared live paper desk runs in this process (off = the board reads paused)
 
 	// Notification channels (contract "Notification channels"): bell items also
-	// sent by email and to each user's Lark bot. Mailer nil → email is off; Lark
-	// nil → a default client; AppURL is the web app's origin for the links.
-	Mailer notify.Mailer
-	Lark   *notify.Lark
-	AppURL string
+	// sent by email, to each user's Lark or Telegram bot, and to their phones and
+	// browsers. Mailer nil → email is off; Lark, Telegram or Push nil → a default
+	// client; AppURL is the web app's origin for the links.
+	Mailer   notify.Mailer
+	Lark     *notify.Lark
+	Telegram *notify.Telegram
+	Push     *notify.WebPush
+	AppURL   string
+
+	Secrets secretbox.Keys // SECRET_KEY: seals what users give the server to keep (bot tokens) and its own push key
 }
 
 // AIOff reports that d's model client has no provider configured: background

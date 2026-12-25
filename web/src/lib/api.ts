@@ -356,7 +356,8 @@ export const api = {
   notificationChannels: (signal?: AbortSignal) => get<{ channels: NotificationChannels }>('/api/notifications/channels', signal),
   updateNotificationChannels: (body: UpdateNotificationChannels) =>
     request<{ channels: NotificationChannels }>('PUT', '/api/notifications/channels', body),
-  testNotificationChannels: () => post<ChannelTestResult>('/api/notifications/channels/test'),
+  /** To every channel that is on; or to one device of the list. */
+  testNotificationChannels: (only: { device?: string } = {}) => post<ChannelTestResult>('/api/notifications/channels/test', only),
 }
 
 export type SSEFrame = { event: string; data: string }

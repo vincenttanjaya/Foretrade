@@ -1940,7 +1940,16 @@ export type NotificationKind =
   | 'strategy_signal' // a followed strategy turned long, short or flat
 
 /** One bell item, derived on read from the last 14 days. */
-export type Notification = { id: string; kind: NotificationKind; title: string; body: string; symbol: string | null; link: string; at: string }
+export type Notification = {
+  id: string
+  kind: NotificationKind | (string & {}) // or a kind of its own, from a feature that posts items
+  title: string
+  body: string
+  symbol: string | null
+  link: string
+  at: string
+  urgency?: 'low' | 'normal' | 'urgent' // absent from an API without phone notifications
+}
 
 // Alerts from chart scripts on OpenMarket and TradingView (contract "Script alerts").
 export type ScriptAlertAddress = { createdAt: string; notify: boolean } // the address itself is shown only when it is made
@@ -1966,13 +1975,40 @@ export type ScriptSignal = {
 }
 export type ScriptAlerts = { address: ScriptAlertAddress | null; server: ScriptAlertServer; signals: ScriptSignal[] }
 
-// Bell items also sent by email (SES) and to the user's own Lark custom bot (contract "Notification channels").
+// Bell items also sent by email (SES), to the user's own Lark or Telegram bot, and to their phones and browsers
+// (contract "Notification channels").
+export type NotificationChannel = 'email' | 'lark' | 'push' | 'telegram'
+export type NotificationTopic = 'everything' | 'positions' | 'alerts' | 'signals' | 'reviews'
+export type ChannelPrefs = { topics: NotificationTopic[]; digest: boolean } // digest: many at once arrive as one
+export type QuietHours = { enabled: boolean; from: string; to: string; timeZone: string; urgentThrough: boolean } // "HH:MM", may run over midnight
+/** One browser that takes notifications; `error` is why its last one did not arrive. */
+export type PushDevice = { id: string; name: string; createdAt: string; sentAt: string | null; error: string | null }
 export type NotificationChannels = {
   email: { enabled: boolean; address: string; available: boolean } // available: the server can send email
   lark: { enabled: boolean; webhook: string | null; signed: boolean } // webhook masked; signed: a signing secret is saved
+  push: { available: boolean; publicKey: string | null; devices: PushDevice[] } // available: the server has a SECRET_KEY
+  telegram: {
+    available: boolean
+    enabled: boolean
+    token: string | null // masked; null: no bot yet
+    bot: string | null
+    startUrl: string | null // opens the bot with a one-time code, until a chat is connected
+    chat: string | null
+    error: string | null
+  }
+  prefs: Record<NotificationChannel, ChannelPrefs>
+  quiet: QuietHours
 }
-export type UpdateNotificationChannels = { email?: boolean; lark?: boolean; larkWebhook?: string; larkSecret?: string }
-export type ChannelTestResult = { email: string; lark: string } // "sent" | "off" | the send's error
+export type UpdateNotificationChannels = {
+  email?: boolean
+  lark?: boolean
+  larkWebhook?: string
+  larkSecret?: string
+  telegram?: boolean
+  prefs?: Partial<Record<NotificationChannel, Partial<ChannelPrefs>>>
+  quiet?: Partial<QuietHours>
+}
+export type ChannelTestResult = { email: string; lark: string; push?: string; telegram?: string } // "sent" | "off" | the send's error
 
 // Shared live paper desk; no public provider/model identity.
 export type LiveDesk = {

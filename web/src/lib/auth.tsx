@@ -1,5 +1,6 @@
 import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, setUnauthorizedHandler } from './api'
+import { leaveDevice } from './push'
 import { sessionExpired, sessionStarted } from './unsent'
 import type { ConfirmMemoryRequest, Credits, Memory, MemoryProposal, Profile, UpdateProfileRequest, User } from './types'
 
@@ -138,6 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     signedOut()
+    await leaveDevice() // its notifications are this account's: ask while the session still counts
     await api.logout().catch(() => {}) // forget the session locally even if the API is unreachable
   }, [signedOut])
 
