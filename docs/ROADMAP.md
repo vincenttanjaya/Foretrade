@@ -5,6 +5,26 @@ owner.
 
 ## Next
 
+The goal: a partner for trading US and Asian stock perps with leverage, on PopDEX or Binance, from a phone. It plans with
+you, watches the position, speaks up, and reviews afterwards. It never places a real order.
+
+Being built, each on its own:
+
+- Real positions, read-only: a PopDEX account by its public address, positions typed in by hand, fills from a CSV file.
+- Rules you set for yourself (risk per trade, daily loss, cool-down), with the position size worked out from the stop.
+- Conviction ideas: good businesses at a low price for their earnings, under pressure for a reason that looks temporary,
+  with the case against each.
+- Hold planner: how often a hold at a given leverage would have been liquidated, and the collateral that prevents it.
+- Exits in the paper account: trailing stops, selling in parts, staged entries.
+- A journal with an honest review of habits. Bar replay to practise on past charts.
+- An event calendar (earnings, central banks), phone push and Telegram, a Today page, watchlists.
+- What an order would cost on the real order book, and a board of all stock perps.
+- Backtests with leverage, funding and liquidation. Drawings and draggable levels on the chart.
+- Binance's stock perps as a second venue. (Its futures API refuses some server locations.)
+
+Then: every feature as a tool of the agent chat, a watch on open positions that speaks up, and a full review of the
+money maths, the security and the phone screens.
+
 - *Needs you:* a real alert from OpenMarket. Its message format is not published, so the reader was written from the
   documentation of others.
 
