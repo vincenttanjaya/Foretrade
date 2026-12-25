@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { instrumentOf } from '../../lib/binance'
 import { cx } from '../../lib/cx'
 import { useInstruments } from '../../lib/instruments'
 
@@ -49,8 +50,9 @@ const RIM = 'outline -outline-offset-1 outline-black/10 dark:outline-white/20'
  */
 export function AssetIcon({ symbol, name, size = 28, className }: { symbol: string; name?: string; size?: number; className?: string }) {
   const listedName = useInstruments().bySymbol[symbol]?.name
-  const stock = STOCKS[symbol]
-  const src = stock ?? COINS[symbol]
+  const mark = instrumentOf(symbol) // NVDA@BINANCE is NVIDIA too
+  const stock = STOCKS[mark]
+  const src = stock ?? COINS[mark]
   const [failed, setFailed] = useState<string>() // keyed by URL, so a reused icon tries its next symbol's logo
   if (src && failed !== src) {
     const image = { src, alt: '', draggable: false, decoding: 'async', onError: () => setFailed(src) } as const

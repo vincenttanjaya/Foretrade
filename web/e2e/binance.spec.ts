@@ -1,15 +1,18 @@
 import type { VenueStatus } from '../src/lib/binance'
 import type { Asset, Instrument } from '../src/lib/types'
+import * as fx from '../src/test/fixtures'
 import { expect, expectAccessible, expectNoHorizontalScroll, test, type Page } from './fixtures'
 
 const status: VenueStatus = { venue: 'binance-futures', name: 'Binance', state: 'ok', message: '', since: null, retryAt: null, only: 1, also: [{ of: 'NVDA', symbol: 'NVDA@BINANCE', contract: 'NVDAUSDT' }] }
 
 const shots = process.env.BINANCE_SHOTS // a directory for the review screenshots, when set
-async function shot(page: Page, name: string, mobile: boolean) {
-  if (!shots) return
-  for (const scheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme: scheme })
-    await page.screenshot({ path: `${shots}/${name}-${mobile ? 'phone' : 'desktop'}-${scheme}.png` })
+/** Both themes pass the accessibility check; with a directory to put them in, each is photographed. */
+async function check(page: Page, name: string, mobile: boolean) {
+  await expectNoHorizontalScroll(page)
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t }, theme)
+    await expectAccessible(page)
+    if (shots) await page.screenshot({ path: `${shots}/${name}-${mobile ? 'phone' : 'desktop'}-${theme}.png` })
   }
 }
 
@@ -28,6 +31,15 @@ async function withBinance(page: Page, over: Partial<VenueStatus> = {}) {
     if (nvda && q.get('with') === 'NVDA@BINANCE') assets.push(row(nvda, 'NVDA@BINANCE', 'NVIDIA', nvda.price * 1.001))
     await r.fulfill({ response: res, json: { assets } })
   })
+  const asNvda = (url: string) => {
+    const at = new URL(url)
+    const symbol = at.searchParams.get('symbol')
+    at.searchParams.set('symbol', 'NVDA')
+    return symbol === 'KO' || symbol === 'NVDA@BINANCE' ? at.href : null
+  }
+  await page.route('**/api/market/candles*', (r) => r.continue({ url: asNvda(r.request().url()) ?? undefined })) // the mock's NVDA bars
+  await page.route('**/api/market/derivatives*', (r) => (asNvda(r.request().url()) ? r.fulfill({ json: { derivatives: {
+    ...fx.derivatives({ symbol: 'NVDA@BINANCE', markPrice: 180.18, venue: 'Binance' }), fundingIntervalHours: 8, nextFundingAt: new Date(Date.now() + 5 * 3600_000).toISOString() } } }) : r.continue()))
   await page.route('**/api/market/instruments', async (r) => {
     const res = await r.fetch()
     const { instruments } = (await res.json()) as { instruments: Instrument[] }
@@ -46,9 +58,8 @@ test('a stock can be read at either exchange, and one only Binance prices opens 
   await pick.getByRole('link', { name: 'Binance' }).click()
   await expect(page).toHaveURL(/\/trade\/NVDA@BINANCE$/)
   await expect(page.getByText('NVDA@BINANCE · Binance perp')).toBeVisible()
-  await expectNoHorizontalScroll(page)
-  await expectAccessible(page)
-  await shot(page, 'nvda-binance', isMobile)
+  await expect(page.getByText('Perps · Binance')).toBeVisible()
+  await check(page, 'nvda-binance', isMobile)
 
   await page.goto('/trade/KO')
   await expect(page.getByRole('heading', { level: 1, name: 'Coca-Cola' })).toBeVisible()
@@ -61,6 +72,5 @@ test('a server Binance does not serve says so in one line and prices the stock a
   await page.goto('/trade/NVDA')
   await expect(page.getByText("Binance doesn't serve this server's location. NVDA is priced at Hyperliquid.")).toHaveCount(1)
   await expect(page.getByText('NVDA · Hyperliquid perp')).toBeVisible()
-  await expectNoHorizontalScroll(page)
-  await shot(page, 'restricted', isMobile)
+  await check(page, 'restricted', isMobile)
 })

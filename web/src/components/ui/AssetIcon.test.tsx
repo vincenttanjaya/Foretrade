@@ -170,6 +170,12 @@ describe('AssetIcon', () => {
     expect(logo).toHaveAttribute('loading', 'lazy') // a long market list does not load every mark at once
   })
 
+  it("shows the company's mark on its perp at another exchange", () => {
+    const src = (symbol: string) => render(<AssetIcon symbol={symbol} />).container.querySelector('img')?.getAttribute('src')
+    expect(src('NVDA')).toBeTruthy()
+    expect(src('NVDA@BINANCE')).toBe(src('NVDA'))
+  })
+
   it('keeps the neutral monogram for an unknown symbol', () => {
     const { container } = render(<AssetIcon symbol="ZZZ" size={20} />)
     const chip = container.firstElementChild as HTMLElement
