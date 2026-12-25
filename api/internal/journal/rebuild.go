@@ -36,6 +36,7 @@ type Fill struct {
 	Target     *float64 `json:"target"`
 	Leverage   *float64 `json:"leverage"`
 	StopsKnown bool     `json:"-"` // the source sees stops: a nil Stop means there was none
+	StopAuto   bool     `json:"-"` // a trailing stop or a break-even rule put Stop there, not the user
 	// Book separates positions that never net against each other: the venue or connection of a real account, the reset
 	// that ended a paper one ("" = the account in use).
 	Book string `json:"-"`
@@ -57,6 +58,7 @@ type Level struct {
 	At           time.Time `json:"at"`
 	Stop         *float64  `json:"stop"`
 	Target       *float64  `json:"target"`
+	Auto         bool      `json:"auto"` // moved by a trailing stop or a break-even rule; a run of these is one Level
 }
 
 // Trade is one round trip: a position from flat to flat. Averages cover every scale-in and scale-out.
@@ -103,7 +105,8 @@ type Trade struct {
 	levels []Level
 }
 
-// StopMoves counts changes to the stop while the trade was open.
+// StopMoves counts changes to the stop while the trade was open. A trailing
+// stop's own steps and a break-even move are not in it: no decision was made.
 type StopMoves struct {
 	Closer  int `json:"closer"`  // less at risk
 	Further int `json:"further"` // more at risk
@@ -162,7 +165,7 @@ func Rebuild(fills []Fill, funding []Funding, levels []Level) (trades []Trade, s
 		case e.level != nil:
 			l := e.level
 			if p := open[key{l.Book, l.Symbol, l.PositionSide}]; p != nil {
-				p.setLevels(l.Stop, l.Target, l.At)
+				p.setLevels(l.Stop, l.Target, l.At, l.Auto)
 				p.levels = append(p.levels, *l)
 			}
 		default:
@@ -235,7 +238,7 @@ func (p *position) increase(f Fill, qty float64) {
 	p.lastIn = f.At
 	p.charge(f, qty)
 	if f.StopsKnown || f.Stop != nil {
-		p.setLevels(f.Stop, f.Target, f.At)
+		p.setLevels(f.Stop, f.Target, f.At, f.StopAuto)
 	}
 }
 
@@ -255,7 +258,7 @@ func (p *position) reduce(f Fill, qty float64) {
 	if p.qty == 0 {
 		p.Status, p.ClosedAt = "closed", new(f.At)
 	} else if f.StopsKnown || f.Stop != nil {
-		p.setLevels(f.Stop, f.Target, f.At)
+		p.setLevels(f.Stop, f.Target, f.At, f.StopAuto)
 	}
 }
 
@@ -270,7 +273,7 @@ func (p *position) charge(f Fill, qty float64) {
 	}
 }
 
-func (p *position) setLevels(stop, target *float64, at time.Time) {
+func (p *position) setLevels(stop, target *float64, at time.Time, auto bool) {
 	switch {
 	case stop != nil && !p.placed:
 		p.placed, p.Stop, p.StopFrom = true, stop, "order"
@@ -280,10 +283,11 @@ func (p *position) setLevels(stop, target *float64, at time.Time) {
 	case stop == nil && p.stop != nil:
 		p.StopMoves.Removed++
 	case stop != nil && p.stop != nil && *stop != *p.stop:
-		if p.dir*(*stop-*p.stop) > 0 {
-			p.StopMoves.Closer++
-		} else {
+		switch {
+		case p.dir*(*stop-*p.stop) < 0:
 			p.StopMoves.Further++
+		case !auto:
+			p.StopMoves.Closer++
 		}
 	}
 	p.stop = stop

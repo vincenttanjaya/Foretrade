@@ -379,7 +379,7 @@ func leverageBucket(t *Trade) string {
 // exitGroup is what closed the trade.
 func exitGroup(t *Trade) string {
 	switch t.ExitSource {
-	case "stop_loss", "take_profit", "liquidation":
+	case "stop_loss", "trailing_stop", "break_even", "take_profit", "liquidation":
 		return t.ExitSource
 	case "manual", "copilot", "agent":
 		return "hand"

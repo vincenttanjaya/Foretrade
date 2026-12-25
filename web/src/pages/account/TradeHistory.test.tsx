@@ -6,7 +6,7 @@ import { renderPage, stubSession } from '../../test/utils'
 import { AccountPage } from './AccountPage'
 
 const T0 = Date.now() - 3600_000
-/** Trades n…m, newest first; a higher number is newer. */
+/** Trades n…m, newest first; a higher number is newer. Small pages: the server sets their size, and hundreds of rows are slow to draw here. */
 const trades = (from: number, to: number) =>
   Array.from({ length: from - to + 1 }, (_, i) => fx.trade({ id: `t${from - i}`, note: `Fill #${from - i}`, createdAt: new Date(T0 + (from - i) * 1000).toISOString() }))
 const card = () => screen.getByRole('heading', { name: 'Every simulated fill' }).closest('.card') as HTMLElement
@@ -30,40 +30,41 @@ beforeEach(() => {
 
 it('loads older trades on request, retries a failure, and says when the history ends', async () => {
   const read = vi.spyOn(api, 'trades')
-    .mockResolvedValueOnce({ trades: trades(230, 131), nextCursor: 'c131' })
+    .mockResolvedValueOnce({ trades: trades(106, 87), nextCursor: 'c87' })
     .mockRejectedValueOnce(new ApiError(502, 'upstream', 'Try that again.'))
-    .mockResolvedValueOnce({ trades: trades(130, 31), nextCursor: 'c31' })
-    .mockResolvedValueOnce({ trades: trades(30, 1), nextCursor: null })
+    .mockResolvedValueOnce({ trades: trades(86, 7), nextCursor: 'c7' })
+    .mockResolvedValueOnce({ trades: trades(6, 1), nextCursor: null })
   const { user } = open()
   const more = await within(card()).findByRole('button', { name: 'Load more' })
-  expect(card()).toHaveTextContent('100 newest trades')
+  expect(card()).toHaveTextContent('20 newest trades')
+  await waitFor(() => expect(api.portfolioEquity).toHaveBeenCalled()) // the chart's own first read
   const curves = vi.mocked(api.portfolioEquity).mock.calls.length
 
   await user.click(more)
   expect(await within(card()).findByRole('alert')).toHaveTextContent('Try that again.')
-  expect(shown()).toEqual(range(230, 131)) // the loaded rows stay
+  expect(shown()).toEqual(range(106, 87)) // the loaded rows stay
   await user.click(within(card()).getByRole('button', { name: 'Try again' }))
-  await waitFor(() => expect(shown()).toEqual(range(230, 31)))
-  expect(read).toHaveBeenLastCalledWith(100, expect.any(AbortSignal), 'c131')
+  await waitFor(() => expect(shown()).toEqual(range(106, 7)))
+  expect(read).toHaveBeenLastCalledWith(100, expect.any(AbortSignal), 'c87')
   expect(within(card()).queryByRole('alert')).toBeNull()
 
   await user.click(within(card()).getByRole('button', { name: 'Load more' }))
-  await waitFor(() => expect(shown()).toEqual(range(230, 1)))
+  await waitFor(() => expect(shown()).toEqual(range(106, 1)))
   expect(within(card()).queryByRole('button', { name: 'Load more' })).toBeNull()
-  expect(card()).toHaveTextContent('All 230 trades')
+  expect(card()).toHaveTextContent('All 106 trades')
   expect(api.portfolioEquity).toHaveBeenCalledTimes(curves) // older rows do not switch the chart's range
 })
 
 it('keeps the loaded pages, without a duplicate, when a new fill refreshes the history', async () => {
   const read = vi.spyOn(api, 'trades')
-    .mockResolvedValueOnce({ trades: trades(200, 101), nextCursor: 'c101' })
-    .mockResolvedValueOnce({ trades: trades(100, 1), nextCursor: null })
-    .mockResolvedValueOnce({ trades: trades(201, 102), nextCursor: 'c102' })
+    .mockResolvedValueOnce({ trades: trades(40, 21), nextCursor: 'c21' })
+    .mockResolvedValueOnce({ trades: trades(20, 1), nextCursor: null })
+    .mockResolvedValueOnce({ trades: trades(41, 22), nextCursor: 'c22' })
   const { user } = open()
   await user.click(await within(card()).findByRole('button', { name: 'Load more' }))
-  await waitFor(() => expect(shown()).toHaveLength(200))
+  await waitFor(() => expect(shown()).toHaveLength(40))
   revise(2)
-  await waitFor(() => expect(shown()).toEqual(range(201, 1)))
+  await waitFor(() => expect(shown()).toEqual(range(41, 1)))
   expect(read).toHaveBeenCalledTimes(3)
 
   read.mockResolvedValue({ trades: [], nextCursor: null }) // reset elsewhere: nothing old may linger
@@ -74,7 +75,7 @@ it('keeps the loaded pages, without a duplicate, when a new fill refreshes the h
 it('drops an older page that answers after a reset', async () => {
   let answer!: (r: Awaited<ReturnType<typeof api.trades>>) => void
   vi.spyOn(api, 'trades')
-    .mockResolvedValueOnce({ trades: trades(200, 101), nextCursor: 'c101' })
+    .mockResolvedValueOnce({ trades: trades(40, 21), nextCursor: 'c21' })
     .mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
     .mockResolvedValue({ trades: [fx.trade({ id: 'after', note: 'Fill #999' })], nextCursor: null })
   const { user } = open()
@@ -82,7 +83,7 @@ it('drops an older page that answers after a reset', async () => {
   expect(within(card()).getByRole('button', { name: 'Load more' })).toBeDisabled()
   revise(2)
   await waitFor(() => expect(shown()).toEqual([999]))
-  await act(async () => answer({ trades: trades(100, 1), nextCursor: null }))
+  await act(async () => answer({ trades: trades(20, 1), nextCursor: null }))
   expect(shown()).toEqual([999])
 })
 

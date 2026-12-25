@@ -111,7 +111,7 @@ export function OddsAlertButton({ forecastId, m, desk }: { forecastId: string; m
                 </span>
               </button>
             ))}
-            <button type="button" onClick={custom} className="self-start text-[13px] font-medium text-accent-ink hover:underline">
+            <button type="button" onClick={custom} className="tap self-start text-[13px] font-medium text-accent-ink hover:underline">
               Custom level…
             </button>
           </div>

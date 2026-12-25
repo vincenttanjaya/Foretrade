@@ -231,7 +231,7 @@ function StepCard({ s, prev, run }: { s: ArenaStep; prev: ArenaStep | undefined;
                 <th className="text-left">Fill</th>
                 <th>Qty</th>
                 <th>Price</th>
-                <th>Notional</th>
+                <th>Value</th>
                 <th>Fee</th>
               </tr>
             </thead>
@@ -254,7 +254,7 @@ function StepCard({ s, prev, run }: { s: ArenaStep; prev: ArenaStep | undefined;
 
       {tools.length > 0 && (
         <details className="group mt-3">
-          <summary className="label inline-flex list-none items-center gap-1 rounded hover:text-text [&::-webkit-details-marker]:hidden">
+          <summary className="tap label inline-flex list-none items-center gap-1 rounded hover:text-text [&::-webkit-details-marker]:hidden">
             <span aria-hidden="true" className="transition-transform group-open:rotate-90">
               ›
             </span>

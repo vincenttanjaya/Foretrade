@@ -2,7 +2,7 @@
 // autopilot fills, forecast results, script alerts and followed strategies (GET /api/notifications, derived server-side). Errors are swallowed so pages and tests
 // without the route still work.
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { timeAgo } from '../../lib/format'
@@ -26,6 +26,7 @@ const ICONS: Record<NotificationKind, [ComponentType<{ size?: number }>, string]
   alert: [IconBolt, 'text-accent-ink'],
   alert_order: [IconCheck, 'text-up'],
   alert_failed: [IconAlert, 'text-down'],
+  order_expired: [IconBolt, 'text-muted'],
   odds_alert: [IconSignal, 'text-accent-ink'], // Polymarket moved past an odds trigger's level
   drawdown_alert: [IconArrowDown, 'text-accent-ink'], // a drawdown trigger fired
   drawdown_order: [IconCheck, 'text-up'],
@@ -82,6 +83,16 @@ export function NotificationsBell() {
   }
   const close = () => panel.current?.hidePopover()
 
+  // A digest on the phone opens the bell itself: /?bell=open.
+  const [params, setParams] = useSearchParams()
+  const asked = params.get('bell') === 'open'
+  useEffect(() => {
+    if (!asked) return
+    panel.current?.showPopover?.()
+    api.notificationsSeen().then(load, () => {})
+    setParams((p) => { p.delete('bell'); return p }, { replace: true })
+  }, [asked, load, setParams])
+
   return (
     <>
       <button
@@ -119,7 +130,7 @@ export function NotificationsBell() {
         ) : (
           <ul className="max-h-[min(60vh,440px)] divide-y divide-border overflow-y-auto">
             {items.map((n) => {
-              const [Icon, tone] = ICONS[n.kind] ?? [IconBell, 'text-muted']
+              const [Icon, tone] = ICONS[n.kind as NotificationKind] ?? (n.urgency === 'urgent' ? [IconAlert, 'text-down'] : [IconBell, 'text-muted'])
               return (
                 <li key={n.id} className="flex gap-3 px-4 py-3">
                   <span className={cx('mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-surface-2', tone)}>

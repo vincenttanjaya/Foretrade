@@ -71,7 +71,7 @@ export type JournalTrade = {
   note: Note | null
 }
 export type JournalFill = { id: string; side: 'buy' | 'sell'; qty: number; price: number; fee: number; at: string; source: string; stop: number | null; target: number | null; note: string }
-export type Level = { at: string; stop: number | null; target: number | null }
+export type Level = { at: string; stop: number | null; target: number | null; auto: boolean }
 
 export type Range = { value: number; low: number | null; high: number | null; n: number }
 export type Mark = { id: string; symbol: string; pnl: number }
@@ -244,7 +244,7 @@ export const flagLabel = (f: string) => FLAGS[f] ?? f
 
 const SOURCE: Record<string, string> = {
   manual: 'By hand', copilot: 'Copilot plan', agent: 'AI card', portfolio: 'AI portfolio', stop_loss: 'Stop loss', take_profit: 'Take profit',
-  autopilot: 'Autopilot', alert: 'Alert', copy: 'Copy plan', liquidation: 'Liquidation',
+  trailing_stop: 'Trailing stop', break_even: 'Break-even stop', autopilot: 'Autopilot', alert: 'Alert', copy: 'Copy plan', liquidation: 'Liquidation',
 }
 export const sourceLabel = (s: string) => SOURCE[s] ?? (s || 'Not known')
 
@@ -267,7 +267,7 @@ export const GROUPS: Record<string, { label: string; none?: string; keys?: Recor
     keys: { '<15m': 'Under 15 min', '15m-1h': '15 min to 1 h', '1h-4h': '1 to 4 h', '4h-1d': '4 h to 1 day', '1d-3d': '1 to 3 days', '3d-7d': '3 to 7 days', '>7d': 'Over 7 days' },
   },
   leverage: { label: 'Leverage', none: 'None set', keys: { '1x': '1x', '2x-5x': '2x to 5x', '6x-10x': '6x to 10x', '11x-20x': '11x to 20x', '>20x': 'Over 20x' } },
-  exit: { label: 'How it ended', none: 'Not known', keys: { hand: 'Closed by hand', stop_loss: 'Stop loss', take_profit: 'Take profit', liquidation: 'Liquidation', automation: 'Automation' } },
+  exit: { label: 'How it ended', none: 'Not known', keys: { hand: 'Closed by hand', stop_loss: 'Stop loss', trailing_stop: 'Trailing stop', break_even: 'Break-even stop', take_profit: 'Take profit', liquidation: 'Liquidation', automation: 'Automation' } },
 }
 export function groupKey(by: string, key: string) {
   const g = GROUPS[by]

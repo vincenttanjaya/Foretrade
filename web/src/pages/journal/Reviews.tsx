@@ -166,7 +166,7 @@ function Written({ review: r, known, onDelete }: { review: Review; known: Map<st
         <Takeaway title="Change this next week" point={change} known={known} />
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[12.5px] text-muted">Written {timeAgo(r.completedAt ?? r.createdAt)} from {r.trades} {r.trades === 1 ? 'trade' : 'trades'} · <Disclaimer className="inline-flex" /></p>
+        <p className="text-[12.5px] text-muted">Written {timeAgo(r.completedAt ?? r.createdAt)} from {r.trades} {r.trades === 1 ? 'trade' : 'trades'} · {r.account === 'paper' ? <Disclaimer className="inline-flex" /> : 'not financial advice'}</p>
         <Button variant="ghost" size="sm" className={TOUCH} onClick={() => onDelete(r.id)}>Delete</Button>
       </div>
     </article>

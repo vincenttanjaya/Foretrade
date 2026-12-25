@@ -23,7 +23,7 @@ export function Tabs<T extends string>({
     <div
       role="group"
       aria-label={ariaLabel}
-      className={cx('inline-flex rounded-lg border border-border bg-surface-2 p-0.5', className)}
+      className={cx('inline-flex rounded-lg border border-border bg-surface-2 p-0.5 pointer-coarse:gap-y-1', className)}
     >
       {items.map((item) => {
         const v = typeof item === 'string' ? item : item.value
@@ -36,6 +36,8 @@ export function Tabs<T extends string>({
             onClick={() => onChange(v)}
             className={cx(
               'rounded-md font-medium whitespace-nowrap transition-colors duration-150',
+              // On a touch screen the segment fills its track's padding too, so the whole 44 px is the target.
+              'pointer-coarse:relative pointer-coarse:h-10 pointer-coarse:min-w-11 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-0.5',
               size === 'sm' ? 'h-7 px-2.5 text-xs' : 'h-8 px-3.5 text-[13px]',
               active ? 'bg-surface text-text shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-muted hover:text-text',
             )}

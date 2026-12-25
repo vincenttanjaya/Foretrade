@@ -9,7 +9,13 @@ import { initialMargin, liquidationPrice, maintenanceMargin as maintenanceOf } f
 import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
 import { registerJournal } from './mock-journal'
+import { registerHold } from './mock-hold'
+import { mockPlan } from './mock-plan'
+import { registerPush } from './mock-push'
+import { exitsView, mountExits, resolveExits, type MockExits } from './mock-exits'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
+import { valueRoutes } from './mock-value'
+import { registerLive } from './mock-live'
 import type {
   AIPortfolio,
   Alert,
@@ -50,7 +56,6 @@ import type {
   NewsItem,
   OrderRequest,
   PerpCashEntry,
-  UpdateNotificationChannels,
   Point,
   Portfolio,
   PortfolioReview,
@@ -109,7 +114,7 @@ const mark = (symbol: string) => {
 // ponytail: every login gets a fresh state, so parallel tests never share a book. The real API keys state by user;
 // the demo has one shared login, which would make parallel tests race.
 
-type Lot = { qty: number; avgPrice: number; stopLoss: number | null; takeProfit: number | null }
+type Lot = { qty: number; avgPrice: number; stopLoss: number | null; takeProfit: number | null; exits?: MockExits }
 
 export type State = {
   ownerId: string
@@ -186,6 +191,7 @@ export function portfolioOf(s: State): Portfolio {
       unrealizedPnlPct: (unrealizedPnl / (Math.abs(l.qty) * l.avgPrice)) * 100,
       stopLoss: l.stopLoss,
       takeProfit: l.takeProfit,
+      ...exitsView(l, perpOf.has(s) ? PERP_FEE : FEE),
     }
   })
   const equity = s.cash + positions.reduce((a, p) => a + p.marketValue, 0)
@@ -296,7 +302,7 @@ export function placeOrder(s: State, o: OrderRequest): Trade {
   const px = price * (o.side === 'buy' ? 1 + SLIPPAGE : 1 - SLIPPAGE)
   const qty = o.qty ?? o.notional! / px
   const dq = o.side === 'buy' ? qty : -qty
-  const lot = s.positions.get(o.symbol) ?? { qty: 0, avgPrice: 0, stopLoss: null, takeProfit: null }
+  const lot: Lot = s.positions.get(o.symbol) ?? { qty: 0, avgPrice: 0, stopLoss: null, takeProfit: null }
   const after = lot.qty + dq
   const long = after > 0
   const below = (v: number) => (long ? v < px : v > px)
@@ -313,7 +319,9 @@ export function placeOrder(s: State, o: OrderRequest): Trade {
     avgPrice: !reducing ? (Math.abs(lot.qty) * lot.avgPrice + qty * px) / Math.abs(after) : Math.sign(after) === Math.sign(lot.qty) ? lot.avgPrice : px,
     stopLoss: o.stopLoss ?? lot.stopLoss,
     takeProfit: o.takeProfit ?? lot.takeProfit,
+    exits: after * lot.qty > 0 ? lot.exits : undefined, // a flip or a new position starts without
   }
+  if (o.exits) next.exits = resolveExits(o.exits, next, price, perp ? PERP_FEE : FEE, (msg) => { throw new Fail(400, 'bad_request', msg) })
 
   const before = { cash: s.cash, realized: s.realized, lot: s.positions.get(o.symbol) }
   s.cash -= dq * px + fee
@@ -1015,6 +1023,7 @@ const on = (method: string, path: string, handler: Route['handler'], status = 20
 registerJournal(on, Fail)
 
 const sessions = new Map<string, State>()
+registerHold(on, tradable, (status, code, message) => new Fail(status, code, message))
 
 const find = <T>(m: Map<string, T>, id: string, what: string) => {
   const v = m.get(id)
@@ -1189,14 +1198,11 @@ on('POST', '/__e2e/history-fixture', ({ s, body }) => {
 on('POST', '/api/orders', ({ s, body }): Res<'placeOrder'> => {
   const o = body as OrderRequest
   if (o.proposalId && filledBy(s, o.proposalId)) throw new Fail(409, 'conflict', 'This proposal was already filled.')
+  const keep = holdToRules(s, o)
   const trade = placeOrder(s, o)
+  keep(trade.id)
   if (o.proposalId) s.fills.set(o.proposalId, trade.id)
   if (o.proposalId) trade.ref = chatRef(s, o.proposalId)
-  return { trade, portfolio: portfolioOf(s) }
-})
-on('POST', '/api/portfolio/close', ({ s, body }): Res<'closePosition'> => {
-  const lot = find(s.positions, body.symbol, 'position')
-  const trade = placeOrder(s, { symbol: body.symbol, side: lot.qty > 0 ? 'sell' : 'buy', qty: Math.abs(lot.qty), source: 'manual' })
   return { trade, portfolio: portfolioOf(s) }
 })
 // ── Trade desk: protection edits, perps context, trade refs, invested state ── begin
@@ -1256,13 +1262,16 @@ function investedIn(s: State, p: AIPortfolio): AIPortfolio {
 }
 // ── Trade desk ── end
 
-on('GET', '/api/portfolio/perp-rules', (): Res<'perpRules'> => ({
+const perpRulesOf = (): Res<'perpRules'> => ({
   asOf: '2026-12-24',
   feeRate: PERP_FEE,
   slippage: SLIPPAGE,
   symbols: Object.fromEntries(tradable.filter((a) => hasPerp(a.symbol)).map((a) => [a.symbol, perpTerms(a.symbol)])),
   estimates: fx.perpRules.estimates,
-}))
+})
+on('GET', '/api/portfolio/perp-rules', perpRulesOf)
+/** "My rules" (mock-plan.ts): refuses an order that breaks one. */
+const holdToRules = mockPlan({ on, refuse: (...a) => new Fail(...a), portfolioOf, mark, perpRules: perpRulesOf })
 on('GET', '/api/portfolio/funding', ({ s, q }): Res<'perpFunding'> => {
   const limit = Number(q.get('limit') ?? 100)
   if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Fail(400, 'bad_request', 'limit must be 1..500')
@@ -2172,6 +2181,8 @@ on('POST', '/api/script-alerts/test', ({ s, body }): Res<'testScriptAlert'> => {
   return { signal: keepScriptAlert(s, body.message.replace(/\{\{([^{}]+)\}\}/g, (all: string, name: string) => values[name] ?? all), true) }
 }, 201)
 
+registerLive(on, Fail)
+
 // Asia screener (contract "Asia screener"): the fixture rows filtered, sorted and paged as the API does. The
 // cursor is an offset here; the client treats it as opaque either way.
 const SCREENER_MARKETS = ['JP', 'KR', 'TW', 'HK', 'SG', 'ID', 'TH', 'MY', 'PH', 'VN'] as const
@@ -2393,6 +2404,31 @@ on(
   },
   201,
 )
+mountExits<State>({
+  on,
+  fail: (status, code, message) => { throw new Fail(status, code, message) },
+  mark,
+  at: (symbol, price, fn) => { // synchronous, so no other session sees it
+    const was = prices[symbol]
+    prices[symbol] = price
+    try { return fn() } finally { prices[symbol] = was }
+  },
+  lots: (s) => s.positions,
+  feeRate: (s) => (perpOf.has(s) ? PERP_FEE : FEE),
+  placeOrder,
+  portfolioOf,
+  clone: (s) => {
+    const copy = { ...s, positions: new Map([...s.positions].map(([k, l]) => [k, { ...l }])), trades: [] }
+    const perp = perpOf.get(s)
+    if (perp) perpOf.set(copy, { leverage: new Map(perp.leverage), funding: new Map(perp.funding), entries: perp.entries })
+    return copy
+  },
+  filled: (s, proposalId) => !!filledBy(s, proposalId),
+  book: (s, proposalId, trade) => void s.fills.set(proposalId, trade.id),
+  alerts: myAlerts,
+  alertRoute: routes.find((r) => r.method === 'POST' && r.re.test('/api/alerts'))!,
+  revise: (s) => void s.revision++,
+})
 on('DELETE', '/api/alerts/:id', ({ s, id }) => {
   const a = find(new Map(myAlerts(s).map((x) => [x.id, x])), id, 'alert')
   if (a.status !== 'active' && a.status !== 'paused') throw new Fail(409, 'conflict', 'This alert already fired.')
@@ -2407,34 +2443,7 @@ on('GET', '/api/notifications', ({ s, q }): Res<'notifications'> => {
 })
 on('POST', '/api/notifications/seen', ({ s }) => void bellSeen.add(s), 204)
 
-// Notification channels: email "available" like a server with SES; Lark accepts a custom-bot URL and never posts.
-type Channels = Res<'notificationChannels'>['channels']
-const channelState = new WeakMap<State, Channels>()
-const channelsOf = (s: State): Channels => {
-  let c = channelState.get(s)
-  if (!c) channelState.set(s, (c = { email: { enabled: false, address: fx.user.email, available: true }, lark: { enabled: false, webhook: null, signed: false } }))
-  return c
-}
-on('GET', '/api/notifications/channels', ({ s }): Res<'notificationChannels'> => ({ channels: channelsOf(s) }))
-on('PUT', '/api/notifications/channels', ({ s, body }): Res<'updateNotificationChannels'> => {
-  const b = body as UpdateNotificationChannels
-  const c = structuredClone(channelsOf(s))
-  if (b.larkWebhook !== undefined) {
-    if (b.larkWebhook && !/^https:\/\/open\.(larksuite\.com|feishu\.cn)\/open-apis\/bot\/v2\/hook\/[^/?#\s]+$/.test(b.larkWebhook))
-      throw new Fail(400, 'bad_request', 'Paste the webhook URL of a Lark custom bot (https://open.larksuite.com/open-apis/bot/v2/hook/…).')
-    c.lark.webhook = b.larkWebhook ? b.larkWebhook.replace(/hook\/.*?(.{0,4})$/, 'hook/…$1') : null
-  }
-  if (b.larkSecret !== undefined) c.lark.signed = !!b.larkSecret
-  if (b.email !== undefined) c.email.enabled = b.email
-  if (b.lark !== undefined) c.lark.enabled = b.lark
-  if (c.lark.enabled && !c.lark.webhook) throw new Fail(400, 'bad_request', "Add your Lark bot's webhook URL to turn Lark on.")
-  channelState.set(s, c)
-  return { channels: c }
-})
-on('POST', '/api/notifications/channels/test', ({ s }): Res<'testNotificationChannels'> => {
-  const c = channelsOf(s)
-  return { email: c.email.enabled ? 'sent' : 'off', lark: c.lark.enabled ? 'sent' : 'off' }
-})
+registerPush(on, Fail) // notification channels: mock-push.ts
 
 // ── All-time-high drawdown triggers. The mock high is a fixed 1.6 × the fixture price on Jan 19, 2025 (test
 // data, labelled like the API's sources); the mock never fires a trigger. A quote feed's high and price are its
@@ -3566,5 +3575,6 @@ export function seedAccountFixture(s: State, scenario: 'ledger' | 'references' |
   if (boundedFixture) for (let i = 0; i < 55; i++) s.portfolios.unshift(fx.aiPortfolio({ id: `uninvested-${i}`, createdAt: now() }))
   if (scenario === 'unavailable') accountUnavailable.add(s)
 }
+valueRoutes(on, { fail: (status, code, message) => new Fail(status, code, message), spend })
 on('POST', '/__e2e/account-fixture', ({ s, body }) => { seedAccountFixture(s, body.scenario); return { revision: s.revision } })
 // ── Prediction-market odds triggers ── end

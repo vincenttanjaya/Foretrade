@@ -126,6 +126,7 @@ func TestRebuildStops(t *testing.T) {
 		"removed, then set again":         {short("a", new(110.0)), []Level{level(5, nil), level(6, new(108.0))}, "order", StopMoves{Removed: 1}, new(1.0)},
 		"set later":                       {short("a", nil), []Level{level(5, new(105.0))}, "later", StopMoves{}, new(2.0)},
 		"a stop in profit risks nothing":  {short("a", nil), []Level{level(5, new(95.0))}, "later", StopMoves{}, nil},
+		"a trail's steps are no decision": {short("a", new(110.0)), []Level{{Symbol: "BTC", At: at(5), Stop: new(104.0), Auto: true}, level(6, new(106.0))}, "order", StopMoves{Further: 1}, new(1.0)},
 		"never":                           {short("a", nil), nil, "", StopMoves{}, nil},
 	} {
 		trades, _ := Rebuild([]Fill{c.open, end}, nil, append(c.levels, level(70, new(1.0)))) // the last one is after the close

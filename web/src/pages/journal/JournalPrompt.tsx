@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router'
 import { Button } from '../../components/ui/Button'
 import { IconX } from '../../components/ui/icons'
 import { PriceChange } from '../../components/ui/PriceChange'
+import { cx } from '../../lib/cx'
 import { FEELINGS, journal, RATINGS, type JournalTrade } from '../../lib/journal'
 import { usePortfolio } from '../../lib/portfolio'
 import type { Portfolio } from '../../lib/types'
@@ -41,7 +42,7 @@ export function JournalPrompt() {
   useEffect(() => () => clearTimeout(timer.current), [])
 
   if (!ask || pathname === `/journal/trades/${ask.trade.id}`) return null
-  return <Questions key={ask.trade.id} {...ask} close={() => setAsk(null)} />
+  return <Questions key={ask.trade.id} {...ask} raised={pathname.startsWith('/trade/')} close={() => setAsk(null)} />
 }
 
 type Step = 'setup' | 'feeling' | 'rating'
@@ -52,7 +53,7 @@ const ASK: Record<Step, { title: string; label: string }> = {
 }
 
 /** One question at a time, so the card stays small on a phone; each tap is saved and brings the next one. */
-function Questions({ trade: t, setups, close }: { trade: JournalTrade; setups: string[]; close: () => void }) {
+function Questions({ trade: t, setups, raised, close }: { trade: JournalTrade; setups: string[]; raised: boolean; close: () => void }) {
   const steps = (['setup', 'feeling', 'rating'] as const).filter((s) => s !== 'setup' || (setups.length > 0 && !t.note?.setup))
   const [at, setAt] = useState(0)
   const [answered, setAnswered] = useState(false) // the API doesn't ask again about a trade with a feeling or a rating
@@ -94,7 +95,10 @@ function Questions({ trade: t, setups, close }: { trade: JournalTrade; setups: s
   return (
     <aside
       aria-label="Note on the trade you just closed"
-      className="card fixed inset-x-3 bottom-[calc(68px+env(safe-area-inset-bottom))] z-40 max-h-[70dvh] animate-fade-up overflow-y-auto p-4 shadow-[0_16px_40px_-12px_rgb(15_27_45/0.35)] md:inset-x-auto md:right-6 md:bottom-6 md:w-[400px] print:hidden"
+      className={cx(
+        'card fixed inset-x-3 z-40 max-h-[60dvh] animate-fade-up overflow-y-auto p-4 shadow-[0_16px_40px_-12px_rgb(15_27_45/0.35)] md:inset-x-auto md:right-6 md:bottom-6 md:w-[400px] print:hidden',
+        raised ? 'bottom-[calc(134px+env(safe-area-inset-bottom))]' : 'bottom-[calc(68px+env(safe-area-inset-bottom))]', // the trade page has a bar of its own above the phone's navigation
+      )}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">

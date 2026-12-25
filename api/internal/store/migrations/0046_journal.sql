@@ -6,7 +6,8 @@ alter table trades
   add column stop_loss double precision,
   add column take_profit double precision,
   add column leverage int,
-  add column levels_recorded boolean not null default false;
+  add column levels_recorded boolean not null default false,
+  add column stop_auto boolean not null default false; -- a trailing stop or the break-even rule put stop_loss there
 
 -- Every stop or target set, moved or cleared without a fill: the state after the change.
 create table position_levels (
@@ -15,6 +16,7 @@ create table position_levels (
   symbol text not null,
   stop_loss double precision,
   take_profit double precision,
+  auto boolean not null default false, -- moved by a trailing stop or the break-even rule; a run of these is one row
   at timestamptz not null default clock_timestamp());
 create index position_levels_user on position_levels (user_id, at);
 insert into position_levels (user_id, symbol, stop_loss, take_profit, at)
@@ -37,6 +39,7 @@ create table journal_fills (
   take_profit double precision,
   leverage int,
   levels_recorded boolean not null,
+  stop_auto boolean not null,
   created_at timestamptz not null,
   seq bigint not null);
 create index journal_fills_user on journal_fills (user_id, created_at, seq);

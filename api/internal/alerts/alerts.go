@@ -57,7 +57,7 @@ type Alert struct {
 	Note         string                 `json:"note"`
 	Source       string                 `json:"source"` // manual | ticket | agent
 	ProposalID   *string                `json:"proposalId"`
-	Status       string                 `json:"status"` // active | fired | failed | cancelled
+	Status       string                 `json:"status"` // active | fired | failed | cancelled | paused | expired
 	TradeID      *string                `json:"tradeId"`
 	Error        *string                `json:"error"`
 	FiredPrice   *float64               `json:"firedPrice"` // odds: the Yes price that fired it; drawdown: in the high's currency; price: in Currency
@@ -68,9 +68,12 @@ type Alert struct {
 	MarketSlug   *string                `json:"marketSlug"`
 	MarketID     *string                `json:"marketId"`
 	LinkedMarket *forecast.LinkedMarket `json:"linkedMarket"`
-	Market       *OddsMarket            `json:"market"`             // odds: the forecast's stored market, read on list and create
-	Drawdown     *Drawdown              `json:"drawdown"`           // drawdown triggers only (drawdown.go)
-	Leverage     *int                   `json:"leverage,omitempty"` // a buy/sell in a perp account: the position's margin setting once it fills
+	Market       *OddsMarket            `json:"market"`              // odds: the forecast's stored market, read on list and create
+	Drawdown     *Drawdown              `json:"drawdown"`            // drawdown triggers only (drawdown.go)
+	Leverage     *int                   `json:"leverage,omitempty"`  // a buy/sell in a perp account: the position's margin setting once it fills
+	Exits        *paper.ExitPlan        `json:"exits,omitempty"`     // price orders: set on the position once it fills
+	ExpiresAt    *time.Time             `json:"expiresAt,omitempty"` // price orders: absent = until cancelled
+	Group        *Group                 `json:"group,omitempty"`     // price orders placed together (entries.go)
 }
 
 // RunLog is one run of a schedule (alert_runs).
@@ -112,6 +115,8 @@ type Input struct {
 	SellPct      *float64            `json:"sellPct"`     // drawdown sell only: the share of the paper long sold, 1..100
 	Leverage     *int                `json:"leverage"`    // a price or schedule buy/sell in a perp account only; Create checks it against the account
 	Currency     string              `json:"currency"`    // price notify: ""/USD input is converted to a quote-feed stock's native currency
+	Exits        *paper.ExitPlan     `json:"exits"`       // a price buy or sell: targets, break-even move and trailing stop of the position it opens
+	ExpiresAt    *time.Time          `json:"expiresAt"`   // a price buy or sell: when it lapses unfilled; nil = until cancelled
 	linkedMarket *forecast.LinkedMarket
 	ath          *ATH // drawdown: the resolved high (ValidateDrawdown)
 }
@@ -119,7 +124,8 @@ type Input struct {
 const (
 	columns = `id::text, symbol, trigger, op, price, every, at_minute, weekday, next_run_at, action, notional, stop_loss, take_profit,
 		note, source, proposal_id::text, status, trade_id::text, error, fired_price, created_at, fired_at, forecast_id::text, market_slug, market_id, linked_market, prompt, thesis, notify_when, quota_streak,
-		drawdown_bps, sell_pct, ath, ath_at, ath_from, ath_source, ath_ticker, ath_currency, ath_live, outcome, currency, leverage`
+		drawdown_bps, sell_pct, ath, ath_at, ath_from, ath_source, ath_ticker, ath_currency, ath_live, outcome, currency, leverage,
+		exits, expires_at, group_id::text, group_kind, group_step, group_size`
 	maxActive = 20
 )
 
@@ -127,10 +133,16 @@ func scan(row pgx.Row, extra ...any) (Alert, error) {
 	var a Alert
 	var at *int
 	var dd drawdownRow
+	var group, kind *string
+	var step, size *int
 	err := row.Scan(append([]any{&a.ID, &a.Symbol, &a.Trigger, &a.Op, &a.Price, &a.Every, &at, &a.Weekday, &a.NextRunAt, &a.Action,
 		&a.Notional, &a.StopLoss, &a.TakeProfit, &a.Note, &a.Source, &a.ProposalID, &a.Status, &a.TradeID, &a.Error, &a.FiredPrice,
 		&a.CreatedAt, &a.FiredAt, &a.ForecastID, &a.MarketSlug, &a.MarketID, &a.LinkedMarket, &a.Prompt, &a.Thesis, &a.NotifyWhen, &a.QuotaStreak,
-		&dd.bps, &dd.sellPct, &dd.ath, &dd.at, &dd.from, &dd.source, &dd.ticker, &dd.currency, &dd.live, &dd.outcome, &a.Currency, &a.Leverage}, extra...)...)
+		&dd.bps, &dd.sellPct, &dd.ath, &dd.at, &dd.from, &dd.source, &dd.ticker, &dd.currency, &dd.live, &dd.outcome, &a.Currency, &a.Leverage,
+		&a.Exits, &a.ExpiresAt, &group, &kind, &step, &size}, extra...)...)
+	if group != nil {
+		a.Group = &Group{*group, orZero(kind), orZero(step), orZero(size)}
+	}
 	if at != nil {
 		a.At = new(fmt.Sprintf("%02d:%02d", *at/60, *at%60))
 	}
@@ -333,27 +345,95 @@ func canonical(s string) bool {
 
 // Create validates in and stores it as the user's active alert.
 // ponytail: buying power is not reserved; the paper engine checks it when the alert fires.
-// The owner row serializes every Create and Resume against both active caps.
 func Create(ctx context.Context, d *app.Deps, userID string, in Input) (Alert, error) {
-	var m *forecast.MarketOdds
-	var err error
-	var price float64 // drawdown: the current price, shown on the created alert
-	switch strings.ToLower(strings.TrimSpace(in.Trigger)) {
-	case "odds":
-		in, m, err = ValidateOdds(ctx, d, userID, in, true)
-	case "drawdown":
-		in, price, err = ValidateDrawdown(ctx, d, in)
-	default:
-		in, _, err = Validate(ctx, d.Market, in)
-	}
+	dr, err := prepare(ctx, d, userID, in)
 	if err != nil {
 		return Alert{}, err
 	}
-	if in.Action == "buy" || in.Action == "sell" { // an order the account's rules could never fill is refused now, not when it fires
-		if err := d.Paper.CheckAutomation(ctx, userID, in.Symbol, in.Leverage); err != nil {
-			return Alert{}, err
+	list, err := insert(ctx, d, userID, []draft{dr}, nil)
+	if err != nil {
+		return Alert{}, err
+	}
+	return list[0], nil
+}
+
+// draft is a checked alert, ready to store.
+type draft struct {
+	Input
+	odds  *forecast.MarketOdds // odds triggers
+	price float64              // drawdown: the current price, shown on the created alert
+	group *Group               // entries.go; its ID is set when the group is stored
+}
+
+// prepare checks in as POST /api/alerts does, by its trigger's own rules, and
+// refuses an order the account's rules could never fill now, not when it fires.
+func prepare(ctx context.Context, d *app.Deps, userID string, in Input) (dr draft, err error) {
+	switch strings.ToLower(strings.TrimSpace(in.Trigger)) {
+	case "odds":
+		dr.Input, dr.odds, err = ValidateOdds(ctx, d, userID, in, true)
+	case "drawdown":
+		dr.Input, dr.price, err = ValidateDrawdown(ctx, d, in)
+	default:
+		dr.Input, _, err = Validate(ctx, d.Market, in)
+	}
+	if err == nil && (dr.Action == "buy" || dr.Action == "sell") {
+		err = d.Paper.CheckAutomation(ctx, userID, dr.Symbol, dr.Leverage)
+	}
+	if err == nil {
+		err = entry(ctx, d, userID, &dr.Input)
+	}
+	return dr, err
+}
+
+// insert stores the drafts together, after first in the same transaction (nil:
+// nothing). The owner row serializes every insert and Resume against both
+// active caps.
+func insert(ctx context.Context, d *app.Deps, userID string, drafts []draft, first func(pgx.Tx) error) ([]Alert, error) {
+	tx, err := d.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var enabled bool
+	if err = tx.QueryRow(ctx, "select disabled_at is null from users where id=$1 for no key update", userID).Scan(&enabled); err != nil {
+		return nil, err
+	}
+	if !enabled {
+		return nil, app.ErrNotFound
+	}
+	var active, research int
+	if err = tx.QueryRow(ctx, "select count(*),count(*) filter(where action='research') from alerts where user_id=$1 and status='active'", userID).Scan(&active, &research); err != nil {
+		return nil, err
+	}
+	if active+len(drafts) > maxActive {
+		if len(drafts) > 1 {
+			return nil, &app.Conflict{Msg: fmt.Sprintf("You have %d active alerts and this adds %d; %d is the most. Cancel some first.", active, len(drafts), maxActive)}
+		}
+		return nil, &app.Conflict{Msg: fmt.Sprintf("You have %d active alerts. Cancel one first.", maxActive)}
+	}
+	if first != nil {
+		if err := first(tx); err != nil {
+			return nil, err
 		}
 	}
+	out, group := []Alert{}, uuid.NewV4().String()
+	for _, in := range drafts {
+		if in.Action == "research" && research >= 3 {
+			return nil, &app.Conflict{Msg: "You have 3 active research schedules. Cancel one first."}
+		}
+		if in.group != nil {
+			in.group.ID = group
+		}
+		a, err := insertOne(ctx, tx, userID, in)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, tx.Commit(ctx)
+}
+
+func insertOne(ctx context.Context, tx pgx.Tx, userID string, in draft) (Alert, error) {
 	var op, every, forecastID, marketSlug, marketID *string // nil: the columns the other triggers leave null
 	var directOdds *OddsMarket
 	var level *float64
@@ -362,14 +442,14 @@ func Create(ctx context.Context, d *app.Deps, userID string, in Input) (Alert, e
 	var dd drawdownRow
 	switch in.Trigger {
 	case "schedule":
-		every, minute, next = &in.Every, new(atMinute(in.At)), new(FirstRun(in))
+		every, minute, next = &in.Every, new(atMinute(in.At)), new(FirstRun(in.Input))
 	case "odds":
 		op, level = &in.Op, &in.Price
 		if in.ForecastID != "" {
 			forecastID = &in.ForecastID
 		} else {
 			marketSlug, marketID = &in.MarketSlug, &in.MarketID
-			directOdds = oddsMarket(m)
+			directOdds = oddsMarket(in.odds)
 		}
 	case "drawdown":
 		h := in.ath
@@ -381,48 +461,34 @@ func Create(ctx context.Context, d *app.Deps, userID string, in Input) (Alert, e
 	default:
 		op, level = &in.Op, &in.Price
 	}
-	tx, err := d.DB.Begin(ctx)
-	if err != nil {
-		return Alert{}, err
-	}
-	defer tx.Rollback(ctx)
-	var enabled bool
-	if err = tx.QueryRow(ctx, "select disabled_at is null from users where id=$1 for no key update", userID).Scan(&enabled); err != nil {
-		return Alert{}, err
-	}
-	if !enabled {
-		return Alert{}, app.ErrNotFound
-	}
-	var active, research int
-	if err = tx.QueryRow(ctx, "select count(*),count(*) filter(where action='research') from alerts where user_id=$1 and status='active'", userID).Scan(&active, &research); err != nil {
-		return Alert{}, err
-	}
-	if active >= maxActive {
-		return Alert{}, &app.Conflict{Msg: fmt.Sprintf("You have %d active alerts. Cancel one first.", maxActive)}
-	}
-	if in.Action == "research" && research >= 3 {
-		return Alert{}, &app.Conflict{Msg: "You have 3 active research schedules. Cancel one first."}
-	}
 	var prompt, notify *string
 	if in.Action == "research" {
 		prompt, notify = &in.Prompt, &in.NotifyWhen
 	}
+	var group, kind *string
+	var step, size *int
+	if g := in.group; g != nil {
+		group, kind, step, size = &g.ID, &g.Kind, &g.Step, &g.Size
+	}
 	a, err := scan(tx.QueryRow(ctx, `
 insert into alerts (user_id, symbol, trigger, op, price, every, at_minute, weekday, next_run_at, action, notional, stop_loss,
 			take_profit, note, source, proposal_id, forecast_id, market_slug, market_id, linked_market, market_odds, prompt, thesis, notify_when,
-			drawdown_bps, sell_pct, ath, ath_at, ath_from, ath_source, ath_ticker, ath_currency, ath_live, currency, leverage)
+			drawdown_bps, sell_pct, ath, ath_at, ath_from, ath_source, ath_ticker, ath_currency, ath_live, currency, leverage,
+			exits, expires_at, group_id, group_kind, group_step, group_size)
 		select $1::uuid, $2::text, $3::text, $4::text, $5::float8, $6::text, $7::int, $8::int, $9::timestamptz, $10::text, $11::float8,
 			$12::float8, $13::float8, $14::text, $15::text, $16::uuid, $18::uuid, $19::text, $20::text, $21::jsonb, $22::jsonb, $23::text, $24::jsonb, $25::text,
-			$26::int, $27::int, $28::float8, $29::timestamptz, $30::timestamptz, $31::text, $32::text, $33::text, $34::bool, nullif($35::text, ''), $36::int
+			$26::int, $27::int, $28::float8, $29::timestamptz, $30::timestamptz, $31::text, $32::text, $33::text, $34::bool, nullif($35::text, ''), $36::int,
+			$37::jsonb, $38::timestamptz, $39::uuid, $40::text, $41::int, $42::int
 		where (select count(*) from alerts where user_id = $1 and status = 'active') < $17
 		returning `+columns,
 		userID, in.Symbol, in.Trigger, op, level, every, minute, in.Weekday, next, in.Action, in.Notional, in.StopLoss, in.TakeProfit,
 		in.Note, in.Source, in.ProposalID, maxActive, forecastID, marketSlug, marketID, in.linkedMarket, directOdds, prompt, in.Thesis, notify,
-		dd.bps, dd.sellPct, dd.ath, dd.at, dd.from, dd.source, dd.ticker, dd.currency, dd.live, priceCurrency(in), in.Leverage))
-	if m != nil {
-		a.Market = oddsMarket(m)
+		dd.bps, dd.sellPct, dd.ath, dd.at, dd.from, dd.source, dd.ticker, dd.currency, dd.live, priceCurrency(in.Input), in.Leverage,
+		in.Exits, in.ExpiresAt, group, kind, step, size))
+	if in.odds != nil {
+		a.Market = oddsMarket(in.odds)
 	}
-	a.Drawdown.withPrice(price)
+	a.Drawdown.withPrice(in.price)
 	var pg *pgconn.PgError
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -430,16 +496,13 @@ insert into alerts (user_id, symbol, trigger, op, price, every, at_minute, weekd
 	case errors.As(err, &pg) && pg.Code == "23505": // alerts_proposal_id_key
 		return Alert{}, &app.Conflict{Msg: "This alert was already set."}
 	}
-	if err != nil {
-		return a, err
-	}
-	return a, tx.Commit(ctx)
+	return a, err
 }
 
 // runEvery is the time between two passes (tests shorten it).
 var runEvery = 15 * time.Second
 
-// Run checks the alerts and sends new bell items by email and Lark (Deliver),
+// Run checks the alerts and sends new bell items to the user's channels (Deliver),
 // each every 15 s, until ctx ends; main starts it next to the paper watcher.
 // The two loops are separate: a mail server or webhook that hangs must not
 // hold up an order.
@@ -468,12 +531,13 @@ func every(ctx context.Context, name string, pass func() error) {
 }
 
 // Check fires every active price alert of an enabled account whose trigger
-// the cached mark has reached (above at mark ≥ price, below at mark ≤ price),
+// the cached mark has reached (above at mark ≥ price, below at mark ≤ price)
+// after ending the orders whose time is up,
 // runs the due schedules, then the odds triggers (odds.go) and the drawdown
 // triggers (drawdown.go) and, hourly, prunes old schedule runs. With none
 // active it makes no market call.
 func Check(ctx context.Context, d *app.Deps) error {
-	return errors.Join(checkPrices(ctx, d), runSchedules(ctx, d), checkOdds(ctx, d), checkDrawdowns(ctx, d), prune(ctx, d))
+	return errors.Join(expire(ctx, d), checkPrices(ctx, d), runSchedules(ctx, d), checkOdds(ctx, d), checkDrawdowns(ctx, d), prune(ctx, d))
 }
 
 func checkPrices(ctx context.Context, d *app.Deps) error {
@@ -482,7 +546,8 @@ func checkPrices(ctx context.Context, d *app.Deps) error {
 		price                    float64
 	}
 	rows, _ := d.DB.Query(ctx, `select a.id::text, a.symbol, a.op, a.price, coalesce(a.currency, '') from alerts a join users u on u.id = a.user_id
-		where a.status = 'active' and a.trigger = 'price' and u.disabled_at is null`)
+		where a.status = 'active' and a.trigger = 'price' and (a.expires_at is null or a.expires_at > now()) and u.disabled_at is null
+		order by a.created_at, a.group_step`) // the steps of a staged entry in their order when a price jumps over several
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (armed, error) {
 		var a armed
 		return a, r.Scan(&a.id, &a.symbol, &a.op, &a.price, &a.currency)
@@ -543,8 +608,8 @@ func checkPrices(ctx context.Context, d *app.Deps) error {
 func fire(ctx context.Context, d *app.Deps, id string, mark float64) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	var symbol, action string
-	err := d.DB.QueryRow(ctx, "select symbol, action from alerts where id = $1 and status = 'active'", id).Scan(&symbol, &action)
+	var symbol, action, owner string
+	err := d.DB.QueryRow(ctx, "select symbol, action, user_id::text from alerts where id = $1 and status = 'active'", id).Scan(&symbol, &action, &owner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -559,6 +624,7 @@ func fire(ctx context.Context, d *app.Deps, id string, mark float64) error {
 		if slices.ContainsFunc(quotes, func(a market.Asset) bool { return a.Symbol == symbol && a.Halted && a.QuoteFeed != nil }) {
 			return nil // a closed venue or a silent feed: the engine refuses every order, so the alert waits for a fresh quote
 		}
+		d.Paper.Prepare(ctx, owner, symbol)
 	}
 	return pgx.BeginFunc(ctx, d.DB, func(tx pgx.Tx) error {
 		var userID string
@@ -581,7 +647,7 @@ func fire(ctx context.Context, d *app.Deps, id string, mark float64) error {
 			}
 		}
 		a, err := scan(tx.QueryRow(ctx, `update alerts set status = 'fired', fired_at = now(), fired_price = $2
-			where id = $1 and status = 'active' returning `+columns, id, mark))
+			where id = $1 and status = 'active' and (expires_at is null or expires_at > clock_timestamp()) returning `+columns, id, mark))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -589,7 +655,8 @@ func fire(ctx context.Context, d *app.Deps, id string, mark float64) error {
 			return err
 		}
 		t, err := ledger.Order(ctx, paper.OrderRequest{Symbol: a.Symbol, Side: a.Action, Notional: a.Notional,
-			StopLoss: a.StopLoss, TakeProfit: a.TakeProfit, Leverage: a.Leverage, Source: "alert", Note: Label(a.Symbol, *a.Op, *a.Price), RefID: &a.ID})
+			StopLoss: a.StopLoss, TakeProfit: a.TakeProfit, Leverage: a.Leverage, Exits: a.Exits, Source: "alert",
+			Note: Label(a.Symbol, *a.Op, *a.Price) + a.Group.step(), RefID: &a.ID})
 		switch {
 		case refused(err):
 			_, err = tx.Exec(ctx, "update alerts set status = 'failed', error = $2 where id = $1", a.ID, orderError(a.ID, err))
@@ -597,8 +664,10 @@ func fire(ctx context.Context, d *app.Deps, id string, mark float64) error {
 		case err != nil:
 			return err
 		}
-		_, err = tx.Exec(ctx, "update alerts set trade_id = $2 where id = $1", a.ID, t.ID)
-		return err
+		if _, err = tx.Exec(ctx, "update alerts set trade_id = $2 where id = $1", a.ID, t.ID); err != nil {
+			return err
+		}
+		return a.afterFill(ctx, tx)
 	})
 }
 
@@ -658,6 +727,10 @@ func Register(mux *http.ServeMux, d *app.Deps) {
 	mux.Handle("GET /api/alerts/ath", auth(h.ath))
 	mux.Handle("POST /api/alerts", auth(h.create))
 	mux.Handle("DELETE /api/alerts/{id}", auth(h.cancel))
+	mux.Handle("POST /api/alerts/oco", auth(h.createOCO))
+	mux.Handle("POST /api/alerts/staged", auth(h.createStaged))
+	mux.Handle("POST /api/alerts/staged/preview", auth(h.previewStaged))
+	mux.Handle("DELETE /api/alerts/groups/{id}", auth(h.cancelGroup))
 	mux.Handle("GET /api/alerts/{id}/runs", auth(h.runs))
 	mux.Handle("POST /api/alerts/{id}/resume", auth(h.resume))
 	mux.Handle("GET /api/notifications", auth(h.notifications))
@@ -665,6 +738,11 @@ func Register(mux *http.ServeMux, d *app.Deps) {
 	mux.Handle("GET /api/notifications/channels", auth(h.getChannels))
 	mux.Handle("PUT /api/notifications/channels", auth(h.putChannels))
 	mux.Handle("POST /api/notifications/channels/test", auth(h.testChannels))
+	mux.Handle("POST /api/notifications/channels/push", auth(h.addDevice))
+	mux.Handle("DELETE /api/notifications/channels/push/{id}", auth(h.removeDevice))
+	mux.Handle("PUT /api/notifications/channels/telegram", auth(h.saveTelegram))
+	mux.Handle("POST /api/notifications/channels/telegram/find", auth(h.findTelegram))
+	mux.Handle("DELETE /api/notifications/channels/telegram", auth(h.removeTelegram))
 }
 
 type handler struct{ d *app.Deps }
@@ -716,6 +794,8 @@ func (h *handler) cancel(w http.ResponseWriter, r *http.Request) {
 		app.WriteError(w, err) // no rows: unknown or another user's → 404
 	case status == "cancelled":
 		app.WriteError(w, &app.Conflict{Msg: "This alert was already cancelled."})
+	case status == "expired":
+		app.WriteError(w, &app.Conflict{Msg: "This order already expired."})
 	case status != "cancelled_now":
 		app.WriteError(w, &app.Conflict{Msg: "This alert already fired."})
 	default:

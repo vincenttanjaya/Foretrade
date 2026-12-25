@@ -151,7 +151,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Manual', exact: true }).click()
     await page.getByLabel('Amount (USD)').fill('100')
     await expect(page.getByText(`DBS at ${fmtPrice(usd)} · last close`, { exact: true })).toBeVisible()
-    const note = page.getByText(/^Paper fills use the USD price with 2 bps slippage and 0\.1% fee/)
+    const note = page.getByText(/^Paper fills use the USD price with 0\.02% slippage and 0\.1% fee/)
     await expect(note).toContainText('Quote feed: prices follow SGX hours. Outside them, as now, paper fills use the last close (as of Oct 5, 20:00 UTC).')
     await expect(note).toContainText('SGD→USD at Yahoo FX: 1 SGD = $0.7822 (as of Oct 6, 08:58 UTC).')
     await expect(page.getByText(/No funding accrual, dividends or split adjustment/)).toHaveCount(0) // not a perp

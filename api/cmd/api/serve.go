@@ -87,10 +87,11 @@ func site(api http.Handler, dir, csp string, console bool) http.Handler {
 // unsafe-eval. The web app shows bundled artwork (data:) and previews of
 // attached images (blob:), its chart library writes a <style> element, and
 // the live candle comes straight from Binance's public stream (CandleChart).
+// Its manifest and service worker (/sw.js) make it installable and take pushes.
 // The console needs none of that.
 const (
 	webCSP = "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
-		"connect-src 'self' wss://data-stream.binance.vision; " + commonCSP
+		"connect-src 'self' wss://data-stream.binance.vision; manifest-src 'self'; worker-src 'self'; " + commonCSP
 	adminCSP  = "default-src 'none'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " + commonCSP
 	commonCSP = "font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )

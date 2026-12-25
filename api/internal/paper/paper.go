@@ -24,18 +24,21 @@ import (
 )
 
 type OrderRequest struct {
-	Symbol     string   `json:"symbol"`
-	Side       string   `json:"side"`
-	Notional   *float64 `json:"notional"`
-	Qty        *float64 `json:"qty"`
-	StopLoss   *float64 `json:"stopLoss"`
-	TakeProfit *float64 `json:"takeProfit"`
-	Leverage   *int     `json:"leverage"` // perp accounts only: the position's margin setting after an order that grows it (perp.go)
-	Source     string   `json:"source"`
-	Note       string   `json:"note"`
-	ProposalID *string  `json:"proposalId"` // the agent card being confirmed: a second fill is ErrProposalFilled
-	RefID      *string  `json:"-"`          // server-only: the AI portfolio of an invest leg, the alert that fired, or the copy plan
-	ReduceOnly bool     `json:"-"`          // server-only: refuse (ErrPositionChanged) unless the locked position still covers qty
+	Symbol     string    `json:"symbol"`
+	Side       string    `json:"side"`
+	Notional   *float64  `json:"notional"`
+	Qty        *float64  `json:"qty"`
+	StopLoss   *float64  `json:"stopLoss"`
+	TakeProfit *float64  `json:"takeProfit"`
+	Leverage   *int      `json:"leverage"` // perp accounts only: the position's margin setting after an order that grows it (perp.go)
+	Exits      *ExitPlan `json:"exits"`    // replaces the resulting position's exits (exits.go); nil keeps them
+	Source     string    `json:"source"`
+	Note       string    `json:"note"`
+	ProposalID *string   `json:"proposalId"` // the agent card being confirmed: a second fill is ErrProposalFilled
+	RefID      *string   `json:"-"`          // server-only: the AI portfolio of an invest leg, the alert that fired, or the copy plan
+	ReduceOnly bool      `json:"-"`          // server-only: refuse (ErrPositionChanged) unless the locked position still covers qty
+	Accept     []string  `json:"accept"`     // the user's own rules (guard.go) they were reminded of and go past
+	ByHand     bool      `json:"-"`          // server-only: from POST /api/orders, whatever source it names
 }
 
 type Trade struct {
@@ -73,7 +76,8 @@ type Position struct {
 	StopLoss         *float64 `json:"stopLoss"`
 	TakeProfit       *float64 `json:"takeProfit"`
 
-	Perp *PerpPosition `json:"perp,omitempty"` // perp accounts only
+	Exits *PositionExits `json:"exits,omitempty"` // targets, break-even move and trailing stop (exits.go)
+	Perp  *PerpPosition  `json:"perp,omitempty"`  // perp accounts only
 }
 
 type Portfolio struct {
@@ -130,7 +134,6 @@ var (
 	ErrLevelsChanged   = errors.New("position levels changed")
 	ErrPositionChanged = errors.New("position no longer covers the order") // a ReduceOnly order
 	ErrCommit          = errors.New("commit failed")                       // the fills may or may not have been stored
-	errStale           = errors.New("position no longer matches the trigger")
 )
 
 // account and position are the stored rows.
@@ -146,11 +149,14 @@ type account struct {
 type position struct {
 	Qty, AvgPrice        float64
 	StopLoss, TakeProfit *float64
+	Exits                *exits
 	Leverage             int     // perp: 1 and up; 0 in a standard account
 	Funding              float64 // perp: net funding since the position opened
 }
 
 type Engine struct {
+	Guard Guard // the user's own rules; set before the engine serves, nil = none
+
 	db     *pgxpool.Pool
 	market *market.Client
 
@@ -167,12 +173,17 @@ type order struct {
 	symbol, side         string
 	qty, notional        float64 // qty when > 0, else notional in USD
 	closeAll             bool    // trade the whole position; side and qty come from it
+	closePct, closeQty   float64 // closeAll for a part of it: this share, or this much and at most all of it
+	target               int     // the scale-out target this fills, from 1
 	reduceOnly           bool    // qty orders: only take off what the position still has
-	trigger              string  // watcher closes: only if this trigger still holds
 	stopLoss, takeProfit *float64
+	exits                *ExitPlan
 	leverage             *int
 	source, note         string
 	proposalID, refID    *string
+	accept               []string
+	byHand               bool
+	guard                Guard
 }
 
 // Order validates and fills a market order, returning the trade and the
@@ -191,7 +202,11 @@ func validateOrder(req OrderRequest) (order, error) {
 		return order{}, invalid("unknown symbol %q", req.Symbol)
 	}
 	o := order{symbol: info.Symbol, side: req.Side, stopLoss: req.StopLoss, takeProfit: req.TakeProfit, leverage: req.Leverage,
-		source: cmp.Or(req.Source, "manual"), note: strings.TrimSpace(req.Note), refID: req.RefID, reduceOnly: req.ReduceOnly}
+		source: cmp.Or(req.Source, "manual"), note: strings.TrimSpace(req.Note), refID: req.RefID, reduceOnly: req.ReduceOnly, proposalID: req.ProposalID,
+		accept: req.Accept, byHand: req.ByHand}
+	if !req.Exits.empty() {
+		o.exits = new(*req.Exits)
+	}
 	switch {
 	case o.side != "buy" && o.side != "sell":
 		return order{}, invalid("side must be buy or sell")
@@ -207,6 +222,8 @@ func validateOrder(req OrderRequest) (order, error) {
 		return order{}, invalid("note is too long")
 	case strings.ContainsRune(o.note, 0): // Postgres rejects NUL
 		return order{}, invalid("note has an invalid character")
+	case len(req.Accept) > 20:
+		return order{}, invalid("accept names too many rules")
 	}
 	switch o.source {
 	case "manual", "copilot", "agent", "portfolio", "autopilot", "alert", "copy":
@@ -218,13 +235,16 @@ func validateOrder(req OrderRequest) (order, error) {
 	} else {
 		o.notional = *req.Notional
 	}
-	if req.ProposalID != nil {
-		if _, err := uuid.Parse(*req.ProposalID); err != nil || len(*req.ProposalID) != 36 { // canonical 8-4-4-4-12 only
-			return order{}, invalid("proposalId must be a UUID.")
+	return o, checkProposal(req.ProposalID)
+}
+
+func checkProposal(id *string) error {
+	if id != nil {
+		if _, err := uuid.Parse(*id); err != nil || len(*id) != 36 { // canonical 8-4-4-4-12 only
+			return invalid("proposalId must be a UUID.")
 		}
-		o.proposalID = req.ProposalID
 	}
-	return o, nil
+	return nil
 }
 
 // Orders fills a basket atomically under one account lock and one price
@@ -241,6 +261,9 @@ func (e *Engine) OrdersTx(ctx context.Context, userID string, reqs []OrderReques
 	for i, req := range reqs {
 		o, err := validateOrder(req)
 		if err != nil {
+			return nil, Portfolio{}, err
+		}
+		if err := e.measure(ctx, o.symbol, o.exits); err != nil { // before the transaction: it may read candles
 			return nil, Portfolio{}, err
 		}
 		orders[i] = o
@@ -279,6 +302,9 @@ func (e *Engine) executeTx(ctx context.Context, userID string, book func(pgx.Tx,
 	if err != nil {
 		return nil, Portfolio{}, err
 	}
+	if len(orders) > 0 && !orders[0].closeAll {
+		e.Prepare(ctx, userID, symbols...)
+	}
 	tx, err := e.db.Begin(ctx)
 	if err != nil {
 		return nil, Portfolio{}, err
@@ -290,6 +316,7 @@ func (e *Engine) executeTx(ctx context.Context, userID string, book func(pgx.Tx,
 	}
 	trades := make([]Trade, 0, len(orders))
 	for _, o := range orders {
+		o.guard = e.Guard
 		t, err := fillOrder(ctx, tx, userID, o, &acct, positions, marks, halted)
 		if err != nil {
 			return nil, Portfolio{}, err
@@ -308,26 +335,47 @@ func (e *Engine) executeTx(ctx context.Context, userID string, book func(pgx.Tx,
 	return trades, p, nil
 }
 
-// fillOrder books one leg in the caller's transaction and updates its in-memory
-// snapshot, so subsequent legs use the resulting exposure and buying power.
-func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *account, positions map[string]position,
-	marks map[string]float64, halted map[string]bool) (Trade, error) {
+// leg is an order worked out against a snapshot of the account and not booked yet.
+type leg struct {
+	order // side and qty are the ones that fill
+	price float64
+	fill  Fill
+	next  position // Qty 0 = flat
+}
+
+// apply books l on the snapshot.
+func (l leg) apply(acct *account, positions map[string]position) {
+	acct.Cash += l.fill.CashDelta
+	acct.RealizedPnl += l.fill.Realized
+	acct.Revision++
+	if l.next.Qty == 0 {
+		delete(positions, l.symbol)
+	} else {
+		positions[l.symbol] = l.next
+	}
+}
+
+// decide validates one order and works out its fill, changing nothing.
+func decide(o order, acct account, positions map[string]position, marks map[string]float64, halted map[string]bool) (leg, error) {
 	if err := acct.checkPerpOrder(o.symbol, o.leverage); err != nil {
-		return Trade{}, err
+		return leg{}, err
 	}
 	mark, ok := marks[o.symbol]
 	if !ok { // Binance stopped quoting the pair (market.Assets dropped it)
-		return Trade{}, fmt.Errorf("%w: no live price for %s", market.ErrUpstream, o.symbol)
+		return leg{}, fmt.Errorf("%w: no live price for %s", market.ErrUpstream, o.symbol)
 	}
 	pos := positions[o.symbol]
-	if o.closeAll {
+	if o.closeAll || o.closePct > 0 || o.closeQty > 0 {
 		if pos.Qty == 0 {
-			return Trade{}, ErrNoPosition
+			return leg{}, ErrNoPosition
 		}
-		if o.trigger != "" && triggered(pos.Qty, mark, pos.StopLoss, pos.TakeProfit) != o.trigger {
-			return Trade{}, errStale
+		switch o.qty, o.side = math.Abs(pos.Qty), "buy"; {
+		case o.closeAll:
+		case o.closeQty > 0:
+			o.qty = min(o.closeQty, o.qty)
+		default:
+			o.qty *= o.closePct / 100
 		}
-		o.qty, o.side = math.Abs(pos.Qty), "buy"
 		if pos.Qty > 0 {
 			o.side = "sell"
 		}
@@ -341,9 +389,12 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 	if o.side == "sell" {
 		signed = -qty
 	}
+	if o.source == "manual" && (o.closePct > 0 || o.closeQty > 0) && qty < math.Abs(pos.Qty) && qty*price < minClose {
+		return leg{}, invalid("Close at least $%d of the position, or all of it.", minClose)
+	}
 	if o.reduceOnly {
 		if signed*pos.Qty >= 0 || qty > math.Abs(pos.Qty)*(1+1e-9) {
-			return Trade{}, ErrPositionChanged
+			return leg{}, ErrPositionChanged
 		}
 		if qty > math.Abs(pos.Qty) { // float rounding of the caller's own sum
 			qty, signed = math.Abs(pos.Qty), -pos.Qty
@@ -351,16 +402,16 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 	}
 	f := BookAt(pos.Qty, pos.AvgPrice, signed, price, acct.feeRate())
 	if pos.Qty == 0 && f.Qty == 0 {
-		return Trade{}, invalid("qty is too small to trade")
+		return leg{}, invalid("qty is too small to trade")
 	}
 	// A halted pair fills only what shrinks the position on its side. A flip
 	// that leaves under $10 (the minimum order) counts: "sell it all" by
 	// notional overshoots by the slippage. A stale quote feed fills nothing.
 	if info, _ := market.Lookup(o.symbol); halted[o.symbol] && info.QuoteFeed() {
-		return Trade{}, &HaltedError{Symbol: o.symbol}
+		return leg{}, &HaltedError{Symbol: o.symbol}
 	}
 	if halted[o.symbol] && !(math.Abs(f.Qty) <= math.Abs(pos.Qty) && (f.Qty*pos.Qty >= 0 || math.Abs(f.Qty)*price < 10)) {
-		return Trade{}, &HaltedError{Symbol: o.symbol}
+		return leg{}, &HaltedError{Symbol: o.symbol}
 	}
 
 	// Protective orders: keep the existing ones unless the side changed, then
@@ -368,7 +419,7 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 	next := position{Qty: f.Qty, AvgPrice: f.AvgPrice}
 	if f.Qty != 0 && (f.Qty > 0) == (pos.Qty > 0) {
 		next.StopLoss, next.TakeProfit = pos.StopLoss, pos.TakeProfit
-		next.Funding = pos.Funding
+		next.Funding, next.Exits = pos.Funding, pos.Exits
 	}
 	grows := math.Abs(f.Qty) > math.Abs(pos.Qty)
 	if acct.Mode == ModePerp {
@@ -381,18 +432,35 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 		long := f.Qty > 0
 		switch {
 		case f.Qty == 0:
-			return Trade{}, invalid("this order leaves no position to attach a stop or target to")
+			return leg{}, invalid("this order leaves no position to attach a stop or target to")
 		case o.stopLoss != nil && long && *o.stopLoss >= price:
-			return Trade{}, invalid("stopLoss must be below the price for a long")
+			return leg{}, invalid("stopLoss must be below the price for a long")
 		case o.stopLoss != nil && !long && *o.stopLoss <= price:
-			return Trade{}, invalid("stopLoss must be above the price for a short")
+			return leg{}, invalid("stopLoss must be above the price for a short")
 		case o.takeProfit != nil && long && *o.takeProfit <= price:
-			return Trade{}, invalid("takeProfit must be above the price for a long")
+			return leg{}, invalid("takeProfit must be above the price for a long")
 		case o.takeProfit != nil && !long && *o.takeProfit >= price:
-			return Trade{}, invalid("takeProfit must be below the price for a short")
+			return leg{}, invalid("takeProfit must be below the price for a short")
 		}
 		next.StopLoss = cmp.Or(o.stopLoss, next.StopLoss)
 		next.TakeProfit = cmp.Or(o.takeProfit, next.TakeProfit)
+	}
+	if o.exits != nil {
+		if f.Qty == 0 {
+			return leg{}, invalid("this order leaves no position to attach exits to")
+		}
+		x, err := o.exits.resolve(next, price, next.Exits)
+		if err != nil {
+			return leg{}, err
+		}
+		next.Exits = x
+	}
+	if o.target > 0 && next.Exits != nil {
+		next.Exits = next.Exits.clone()
+		next.Exits.Targets[o.target-1].Fill = &targetFill{At: time.Now().UTC(), Qty: qty, Price: price, Realized: f.Realized}
+	}
+	if !halted[o.symbol] { // a frozen price moves no stop
+		next.advance(mark, acct.feeRate())
 	}
 
 	// Risk: trades that grow exposure must leave gross ≤ 2 × equity and
@@ -407,56 +475,80 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 		after[o.symbol] = next
 		if acct.Mode == ModePerp {
 			if equity, initial, _ := margin(acct.Cash+f.CashDelta, after, marks); !(equity > 0 && equity >= initial) {
-				return Trade{}, &MarginError{Need: initial, Have: equity}
+				return leg{}, &MarginError{Need: initial, Have: equity}
 			}
 		} else if equity, gross := exposure(acct.Cash+acct.Staked+f.CashDelta, after, marks); !(equity > 0 && gross <= maxGross*equity) {
-			return Trade{}, ErrInsufficient
+			return leg{}, ErrInsufficient
 		}
 	}
+	o.qty = qty
+	return leg{o, price, f, next}, nil
+}
 
-	var err error
+// fillOrder books one leg in the caller's transaction and updates its in-memory
+// snapshot, so subsequent legs use the resulting exposure and buying power.
+func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *account, positions map[string]position,
+	marks map[string]float64, halted map[string]bool) (Trade, error) {
+	was := positions[o.symbol].Qty
+	l, err := decide(o, *acct, positions, marks, halted)
+	if err != nil {
+		return Trade{}, err
+	}
+	o, f, next := l.order, l.fill, l.next
+	// The user's own rules come last: they only ever see an order that would fill.
+	var record func(tradeID string) error
+	if mark := marks[o.symbol]; o.guard != nil && AddsRisk(was, f.Qty, mark) {
+		record, err = o.guard.Check(ctx, tx, Growth{UserID: userID, Before: buildPortfolio(*acct, positions, marks), Symbol: o.symbol, Side: o.side, Source: o.source,
+			ByHand: o.byHand, Qty: o.qty, Price: mark, StopLoss: next.StopLoss, TakeProfit: next.planTarget(), Leverage: o.leverage, Accept: o.accept})
+		if err != nil {
+			return Trade{}, err
+		}
+	}
 	if f.Qty == 0 {
 		_, err = tx.Exec(ctx, "delete from positions where user_id = $1 and symbol = $2", userID, o.symbol)
 	} else {
 		_, err = tx.Exec(ctx, `
-			insert into positions (user_id, symbol, qty, avg_price, stop_loss, take_profit, leverage, funding)
-			values ($1, $2, $3, $4, $5, $6, nullif($7::int, 0), $8)
+			insert into positions (user_id, symbol, qty, avg_price, stop_loss, take_profit, leverage, funding, exits)
+			values ($1, $2, $3, $4, $5, $6, nullif($7::int, 0), $8, $9)
 			on conflict (user_id, symbol) do update set qty = excluded.qty, avg_price = excluded.avg_price,
 				stop_loss = excluded.stop_loss, take_profit = excluded.take_profit, leverage = excluded.leverage,
-				funding = excluded.funding, updated_at = now()`,
-			userID, o.symbol, next.Qty, next.AvgPrice, next.StopLoss, next.TakeProfit, next.Leverage, next.Funding)
+				funding = excluded.funding, exits = excluded.exits, updated_at = now()`,
+			userID, o.symbol, next.Qty, next.AvgPrice, next.StopLoss, next.TakeProfit, next.Leverage, next.Funding, next.Exits)
 	}
 	if err != nil {
 		return Trade{}, err
+	}
+	if f.Qty*was <= 0 && was != 0 { // the position ended: closed, or the other way now
+		if err := cancelSteps(ctx, tx, userID, o.symbol); err != nil {
+			return Trade{}, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `update accounts set cash = cash + $2, realized_pnl = realized_pnl + $3, revision = revision + 1,
 		updated_at = now() where user_id = $1`, userID, f.CashDelta, f.Realized); err != nil {
 		return Trade{}, err
 	}
-	t := Trade{Symbol: o.symbol, Side: o.side, Qty: qty, Price: price, Notional: qty * price, Fee: f.Fee,
+	t := Trade{Symbol: o.symbol, Side: o.side, Qty: o.qty, Price: l.price, Notional: o.qty * l.price, Fee: f.Fee,
 		RealizedPnl: f.Realized, Source: o.source, Note: o.note}
 	// Stamped now, under the account lock: now() is when the transaction began,
 	// which can predate a request that took the lock first. seq breaks ties.
 	if err := tx.QueryRow(ctx, `
 		insert into trades (user_id, symbol, side, qty, price, notional, fee, realized_pnl, source, note, proposal_id, ref_id, created_at,
-			stop_loss, take_profit, leverage, levels_recorded)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, clock_timestamp(), $13, $14, nullif($15::int, 0), true) returning id, created_at`,
+			stop_loss, take_profit, leverage, levels_recorded, stop_auto)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, clock_timestamp(), $13, $14, nullif($15::int, 0), true, $16) returning id, created_at`,
 		userID, t.Symbol, t.Side, t.Qty, t.Price, t.Notional, t.Fee, t.RealizedPnl, t.Source, t.Note, o.proposalID, o.refID,
-		next.StopLoss, next.TakeProfit, next.Leverage,
+		next.StopLoss, next.planTarget(), next.Leverage, next.Exits != nil && next.stopKind() != "" && next.stopKind() != "fixed",
 	).Scan(&t.ID, &t.CreatedAt); err != nil {
 		if pg := (*pgconn.PgError)(nil); errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == "trades_proposal" {
 			return Trade{}, ErrProposalFilled
 		}
 		return Trade{}, err
 	}
-	acct.Cash += f.CashDelta
-	acct.RealizedPnl += f.Realized
-	acct.Revision++
-	if f.Qty == 0 {
-		delete(positions, o.symbol)
-	} else {
-		positions[o.symbol] = next
+	if record != nil {
+		if err := record(t.ID); err != nil {
+			return Trade{}, err
+		}
 	}
+	l.apply(acct, positions)
 	if err := coverShortfall(ctx, tx, userID, acct, positions); err != nil {
 		return Trade{}, err
 	}
@@ -494,7 +586,7 @@ func loadAccount(ctx context.Context, q pgx.Tx, userID, lock string) (account, m
 	if err := q.QueryRow(ctx, "select coalesce(sum(cost), 0) from market_positions where user_id = $1 and status = 'open'", userID).Scan(&a.Staked); err != nil {
 		return a, nil, err
 	}
-	rows, err := q.Query(ctx, "select symbol, qty, avg_price, stop_loss, take_profit, coalesce(leverage, 0), funding from positions where user_id = $1", userID)
+	rows, err := q.Query(ctx, "select symbol, qty, avg_price, stop_loss, take_profit, coalesce(leverage, 0), funding, exits from positions where user_id = $1", userID)
 	if err != nil {
 		return a, nil, err
 	}
@@ -503,7 +595,7 @@ func loadAccount(ctx context.Context, q pgx.Tx, userID, lock string) (account, m
 	for rows.Next() {
 		var sym string
 		var p position
-		if err := rows.Scan(&sym, &p.Qty, &p.AvgPrice, &p.StopLoss, &p.TakeProfit, &p.Leverage, &p.Funding); err != nil {
+		if err := rows.Scan(&sym, &p.Qty, &p.AvgPrice, &p.StopLoss, &p.TakeProfit, &p.Leverage, &p.Funding, &p.Exits); err != nil {
 			return a, nil, err
 		}
 		positions[sym] = p
@@ -619,8 +711,8 @@ func resetTo(ctx context.Context, tx pgx.Tx, userID, mode string) (account, erro
 	}
 	for _, sql := range []string{
 		`with reset as materialized (select clock_timestamp() as t), fills as (
-			insert into journal_fills (id, user_id, reset_at, symbol, side, qty, price, fee, source, note, stop_loss, take_profit, leverage, levels_recorded, created_at, seq)
-			select id, user_id, reset.t, symbol, side, qty, price, fee, source, note, stop_loss, take_profit, leverage, levels_recorded, created_at, seq from trades, reset where user_id = $1)
+			insert into journal_fills (id, user_id, reset_at, symbol, side, qty, price, fee, source, note, stop_loss, take_profit, leverage, levels_recorded, stop_auto, created_at, seq)
+			select id, user_id, reset.t, symbol, side, qty, price, fee, source, note, stop_loss, take_profit, leverage, levels_recorded, stop_auto, created_at, seq from trades, reset where user_id = $1)
 		insert into journal_funding (user_id, reset_at, symbol, at, amount)
 			select user_id, reset.t, symbol, at, amount from perp_cash, reset where user_id = $1 and kind = 'funding'`,
 		"delete from positions where user_id = $1", "delete from trades where user_id = $1",
@@ -629,6 +721,9 @@ func resetTo(ctx context.Context, tx pgx.Tx, userID, mode string) (account, erro
 			return a, err
 		}
 	}
+	if err := cancelSteps(ctx, tx, userID, ""); err != nil {
+		return a, err
+	}
 	err := tx.QueryRow(ctx, `update accounts set cash = starting_balance, realized_pnl = 0, revision = revision + 1,
 		mode = coalesce(nullif($2, ''), mode), funding = 0, funding_missed = 0, funded_to = date_trunc('hour', clock_timestamp(), 'UTC'),
 		updated_at = now() where user_id = $1 returning cash, starting_balance, realized_pnl, revision, mode`, userID, mode,
@@ -636,8 +731,8 @@ func resetTo(ctx context.Context, tx pgx.Tx, userID, mode string) (account, erro
 	return a, err
 }
 
-// RunWatcher closes positions whose stop or target the mark has touched, then
-// liquidates the perp accounts in breach of their margin (perp.go), every
+// RunWatcher works the exits of every position at the mark (stops, targets,
+// trailing stops: checkStops in exits.go), then liquidates the perp accounts in breach of their margin (perp.go), every
 // 15 s, until ctx ends. Marks come from the market cache. Beside it, funding
 // is settled every minute, where a slow rate read cannot hold up a stop.
 // ponytail: checks the last price only, so a wick between ticks is missed.
@@ -667,44 +762,4 @@ func (e *Engine) watch(ctx context.Context, tick <-chan time.Time) {
 			}
 		}
 	}
-}
-
-func (e *Engine) checkStops(ctx context.Context) error {
-	type armed struct {
-		userID, symbol       string
-		qty                  float64
-		stopLoss, takeProfit *float64
-	}
-	rows, err := e.db.Query(ctx, `select user_id, symbol, qty, stop_loss, take_profit from positions
-		where stop_loss is not null or take_profit is not null`)
-	if err != nil {
-		return err
-	}
-	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (armed, error) {
-		var a armed
-		return a, r.Scan(&a.userID, &a.symbol, &a.qty, &a.stopLoss, &a.takeProfit)
-	})
-	if err != nil || len(list) == 0 {
-		return err // nothing armed: no market call
-	}
-	marks, _, err := e.marks(ctx)
-	if err != nil {
-		return err
-	}
-	for _, a := range list {
-		mark, ok := marks[a.symbol]
-		trigger := triggered(a.qty, mark, a.stopLoss, a.takeProfit)
-		if !ok || trigger == "" { // no quote: a missing mark is not a price of 0
-			continue
-		}
-		note := "Stop loss triggered"
-		if trigger == "take_profit" {
-			note = "Take profit triggered"
-		}
-		_, _, err := e.execute(ctx, a.userID, order{symbol: a.symbol, closeAll: true, trigger: trigger, source: trigger, note: note})
-		if err != nil && !errors.Is(err, errStale) && !errors.Is(err, ErrNoPosition) {
-			slog.Error("paper watcher close", "user", a.userID, "symbol", a.symbol, "err", err)
-		}
-	}
-	return nil
 }

@@ -97,7 +97,7 @@ export function TrackRecordCard({
             two-week crypto price questions. The volatility-only formula is the bar to beat: a coin flip is a weak one on
             these questions.
             {claimOf(records.replay).status !== 'ahead' && ' We show a score only once it is backed by enough resolved questions.'}{' '}
-            <button type="button" onClick={onSeeQuestions} className="rounded-sm font-medium text-accent-ink hover:underline">
+            <button type="button" onClick={onSeeQuestions} className="tap rounded-sm font-medium text-accent-ink hover:underline">
               See the questions
             </button>
           </p>

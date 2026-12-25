@@ -123,6 +123,18 @@ test('notes are saved as they are written and come back', { tag: '@mobile' }, as
   await expect(page.getByLabel('Notes')).toHaveValue('Waited for the retest.')
 })
 
+test("the question leaves the trade page's own bar free", { tag: '@mobile' }, async ({ page, isMobile }) => {
+  await seed(page, 'ask')
+  await page.goto('/trade/ETH')
+  const card = page.getByRole('complementary', { name: 'Note on the trade you just closed' })
+  await expect(card).toBeVisible()
+  await expectNoHorizontalScroll(page)
+  if (shots) await page.screenshot({ path: `${shots}/prompt-trade-${page.viewportSize()!.width}.png` })
+  if (isMobile) await page.getByRole('navigation', { name: 'Trade actions' }).getByRole('button', { name: 'Trade' }).click({ trial: true, timeout: 5_000 }) // fails when something covers it
+  await card.getByRole('button', { name: 'Not now' }).click()
+  await expect(card).toHaveCount(0)
+})
+
 test('real trades stand apart from paper ones', { tag: '@mobile' }, async ({ page }) => {
   await seed(page, 'real')
   await page.goto('/journal')

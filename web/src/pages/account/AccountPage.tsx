@@ -16,6 +16,7 @@ import { cx } from '../../lib/cx'
 import { fmtPct, fmtUsd } from '../../lib/format'
 import { usePortfolio } from '../../lib/portfolio'
 import type { AccountMode, EquityCurve, EquityRange, MarketPosition, Portfolio, SourcePnl, Trade, TradeSource } from '../../lib/types'
+import { RulesCard } from '../plan/RulesCard'
 import { PositionsTable, SourceBadge, TradesTable, useClosePosition, useTrades } from '../trade/tables'
 import { errorMessage } from '../../lib/errors'
 import { AccountCopyPlans } from '../arena/copy'
@@ -85,22 +86,19 @@ export function AccountPage() {
         title="Paper account"
         subtitle="Equity, open positions and every simulated fill."
         actions={
-          <Button variant="danger" disabled={!portfolio} onClick={() => { setMode(null); setResetError(''); dialog.current?.showModal() }}>
-            Reset portfolio
-          </Button>
+          <>
+            <a href="#settings" className={buttonClass('secondary')}>
+              Settings
+            </a>
+            <Button variant="danger" disabled={!portfolio} onClick={() => { setMode(null); setResetError(''); dialog.current?.showModal() }}>
+              Reset portfolio
+            </Button>
+          </>
         }
       />
 
       <Hero portfolio={portfolio} />
       {portfolio?.perp && <PerpAccountCard portfolio={portfolio} />}
-      <Personalization />
-      <NotificationSettings />
-      <Security />
-      <PortfolioHealth revision={portfolio ? (portfolio.revision ?? 0) : null} />
-      {/* The newest page only: "Load more" below must not switch the chart's range. */}
-      <Performance revision={portfolio ? (portfolio.revision ?? 0) : null} trades={trades.trades?.slice(0, TRADES_PAGE) ?? null} tradesFailed={!!trades.error} />
-
-      <AccountCopyPlans revision={revision} onStopped={trades.reload} />
 
       <Card className="mt-6 overflow-hidden">
         <CardHeader
@@ -111,6 +109,7 @@ export function AccountPage() {
           positions={portfolio?.positions ?? null}
           closing={closing}
           onClose={close}
+          onChanged={trades.reload}
           empty={
             <EmptyState
               icon={<IconAccount size={20} />}
@@ -123,6 +122,11 @@ export function AccountPage() {
       </Card>
 
       <PredictionMarkets revision={portfolio ? (portfolio.revision ?? 0) : null} />
+
+      {/* The newest page only: "Load more" below must not switch the chart's range. */}
+      <Performance revision={portfolio ? (portfolio.revision ?? 0) : null} trades={trades.trades?.slice(0, TRADES_PAGE) ?? null} tradesFailed={!!trades.error} />
+      <PortfolioHealth revision={portfolio ? (portfolio.revision ?? 0) : null} />
+      <AccountCopyPlans revision={revision} onStopped={trades.reload} />
 
       <Card className="mt-6 overflow-hidden">
         <CardHeader label="Trade history" title="Every simulated fill" actions={<ExportTrades disabled={!trades.trades?.length} />} />
@@ -144,6 +148,14 @@ export function AccountPage() {
           end={trades.trades && trades.trades.length > TRADES_PAGE ? `All ${trades.trades.length} trades` : undefined}
         />
       </Card>
+
+      {/* Last: someone opening this page on a phone wants their positions, not three forms. The header links here. */}
+      <section id="settings" aria-label="Settings" className="scroll-mt-4">
+        <RulesCard />
+        <Personalization />
+        <NotificationSettings />
+        <Security />
+      </section>
 
       <dialog
         ref={dialog}
@@ -403,7 +415,7 @@ function Hero({ portfolio: p }: { portfolio: Portfolio | null }) {
               <HeroStat label="Buying power" value={p && fmtUsd(p.buyingPower)} />
             </>
           )}
-          <HeroStat label="Gross exposure" value={p && fmtUsd(p.grossExposure)} />
+          <HeroStat label="Gross exposure" value={p && fmtUsd(p.grossExposure)} hint="all positions added up" />
           <HeroStat label="Open positions" value={p && String(p.positions.length)} />
           <HeroStat label="Unrealized P&L" value={p && fmtUsd(p.unrealizedPnl, { sign: true })} tone={p && heroTone(p.unrealizedPnl)} />
           <HeroStat label="Realized P&L" value={p && fmtUsd(p.realizedPnl, { sign: true })} tone={p && heroTone(p.realizedPnl)} />
@@ -430,13 +442,14 @@ function Hero({ portfolio: p }: { portfolio: Portfolio | null }) {
   )
 }
 
-function HeroStat({ label, value, tone }: { label: string; value: ReactNode; tone?: string | null }) {
+function HeroStat({ label, value, tone, hint }: { label: string; value: ReactNode; tone?: string | null; hint?: string }) {
   return (
     <div className="min-w-0">
       <dt className="label text-ink-fg/60">{label}</dt>
       <dd className={cx('mt-1.5 truncate font-mono text-[15px] font-medium tabular-nums', tone || 'text-ink-fg')}>
         {value || <Bone className="h-5 w-24" />}
       </dd>
+      {hint && <dd className="mt-1 text-[11.5px] leading-tight text-ink-fg/60">{hint}</dd>}
     </div>
   )
 }

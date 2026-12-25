@@ -30,6 +30,7 @@ const (
 	CostStrategy  = 2
 	CostPortfolio = 2
 	CostJournal   = 2 // a written weekly review; refunded when it fails
+	CostValueNote = 3 // a "Why is it down?" note; refunded when it fails
 )
 
 type Credits struct {

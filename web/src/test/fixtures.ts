@@ -2722,5 +2722,14 @@ export const scriptAlerts = (over: Partial<ScriptAlerts> = {}): ScriptAlerts => 
 export const notificationChannels = (over: Partial<NotificationChannels> = {}): NotificationChannels => ({
   email: { enabled: false, address: 'demo@example.com', available: true },
   lark: { enabled: false, webhook: null, signed: false },
+  push: { available: true, publicKey: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', devices: [] },
+  telegram: { available: true, enabled: false, token: null, bot: null, startUrl: null, chat: null, error: null },
+  prefs: {
+    email: { topics: ['everything'], digest: false },
+    lark: { topics: ['everything'], digest: false },
+    push: { topics: ['everything'], digest: true },
+    telegram: { topics: ['everything'], digest: true },
+  },
+  quiet: { enabled: false, from: '22:00', to: '07:00', timeZone: 'UTC', urgentThrough: true },
   ...over,
 })

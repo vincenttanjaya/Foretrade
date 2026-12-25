@@ -9,14 +9,23 @@ import { api } from '../../lib/api'
 import { useAssets } from '../../lib/assets'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
+import { exitsApi } from '../../lib/exits'
 import { fmtPct, fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
 import { maxOrder, previewOrder, usePerpRules } from '../../lib/perp'
 import { usePortfolio } from '../../lib/portfolio'
 import { alreadySent, useRetryId } from '../../lib/retryId'
-import type { Side } from '../../lib/types'
+import type { AlertRequest, Side } from '../../lib/types'
+import { RiskBlock } from '../plan/RiskBlock'
+import { openGate } from '../plan/RuleCheck'
 import { feedPriceState } from '../strategies/quoteFeeds'
+import { HoldCheck } from '../hold/HoldCheck'
+import { HoldNote } from '../hold/HoldNote'
+import { useTicketExits } from './ExitsFields'
+import { useExpiry, usePair } from './LimitTerms'
 import { OpenOrders } from './OpenOrders'
 import { LeverageSlider, NoPerp, PerpNotes, PerpSummary } from './PerpTicket'
+import { ReducePosition } from './PositionExits'
+import { StagedEntry } from './StagedEntry'
 import { checkTicket, FEE_RATE, MAX_FILL, MIN_NOTIONAL, resultingQty, roundPrice } from './util'
 
 /**
@@ -29,10 +38,11 @@ export type Ticket = {
   amount: string
   stop: string
   take: string
-  source: 'manual' | 'copilot'
+  source: 'manual' | 'copilot' | 'hold' // hold: a holding plan's link (lib/hold.ts)
   note: string
   limit: string
   leverage: number
+  perpLeverage?: number // perp rules: the leverage a holding plan asks for, until the user picks one
 }
 export const blankTicket = (side: Side = 'buy'): Ticket => ({ side, amount: '', stop: '', take: '', source: 'manual', note: '', limit: '', leverage: 1 })
 
@@ -79,13 +89,14 @@ export function OrderTicket({
   const { toast } = useToast()
   const [busy, setBusy] = useState(false)
   const retry = useRetryId()
-  const [mode, setMode] = useState<'market' | 'limit'>('market')
+  const [mode, setMode] = useState<'market' | 'limit' | 'steps'>('market')
   const [trigger, setTrigger] = useState<string | null>(null) // null = the default: last price −1% for a buy, +1% for a sell
   const [picked, setPicked] = useState<number | null>(null) // perp rules: null = the position's leverage, else the default
   const [placed, setPlaced] = useState(0) // bumps OpenOrders after a limit order
+  const [gate, setGate] = useState(openGate) // what the user's own rules say about the order (RiskBlock)
   const set = (patch: Partial<Ticket>) => onChange({ ...ticket, ...patch })
   useEffect(() => {
-    if (ticket.source !== 'copilot') return
+    if (ticket.source === 'manual') return
     // "Use this plan" is a market order; "Place limit at …" a limit order at the plan's entry.
     setMode(ticket.limit ? 'limit' : 'market')
     if (ticket.limit) setTrigger(ticket.limit)
@@ -104,7 +115,7 @@ export function OrderTicket({
   const perp = portfolio?.mode === 'perp'
   const rules = usePerpRules(perp)
   const terms = rules?.symbols[symbol]
-  const perpLev = Math.min(picked ?? held?.perp?.leverage ?? DEFAULT_PERP_LEVERAGE, terms?.maxLeverage ?? DEFAULT_PERP_LEVERAGE)
+  const perpLev = Math.min(picked ?? ticket.perpLeverage ?? held?.perp?.leverage ?? DEFAULT_PERP_LEVERAGE, terms?.maxLeverage ?? DEFAULT_PERP_LEVERAGE)
   const lev = limit || perp ? 1 : ticket.leverage // limit orders stay 1×
   const margin = parseFloat(ticket.amount)
   const amount = lev > 1 ? round2(margin * lev) : margin // the order's notional
@@ -129,7 +140,22 @@ export function OrderTicket({
   // On perp rules nothing is moved for the user: a stop the liquidation would beat is only pointed out.
   const perpLiq = preview && preview.qty * dir > 0 ? preview.liquidationPrice : null
   const stopTooFar = perpLiq != null && stop != null && !errors.stop && (dir > 0 ? stop <= perpLiq : stop >= perpLiq)
-  const ready = portfolio != null && (!perp || terms != null) && px > 0 && Object.keys(errors).length === 0 && !triggerError
+  // What the exits hang on: the position after the order at its new average. A resting order knows only its own price.
+  const after = resultingQty(posQty, ticket.side, amount > 0 ? amount : 0, fillPx)
+  const adds = !limit && held != null && posQty * dir > 0 && after !== 0
+  const pair = usePair({ side: ticket.side, price: px, first: trig, posQty })
+  const second = limit ? pair.order : null
+  const exits = useTicketExits({
+    symbol,
+    side: ticket.side,
+    price: fillPx,
+    after,
+    entry: adds ? (posQty * held.avgPrice + (after - posQty) * fillPx) / after : !limit && held && after * posQty > 0 ? held.avgPrice : fillPx,
+    stop: (stopAtLiq ? liq : stop) ?? (limit || after * posQty <= 0 ? null : (held?.stopLoss ?? null)),
+    ...(second && { pair: { price: second.price!, stop: second.stopLoss ?? null } }),
+  })
+  const expiry = useExpiry()
+  const ready = portfolio != null && (!perp || terms != null) && px > 0 && Object.keys(errors).length === 0 && !triggerError && !exits.error && !(limit && (expiry.error || pair.error))
   const amountError = ticket.amount !== '' ? errors.amount : undefined
   const qty = fillPx > 0 && amount > 0 ? amount / fillPx : NaN
 
@@ -138,11 +164,14 @@ export function OrderTicket({
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!ready || busy) return
+    if (!ready || busy || gate.blocked) return
     setBusy(true)
     const proposalId = retry.next(`${mode} ${ticket.side} ${symbol}`)
     const done = () => {
       retry.answered()
+      exits.reset()
+      expiry.reset()
+      pair.reset()
       onChange(limit ? blankTicket(ticket.side) : { ...blankTicket(ticket.side), leverage: ticket.leverage })
       if (!limit) return onFilled()
       setTrigger(null)
@@ -150,7 +179,7 @@ export function OrderTicket({
     }
     try {
       if (limit) {
-        await api.createAlert({
+        const first: AlertRequest = {
           symbol,
           op,
           price: trig,
@@ -162,8 +191,12 @@ export function OrderTicket({
           leverage: perp ? perpLev : undefined,
           source: 'ticket',
           proposalId,
-        })
-        toast(`Limit ${ticket.side} placed`)
+          exits: exits.plan,
+          expiresAt: expiry.expiresAt(),
+        }
+        if (second) await exitsApi.pair([first, { ...first, proposalId: undefined, ...second }]) // both or neither, so the first one's id covers both
+        else await api.createAlert(first)
+        toast(second ? 'Both orders placed. The first to fill cancels the other.' : `Limit ${ticket.side} placed`)
         done()
         return
       }
@@ -173,10 +206,12 @@ export function OrderTicket({
         notional: round2(amount),
         stopLoss: (stopAtLiq ? liq : stop) ?? undefined,
         takeProfit: take ?? undefined,
-        source: ticket.source,
+        source: ticket.source === 'copilot' ? 'copilot' : 'manual',
         proposalId,
         leverage: perp ? perpLev : undefined,
+        exits: exits.plan,
         note: ticket.note || (lev > 1 ? `${lev}× leverage (paper)` : undefined),
+        accept: gate.accept,
       })
       setPortfolio(next)
       const levText = lev > 1 ? ` · ${lev}×${stopAtLiq ? ` · stop at liquidation ${fmtPrice(liq)}` : ''}` : ''
@@ -196,6 +231,41 @@ export function OrderTicket({
     }
   }
 
+  const tabs = (
+    <Tabs
+      aria-label="Order type"
+      size="sm"
+      value={mode}
+      onChange={setMode}
+      items={[
+        { value: 'market', label: 'Market' },
+        { value: 'limit', label: 'Limit' },
+        { value: 'steps', label: 'Steps' },
+      ]}
+    />
+  )
+  if (mode === 'steps')
+    return (
+      <>
+        <StagedEntry
+          symbol={symbol}
+          price={px}
+          tabs={tabs}
+          side={ticket.side}
+          onSide={(side) => set({ side })}
+          leverage={perpLev}
+          onLeverage={setPicked}
+          terms={perp ? terms : undefined}
+          onPlaced={() => (setPlaced((n) => n + 1), onFilled())}
+        />
+        {perp && rules && !terms && (
+          <div className="px-4 pb-4">
+            <NoPerp symbol={symbol} />
+          </div>
+        )}
+        <OpenOrders symbol={symbol} version={placed} />
+      </>
+    )
   return (
     <>
       <form onSubmit={submit} noValidate className="space-y-4 p-4">
@@ -215,16 +285,9 @@ export function OrderTicket({
           </div>
         )}
 
-        <Tabs
-          aria-label="Order type"
-          size="sm"
-          value={mode}
-          onChange={setMode}
-          items={[
-            { value: 'market', label: 'Market' },
-            { value: 'limit', label: 'Limit' },
-          ]}
-        />
+        {ticket.source === 'hold' && <HoldNote stop={ticket.stop !== ''} onClose={() => set({ source: 'manual', note: '' })} />}
+
+        {tabs}
 
         <div role="group" aria-label="Side" className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-2 p-1">
           {(['buy', 'sell'] as const).map((s) => {
@@ -332,6 +395,9 @@ export function OrderTicket({
           </div>
         )}
 
+        {limit && pair.field}
+        {limit && expiry.field}
+
         <div className="grid grid-cols-2 gap-3">
           <LevelInput id="ticket-stop" label="Stop loss" value={ticket.stop} error={errors.stop} onChange={(v) => set({ stop: v })} />
           <LevelInput id="ticket-take" label="Take profit" value={ticket.take} error={errors.take} onChange={(v) => set({ take: v })} />
@@ -342,6 +408,8 @@ export function OrderTicket({
           </p>
         )}
         {liq != null && <p className="-mt-2 text-[12px] text-muted">Empty or past liquidation → the stop is set at the est. liquidation (a tighter stop you already hold is kept).</p>}
+
+        {exits.field}
 
         <dl className="space-y-1.5 rounded-lg bg-surface-2 px-3 py-2.5 text-[12.5px]">
           {lev > 1 && <Row label="Position size">{margin > 0 ? `${usd(amount)} (margin ${usd(margin)} × ${lev}×)` : '—'}</Row>}
@@ -362,12 +430,29 @@ export function OrderTicket({
           </Row>
         </dl>
 
+        {amount > 0 && !trims && (perp ? terms != null && perpLev > 1 : lev > 1) && <HoldCheck symbol={symbol} side={dir > 0 ? 'long' : 'short'} leverage={perp ? perpLev : lev} size={amount} />}
+        <RiskBlock
+          key={symbol}
+          symbol={symbol}
+          side={ticket.side}
+          notional={amount}
+          stop={stopAtLiq ? liq : exits.levels.stop}
+          take={take ?? exits.levels.take}
+          price={limit ? fillPx : undefined}
+          leverage={perp ? perpLev : undefined}
+          onNotional={(usd) => set({ amount: String(Math.floor((usd / lev) * 100) / 100) })}
+          onStop={(v) => set({ stop: String(v) })}
+          onGate={setGate}
+        />
+
         {perp && rules && (terms ? <PerpNotes rules={rules} terms={terms} leverage={perpLev} /> : <NoPerp symbol={symbol} />)}
 
         <div>
-          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!ready}>
+          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!ready || gate.blocked}>
             {limit
-              ? `Place limit ${ticket.side}${amount > 0 && trig > 0 ? ` · ${fmtUsd(amount, { decimals: 0 })} at ${fmtPrice(trig)}` : ''}`
+              ? second
+                ? `Place both orders · ${fmtUsd(amount, { decimals: 0 })} each`
+                : `Place limit ${ticket.side}${amount > 0 && trig > 0 ? ` · ${fmtUsd(amount, { decimals: 0 })} at ${fmtPrice(trig)}` : ''}`
               : `Confirm ${ticket.side} (paper)`}
           </Button>
           <p className="mt-2 text-center text-[11.5px] leading-snug text-muted">
@@ -379,6 +464,7 @@ export function OrderTicket({
           </p>
         </div>
       </form>
+      {held && <ReducePosition position={held} onClosed={onFilled} />}
       <OpenOrders symbol={symbol} version={placed} />
     </>
   )

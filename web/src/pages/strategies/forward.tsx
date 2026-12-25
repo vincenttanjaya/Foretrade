@@ -36,7 +36,7 @@ export function ForwardSort({ label, value, onChange }: { label: string; value: 
   return (
     <label className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
       Order
-      <Select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as 'default' | 'forward')} className="h-8! py-1! text-[12px]!">
+      <Select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as 'default' | 'forward')} className="h-8! py-1! text-[12px]! pointer-coarse:text-base!">
         <option value="default">Default order</option>
         <option value="forward">Live forward return</option>
       </Select>

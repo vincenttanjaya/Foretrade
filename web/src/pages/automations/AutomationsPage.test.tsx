@@ -120,6 +120,18 @@ describe('AutomationsPage', () => {
     expect(screen.getByRole('button', { name: 'History · 5' })).toBeInTheDocument()
   })
 
+  it('says why an order ended without a trade, and what an active one carries', async () => {
+    const { user } = show([
+      fx.alert({ stopLoss: null, takeProfit: null, exits: { trail: { pct: 5 } }, group: { id: 'g', kind: 'oco', step: 1, size: 2 } }),
+      fx.alert({ id: 'e1', status: 'expired', expiresAt: '2026-10-02T21:00:00Z', firedAt: '2026-10-02T21:00:00Z' }),
+      fx.alert({ id: 'c2', status: 'cancelled', error: 'The other order of the pair filled first.' }),
+    ])
+    expect(await screen.findByText('cancels its pair when it fills · 5% trail')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'History · 2' }))
+    expect(screen.getByText('Expired').parentElement).toHaveTextContent('ExpiredNot filled by Oct 2, 14:00')
+    expect(screen.getByText('Cancelled').parentElement).toHaveTextContent('The other order of the pair filled first.')
+  })
+
   it('refuses a level the price is already past before Create, with a way to trade now', async () => {
     const create = vi.spyOn(api, 'createAlert')
     const { user } = show([], '/automations?symbol=sol') // SOL at $150.00

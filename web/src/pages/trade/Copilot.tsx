@@ -376,7 +376,7 @@ function PlanCard({ plan, analysis, outlook, headlines, bias, onUse, onSwing }: 
             {onSwing ? (
               <>
                 :{' '}
-                <button type="button" onClick={onSwing} className="font-medium text-accent-ink underline-offset-2 hover:underline">
+                <button type="button" onClick={onSwing} className="tap font-medium text-accent-ink underline-offset-2 hover:underline">
                   try Swing
                 </button>
               </>

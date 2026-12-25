@@ -94,6 +94,7 @@ describe('DeployButton', () => {
     expect(screen.getByLabelText('Trailing stop %')).toHaveValue('')
     expect(screen.getByLabelText('Trailing stop %')).toHaveAttribute('placeholder', 'Off')
     expect(screen.getByText('Target suggested at 2× the stop. Edit as you like.')).toBeInTheDocument()
+    expect(screen.queryByRole('note')).toBeNull() // it has a stop of its own
     expect(analysis).not.toHaveBeenCalled()
   })
 
@@ -104,6 +105,7 @@ describe('DeployButton', () => {
     const { user } = renderPage(<DeployButton s={bare} running={false} onDeployed={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: 'Deploy to autopilot' }))
     expect(analysis).toHaveBeenCalledWith('SOL', '4h')
+    expect(screen.getByRole('note')).toHaveTextContent('This strategy has no stop loss. Choose one below before it trades.')
     expect(await screen.findByText('Suggested from 2× the 4h ATR (1.6%). Edit as you like.')).toBeInTheDocument()
     const stop = screen.getByLabelText('Stop loss %')
     expect(stop).toHaveValue('3.2')
