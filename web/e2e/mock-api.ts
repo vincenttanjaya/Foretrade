@@ -8,7 +8,11 @@ import { isStockPerp, POPDEX_PERPS } from '../src/pages/strategies/strategy'
 import { initialMargin, liquidationPrice, maintenanceMargin as maintenanceOf } from '../src/lib/perpMargin'
 import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
+import { registerHold } from './mock-hold'
+import { mockPlan } from './mock-plan'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
+import { valueRoutes } from './mock-value'
+import { registerLive } from './mock-live'
 import type {
   AIPortfolio,
   Alert,
@@ -1012,6 +1016,7 @@ const on = (method: string, path: string, handler: Route['handler'], status = 20
   routes.push({ method, re: new RegExp(`^${path.replace(':id', '([^/]+)')}$`), status, handler })
 
 const sessions = new Map<string, State>()
+registerHold(on, tradable, (status, code, message) => new Fail(status, code, message))
 
 const find = <T>(m: Map<string, T>, id: string, what: string) => {
   const v = m.get(id)
@@ -1186,7 +1191,9 @@ on('POST', '/__e2e/history-fixture', ({ s, body }) => {
 on('POST', '/api/orders', ({ s, body }): Res<'placeOrder'> => {
   const o = body as OrderRequest
   if (o.proposalId && filledBy(s, o.proposalId)) throw new Fail(409, 'conflict', 'This proposal was already filled.')
+  const keep = holdToRules(s, o)
   const trade = placeOrder(s, o)
+  keep(trade.id)
   if (o.proposalId) s.fills.set(o.proposalId, trade.id)
   if (o.proposalId) trade.ref = chatRef(s, o.proposalId)
   return { trade, portfolio: portfolioOf(s) }
@@ -1253,13 +1260,16 @@ function investedIn(s: State, p: AIPortfolio): AIPortfolio {
 }
 // ── Trade desk ── end
 
-on('GET', '/api/portfolio/perp-rules', (): Res<'perpRules'> => ({
+const perpRulesOf = (): Res<'perpRules'> => ({
   asOf: '2026-12-24',
   feeRate: PERP_FEE,
   slippage: SLIPPAGE,
   symbols: Object.fromEntries(tradable.filter((a) => hasPerp(a.symbol)).map((a) => [a.symbol, perpTerms(a.symbol)])),
   estimates: fx.perpRules.estimates,
-}))
+})
+on('GET', '/api/portfolio/perp-rules', perpRulesOf)
+/** "My rules" (mock-plan.ts): refuses an order that breaks one. */
+const holdToRules = mockPlan({ on, refuse: (...a) => new Fail(...a), portfolioOf, mark, perpRules: perpRulesOf })
 on('GET', '/api/portfolio/funding', ({ s, q }): Res<'perpFunding'> => {
   const limit = Number(q.get('limit') ?? 100)
   if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Fail(400, 'bad_request', 'limit must be 1..500')
@@ -2168,6 +2178,8 @@ on('POST', '/api/script-alerts/test', ({ s, body }): Res<'testScriptAlert'> => {
   }
   return { signal: keepScriptAlert(s, body.message.replace(/\{\{([^{}]+)\}\}/g, (all: string, name: string) => values[name] ?? all), true) }
 }, 201)
+
+registerLive(on, Fail)
 
 // Asia screener (contract "Asia screener"): the fixture rows filtered, sorted and paged as the API does. The
 // cursor is an offset here; the client treats it as opaque either way.
@@ -3563,5 +3575,6 @@ export function seedAccountFixture(s: State, scenario: 'ledger' | 'references' |
   if (boundedFixture) for (let i = 0; i < 55; i++) s.portfolios.unshift(fx.aiPortfolio({ id: `uninvested-${i}`, createdAt: now() }))
   if (scenario === 'unavailable') accountUnavailable.add(s)
 }
+valueRoutes(on, { fail: (status, code, message) => new Fail(status, code, message), spend })
 on('POST', '/__e2e/account-fixture', ({ s, body }) => { seedAccountFixture(s, body.scenario); return { revision: s.revision } })
 // ── Prediction-market odds triggers ── end

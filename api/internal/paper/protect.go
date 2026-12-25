@@ -96,6 +96,12 @@ func (e *Engine) protect(ctx context.Context, userID, symbol string, stop, targe
 	if err := CheckProtection(pos.Qty, mark, stop.v, target.v); err != nil {
 		return Portfolio{}, err
 	}
+	if e.Guard != nil && stop.set && widens(pos, stop.v) {
+		if _, err := e.Guard.Check(ctx, tx, Growth{UserID: userID, Before: buildPortfolio(acct, positions, marks), Symbol: info.Symbol,
+			Source: "manual", StopMove: true, Price: mark, StopLoss: stop.v}); err != nil {
+			return Portfolio{}, err
+		}
+	}
 	if stop.set {
 		pos.StopLoss = stop.v
 	}
@@ -115,6 +121,12 @@ func (e *Engine) protect(ctx context.Context, userID, symbol string, stop, targe
 	acct.Revision++
 	positions[info.Symbol] = pos
 	return buildPortfolio(acct, positions, marks), nil
+}
+
+// widens reports that moving p's stop to v puts more at risk: it is taken off
+// or goes further from the price.
+func widens(p position, v *float64) bool {
+	return p.StopLoss != nil && (v == nil || (*v-*p.StopLoss)*p.Qty < 0)
 }
 
 // SetStop moves userID's stop on symbol (an autopilot's trailing stop): the

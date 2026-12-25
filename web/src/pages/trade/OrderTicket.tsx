@@ -14,7 +14,11 @@ import { maxOrder, previewOrder, usePerpRules } from '../../lib/perp'
 import { usePortfolio } from '../../lib/portfolio'
 import { alreadySent, useRetryId } from '../../lib/retryId'
 import type { Side } from '../../lib/types'
+import { RiskBlock } from '../plan/RiskBlock'
+import { openGate } from '../plan/RuleCheck'
 import { feedPriceState } from '../strategies/quoteFeeds'
+import { HoldCheck } from '../hold/HoldCheck'
+import { HoldNote } from '../hold/HoldNote'
 import { OpenOrders } from './OpenOrders'
 import { LeverageSlider, NoPerp, PerpNotes, PerpSummary } from './PerpTicket'
 import { checkTicket, FEE_RATE, MAX_FILL, MIN_NOTIONAL, resultingQty, roundPrice } from './util'
@@ -29,10 +33,11 @@ export type Ticket = {
   amount: string
   stop: string
   take: string
-  source: 'manual' | 'copilot'
+  source: 'manual' | 'copilot' | 'hold' // hold: a holding plan's link (lib/hold.ts)
   note: string
   limit: string
   leverage: number
+  perpLeverage?: number // perp rules: the leverage a holding plan asks for, until the user picks one
 }
 export const blankTicket = (side: Side = 'buy'): Ticket => ({ side, amount: '', stop: '', take: '', source: 'manual', note: '', limit: '', leverage: 1 })
 
@@ -83,9 +88,10 @@ export function OrderTicket({
   const [trigger, setTrigger] = useState<string | null>(null) // null = the default: last price −1% for a buy, +1% for a sell
   const [picked, setPicked] = useState<number | null>(null) // perp rules: null = the position's leverage, else the default
   const [placed, setPlaced] = useState(0) // bumps OpenOrders after a limit order
+  const [gate, setGate] = useState(openGate) // what the user's own rules say about the order (RiskBlock)
   const set = (patch: Partial<Ticket>) => onChange({ ...ticket, ...patch })
   useEffect(() => {
-    if (ticket.source !== 'copilot') return
+    if (ticket.source === 'manual') return
     // "Use this plan" is a market order; "Place limit at …" a limit order at the plan's entry.
     setMode(ticket.limit ? 'limit' : 'market')
     if (ticket.limit) setTrigger(ticket.limit)
@@ -104,7 +110,7 @@ export function OrderTicket({
   const perp = portfolio?.mode === 'perp'
   const rules = usePerpRules(perp)
   const terms = rules?.symbols[symbol]
-  const perpLev = Math.min(picked ?? held?.perp?.leverage ?? DEFAULT_PERP_LEVERAGE, terms?.maxLeverage ?? DEFAULT_PERP_LEVERAGE)
+  const perpLev = Math.min(picked ?? ticket.perpLeverage ?? held?.perp?.leverage ?? DEFAULT_PERP_LEVERAGE, terms?.maxLeverage ?? DEFAULT_PERP_LEVERAGE)
   const lev = limit || perp ? 1 : ticket.leverage // limit orders stay 1×
   const margin = parseFloat(ticket.amount)
   const amount = lev > 1 ? round2(margin * lev) : margin // the order's notional
@@ -138,7 +144,7 @@ export function OrderTicket({
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!ready || busy) return
+    if (!ready || busy || gate.blocked) return
     setBusy(true)
     const proposalId = retry.next(`${mode} ${ticket.side} ${symbol}`)
     const done = () => {
@@ -173,10 +179,11 @@ export function OrderTicket({
         notional: round2(amount),
         stopLoss: (stopAtLiq ? liq : stop) ?? undefined,
         takeProfit: take ?? undefined,
-        source: ticket.source,
+        source: ticket.source === 'copilot' ? 'copilot' : 'manual',
         proposalId,
         leverage: perp ? perpLev : undefined,
         note: ticket.note || (lev > 1 ? `${lev}× leverage (paper)` : undefined),
+        accept: gate.accept,
       })
       setPortfolio(next)
       const levText = lev > 1 ? ` · ${lev}×${stopAtLiq ? ` · stop at liquidation ${fmtPrice(liq)}` : ''}` : ''
@@ -214,6 +221,8 @@ export function OrderTicket({
             </button>
           </div>
         )}
+
+        {ticket.source === 'hold' && <HoldNote stop={ticket.stop !== ''} onClose={() => set({ source: 'manual', note: '' })} />}
 
         <Tabs
           aria-label="Order type"
@@ -362,10 +371,25 @@ export function OrderTicket({
           </Row>
         </dl>
 
+        {amount > 0 && !trims && (perp ? terms != null && perpLev > 1 : lev > 1) && <HoldCheck symbol={symbol} side={dir > 0 ? 'long' : 'short'} leverage={perp ? perpLev : lev} size={amount} />}
+        <RiskBlock
+          key={symbol}
+          symbol={symbol}
+          side={ticket.side}
+          notional={amount}
+          stop={stopAtLiq ? liq : stop}
+          take={take}
+          price={limit ? fillPx : undefined}
+          leverage={perp ? perpLev : undefined}
+          onNotional={(usd) => set({ amount: String(Math.floor((usd / lev) * 100) / 100) })}
+          onStop={(v) => set({ stop: String(v) })}
+          onGate={setGate}
+        />
+
         {perp && rules && (terms ? <PerpNotes rules={rules} terms={terms} leverage={perpLev} /> : <NoPerp symbol={symbol} />)}
 
         <div>
-          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!ready}>
+          <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!ready || gate.blocked}>
             {limit
               ? `Place limit ${ticket.side}${amount > 0 && trig > 0 ? ` · ${fmtUsd(amount, { decimals: 0 })} at ${fmtPrice(trig)}` : ''}`
               : `Confirm ${ticket.side} (paper)`}

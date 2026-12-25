@@ -68,6 +68,7 @@ NAMES = (
     "TestIntegrationForecastMethodsYahooDown",
     "TestIntegrationListed",
     "TestIntegrationScreenerLive",
+    "TestIntegrationValueIdeas",
     "TestIntegrationRealtimeQuotes",
     "TestIntegrationRealtimeVenues",
     "TestIntegrationListeners",
@@ -75,6 +76,8 @@ NAMES = (
     "TestIntegrationAccountSecurity",
     "TestIntegrationScriptAlerts",
     "TestIntegrationPerpAccount",
+    "TestIntegrationHold",
+    "TestIntegrationPlan",
 )
 
 

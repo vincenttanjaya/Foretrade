@@ -17,7 +17,7 @@ cmd/api/main.go             wiring: config → pgx pool → migrate → demo use
                             research → aiconfig.Load (AI provider and search keys) → app.Deps → background tasks →
                             routes → server. Tasks: paper (TP/SL watcher), alerts, research (news loop),
                             scheduled_research, signals, forecast_recovery, arena_recovery, live_arena, autopilot,
-                            screener, quote_feeds, realtime_quotes. main → start (config.Load; listens on PORT and,
+                            screener, value, quote_feeds, realtime_quotes. main → start (config.Load; listens on PORT and,
                             when set, ADMIN_PORT) → runWithOptions; run(ctx, cfg, listener) is the seam the
                             integration suite boots. Mounts GET /healthz (X-Api-Commit, X-Quote-Sources) and
                             GET /auth/callback (ChatGPT sign-in), then every package's routes.
@@ -109,7 +109,12 @@ internal/yahoo/             keyless Yahoo Finance client (charts, quotes, FX) be
                             helpers over daily bars; yahootest fakes it
 internal/paper/             the simulated ledger: market orders at the latest mark ± 2 bps with a 0.1% fee, signed
                             average-cost positions in Postgres, the TP/SL watcher, history and P&L by source,
-                            prediction stakes, portfolio review, overlap. Nothing reaches a real venue
+                            prediction stakes, portfolio review, overlap. Nothing reaches a real venue.
+                            guard.go asks the user's rules before a fill adds risk; preview.go works an order out
+                            without booking it
+internal/plan/              "My rules": /api/plan/*. check.go (Check) and size.go (Size) are pure functions of plain data;
+                            rules.go says what a rule may be and what counts from tomorrow; service.go stands guard in
+                            the paper engine and keeps the reminders a trade went past
 internal/research/          market intelligence: Brave Search, article reads (crawl4ai, else an SSRF-guarded direct
                             fetch), the stored news wire a background loop refreshes every 2 h, the AI market brief;
                             GET /api/news, /api/news/brief, /api/news/pulse; SetSearch takes new keys at runtime
@@ -120,6 +125,10 @@ internal/chat/              agent chat: POST /api/chat/stream, /api/chats*. Rese
                             the user confirms; it never places orders itself. Also the scheduled-research runner
 internal/copilot/           trade plan: POST /api/copilot/plan, GET /api/copilot/desk. Go computes the analysis and
                             outlook; one low-effort model call picks direction, levels and wording; Go checks the levels
+internal/hold/              holding planner: GET /api/hold/survival, /api/hold/plan. Plays every past start day of a
+                            holding time over the listing's own daily history under a venue's margin terms
+                            (paper.PerpMargin): who was liquidated, what it took to survive, what funding costs, and the
+                            same thesis put on in other ways. No model, no table. Exports New, Survival, Plan
 internal/forecast/          forecast desk: /api/forecasts*, /api/predictions/markets, /api/market-positions. A rough
                             idea becomes a resolvable question; three specialist agents and an aggregator turn it into
                             a probability estimate with an audit trail. Register + Recover
@@ -139,8 +148,16 @@ internal/alerts/            Automations: /api/alerts*, /api/notifications*. Pric
 internal/scriptalerts/      Script alerts: the public POST /api/hooks/alerts/{token} and /api/script-alerts*. Reads a
                             message from OpenMarket or TradingView into a buy/sell/close signal (parse.go), maps its
                             symbol (symbols.go) and feeds the bell (bell.go); no model or market call, never an order
+internal/live/              My trades: /api/live*, the user's real positions, read-only. venue.go holds the reader
+                            interface and PopDEX's (by public address); sync.go reads due accounts and their past;
+                            manual.go positions by hand; importcsv.go files of fills; view.go the maths. Exports
+                            Snapshot, Fills, Funding. Register + Run; never an order, and a private key is refused
 internal/signals/           GET /api/signals: the shared momentum board, rebuilt every 4 h; one low-effort model call
                             writes the new picks' descriptions (at most 12 a UTC day); no user credits. Register + Run
+internal/value/             Conviction ideas: /api/value/*. facts.go and periods.go (accounts point in time), edgar.go (the
+                            SEC reader, off without SEC_USER_AGENT), measure.go (numbers), judge.go (the three parts and
+                            the trap check, applied on read), job.go (weekdays 22:30 UTC), note.go ("Why is it down?"),
+                            value.go (Of, Ideas, Snapshot and the handlers)
 internal/screener/          Asia screener: GET /api/screener/asia, /api/screener/asia/quotes. A weekday job screens
                             index constituents against their 200-week moving average, 14-week RSI and drawdown from
                             the all-time high; each request prices the rows at live quotes. Register + Run

@@ -126,15 +126,19 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 |---|---|
 | `/login` | `LoginPage` (`src/pages/LoginPage.tsx`) |
 | `/`, `/chat/:chatId` | `AgentPage` (`src/pages/agent/AgentPage.tsx`) |
-| `/trade` → redirect `/trade/BTC`, `/trade/:symbol` (`?side=buy` or `sell` opens the manual ticket on that side) | `TradePage` (`src/pages/trade/TradePage.tsx`) |
+| `/trade` → redirect `/trade/BTC`, `/trade/:symbol` (`?side=buy` or `sell` opens the manual ticket on that side; `from=hold&size=&lev=&stop=&take=&limit=` fills it from a holding plan) | `TradePage` (`src/pages/trade/TradePage.tsx`) |
 | `/account` | `AccountPage` (`src/pages/account/AccountPage.tsx`) |
+| `/account/rules` (the user's own trading rules, a position sizer, the rules past trades went by) | `RulesPage` (`src/pages/plan/RulesPage.tsx`) |
 | `/forecasts`, `/forecasts/new`, `/forecasts/:id` | `ForecastsPage`, `NewForecastPage`, `ForecastDetailPage` (`src/pages/forecasts/*.tsx`) |
 | `/strategies`, `/strategies/:id` | `StrategiesPage`, `StrategyDetailPage` (`src/pages/strategies/*.tsx`) |
 | `/portfolios`, `/portfolios/:id` | `PortfoliosPage`, `PortfolioDetailPage` (`src/pages/portfolios/*.tsx`) |
 | `/automations` (`?symbol=SOL` preselects; `?create=drawdown&symbol=SOL` opens the Drawdown form) | `AutomationsPage` (`src/pages/automations/AutomationsPage.tsx`) |
+| `/live` ("My trades": real positions, the closest to liquidation first; its client and types are `src/lib/live.ts`, its mock `e2e/mock-live.ts`) | `LivePage` (`src/pages/live/LivePage.tsx`) |
 | `/screener` (`?filter=&market=&q=&sort=`) | `ScreenerPage` (`src/pages/screener/ScreenerPage.tsx`) |
+| `/ideas` (`?show=&region=&sector=&q=&sort=&perp=`), `/ideas/:symbol` (conviction ideas: the ranked list, one company in full) | `IdeasPage`, `IdeaPage` (`src/pages/ideas/*.tsx`) |
 | `/news` (the market wire and brief, by region) | `NewsPage` (`src/pages/news/NewsPage.tsx`) |
 | `/signals` (the shared signals board, a momentum screen: its exits and track record; `?tab=alerts` shows the user's script alerts, `ScriptAlerts.tsx`) | `SignalsPage` (`src/pages/signals/SignalsPage.tsx`) |
+| `/hold` (`?symbol=&side=&days=&money=&lev=&times=&mode=&target=&wrong=&steps=&down=`, defaults left out) | `HoldPage` (`src/pages/hold/HoldPage.tsx`) |
 | `/strategies/arena/:id` (one AI backtest arena run) | `ArenaRunPage` (`src/pages/arena/ArenaRunPage.tsx`) |
 
 Each area keeps its files in its own `src/pages/<area>/` folder and imports the shared code above.
@@ -170,6 +174,11 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   confirmation that warns when the price is already past it; rows show the high, threshold, current drawdown, source
   and outcome. The trade page header links "Set drawdown alert"; the agent's `set_drawdown_alert` card is the same
   `price_alert` card with `trigger: "drawdown"`.
+- **Holding planner** — `GET /api/hold/plan` (client `src/lib/hold.ts`): the answer in a sentence, the curve of past holds
+  liquidated against effective leverage (`SurvivalChart.tsx`), the inputs (all in the URL, sent 350 ms after the last
+  change), the same idea put on in five or six ways, what it took to last and what the time costs. "Use this plan on
+  paper" opens the ticket filled in (`ticket.ts`). `HoldCheck.tsx` (`<HoldCheck symbol side leverage days size>`) is the
+  one-line version, in the trade ticket once a leveraged order has a size and for any other page to mount.
 - **Asia screener** — `GET /api/screener/asia` as a mungbeans.io-style table: filter tabs All / Below / Deep value /
   Distressed / Approaching / Oversold with counts, a market select, debounced search and sortable column headers, all in
   the URL; columns stock, market · index, local price + USD (FX pair in the tooltip), % vs 200WMA, direction ↓/↑, RSI 14w,
@@ -178,6 +187,17 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   ("via ADR" when through the US listing); others **View**, which opens the agent with an analysis prompt of the row's
   measured facts. Footer: not-financial-advice note, data as-of, last/next run, price and FX sources, each index list's
   source and as-of. The table scrolls sideways inside its card on phones (sticky first column).
+- **Conviction ideas** (contract "Conviction ideas"; types, client and formatters in `src/lib/value.ts`) — a ranked list with
+  views Ideas / Do not fit / Not enough data / All / Saved, filters in the URL (folded away on phones), and for each company
+  three separate answers (Good business, Cheap, Under pressure: Yes / Partly / No / Unknown with the checks passed), its P/E
+  against its own usual one, and its warnings. Under it: what past ideas did next (the forward record) and how the list is
+  made, including that the rules are not backtested. A company's page (`IdeaPage.tsx`) has every check with its numbers;
+  "Is it cheap for a good reason?" (the trap check, with what could not be measured under "Look these up yourself");
+  "Why is it down?" (`WhyDown.tsx`: the 3-credit AI note, polled every 4 s while it is written, cited, and its thesis
+  tracked in one tap as a weekly scheduled review); "Holding it with leverage" (said once, with the stock's own dips, and
+  the marked mount point for the hold planner); P/E and price history; reports; every number with its date and source.
+  `<Fundamentals symbol>` (`Fundamentals.tsx`) is the same company in one card for the trade page: it loads itself and shows
+  nothing for a coin, fund or index. The page is not in the navigation of `AppShell.tsx` yet.
 - **Account** — equity hero, replayed performance and P&L by source, open cash-asset positions,
   prediction positions/stakes, active and recent copy plans, every simulated fill and confirmed Reset portfolio.
   Account revisions refresh fill history without redundant close/reset reloads; copy fills and Stop remain visible.
@@ -201,6 +221,18 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   inline errors and a show/hide button each, and "Sign out other sessions" behind a confirm dialog. A wrong current
   password is a 400 on its field, never a sign-out. For a `managed` account the card says the server's environment
   sets the password instead of showing the form; signing out other sessions still works.
+- **My rules** (`src/pages/plan/`, client and wording in `src/lib/plan.ts`) — `/account/rules`, reached from a card on
+  Account (`RulesCard.tsx`) and the ticket's Risk block. Where the account stands today, then the twelve rules
+  (`RulesForm.tsx`): Off / Remind me / Stop me with one number each, all off until the user turns one on, one time zone
+  for the day. A change says whether it counts now or from tomorrow before it is saved, and a waiting one keeps the old
+  value in sight. **How big?** (`Sizer.tsx`) sizes from equity, stop and risk for the paper account, or for another
+  account from typed numbers, marked "Calculation only" with no way to order. **Rules you went past** lists the ticked
+  reminders with their result.
+  The trade ticket mounts `RiskBlock.tsx` above its confirm button: today against the daily limit (only while one is
+  set), a risk % that fills in the amount from the stop (never over an amount the user typed), stop ideas when there is
+  none, and `RuleCheck.tsx`, which holds the order to the rules. Blocked disables Confirm; a reminder needs a tick, tied
+  to that exact order, and goes along as `accept`; a check that fails leaves the order to the server, which decides
+  either way. The agent's trade card shows the same check once a rule has refused its order.
 - **Forecasts** — dashboard like a research desk: hero "Your forecasts." + counts (In flight / Completed / Total),
   filter chips (status + shape), list rows with question, shape badge, headline probability, status, dates.
   **New**: big serif "Point it at the future.", rough-idea textarea (0/400) → Draft with AI → editable review

@@ -36,7 +36,13 @@ Out of scope:
   it lets someone act as another user, read another user's data, or reach secrets.
 - denial of service through heavy but valid use, such as spending one's own AI credits
 
-Foretrade only trades on paper. No code path can move real money, so a finding cannot lead to a real trade.
+Foretrade only trades on paper. No code path can place a real order or move real money, so a finding cannot lead to a
+real trade.
+
+It can read a real exchange account, if a user adds one under My trades: by its public wallet address, which gives no
+control over the account. No key is asked for, and a private key or seed phrase typed there is refused, not stored and
+not logged. What is stored (the address, positions, trades and funding) shows what a person owns, so a way to read
+another user's is a serious finding. Removing the account deletes it.
 
 ## Deploying safely
 
