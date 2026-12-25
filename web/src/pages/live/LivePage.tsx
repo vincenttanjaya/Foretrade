@@ -17,7 +17,7 @@ import { ImportForm } from './ImportForm'
 import { PositionCard, RealBadge } from './PositionCard'
 import { Amount, CloseForm, Field, PositionForm } from './PositionForm'
 import { RecentFills } from './RecentFills'
-import { byDanger, freshness, typed } from './words'
+import { byDanger, freshness, type Freshness, typed } from './words'
 
 const POLL_MS = 15_000
 const MAX_ACCOUNTS = 5
@@ -63,7 +63,6 @@ export function LivePage() {
   const age = (a: LiveAccount) => (a.syncedAt ? new Date(data!.snap.at).getTime() - new Date(a.syncedAt).getTime() + now - data!.got : 0)
   const fresh = new Map(accounts.map((a) => [a.id, freshness(a, age(a))]))
   const unprotected = positions.filter(({ p }) => p.stops === 'none').length
-  // An account just followed: its past, or its first reading, is on its way.
   const full = accounts.length >= MAX_ACCOUNTS
 
   return (
@@ -117,6 +116,7 @@ export function LivePage() {
                 </p>
               )}
             </div>
+            <ReadAt accounts={accounts} fresh={fresh} />
             {positions.length ? (
               <div className="space-y-4">
                 {positions.map(({ account, p }) => (
@@ -193,6 +193,23 @@ export function LivePage() {
       )}
     </div>
   )
+}
+
+/** On a phone the accounts are far below, so their age is told here too: every stale one, else the one age. */
+function ReadAt({ accounts, fresh }: { accounts: LiveAccount[]; fresh: Map<string, Freshness | null> }) {
+  const read = accounts.flatMap((a) => (fresh.get(a.id) ? [{ a, f: fresh.get(a.id)! }] : []))
+  const stale = read.filter(({ f }) => f.stale)
+  if (stale.length)
+    return (
+      <div role="status" className="mb-3 space-y-1 rounded-lg bg-down/8 px-3 py-2.5 text-sm font-medium text-down lg:hidden">
+        {stale.map(({ a, f }) => (
+          <p key={a.id}>
+            {a.label}: {f.text}
+          </p>
+        ))}
+      </div>
+    )
+  return read.length === 1 ? <p className="mb-3 text-[13px] text-muted lg:hidden">{read[0].f.text}</p> : null
 }
 
 /** The first visit. */
