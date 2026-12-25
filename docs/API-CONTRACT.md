@@ -5217,7 +5217,7 @@ type HoldPlan = Survival & {
 type HoldOption = {
   key: "all_in" | "yours" | "lower" | "staged" | "stop" | "one"
   notional: number; money: number; effective: number; leverage: number // leverage: the lowest setting that carries it on `money`
-  liquidation: number | null; liquidatedEnd: number | null // today; after `days` of average funding. Staged: with every step filled
+  liquidation: number | null; liquidatedEnd: number | null // today; after `days` of average funding where that is a cost. Staged: with every step filled
   stop: number | null; stopLossUsd: number | null; levels: { price: number; usd: number }[]
   costUsd: number; costPct: number
   atTarget: number | null; twiceAsLong: number | null         // profit when target is reached after `days`, after twice that

@@ -376,7 +376,8 @@ function OptionCard({ plan: p, option: o }: { plan: HoldPlan; option: HoldOption
         <Row label="Middle past hold">{signed(o.past.medianUsd)}</Row>
         <Row label="Ended in profit">{fmtShare(o.past.wonPct)}</Row>
         <Row label={`Cost of ${p.days} days`}>
-          {usd(o.costUsd)} ({fmtPct(o.costPct, { decimals: 1 })})
+          {o.costUsd < 0 && 'earns '}
+          {usd(Math.abs(o.costUsd))} ({fmtPct(Math.abs(o.costPct), { decimals: 1 })})
         </Row>
         {p.target != null && (
           <>
@@ -436,11 +437,12 @@ function TimeCost({ plan: p }: { plan: HoldPlan }) {
   const c = p.cost
   const money = (x: number) => (x < 0 ? `${usd(-x)} received` : usd(x))
   const received = c.average < 0
+  const share = (pct: number) => (pct < 0 ? `earns ${fmtPct(-pct, { decimals: 1 })}` : fmtPct(pct, { decimals: 1 }))
   return (
     <Card className="p-5">
       <h2 className="font-display text-[19px] font-medium text-text">What {p.days} days cost</h2>
       <p className="mt-1 text-[13px] leading-relaxed text-muted">
-        Funding on {usd(p.setup.exposure)}, paid every hour from the money behind it{p.funding.assumed ? `. No rate could be read, so ${p.terms.venue}’s base rate stands in` : ''}. Leverage does not change the
+        Funding on {usd(p.setup.exposure)}, {received ? 'mostly received here, and settled' : 'taken'} every hour {received ? 'on' : 'from'} the money behind it{p.funding.assumed ? `. No rate could be read, so ${p.terms.venue}’s base rate stands in` : ''}. Leverage does not change the
         dollars, only how much of your money they are.
       </p>
       <dl className="mt-3 space-y-1.5 text-[13px]">
@@ -452,8 +454,8 @@ function TimeCost({ plan: p }: { plan: HoldPlan }) {
       </dl>
       <Table
         className="mt-4"
-        head={['Effective leverage', received ? 'Share of your money, average' : 'Of your money, average', 'At the dear rate']}
-        rows={c.ofMargin.map((m) => [fmtTimes(m.leverage), fmtPct(m.averagePct, { decimals: 1 }), fmtPct(m.highPct, { decimals: 1 })])}
+        head={['Effective leverage', 'Of your money, average', 'At the dearest rate']}
+        rows={c.ofMargin.map((m) => [fmtTimes(m.leverage), share(m.averagePct), share(m.highPct)])}
       />
     </Card>
   )

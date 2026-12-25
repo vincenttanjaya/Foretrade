@@ -112,7 +112,7 @@ export function registerHold(on: On, assets: Asset[], refuse: (status: number, c
       const liquidation = l > 1 ? round(v.price * (1 - sign * (1 / l - 0.03))) : null
       const hit = (days: number) => (target == null ? null : round((target / v.price - 1) * sign * notional - cost(notional, days)))
       return {
-        key, notional: round(notional), money: m, effective: l, leverage: Math.max(Math.ceil(l), 1), liquidation, liquidatedEnd: liquidation && round(liquidation + (funding(notional) / notional) * v.price),
+        key, notional: round(notional), money: m, effective: l, leverage: Math.max(Math.ceil(l), 1), liquidation, liquidatedEnd: liquidation && round(liquidation + ((sign * funding(notional)) / notional) * v.price),
         stop: null, stopLossUsd: null, levels: [], costUsd: round(cost(notional)), costPct: round((cost(notional) / m) * 100), atTarget: hit(v.days), twiceAsLong: hit(2 * v.days), atTargetFull: null, twiceAsLongFull: null,
         past: outcome(l, notional, m, v.days), pastTwice: outcome(l, notional, m, 2 * v.days), ...over,
       }
