@@ -1,5 +1,6 @@
 import { createContext, use, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from './api'
+import { isAlternative } from './binance'
 import { isListedIn, useInstruments } from './instruments'
 import { realtimeOpen } from './quoteLabel'
 import type { Asset } from './types'
@@ -35,7 +36,7 @@ export function AssetsProvider({ children }: { children: ReactNode }) {
   const [listed, setListed] = useState<Asset[]>([])
   const [active, setActive] = useState<string | null>(null)
   const hasListed = catalogue.listed.length > 0
-  const withSymbol = active && isListedIn(catalogue, active) ? active : null
+  const withSymbol = active && (isListedIn(catalogue, active) || (hasListed && isAlternative(active))) ? active : null
   // Answers can overtake each other when `with` changes mid-poll: apply only one newer than the last applied.
   const seq = useRef({ named: 0, namedApplied: 0, listed: 0, listedApplied: 0 })
   const onScreen = active ? (named.assets.find((a) => a.symbol === active) ?? listed.find((a) => a.symbol === active)) : undefined

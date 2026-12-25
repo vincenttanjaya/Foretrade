@@ -102,7 +102,8 @@ internal/market/            the fixed universe and its market data: crypto from 
                             cites comes from here. universe_quotefeed.go (138 named quote feeds), universe_listed.go
                             + listed.json (604 listed Asian instruments), quotefeed.go (the quote-feed poller),
                             listingquote.go (the screener's watch tier), session.go (venue calendars), perps.go,
-                            popdex.go (the perps only PopDEX lists, and its funding),
+                            popdex.go (the perps only PopDEX lists, and its funding), binance_futures.go (Binance's futures
+                            data), binance_contracts.go (which of its stock perps are what here),
                             perf.go and returns.go (equity-curve and return statistics), derivatives.go (Hyperliquid
                             perp context), realtime*.go (the optional real-time sources); markettest fakes Binance,
                             Hyperliquid and PopDEX
@@ -164,10 +165,15 @@ internal/today/             The Today page: GET /api/today and /api/today/{secti
                             slow or broken, and ranks (compare). No AI. watch.go is the watchlists: /api/watchlists*
 internal/signals/           GET /api/signals: the shared momentum board, rebuilt every 4 h; one low-effort model call
                             writes the new picks' descriptions (at most 12 a UTC day); no user credits. Register + Run
+internal/venues/            keeps Binance's stock perps in force: the stored list at boot, a fresh one daily. Restore + Run
 internal/value/             Conviction ideas: /api/value/*. facts.go and periods.go (accounts point in time), edgar.go (the
                             SEC reader, off without SEC_USER_AGENT), measure.go (numbers), judge.go (the three parts and
                             the trap check, applied on read), job.go (weekdays 22:30 UTC), note.go ("Why is it down?"),
                             value.go (Of, Ideas, Snapshot and the handlers)
+internal/calendar/          Event calendar: /api/calendar*. macro.go (published dates of central banks and US releases:
+                            add each year's), earnings.go (what is known of a company's next report), moves.go (how prices
+                            moved before), job.go (reads report dates), remind.go (bell reminders and the earnings rule),
+                            user.go (one user's calendar, the handlers). Register + Run + RunReminders
 internal/screener/          Asia screener: GET /api/screener/asia, /api/screener/asia/quotes. A weekday job screens
                             index constituents against their 200-week moving average, 14-week RSI and drawdown from
                             the all-time high; each request prices the rows at live quotes. Register + Run

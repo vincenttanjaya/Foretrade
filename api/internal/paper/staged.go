@@ -215,7 +215,7 @@ func (e *Engine) PreviewSteps(ctx context.Context, userID string, p StagedPlan) 
 	}
 	pos := positions[info.Symbol]
 	if stop := p.StopLoss; stop != nil && pos.Qty != 0 && !gone {
-		pnl := BookAt(pos.Qty, pos.AvgPrice, -pos.Qty, FillPrice(*stop, dir < 0), acct.feeRate()).Realized - entryFees
+		pnl := BookAt(pos.Qty, pos.AvgPrice, -pos.Qty, FillPrice(*stop, dir < 0), acct.feeRateOn(info.Symbol)).Realized - entryFees
 		out.StopPnl = &pnl
 		if before > 0 {
 			out.StopPnlPct = new(pnl / before * 100)
@@ -235,7 +235,7 @@ func (e *Engine) PreviewSteps(ctx context.Context, userID string, p StagedPlan) 
 	if err != nil {
 		return StagedPreview{}, err
 	}
-	if err := x.checkBreakEven(pos.AvgPrice, dir, acct.feeRate()); err != nil {
+	if err := x.checkBreakEven(pos.AvgPrice, dir, acct.feeRateOn(info.Symbol)); err != nil {
 		return StagedPreview{}, err
 	}
 	if t := x.Trail; t != nil && t.ArmPct <= 0 {

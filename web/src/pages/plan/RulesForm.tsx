@@ -1,5 +1,6 @@
 // The twelve rules: off, remind me, or stop me, with the number each takes. Nothing is on until the user turns it on.
 import { useId, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import { useToast } from '../../components/toast'
 import { Button } from '../../components/ui/Button'
 import { Card, CardHeader } from '../../components/ui/Card'
@@ -250,7 +251,7 @@ function RuleRow({ row, draft, onChange }: { row: Row; draft: Draft; onChange: (
           )}
         </div>
       </div>
-      {key === 'earnings' && on && <p className="mt-2 text-[12.5px] text-muted">No earnings calendar is connected yet, so for now the check only tells you to look up the date yourself.</p>}
+      {key === 'earnings' && on && <p className="mt-2 text-[12.5px] text-muted">Dates come from the <Link to="/calendar" className="tap text-accent-ink underline underline-offset-2">calendar</Link>. Where it has only an estimate, a date you entered or none, the check tells you to look the date up yourself.</p>}
     </li>
   )
 }

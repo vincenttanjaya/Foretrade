@@ -29,8 +29,11 @@ const maxFundingHours = 500
 // about 20 of Hyperliquid's 1,200 a minute, plus 1 per 20 rows.
 func (c *Client) FundingHistory(ctx context.Context, symbol string, from, to time.Time) (rates []FundingRate, listed bool, err error) {
 	info, _ := Lookup(symbol)
-	if info.Venue == PopdexVenue {
+	switch info.Venue {
+	case PopdexVenue:
 		return c.PopdexFunding(ctx, info.Symbol, from, to)
+	case BinanceFuturesVenue:
+		return c.futuresFundingHourly(ctx, info, from, to)
 	}
 	if d, err := c.Derivatives(ctx, symbol); err != nil || d == nil {
 		return nil, false, err

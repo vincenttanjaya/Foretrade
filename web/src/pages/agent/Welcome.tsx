@@ -82,7 +82,7 @@ export function Welcome({ onSend, onStop, streaming, mode, onModeChange, lens, o
   const catalogue = useInstruments()
   // The catalogue's count once it is in (named plus the listed Asian index stocks); SYMBOLS against an API without it.
   const coverage = catalogue.rows.length
-    ? `${catalogue.rows.length} instruments, ${catalogue.listed.length} of them Asian index stocks by Yahoo ticker`
+    ? `${catalogue.rows.length} instruments, ${catalogue.listed.filter((r) => r.venue === 'yahoo').length} of them Asian index stocks by Yahoo ticker`
     : `${SYMBOLS.length} instruments`
   const perpsOnly = assets.filter((a) => a.venue !== 'yahoo')
   const counts = {

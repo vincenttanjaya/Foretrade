@@ -69,6 +69,7 @@ NAMES = (
     "TestIntegrationListed",
     "TestIntegrationScreenerLive",
     "TestIntegrationValueIdeas",
+    "TestIntegrationBinanceStocks",
     "TestIntegrationRealtimeQuotes",
     "TestIntegrationRealtimeVenues",
     "TestIntegrationPush",
@@ -79,6 +80,7 @@ NAMES = (
     "TestIntegrationPerpAccount",
     "TestIntegrationHold",
     "TestIntegrationPlan",
+    "TestIntegrationCalendar",
 )
 
 

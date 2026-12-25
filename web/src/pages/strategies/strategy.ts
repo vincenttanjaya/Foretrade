@@ -1,4 +1,5 @@
 // Pure helpers for the strategy studio, shared with the AI portfolio pages. Checked by strategy.test.ts.
+import { onBinance } from '../../lib/binance'
 import { fmtPct } from '../../lib/format'
 import type { Asset, Condition, ForwardSummary, Indicator, Interval, Metrics, Point, RuleSet, StrategySpec } from '../../lib/types'
 import { QUOTE_FEED_LISTINGS, QUOTE_FEED_SYMBOLS } from './quoteFeeds'
@@ -166,9 +167,9 @@ export const ASIA_PERPS = new Set<string>([
 ])
 export const isUSPerp = (symbol: string) => US_PERPS.has(symbol)
 /** Any stock, ETF or index perp (US or Asia): fills at its venue's mark, no funding, dividends or split adjustment. */
-export const isStockPerp = (symbol: string) => US_PERPS.has(symbol) || ASIA_PERPS.has(symbol)
+export const isStockPerp = (symbol: string, venue?: Asset['venue']) => US_PERPS.has(symbol) || ASIA_PERPS.has(symbol) || onBinance(symbol, venue)
 /** The exchange whose mark prices a stock or index perp here. */
-export const perpVenue = (symbol: string) => (POPDEX_PERPS.has(symbol) ? 'PopDEX' : 'Hyperliquid')
+export const perpVenue = (symbol: string, venue?: Asset['venue']) => (onBinance(symbol, venue) ? 'Binance' : POPDEX_PERPS.has(symbol) ? 'PopDEX' : 'Hyperliquid')
 
 export type MarketGroup = 'crypto' | 'us' | 'asia'
 export const MARKET_GROUPS: readonly { key: MarketGroup; label: string }[] = [
@@ -235,9 +236,10 @@ export function sessionLabel(symbol: string, a: Pick<Asset, 'session' | 'session
 }
 
 /** Paper-fill FX note for perps whose underlying lists in KRW/JPY/HKD/CNY; empty for USD listings and crypto. */
-export function fxNote(a: Pick<Asset, 'localCurrency'> | undefined) {
+export function fxNote(a: (Pick<Asset, 'localCurrency'> & { venue?: Asset['venue'] }) | undefined) {
   const ccy = a?.localCurrency
   if (!ccy || ccy === 'USD') return ''
+  if (a.venue === 'binance-futures') return `Price is Binance's USD perp mark of a ${ccy} listing. This app does no FX conversion.`
   // China A-shares: the oracle uses the offshore yuan (CNH) rate, not the onshore CNY fixing.
   const rate = ccy === 'CNY' ? ' at the offshore USD/CNH rate' : ''
   return `Price is the USD perp mark: trade.xyz's oracle converts the ${ccy} listing to USD${rate}. This app does no FX conversion.`

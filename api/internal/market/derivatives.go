@@ -13,11 +13,11 @@ import (
 )
 
 // Derivatives is perpetual-futures positioning for one asset from Hyperliquid,
-// or from PopDEX for its own perps (public APIs, no key). Context for a crypto pair (paper trades it spot);
+// or from PopDEX or Binance for their own perps (public APIs, no key). Context for a crypto pair (paper trades it spot);
 // for a stock or index it is the very perp whose mark the paper engine fills at.
 type Derivatives struct {
 	Symbol               string    `json:"symbol"`
-	Venue                string    `json:"venue"` // "Hyperliquid" or "PopDEX"
+	Venue                string    `json:"venue"` // "Hyperliquid", "PopDEX" or "Binance"
 	MarkPrice            float64   `json:"markPrice"`
 	FundingRatePct       float64   `json:"fundingRatePct"`       // hourly funding × 100
 	FundingAnnualizedPct float64   `json:"fundingAnnualizedPct"` // fundingRatePct × 24 × 365
@@ -25,6 +25,11 @@ type Derivatives struct {
 	PremiumPct           float64   `json:"premiumPct"`           // mark premium over the oracle × 100
 	Volume24hUsd         float64   `json:"volume24hUsd"`
 	AsOf                 time.Time `json:"asOf"`
+	// Binance settles funding every FundingIntervalHours, next at NextFundingAt:
+	// FundingRatePct is then that rate spread over its hours. Left out for the
+	// venues that settle hourly.
+	FundingIntervalHours int        `json:"fundingIntervalHours,omitempty"`
+	NextFundingAt        *time.Time `json:"nextFundingAt,omitempty"`
 }
 
 const derivativesTTL = 60 * time.Second
@@ -49,8 +54,11 @@ func (c *Client) Derivatives(ctx context.Context, symbol string) (*Derivatives, 
 	if info.QuoteFeed() {
 		return nil, nil // priced from Yahoo: there is no perp
 	}
-	if info.Venue == PopdexVenue {
+	switch info.Venue {
+	case PopdexVenue:
 		return c.popdexDerivatives(ctx, info.Symbol)
+	case BinanceFuturesVenue:
+		return c.futuresDerivatives(ctx, info)
 	}
 	if info.Perp() {
 		book, err := c.xyzMarkets(ctx)
@@ -125,6 +133,10 @@ func (c *Client) handleDerivatives(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Query().Get("venue") {
 	case "":
 	case PopdexVenue:
+		if info.Venue == BinanceFuturesVenue {
+			httpx.JSON(w, http.StatusOK, map[string]any{"derivatives": nil}) // its funding is Binance's
+			return
+		}
 		read = c.popdexDerivatives
 	default:
 		httpx.Error(w, http.StatusBadRequest, "bad_request", "venue must be popdex or left out.")

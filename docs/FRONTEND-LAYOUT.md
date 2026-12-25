@@ -157,6 +157,7 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 | `/ideas` (`?show=&region=&sector=&q=&sort=&perp=`), `/ideas/:symbol` (conviction ideas: the ranked list, one company in full) | `IdeasPage`, `IdeaPage` (`src/pages/ideas/*.tsx`) |
 | `/news` (the market wire and brief, by region) | `NewsPage` (`src/pages/news/NewsPage.tsx`) |
 | `/signals` (the shared signals board, a momentum screen: its exits and track record; `?tab=alerts` shows the user's script alerts, `ScriptAlerts.tsx`) | `SignalsPage` (`src/pages/signals/SignalsPage.tsx`) |
+| `/calendar` (`?show=mine\|earnings\|macro\|holidays&from=`, defaults left out) | `CalendarPage` (`src/pages/calendar/CalendarPage.tsx`) |
 | `/hold` (`?symbol=&side=&days=&money=&lev=&times=&mode=&target=&wrong=&steps=&down=`, defaults left out) | `HoldPage` (`src/pages/hold/HoldPage.tsx`) |
 | `/strategies/arena/:id` (one AI backtest arena run) | `ArenaRunPage` (`src/pages/arena/ArenaRunPage.tsx`) |
 
@@ -183,6 +184,9 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   Short / Auto → plan card: direction, entry/SL/TP, R:R, confidence meter, rationale bullets, invalidation,
   price-outlook ProbabilityBars → "Use plan" pre-fills the ticket) and **Manual** (buy/sell, USD amount with
   25/50/100% of buying power, optional SL/TP, Confirm (paper)). Bottom: Positions (close button) / Trade history.
+  Where Binance's stock perps are on (`GET /api/market/venues`), a stock two exchanges price gets a switch between them in
+  the header (`VenueSwitch.tsx`, helpers in `src/lib/binance.ts`): `/trade/NVDA` and `/trade/NVDA@BINANCE` are two
+  instruments with their own position. Where Binance turns the server away the header says so in one line.
 - **Automations** — create form (asset, rises above / falls below, price with its % from live, Notify me / Buy /
   Sell with amount and optional SL/TP, note), Active / History tabs, each alert a node graph Trigger → Action → status
   chip (Active / Fired … → Filled / Failed: … / Cancelled), Cancel on active ones; empty state chips prefill the form
@@ -198,6 +202,16 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   change), the same idea put on in five or six ways, what it took to last and what the time costs. "Use this plan on
   paper" opens the ticket filled in (`ticket.ts`). `HoldCheck.tsx` (`<HoldCheck symbol side leverage days size>`) is the
   one-line version, in the trade ticket once a leveraged order has a size and for any other page to mount.
+- **Event calendar** (contract "Event calendar"; types, client, days and wording in `src/lib/calendar.ts`; mock
+  `e2e/mock-calendar.ts`, whose recorded events start on 2027-01-04, so a test sets the clock) — two weeks at a time from a
+  Monday: an agenda by the reader's own day below 1024 px (`EventRow.tsx`), a Monday-to-Sunday grid from there
+  (`WeekGrid.tsx`). A report nobody has a date for is named above it, with "Add date" (`DateDialog.tsx`); an estimate always
+  shows its window and stands on the day of it closest to the likeliest one. An event opens into `EventDetails.tsx`: past
+  moves with their number, how far away the liquidation is, the source. One switch turns reminders on. Schedules that end
+  are named at the foot. The page is not in the navigation of `AppShell.tsx` yet. `UpcomingEvents.tsx` has two parts for
+  other pages: `<UpcomingEvents symbols? days? limit?>`, a short list (without `symbols`: what the user holds or watches) and
+  `<EventNotice symbol>`, one line on the trade page when a report or a major release is within 7 days, or when the
+  user holds the symbol and its date is unknown.
 - **Asia screener** — `GET /api/screener/asia` as a mungbeans.io-style table: filter tabs All / Below / Deep value /
   Distressed / Approaching / Oversold with counts, a market select, debounced search and sortable column headers, all in
   the URL; columns stock, market · index, local price + USD (FX pair in the tooltip), % vs 200WMA, direction ↓/↑, RSI 14w,

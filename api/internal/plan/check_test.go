@@ -199,6 +199,26 @@ func TestCheckCountsCosts(t *testing.T) {
 	}
 }
 
+// A position pays the fee of the exchange it is on, which can be more than the account's.
+func TestCheckCountsTheVenuesOwnFee(t *testing.T) {
+	st := account()
+	st.FeeRate = 0.0003
+	in := Intent{Symbol: "NVDA@BINANCE", Side: "buy", Qty: 10, Price: 100, Stop: p(90), NoEarnings: true}
+	limit := on(RiskPerTrade, Stop, 1.0075) // $100 to the stop, and $0.57 in fees at the account's rate or $0.95 at its own
+	under := Check(limit, st, in)
+	in.FeeRate = 0.0005
+	if over := Check(limit, st, in); over.Level != Blocked || under.Level != OK {
+		t.Errorf("at its own fee %+v, at the account's %+v", over, under)
+	}
+
+	st.Positions = []Position{{Symbol: "NVDA@BINANCE", Qty: 10, Entry: 100, Mark: 100, Stop: p(90)}}
+	low, _ := st.atRisk(st.Positions[0], 100)
+	st.Positions[0].FeeRate = 0.0005
+	if high, _ := st.atRisk(st.Positions[0], 100); math.Abs(high-low-10*90*0.0002) > 1e-9 {
+		t.Errorf("an open position risks %v at its own fee, %v at the account's", high, low)
+	}
+}
+
 func TestCheckHoldsUpToOddNumbers(t *testing.T) {
 	st := account()
 	for _, equity := range []float64{0, -1, math.NaN()} {

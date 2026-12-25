@@ -24,6 +24,11 @@ func signalOf(s Spec, closed []market.Candle) *Signal {
 	if err != nil {
 		return nil
 	}
+	return signalFrom(res, s, closed)
+}
+
+// signalFrom is signalOf for the backtest already run over closed.
+func signalFrom(res Result, s Spec, closed []market.Candle) *Signal {
 	at := func(t int64) *time.Time { u := time.Unix(t, 0).UTC(); return &u }
 	sig := &Signal{Side: "flat", AsOf: *at(closed[len(closed)-1].T + market.BarSeconds(s.Interval))}
 	if n := len(res.Trades); n > 0 {

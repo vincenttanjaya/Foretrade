@@ -10,26 +10,45 @@ you, watches the position, speaks up, and reviews afterwards. It never places a 
 
 Being built, each on its own:
 
-- Real positions, read-only: a PopDEX account by its public address, positions typed in by hand, fills from a CSV file.
-- Rules you set for yourself (risk per trade, daily loss, cool-down), with the position size worked out from the stop.
-- Conviction ideas: good businesses at a low price for their earnings, under pressure for a reason that looks temporary,
-  with the case against each.
-- Hold planner: how often a hold at a given leverage would have been liquidated, and the collateral that prevents it.
-- Exits in the paper account: trailing stops, selling in parts, staged entries.
-- A journal with an honest review of habits. Bar replay to practise on past charts.
-- An event calendar (earnings, central banks), phone push and Telegram, a Today page, watchlists.
+- A journal with an honest review of habits. Practice on past charts, bar by bar.
+- A Today page and watchlists. Drawings and draggable levels on the chart.
 - What an order would cost on the real order book, and a board of all stock perps.
-- Backtests with leverage, funding and liquidation. Drawings and draggable levels on the chart.
-- Binance's stock perps as a second venue. (Its futures API refuses some server locations.)
 
 Then: every feature as a tool of the agent chat, a watch on open positions that speaks up, and a full review of the
 money maths, the security and the phone screens.
+
+Follow-ups of what is done below:
+
+- Real accounts: a Binance account, read-only, needs a key that can only read. Decide with the owner, and only if
+  Binance allows such a key to see futures positions.
+- Conviction ideas: test the picks against the past. The company's accounts beside the chart on the trade page.
+- Backtests: a luck check (would random entries have done as well?), and higher-timeframe and benchmark filters.
+- Calendar: Asian report dates the company itself confirmed, and a user's own date in the "before earnings" rule.
+- Phone alerts: a changed password should drop the old devices; a failed push is not tried again.
+- Never seen live, because this project's machines can't reach them: Binance futures, Yahoo's earnings dates, SEC filings,
+  a PopDEX account with open positions. Compare each with the source on first use.
 
 - *Needs you:* a real alert from OpenMarket. Its message format is not published, so the reader was written from the
   documentation of others.
 
 ## Done
 
+- Real positions, read-only: a PopDEX account by its public address, positions typed in by hand, fills from a CSV file.
+- Rules you set for yourself: risk per trade, daily and weekly loss, cool-down, a stop on every position, no new trade
+  before earnings. Each reminds you or stops you, a looser rule waits for tomorrow, and the ticket works out the size from
+  your stop. An order that takes risk off always goes through.
+- Hold planner: how often a hold at a given leverage would have been liquidated in the past, what funding costs, and the
+  collateral that would have carried it.
+- Conviction ideas: good businesses at a low price for their earnings, under pressure for a reason that looks temporary,
+  with the case against each.
+- Exits in the paper account: trailing stops, break-even, up to four targets, a position built in steps, two orders of
+  which one cancels the other, orders that expire.
+- An event calendar: company results, central banks, US data, exchange holidays and options expiry, with past moves, how
+  far liquidation is, and optional reminders.
+- Binance's stock perps in the paper account beside PopDEX's, with their own prices, fee, margin steps and funding. Where
+  Binance refuses the server's location the app says so and goes on without it.
+- Backtests with leverage: margin steps, fees, funding and liquidation, against 1× and against holding. A scan of one
+  strategy over all US or Asian stock perps, coins or your own symbols.
 - 2027 calendars for SSE, SET, TWSE and SGX, and two special SET holidays added during 2026. (SGX's three half-days come
   from secondary sources that agree; compare them with SGX's own page once it lists 2027.)
 - The Go fixtures no longer expire: the unit suite passes with the clock 30 and 400 days ahead, the integration suite at

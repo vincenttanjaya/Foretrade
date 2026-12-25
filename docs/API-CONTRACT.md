@@ -69,7 +69,8 @@ file is the HTTP contract between the Go API and the two React apps.
 and seven Asian), and the 32 only PopDEX lists on its public market data (`market.PopdexPerps`, 30 US and 2 Asian).
 `market.Universe` combines them with the 138 Yahoo quote-feed stocks (`market.QuoteFeeds`, below): 277 configured
 named instruments. The 604 listed instruments (`market.Listed`, "Listed instruments" below) are quote feeds too but
-sit outside `market.Universe`: 881 instruments in all (69 + 70 + 138 + 604, `market.Instruments()`). Unavailable
+sit outside `market.Universe`: 881 instruments in all (69 + 70 + 138 + 604, `market.Instruments()`), plus the stocks and
+funds only Binance's stock perps price, where it serves this server (§3 "Binance stock perps"). Unavailable
 instruments can make the live list smaller. Global lookup is tradable (a listed ticker included); forecast lookup and
 tools are explicitly crypto-only:
 
@@ -896,7 +897,8 @@ Responses of AI endpoints include the updated `credits: Credits` (SSE: in the `d
   exactly as before the listed instruments existed, so an old bundle sees no change.
 - `scope=named`: the same named rows; `&with=6501.T,BBNI.JK` (comma list, at most 20, else 400) appends the listed rows
   it names, in that order, after them. Each is Touched (read every minute for 10 minutes) and, when never read or read
-  over 2 minutes ago, read from Yahoo first (within 5 s). Unknown, research-only or named symbols in `with` are ignored.
+  over 2 minutes ago, read from Yahoo first (within 5 s). Unknown, research-only or named symbols in `with` are ignored. A Binance row
+  ("KO", "NVDA@BINANCE") can be named too; it is priced already.
 - `scope=listed`: the listed rows only (`market.Listed` order) that have a quote, for a 60 s poll.
 - Any other `scope` → 400 "scope must be named or listed."; `with` without `scope=named` → 400 "with needs scope=named.".
   Halted rows are left out in every case. A listed row's `Asset` has exactly the named quote feeds' shape.
@@ -904,22 +906,23 @@ Responses of AI endpoints include the updated `credits: Credits` (SSE: in the `d
 `GET /api/market/instruments` → `200 { "instruments": Instrument[] }`: every instrument, named (Universe order) then
 listed (listed.json order), priced or not, halted or not (881 today), for the pages that need one the assets list does
 not carry (unpriced at boot, halted, held). `Cache-Control: private, max-age=3600`; `ETag` is the body's SHA-256 prefix
-and the count (`"<16 hex>-881"`), and a matching `If-None-Match` answers `304` with no body.
+and the count (`"<16 hex>-881"`), and a matching `If-None-Match` answers `304` with no body. `max-age` is 300 while Binance's
+stock perps are on, since they join the list once Binance has answered.
 
 ```ts
 type Instrument = { symbol: string; pair: string; name: string;
-  class: "crypto" | "stock" | "index"; venue: "binance" | "hyperliquid" | "popdex" | "yahoo";
+  class: "crypto" | "stock" | "index"; venue: "binance" | "hyperliquid" | "popdex" | "yahoo" | "binance-futures";
   region: "us" | "asia" | null; sessionVenue: string | null;   // as Asset; null for crypto
   localCurrency: string | null; underlying: string | null;
   yahoo: string | null;      // the Yahoo listing ("005930.KS" for SMSN, the symbol itself for a listed row); null when none
-  listed: boolean;           // a listed instrument (§2 "Listed instruments")
+  listed: boolean;           // outside the named universe: a listed instrument (§2 "Listed instruments"), or a stock only Binance prices
   index: string | null }     // a listed row's index ("Nikkei 225"; "" once it left every list); null for a named row
 ```
 
 ```ts
 type Asset = { symbol: string; pair: string; name: string; price: number; change24hPct: number;
                high24h: number; low24h: number; volume24hUsd: number;
-               class: "crypto" | "stock" | "index"; venue: "binance" | "hyperliquid" | "popdex" | "yahoo";
+               class: "crypto" | "stock" | "index"; venue: "binance" | "hyperliquid" | "popdex" | "yahoo" | "binance-futures";
                session: "open" | "closed" | null; sessionChangeAt: string | null;   // sessionVenue's regular session (§2)
                region: "us" | "asia" | null;                                       // null for crypto
                sessionVenue: "NYSE" | "KRX" | "TSE" | "HKEX" | "SSE" | "SGX" | "SET" | "TWSE" | "IDX" | "BURSA" | "HOSE" | null;
@@ -1016,13 +1019,15 @@ other stock/index and healthy Binance/Core quotes remain available and JSON-enco
 Crypto derivatives are informational context for spot-style paper accounting. Stock/index paper instruments use their perp mark and remain continuous; there is no real execution or funding accrual.
 
 ```ts
-type Derivatives = { symbol: string; venue: "Hyperliquid" | "PopDEX"; markPrice: number;
+type Derivatives = { symbol: string; venue: "Hyperliquid" | "PopDEX" | "Binance"; markPrice: number;
   fundingRatePct: number;       // hourly funding × 100
   fundingAnnualizedPct: number; // fundingRatePct × 24 × 365
   openInterestUsd: number;      // open interest (coins) × markPx
   premiumPct: number;           // mark premium over the oracle × 100
   volume24hUsd: number;         // dayNtlVlm
-  asOf: string }                // when the answer was fetched
+  asOf: string;                 // when the answer was fetched
+  fundingIntervalHours?: number; // Binance only: it settles every 4 or 8 hours; fundingRatePct is that rate spread over them
+  nextFundingAt?: string }       // Binance only
 ```
 
 Agent tool `get_derivatives(symbol)` returns the object, or the text "No perp data for X right now."; its chip summary
@@ -1212,7 +1217,9 @@ type PerpRules = { asOf: string;       // "YYYY-MM-DD", when the figures were co
                    estimates: string[] }  // plain sentences to show the user
 type PerpTerms = { maxLeverage: number;  // of the first tier
                    tiers: { upTo: number; maxLeverage: number; maintenanceRate: number }[]; // position value, ascending
-                   contract: string }    // PopDEX's, e.g. "NVDAUSDT"; "" = it lists none: its most cautious table stands in
+                   contract: string;     // PopDEX's, e.g. "NVDAUSDT"; "" = it lists none: its most cautious table stands in
+                   venue?: "Binance"; asOf?: string; feeRate?: number; estimated?: boolean; // §3 "Binance stock perps"
+                   wholeTier?: boolean; noClosingFee?: boolean }
 type PerpAccount = { feeRate: number;
                      marginEquity: number;       // cash + Σ qty × mark: equity without prediction stakes
                      marginUsed: number;         // Σ initial margin
@@ -1242,7 +1249,7 @@ type PerpPosition = { leverage: number; maxLeverage: number; marginUsed: number;
   $200,000 / 20 + $200,000 / 10 = $30,000. An order that grows a position fills only if, after it, `marginEquity` ≥ `marginUsed`,
   else `400 insufficient_buying_power` "Not enough margin: open positions would need $120,000 of initial margin after this
   order and the account would have $99,480.04." Reducing and closing always fill. `buyingPower` is what `freeMargin` carries
-  on the most cautious table (5× up to $200,000, 4× up to $500,000 …), so it fits in any symbol not held yet. A prediction position can be bought with `freeMargin` only.
+  on the most cautious table (5× up to $200,000, 4× up to $500,000 …), so it fits in any symbol not held yet (a thinly traded Binance contract takes less past $50,000). A prediction position can be bought with `freeMargin` only.
 - **Liquidation.** The 15 s watcher, after the stops, closes every position of an account whose `maintenanceMargin` has
   reached its `marginEquity`: at the mark with slippage and the fee, trade `source: "liquidation"`, a `liquidation`
   notification each. It rechecks under the account lock, and does nothing while any position has no live mark or its
@@ -1266,7 +1273,7 @@ type CashEntry = { kind: "funding" | "insurance"; symbol: string; // "" for insu
 ```
 
 Not simulated: isolated margin, partial liquidation (the venue closes only as much as it must while the ratio is under 160%,
-and from 160% takes the whole account), an order book, maker fills, leverage in backtests.
+and from 160% takes the whole account), an order book, maker fills. Backtests take leverage in "Leveraged backtests".
 
 #### Portfolio health
 
@@ -3584,7 +3591,7 @@ starts flat and acts on the next signal.
 user hears when that strategy's `signal.side` changes. Any strategy they can open (own, published, built-in); idempotent;
 at most 20, else `409 conflict` "You are following 20 signals. Stop following one first."; too little history → `409`;
 market data down → `502 upstream`. `DELETE /api/strategies/{id}/watch` → `204`, idempotent. Every full Strategy body carries
-`watching: boolean` (false in lists' summaries, which leave it out).
+`watching: boolean` (false in lists' summaries, which leave it out). `?symbol=` follows the same rules on another market: "Scan a strategy".
 
 A worker reads each followed strategy a few seconds after its bar closes (every 2 min while no new bar arrives, e.g. out of
 hours) and records a change of side once, as the bell item `strategy_signal` (§ Notifications), which goes out by email
@@ -3595,7 +3602,8 @@ were when the user began to follow. Unpublishing ends it for everyone but the ow
 places an order; that is an autopilot's job.
 
 `POST /api/strategies/backtest` `{ "spec": StrategySpec }` (0 credits, not saved) →
-`200 { "metrics": Metrics, "equity": Point[], "benchmark": Point[], "trades": BacktestTrade[] }`
+`200 { "metrics": Metrics, "equity": Point[], "benchmark": Point[], "trades": BacktestTrade[] }`. Both this and `/optimize`
+also take `perp`, an exchange's rules: "Leveraged backtests".
 
 `POST /api/strategies/optimize` `{ "spec": StrategySpec }` (0 credits, not saved; an invalid spec or too little history →
 400 like `/backtest`) → `200 { "grid": OptimizeCell[], "best": OptimizeCell[], "current": OptimizeCell }`. `grid` = the spec
@@ -5348,7 +5356,7 @@ type RuleSettings = {
 | `positionLeverage` | × (whole, 1–125) | the position's leverage would be higher (perp accounts; a standard account has none) |
 | `positions` | count (whole, 1–100) | it opens one more than that |
 | `correlated` | % of equity (1–12500) | the position plus those that move with it (correlation of daily returns ≥ 0.7 in the direction held; a long and a short of the same kind don't add up) would be worth more |
-| `earnings` | hours (whole, 1–336) | the company reports within that time. No calendar is connected yet, so the check says the date is unknown; coins, indices and ETFs never report |
+| `earnings` | hours (whole, 1–336) | the company reports within that time, by the event calendar ("Event calendar"). Where it knows no date, or only an estimate, the check says to look it up; coins, indices and ETFs never report |
 | `rewardRisk` | ratio (0.1–20) | target distance ÷ stop distance from the fill is lower, or either is missing |
 
 A loss at the stop counts the slippage and fee of the exit and the order's own fee. Where the estimated liquidation
@@ -5740,6 +5748,215 @@ type WatchRow = WatchItem & {
 A figure that is not known is null, never guessed; prices of two currencies are never compared. A perp's history is its own
 venue's, a quote feed's its listing's in its own currency. Daily closes are kept for 30 minutes in memory, and one call
 reads at most 12 it does not have: `more` says that the next call has the rest.
+
+### Event calendar (auth required, 0 credits)
+
+What is coming that can move a position: company results, central-bank decisions and economic releases, exchange holidays
+and early closes, US options expiry. Package `api/internal/calendar`; page `/calendar`. It never calls a model and a request
+reads the database only.
+
+- `GET /api/calendar?from&to&symbols&mine` → `Calendar`. `from` and `to` are dates (`YYYY-MM-DD`, both included; default today
+  UTC and 14 days on; at most 100 days). Earnings are those of `symbols` (up to 60, comma-separated; unknown ones are ignored;
+  empty = none), else with `mine=true` of what the user holds or watches, else of every company followed. A past `from`
+  lists past reports too. 400 on a bad date, range, `mine` or too many symbols.
+- `PUT /api/calendar/reminders` `{on: boolean}` → `{on}`. Off until the user turns it on.
+- `PUT /api/calendar/earnings/{symbol}` `{day, session: "" | "before" | "after"}` → `Report`. A date the user looked up; only they
+  see it, and it wins over every source until it has passed. Today to 370 days ahead, else 400; 404 for a symbol that is
+  not a company Foretrade follows.
+- `DELETE /api/calendar/earnings/{symbol}` → `Report`: what is known without it.
+
+```ts
+type Calendar = {
+  from: string; to: string; events: CalendarEvent[]  // soonest first
+  holding: string[]   // open on paper, entered by hand or in a connected account
+  watching: string[]  // an active alert, a running autopilot, a followed strategy or a saved idea; without what is held
+  reports: Report[]   // the next report of each of `symbols` (else of each held or watched one); coins, indices and funds are left out
+  missing: { title: string; who: string; source: string /* URL or "" */; last: string }[] // schedules that end before `to`
+  reminders: boolean }
+type CalendarEvent = {
+  id: string          // stable: "cpi:2027-01-13", "earnings:NVDA:2027-02-24", an estimate's "earnings:NVDA:~2026-02-25" (last year's day)
+  kind: "earnings" | "macro" | "holiday" | "halfDay" | "expiry"
+  key: string         // fomc fomcStrategy fomcMinutes cpi jobs ppi pce gdp ecb boj bok lpr; the symbol; opex
+  title: string; about: string; symbol: string; name: string
+  day: string         // the date where it happens
+  at: string          // UTC
+  when: "exact" | "before" | "after" | "day" // at `at`; some time before it (the open); after it (the close); only the date is known (`at`: its start there)
+  certainty: "published" | "ruled" | "listed" | "estimated" | "yours"
+  from: string; to: string // an estimate's window, else ""
+  major: boolean; mine: boolean; region: string
+  venues: { code: string; city: string; closes: string /* "13:00" there, "" closed all day */ }[]
+  source: string; sourceUrl: string
+  moves: Moves | null; liquidation: { held: "real" | "paper" | ""; side: "long" | "short"; leverage: number; pct: number } | null }
+type Moves = { of: string; n: number; medianPct: number; largestPct: number /* signed */; largestDay: string
+  over: 1 | 2; past: { day: string; pct: number }[] } // oldest first, at most 8
+type Report = { symbol: string; name: string; state: "yours" | "listed" | "estimated" | "unknown" | "none"; why: string; event: CalendarEvent | null }
+```
+
+**Macro dates** are a table in the binary (`macro.go`), read as search extracts of each publisher's own pages (check them there before relying on one): Fed decisions and minutes, CPI,
+PPI and jobs (BLS), PCE and GDP (BEA), the ECB, the Bank of Japan, the Bank of Korea and China's loan prime rate, for 2026 and
+2027. `ruled` dates follow from a rule the publisher states (the Fed's 2027 minutes, the 2027 LPR). The Bank of Korea's 2027
+dates could not be read and are absent. Times are the publisher's clock turned into UTC, daylight saving included. The boot
+log warns 30 days before a schedule runs out, and `missing` names those that end inside the range asked for.
+
+**Earnings dates.** A job (`EARNINGS_DATES`, on by default) reads every company with a perpetual or a place in the named
+universe, and listed ones somebody holds or watches: every 3 days, daily within 14 days of a report, 3 hours after a failure.
+Sources: Yahoo Finance's daily chart asked for its earnings events, through the app's paced client; and with `SEC_USER_AGENT`
+a US filer's own 8-K filings with item 2.02 for past reports. *Unverified:* neither was read live while this was written; if
+Yahoo sends no events, every date is `unknown` or the user's. The states, best first:
+
+- `yours`: the user entered it. `listed`: Yahoo lists a day from today on; the company may still move it.
+- `estimated`: 52 weeks after last year's report. `from`–`to` is as wide as that rule missed by for the company's earlier
+  reports, at least 3 days either side, and 10 where there is no earlier year. Needs a report in the last 230 days; a past
+  that missed by over 21 days gives none.
+- `unknown`: nobody Foretrade reads says; `why` says so. Never shown as "no earnings".
+
+**How it moved.** The median size and the largest of the last 8 moves (fewer when fewer are known, `n`). A company: its own
+listing's close to close on the report's day (before the open), the next one (after the close) or both days (`over: 2`, hour
+unknown). A macro event: the S&P 500 on the first New York session to close after it. `liquidation` (earnings only) is the
+closest of the user's own positions in it; with none, a new long at the most leverage PopDEX gives, on isolated margin.
+
+**Reminders.** With the switch on, once a minute: for the earnings of what the user holds, and for Fed decisions, CPI and the
+jobs report while they hold anything, one bell item in the last 24 hours before (`event_day`) and one in the last hour
+(`event_hour`; not where only the date is known). An estimate gets one, when its window opens. Topic positions, urgency normal.
+
+**The "nothing new before earnings" rule** ("My rules") asks this package. A `listed` date counts for its whole UTC day, or
+until the opening bell when it comes before it. An estimate is unknown to the rule, unless its window opens more than 15 days
+from now: then there is no report within any rule's reach. A user's own date is not used by the rule yet.
+
+Go: `calendar.Of(d)`; `Upcoming(ctx, symbols, from, to) ([]Event, error)` (nil symbols = every company), `For(ctx, userID, Query)
+(Calendar, error)`, `NextEarnings(ctx, symbol) (Report, error)`.
+
+### Binance stock perps (auth required, 0 credits)
+Binance's futures market lists perpetuals on stocks and ETFs (`contractType: "TRADIFI_PERPETUAL"`). They are a second venue
+for prices here: public market data only, no key, and nothing is ever sent there. They sit outside `market.Universe`, since
+Binance adds some every week, and come in two kinds, both with `venue: "binance-futures"`, `pair` "binance-futures:NVDAUSDT":
+
+| symbol | what it is |
+|---|---|
+| `NVDA@BINANCE` | Binance's contract on an instrument priced at another venue here. An instrument of its own: a position in it is marked, funded and margined by Binance until it is closed, so its price can't jump to another venue |
+| `KO` | a stock or fund only Binance prices here, under its own ticker |
+
+- **Where they are.** `GET /api/market/instruments` and `scope=listed` hold the second kind. `with=` on the assets list takes
+  both. Candles, analysis, derivatives, `POST /api/orders`, alerts and strategies take both like any symbol.
+- **Matching.** A contract stands for an instrument here only if `market/binance_contracts.go` says so by name, Binance gives
+  its underlying the expected type, and its mark is within 15% of the price here when it is first offered. A US-type contract
+  the tables don't know is offered as "<name> (unconfirmed)", with no company data. Commodities, currencies and pre-listing
+  contracts are left out, and so are GIGADEVUSDT (the Hong Kong share; GIGADEV here is Shanghai's) and TSMCUSDT (the Taipei share).
+- **Reading.** The list is read at boot and daily, and stored (`futures_contracts`) so what is held keeps its name and terms.
+  Marks are shared with the assets list's 10 s. This server spends at most 1,200 of Binance's 2,400 request weight a minute.
+- **When Binance doesn't answer** the other venues carry on. HTTP 451 (it doesn't serve this server's location) stops every
+  request for 6 hours, 403 for an hour, 429 and 418 for as long as `Retry-After` asks, and errors for 5 s doubling to 10 minutes.
+  The change of state is logged once. There is no other route to the data by design. A position held in such a contract has no
+  live mark meanwhile: its account's liquidation check waits, as for any position without one.
+- **On a perp account** these contracts follow Binance's terms, not PopDEX's (`PerpTerms.venue: "Binance"`): a 0.05% taker fee
+  (`feeRate`), `wholeTier: true` (initial margin = the whole value / min(leverage, `maxLeverage` of the tier the value falls
+  in)), `noClosingFee: true` (no fee on top of `maintenanceRate`). Funding is booked at the hours Binance settles, every 4 or 8,
+  special dividend rates included; the hours between cost nothing and aren't missed. Binance shows its brackets only to
+  signed-in customers: these were recorded by a public project on `asOf`. `estimated: true` marks a contract without a
+  recorded bracket, on the most cautious table. The liquidation fee isn't simulated.
+
+`GET /api/market/venues` → `200 { "venues": VenueStatus[] }`: the optional price venues, today one
+
+```ts
+type VenueStatus = { venue: "binance-futures"; name: string;
+  state: "unread" | "ok" | "restricted" | "refused" | "limited" | "down" | "off"; // restricted = 451, off = BINANCE_FUTURES_BASE
+  message: string;          // a sentence to show; "" when ok or unread: "Binance doesn't serve this server's location."
+  since: string | null; retryAt: string | null; // no request before retryAt
+  only: number;             // stocks and funds priced nowhere else here
+  also: { of: string; symbol: string; contract: string }[] } // {of: "NVDA", symbol: "NVDA@BINANCE", contract: "NVDAUSDT"}
+```
+
+### Leveraged backtests (auth required, 0 credits)
+A backtest under a perp exchange's rules: the same spec and bars, traded with borrowed money. Optional on two existing
+routes, never saved. Without `perp` both answer exactly as before (a golden test pins the plain engine).
+
+`POST /api/strategies/backtest` `{ "spec": StrategySpec, "perp"?: PerpOptions }` → the plain body, computed under the rules, plus `perp: PerpReport`
+`POST /api/strategies/optimize` `{ "spec": StrategySpec, "perp"?: PerpOptions }` → every cell under the rules: `maxDrawdownPct` is then
+the worst fall inside bars too, and `liquidations` is present when there were any
+
+```ts
+type PerpOptions = {
+  leverage: number        // whole, 1..200; one above the contract's cap is lowered to it (a note says so)
+  marginPct?: number      // 1..100, % of the account posted per trade; default the spec's positionPct
+  mode?: "isolated" | "cross" // isolated: the posted margin stands behind the trade. cross: the whole account does
+  feePct?: number         // 0..1, taker, per side; default the venue's 0.032. The spec's feePct is not used
+  slippageBps?: number    // 0..200 per fill, default 2
+  fundingPct?: number     // -2..2 per 8 hours, only for hours without a settled rate
+  accountUsd?: number     // 100..10,000,000, default 10,000: margin tiers are in dollars
+}
+type PerpReport = {
+  leverage: number; maxLeverage: number; marginPct: number; mode: "isolated" | "cross"   // as used
+  feePct: number; slippageBps: number; accountUsd: number
+  venue: string; termsListed: boolean; termsAsOf: string // termsListed false: no such contract there, its terms for large US stocks stand in
+  liquidationMovePct: number      // how far price goes against a new long before it is liquidated; 0 = never
+  liquidations: number
+  fundingPct: number; feesPct: number   // % of the starting account; fundingPct is net, < 0 = paid
+  worstDrawdownPct: number        // from a closing high to the lows inside bars; metrics.maxDrawdownPct sees closes only
+  endUsd: number
+  funding: { settledPct: number; sources: string[]; assumedRatePct: number; assumedFrom: "yours" | "average" | "base" }
+  levels: { leverage: number; allowed: boolean // false: above the cap, every figure 0
+            totalReturnPct: number; worstDrawdownPct: number; liquidations: number; trades: number
+            fundingPct: number; feesPct: number
+            holdReturnPct: number; holdLiquidated: boolean }[] // buying at the start with the same margin and leverage, and holding
+  read: string[]; notes: string[] // plain sentences: what it came to; what it rests on
+}
+```
+`levels` is 1, 3, 5, 10, 20 and the leverage asked for, ascending. `BacktestTrade.reason` gains `"liquidation"`, and under `perp`
+each trade has `equityPct`, what it did to the whole account.
+
+**Rules.** Signals on the close and fills at the next open, as in the plain engine. Margin, tiers and the liquidation price are
+`paper.PerpMargin`, the arithmetic of perp accounts and the holding planner. On each bar a position first pays its funding (what
+it would receive counts only if it lasts through the bar), then is liquidated if the bar's low (a short's high) reaches the
+price at which its margin equals the maintenance margin and the closing fee; then its stop; then its target. A stop nearer than that price fills
+first, unless the bar opened beyond both. A liquidation fills at its price, or at the open after a gap, with slippage and the
+fee, and costs no more than the margin behind the trade. What is left stays in the account: PopDEX closes in parts and
+another exchange can keep the remainder. An order under $10 is not placed.
+
+**Funding.** Settled hourly rates of the last 4,990 hours of the window at most: PopDEX's contract, else Hyperliquid's; read once and kept in
+memory. The other hours take `fundingPct` when it is given, else the average of the settled hours (168 or more of them), else
+the venue's base rate. Rates are clamped to the venue's cap. A failed read is not an error: `settledPct` and a note say what was assumed.
+
+`400`: an option out of range, or a quote-feed stock ("SE has no perpetual here, so leverage can't be tested on it. …"). Terms of
+other venues, Binance included, are not modelled: `feePct` covers the fee, the notes say the margin can differ.
+
+### Scan a strategy (auth required, 0 credits)
+Where one strategy's rules stand now on every market of a group, and what the same rules did there. No model and no order. It runs in the
+background (a group of stocks takes about a minute of Hyperliquid's budget) and shows what it has read so far. One at a time per user;
+the newest 10 are kept.
+
+| Endpoint | |
+|---|---|
+| `POST /api/strategy-scans` `{ "strategyId", "group": "us" \| "asia" \| "crypto" \| "mine" }` | `202 { "scan": StrategyScan }`. Any strategy the user can open. `404` otherwise, `400` for another group or a `mine` with no symbols, `409` while one is running |
+| `GET /api/strategy-scans/{id}` | `200 { "scan": StrategyScan }`; poll it every 2 s while `status` is `running` |
+| `GET /api/strategy-scans?strategyId=` | `200 { "scan": StrategyScan \| null }`: the newest of that strategy |
+| `DELETE /api/strategy-scans/{id}` | `204`: stops it, and keeps what was read. Idempotent |
+
+```ts
+type StrategyScan = {
+  id: string; strategyId: string; name: string; interval: string
+  group: "us" | "asia" | "crypto" | "mine"
+  status: "running" | "done" | "stopped" // stopped: by the user, or interrupted (no sign of life for 2 minutes)
+  total: number                          // markets to read; rows + failed once done
+  rows: ScanRow[]                        // long, short, then flat; the newest signal first
+  failed: { symbol: string; reason: string }[]
+  read: string[]                         // plain sentences; empty while it runs
+  createdAt: string; finishedAt: string | null
+}
+type ScanRow = StrategySignal & {        // side, since, asOf: as on the strategy's own page
+  symbol: string; name: string; price: number // the last closed bar's close
+  movePct: number | null                 // how far price went the signal's way since; null when flat or given on the last bar
+  totalReturnPct: number; buyHoldReturnPct: number; maxDrawdownPct: number; winRatePct: number | null; trades: number; shortSample: boolean
+  watching: boolean                      // the user hears when these rules change side on it
+}
+```
+`us` and `asia` are the stock and index perpetuals of that region (no quote-feed stocks), `crypto` every coin, `mine` the symbols of
+the user's positions, running autopilot, followed signals, active alerts and saved strategies, 60 at most. Each market is a plain backtest of the spec over its own
+`bars`. Four markets are read at once over all users, bars are kept until the next one closes, and Hyperliquid is asked for at most
+about 500 of its 1,200 weight a minute. A scan ends after 8 minutes; what it did not reach is in `failed`.
+
+**Following on another market.** `PUT` and `DELETE /api/strategies/{id}/watch` take `?symbol=`: the same rules on that market, with their own
+bell entry (`Unknown symbol.` → `400`). Without it, or with the strategy's own symbol, it is the strategy's own watch. All count towards the 20.
+A full Strategy body gains `follows?: string[]`, those other markets; absent without any.
 
 ### Exits and staged entries (auth required, 0 credits)
 Position management in the paper account, in both account modes, long and short: partial closes, scale-out targets, a move
@@ -6610,6 +6827,8 @@ create table live_manual (id uuid primary key default gen_random_uuid(), account
   closed_qty double precision not null default 0, closes int not null default 0, entry double precision not null,
   leverage double precision not null, stop double precision, target double precision, fees double precision not null default 0,
   opened_at timestamptz not null, closed_at timestamptz, created_at timestamptz not null default now());
+-- 0056_binance.sql: the stock perps Binance lists that are offered here (§3 "Binance stock perps"), put in force at boot
+create table futures_contracts (contract text primary key, data jsonb not null, seen_at timestamptz not null default now());
 -- 0048_push.sql: notifications on the phone (contract "Notification channels")
 create table bell_items (id uuid primary key, user_id uuid references users on delete cascade, kind text, key text, title text, body text,
   symbol text, link text check (link like '/%'), urgency text check (urgency in ('low','normal','urgent')),
@@ -6625,6 +6844,14 @@ create table notification_prefs (user_id uuid references users on delete cascade
 create table notification_quiet (user_id uuid primary key references users on delete cascade, enabled boolean, from_minute int, to_minute int,
   time_zone text, urgent_through boolean, check (from_minute <> to_minute));
 -- notification_deliveries.channel also takes 'push' and 'telegram'
+-- 0047_calendar.sql: the event calendar
+create table earnings_dates (symbol text, source text check (source in ('sec','yahoo')), day date /* the exchange's */,
+  session text check (session in ('','before','after')), primary key (symbol, source, day));
+create table earnings_reads (symbol text primary key, tried_at timestamptz, read_at timestamptz, problem text);
+create table calendar_moves (key text primary key /* a symbol, or 'macro:cpi' */, moves jsonb, computed_at timestamptz);
+create table earnings_own (user_id uuid references users on delete cascade, symbol text, day date, session text, updated_at timestamptz,
+  primary key (user_id, symbol));
+create table calendar_reminders (user_id uuid primary key references users on delete cascade, since timestamptz); -- a row: on
 -- 0049_orders.sql: §3 "Exits and staged entries". A position's targets, break-even move and trailing stop live in its row and
 -- end with it; an order's are the ExitPlan it sets when it fills.
 alter table positions add column exits jsonb;
@@ -6638,6 +6865,15 @@ create table watchlists (id uuid primary key default gen_random_uuid(), user_id 
   name text not null, place int not null, created_at timestamptz not null default now()); -- unique (user_id, lower(name))
 create table watchlist_items (list_id uuid not null references watchlists on delete cascade, symbol text not null, place int not null,
   note text not null default '', target double precision, added_at timestamptz not null default now(), primary key (list_id, symbol));
+-- 0053_backtest.sql: §3 "Scan a strategy". rows and failed fill up while it runs; strategy_id has no foreign key, a built-in is not in strategies
+create table strategy_scans (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
+  strategy_id uuid not null, name text not null, spec jsonb not null, market_group text not null check (market_group in ('us', 'asia', 'crypto', 'mine')),
+  status text not null default 'running' check (status in ('running', 'done', 'stopped')), total int not null,
+  rows jsonb not null default '[]', failed jsonb not null default '[]', created_at timestamptz not null default now(),
+  beat_at timestamptz not null default now(), finished_at timestamptz);  -- a running scan without a beat for 2 minutes was interrupted
+create unique index strategy_scans_running on strategy_scans (user_id) where status = 'running';
+create index strategy_scans_user on strategy_scans (user_id, strategy_id, created_at desc);
+-- strategy_watches gains symbol text not null default '' ('' = the strategy's own market); primary key (user_id, strategy_id, symbol)
 ```
 
 ## 5. Configuration (env)
@@ -6677,9 +6913,11 @@ create table watchlist_items (list_id uuid not null references watchlists on del
 | `BINANCE_BASE` | https://data-api.binance.vision | Binance's public market data for crypto spot; blank uses the default, no key |
 | `HYPERLIQUID_BASE` | https://api.hyperliquid.xyz | public crypto perp context plus xyz quotes/candles/derivatives; blank uses the default, no key |
 | `POPDEX_BASE` | https://api.popdex.xyz | PopDEX's public market data: marks, candles and derivatives of the perps only it lists, and the funding of perp accounts; blank uses the default, no key |
+| `BINANCE_FUTURES_BASE` | https://fapi.binance.com | Binance's public futures data, for the stock perps it lists (§3 "Binance stock perps"); no key. `off`, `0`, `false` or `no` never contacts it. Where Binance doesn't serve the server's location nothing has to be set: one request every 6 hours finds out |
 | `YAHOO_BASE` | https://query1.finance.yahoo.com | keyless Yahoo Finance charts, quotes and FX (paced 2 req/s process-wide); blank uses the default, no key |
 | `SCREENER_MAX_TICKERS` | — (every constituent) | caps each weekday Asia screener run at the first N constituents (tests, ops); `0` or `off` stops the job and the screener's watch-tier quotes in this process |
 | `VALUE_COMPANIES` | — (every company) | caps the conviction ideas job at the first N companies, those with a perpetual first; `0` or `off` stops the job |
+| `EARNINGS_DATES` | on | `off` or `0` stops the event calendar's job, which reads when companies report from Yahoo Finance, and from the SEC with `SEC_USER_AGENT` |
 | `SEC_USER_AGENT` | — (off) | turns on reading company accounts from the SEC, e.g. `Your desk you@example.com`. The SEC asks automated readers to name a contact; a value without an email address is refused and the reader stays off |
 | `SEC_BASE` | — | tests only: replaces both SEC hosts |
 | `POLYMARKET_BASE` | https://gamma-api.polymarket.com | Polymarket's Gamma API (public, no key): the forecast desk's market odds and the prediction markets board |

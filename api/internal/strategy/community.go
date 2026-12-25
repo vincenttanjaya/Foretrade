@@ -219,7 +219,7 @@ func (h *handler) copy(w http.ResponseWriter, r *http.Request) {
 		app.WriteError(w, err)
 		return
 	}
-	res, err := h.run(ctx, src.Spec)
+	res, err := h.run(ctx, src.Spec, nil)
 	if err != nil {
 		app.WriteError(w, err)
 		return

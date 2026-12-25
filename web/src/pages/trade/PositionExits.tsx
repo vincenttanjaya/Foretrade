@@ -13,16 +13,13 @@ import { fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
 import { usePortfolio } from '../../lib/portfolio'
 import { alreadySent, useRetryId } from '../../lib/retryId'
 import type { Position } from '../../lib/types'
-import { Affix, ExitsFields } from './ExitsFields'
-import { FEE_RATE } from './util'
-
-const useFeeRate = () => usePortfolio().portfolio?.perp?.feeRate ?? FEE_RATE
+import { Affix, ExitsFields, useFeeRate } from './ExitsFields'
 
 /** One table row across every column; its content keeps to the visible width of the scrolling table (its `@container`). */
 export function PositionExitsRow({ position: p, cols, onChanged }: { position: Position; cols: number; onChanged?: () => void }) {
   const [open, setOpen] = useState(false)
   const id = useId()
-  const rungs = rungsOf(p, useFeeRate())
+  const rungs = rungsOf(p, useFeeRate(p.symbol))
   return (
     <tr>
       <td colSpan={cols} className="p-0">
@@ -111,7 +108,7 @@ export function ClosePart({ position: p, onClosed }: { position: Position; onClo
   const { setPortfolio, refresh } = usePortfolio()
   const { toast } = useToast()
   const retry = useRetryId()
-  const feeRate = useFeeRate()
+  const feeRate = useFeeRate(p.symbol)
   const id = useId()
   const [pct, setPct] = useState<number | null>(null)
   const [size, setSize] = useState('')
@@ -208,7 +205,7 @@ function ExitsEditor({ position: p }: { position: Position }) {
   const stopText = typed ?? was
   const stop = stopText.trim() === '' ? null : Number(stopText)
   const dir = p.qty > 0 ? 1 : -1
-  const context: ExitContext = { dir, price: p.markPrice, entry: p.avgPrice, stop, qty: Math.abs(p.qty), feeRate: useFeeRate() }
+  const context: ExitContext = { dir, price: p.markPrice, entry: p.avgPrice, stop, qty: Math.abs(p.qty), feeRate: useFeeRate(p.symbol) }
   const read = readExits(draft, context)
   const stopError = typed != null && stop != null && !(stop > 0 && dir * (p.markPrice - stop) > 0) ? `Set this ${dir > 0 ? 'below' : 'above'} ${fmtPrice(p.markPrice)}.` : ''
 

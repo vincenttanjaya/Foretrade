@@ -641,8 +641,16 @@ func TestCodexCancel(t *testing.T) {
 		t.Errorf("the child outlived the call by %s", took)
 	}
 	for _, pid := range pids {
-		if stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil && !strings.Contains(string(stat), ") Z ") {
-			t.Errorf("process %d is still running: %s", pid, stat)
+		// Killed is not gone at once: on a busy machine the grandchild takes a moment to leave.
+		for end := time.Now().Add(3 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+			if err != nil || strings.Contains(string(stat), ") Z ") {
+				break
+			}
+			if time.Now().After(end) {
+				t.Errorf("process %d is still running: %s", pid, stat)
+				break
+			}
 		}
 	}
 	if left, _ := filepath.Glob(filepath.Join(home, "foretrade/cwd-*")); len(left) > 0 {

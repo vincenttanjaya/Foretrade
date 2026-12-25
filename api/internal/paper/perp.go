@@ -1,6 +1,7 @@
 package paper
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -38,6 +39,14 @@ var perpEstimates = []string{
 
 // PerpRulesText is perp mode's rules for a model, in place of the standard ones.
 func PerpRulesText() string {
+	text := perpRulesText()
+	if len(market.FuturesInstruments()) > 0 {
+		text += "\n" + binanceRules
+	}
+	return text
+}
+
+func perpRulesText() string {
 	return fmt.Sprintf(`- It uses perp exchange rules modelled on PopDEX, not the standard ones. Still paper: nothing reaches a venue. For this user these rules replace any 2x exposure limit and 0.1%% fee.
 - Fee %.3f%% taker on every fill, plus 0.02%% slippage. Maximum leverage: %s; 5x on everything else. An order that names none opens at %dx, or at the cap where that is lower. Listed stocks without a perp can't be traded.
 - The cap falls as a position grows. A 20x stock takes 20x up to $200,000, 10x on the part up to $500,000, 5x up to $1,000,000 and less above; its maintenance margin is 3%%, 6%% and 12%% of those parts, plus the fee.
@@ -67,8 +76,35 @@ func perpCapsText() string {
 type perpTerms struct {
 	MaxLeverage int        `json:"maxLeverage"` // of the first tier
 	Tiers       []perpTier `json:"tiers"`
-	Contract    string     `json:"contract"` // PopDEX's, "" where it has none and the terms are our estimate
+	Contract    string     `json:"contract"` // PopDEX's or Venue's, "" where there is none and the terms are our estimate
 	fundingCap  float64    // on the 8-hour rate
+
+	// Another venue's terms (perp_binance.go); all zero for PopDEX's.
+	Venue        string  `json:"venue,omitempty"`        // "Binance": Contract is its, and so are the rules below
+	AsOf         string  `json:"asOf,omitempty"`         // when its tiers were read
+	FeeRate      float64 `json:"feeRate,omitempty"`      // its taker fee, in place of PerpFeeRate
+	Estimated    bool    `json:"estimated,omitempty"`    // no tiers are recorded for the contract: the most cautious ones stand in
+	WholeTier    bool    `json:"wholeTier,omitempty"`    // the initial margin is the whole position's value ÷ the leverage its own tier allows
+	NoClosingFee bool    `json:"noClosingFee,omitempty"` // no taker fee on top of the maintenance rate
+}
+
+// fee is what a fill of the contract pays.
+func (t perpTerms) fee() float64 { return cmp.Or(t.FeeRate, PerpFeeRate) }
+
+// fundingBound is the most one hour's settlement can charge, either way.
+func (t perpTerms) fundingBound() float64 {
+	if t.Venue != "" {
+		return binanceFundingBound
+	}
+	return t.fundingCap / 8
+}
+
+// closing is the taker fee the venue adds to a tier's maintenance rate.
+func (t perpTerms) closing() float64 {
+	if t.NoClosingFee {
+		return 0
+	}
+	return PerpFeeRate
 }
 
 // perpTermsOf is info's terms in a perp account; ok is false for what has no
@@ -76,6 +112,9 @@ type perpTerms struct {
 func perpTermsOf(info market.AssetInfo) (perpTerms, bool) {
 	if info.Symbol == "" || info.QuoteFeed() {
 		return perpTerms{}, false
+	}
+	if info.Venue == market.BinanceFuturesVenue {
+		return binanceTerms(info), true
 	}
 	if t, ok := perpContracts[market.PopdexName(info.Symbol)]; ok {
 		return t, true
@@ -98,11 +137,18 @@ func (t perpTerms) tiered(value float64, rate func(perpTier) float64) float64 {
 
 // initial is the initial margin of a position worth value at the leverage the user set.
 func (t perpTerms) initial(value float64, leverage int) float64 {
+	if t.WholeTier {
+		i := 0
+		for i < len(t.Tiers)-1 && value > t.Tiers[i].UpTo {
+			i++
+		}
+		return value / float64(max(min(leverage, t.Tiers[i].MaxLeverage), 1))
+	}
 	return t.tiered(value, func(x perpTier) float64 { return 1 / float64(max(min(leverage, x.MaxLeverage), 1)) })
 }
 
 func (t perpTerms) maintenance(value float64) float64 {
-	return t.tiered(value, func(x perpTier) float64 { return x.MaintenanceRate + PerpFeeRate })
+	return t.tiered(value, func(x perpTier) float64 { return x.MaintenanceRate + t.closing() })
 }
 
 // carries is the largest position whose initial margin at the cap fits in margin.
@@ -163,6 +209,14 @@ func (a account) feeRate() float64 {
 	return FeeRate
 }
 
+// feeRateOn is what a fill of symbol pays: its venue's own fee in a perp account.
+func (a account) feeRateOn(symbol string) float64 {
+	if a.Mode == ModePerp {
+		return perpTermsFor(symbol).fee()
+	}
+	return FeeRate
+}
+
 // MarginError is ErrInsufficient in a perp account: the order would need more
 // initial margin than the equity left after it.
 type MarginError struct{ Need, Have float64 }
@@ -217,7 +271,7 @@ func liquidationPrice(equity, maintenance, qty, mark float64, terms perpTerms) *
 	others := maintenance - terms.maintenance(size*mark)
 	below, from := 0.0, 0.0 // maintenance of the tiers before
 	for i, x := range terms.Tiers {
-		rate := x.MaintenanceRate + PerpFeeRate
+		rate := x.MaintenanceRate + terms.closing()
 		p := (qty*mark - (equity - others) + below - from*rate) / (qty - size*rate)
 		if i == len(terms.Tiers)-1 || size*p <= x.UpTo {
 			if !(p > 0) || !finite(p) {
@@ -255,6 +309,8 @@ type PerpPosition struct {
 
 // addMargin fills p's perp fields and its buying power: the notional any
 // symbol not held yet can still take, so what the free margin carries on the most cautious terms.
+// ponytail: PopDEX's. A thin Binance contract takes less past $50,000 (4x, then 3x and 2x); such an order is refused
+// with the margin it needs. Carry its table too if that turns up often.
 func (p *Portfolio) addMargin(a account, positions map[string]position, marks map[string]float64) {
 	equity, initial, maintenance := margin(a.Cash, positions, marks)
 	m := &PerpAccount{FeeRate: PerpFeeRate, MarginEquity: equity, MarginUsed: initial, FreeMargin: max(equity-initial, 0),
@@ -394,6 +450,13 @@ func (e *Engine) handlePerpRules(w http.ResponseWriter, _ *http.Request) {
 			symbols[a.Symbol] = t
 		}
 	}
+	estimates := perpEstimates
+	if at := market.FuturesInstruments(); len(at) > 0 {
+		estimates = slices.Concat(estimates, binanceEstimates)
+		for _, f := range at {
+			symbols[f.Symbol] = binanceTerms(f.AssetInfo)
+		}
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"asOf": perpTermsAsOf, "feeRate": PerpFeeRate, "slippage": Slippage,
-		"symbols": symbols, "estimates": perpEstimates})
+		"symbols": symbols, "estimates": estimates})
 }

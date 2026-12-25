@@ -101,20 +101,22 @@ const (
 )
 
 type options struct {
-	runtime *runOptions                         // private lifecycle observation, with production defaults otherwise
-	credits int                                 // AI_DAILY_CREDITS; 0 → the default 500
-	demo    bool                                // DEMO_EMAIL/DEMO_PASSWORD set: the demo user is upserted at boot
-	brave   bool                                // BRAVE_API_KEY and CRAWL_TOKEN set: search on, the news wire ingests at boot
-	model   func(llmtest.Request) llmtest.Reply // Bedrock's answers besides the market brief; nil → a call fails the test
-	gamma   http.HandlerFunc                    // POLYMARKET_BASE (Polymarket's Gamma API); nil → every search finds no events
-	live    bool                                // LIVE_ARENA on: the shared live desk steps at boot (its model calls go to model)
-	yahoo   func(*yahootest.Fake)               // Yahoo data served from boot: the screener's boot run reads the first 3 constituents
-	deep    bool                                // FORECAST_RESEARCH_MODE=deep; off pins quick, so forecasts keep the one-shot research plan
-	value   bool                                // VALUE_COMPANIES=1: the conviction ideas job reads its first company, NVDA, at boot
-	methods bool                                // FORECAST_METHODS on; off pins the event-frame roles and prompts for every question
-	secret  string                              // SECRET_KEY; "" → none, so no push and no Telegram
-	signals bool                                // the signals board's job runs: it analyses every instrument at boot, so only tests that read a computed board opt in
-	rt      *realtimeOpts                       // real-time sources (KRX's alone by default) against a fake host, on the market's own clock; nil: every source off
+	runtime  *runOptions                         // private lifecycle observation, with production defaults otherwise
+	credits  int                                 // AI_DAILY_CREDITS; 0 → the default 500
+	demo     bool                                // DEMO_EMAIL/DEMO_PASSWORD set: the demo user is upserted at boot
+	brave    bool                                // BRAVE_API_KEY and CRAWL_TOKEN set: search on, the news wire ingests at boot
+	model    func(llmtest.Request) llmtest.Reply // Bedrock's answers besides the market brief; nil → a call fails the test
+	gamma    http.HandlerFunc                    // POLYMARKET_BASE (Polymarket's Gamma API); nil → every search finds no events
+	live     bool                                // LIVE_ARENA on: the shared live desk steps at boot (its model calls go to model)
+	yahoo    func(*yahootest.Fake)               // Yahoo data served from boot: the screener's boot run reads the first 3 constituents
+	deep     bool                                // FORECAST_RESEARCH_MODE=deep; off pins quick, so forecasts keep the one-shot research plan
+	value    bool                                // VALUE_COMPANIES=1: the conviction ideas job reads its first company, NVDA, at boot
+	earnings bool                                // the event calendar's job reads report dates
+	methods  bool                                // FORECAST_METHODS on; off pins the event-frame roles and prompts for every question
+	secret   string                              // SECRET_KEY; "" → none, so no push and no Telegram
+	signals  bool                                // the signals board's job runs: it analyses every instrument at boot, so only tests that read a computed board opt in
+	rt       *realtimeOpts                       // real-time sources (KRX's alone by default) against a fake host, on the market's own clock; nil: every source off
+	futures  bool                                // Binance's stock perps, from the fake
 }
 
 // realtimeOpts switches real-time sources on against base, with the market
@@ -184,7 +186,9 @@ func boot(t *testing.T, o options) *server {
 		"LIVE_ARENA": "off", // the live desk would call the model at boot; TestIntegrationLiveArena turns it on
 		"YAHOO_BASE": s.yahoo.Serve(t), "SCREENER_MAX_TICKERS": "3",
 		"VALUE_COMPANIES": "off", "SEC_USER_AGENT": "", "SEC_BASE": "", // the conviction ideas job only where a test asks for it
-		"QUOTES_REALTIME": "", "QUOTES_REALTIME_BASE": "", // no real-time source reaches out; TestIntegrationRealtimeQuotes points one at a fake
+		"EARNINGS_DATES":       "off",                          // the calendar's job too
+		"BINANCE_FUTURES_BASE": "off",                          // Binance's stock perps only where a test asks for them
+		"QUOTES_REALTIME":      "", "QUOTES_REALTIME_BASE": "", // no real-time source reaches out; TestIntegrationRealtimeQuotes points one at a fake
 		"FORECAST_RESEARCH_MODE": "quick", "FORECAST_RESEARCH_SEARCHES": "", // deep research only where a test asks for it
 		"FORECAST_METHODS": "off", // the desk's per-frame methods only where a test asks for them
 	}
@@ -194,8 +198,15 @@ func boot(t *testing.T, o options) *server {
 	if o.methods {
 		env["FORECAST_METHODS"] = "on"
 	}
+	if o.futures {
+		env["BINANCE_FUTURES_BASE"] = s.binance.URL
+		t.Cleanup(func() { market.RestoreFutures(nil) })
+	}
 	if o.value {
 		env["VALUE_COMPANIES"] = "1"
+	}
+	if o.earnings {
+		env["EARNINGS_DATES"] = ""
 	}
 	if o.live {
 		env["LIVE_ARENA"] = "on"

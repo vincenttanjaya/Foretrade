@@ -66,7 +66,7 @@ func (p Portfolio) Preview(o PreviewOrder) (Preview, error) {
 		signed = -signed
 	}
 	pos := positions[info.Symbol]
-	f := BookAt(pos.Qty, pos.AvgPrice, signed, out.Fill, acct.feeRate())
+	f := BookAt(pos.Qty, pos.AvgPrice, signed, out.Fill, acct.feeRateOn(info.Symbol))
 	out.Fee, out.Adds = f.Fee, AddsRisk(pos.Qty, f.Qty, o.Price)
 	next := position{Qty: f.Qty, AvgPrice: f.AvgPrice, StopLoss: o.StopLoss, TakeProfit: o.TakeProfit}
 	if f.Qty*pos.Qty > 0 {

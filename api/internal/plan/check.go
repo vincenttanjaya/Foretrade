@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -21,7 +22,7 @@ type AccountState struct {
 	At        time.Time
 	Zone      *time.Location // the user's; nil is UTC
 	Equity    float64
-	FeeRate   float64 // taker, a share of the notional
+	FeeRate   float64 // taker, a share of the notional, where a position names none of its own
 	Slippage  float64 // expected on a market fill, a share of the price
 	Positions []Position
 	Day, Week *Pnl // nil: couldn't be worked out
@@ -44,6 +45,7 @@ type Position struct {
 	Stop             *float64
 	Leverage         int      // 0 where the account has none
 	Liquidation      *float64 // estimated; nil when no price of it alone gets there
+	FeeRate          float64  // its own venue's taker fee; 0 is the account's
 }
 
 // Intent is an order the user is about to send, with what is known of its symbol.
@@ -55,6 +57,7 @@ type Intent struct {
 	Leverage     int      // the position's after the order; 0 where the account has none
 	Liquidation  *float64 // the whole position's after the order, estimated; nil: none
 	Isolated     bool     // the liquidation takes this position only, not the whole account
+	FeeRate      float64  // as Position.FeeRate
 
 	MovesWith  map[string]float64 // correlation of daily returns with each open position; a missing one is unknown
 	NoEarnings bool               // a coin, an index: it never reports
@@ -104,7 +107,7 @@ func Check(rules []Rule, st AccountState, in Intent) Verdict {
 		c.dir = -1
 	}
 	i := slices.IndexFunc(st.Positions, func(p Position) bool { return p.Symbol == in.Symbol })
-	c.after = Position{Symbol: in.Symbol, Mark: in.Price, Stop: in.Stop, Leverage: in.Leverage, Liquidation: in.Liquidation}
+	c.after = Position{Symbol: in.Symbol, Mark: in.Price, Stop: in.Stop, Leverage: in.Leverage, Liquidation: in.Liquidation, FeeRate: in.FeeRate}
 	held := Position{}
 	if i >= 0 {
 		held = st.Positions[i]
@@ -123,7 +126,7 @@ func Check(rules []Rule, st AccountState, in Intent) Verdict {
 		if held.Qty*f.Qty > 0 && in.Stop == nil {
 			c.after.Stop = held.Stop
 		}
-		c.paid = in.Qty * c.fill * st.FeeRate
+		c.paid = in.Qty * c.fill * cmp.Or(in.FeeRate, st.FeeRate)
 	}
 	c.others = slices.DeleteFunc(slices.Clone(st.Positions), func(p Position) bool { return p.Symbol == in.Symbol })
 	if !(st.Equity > 0) {
@@ -296,7 +299,7 @@ func (st AccountState) atRisk(p Position, from float64) (loss float64, bounded b
 	if level == nil {
 		return math.Abs(p.Qty) * from, false
 	}
-	return max(lossAt(p.Qty, from, *level, st.FeeRate, st.Slippage), 0), true
+	return max(lossAt(p.Qty, from, *level, cmp.Or(p.FeeRate, st.FeeRate), st.Slippage), 0), true
 }
 
 // ends is what closes p first when the price goes against it: "stop",
