@@ -1101,7 +1101,8 @@ export type BacktestTrade = {
   entry: number
   exit: number
   pnlPct: number
-  reason: 'signal' | 'stop_loss' | 'trailing_stop' | 'take_profit' | 'end'
+  reason: 'signal' | 'stop_loss' | 'trailing_stop' | 'take_profit' | 'liquidation' | 'end' // liquidation: under perp rules
+  equityPct?: number // under perp rules: what the trade did to the whole account, funding included
 }
 
 export type Point = { t: number; v: number } // unix seconds
@@ -1127,6 +1128,7 @@ export type Strategy = {
   imported?: StrategyImport | null // read from a pasted script; null otherwise and on another user's strategy
   signal?: StrategySignal | null // null while market data is unavailable (optional for older fixtures)
   watching?: boolean // the user hears when `signal` changes side (optional for older fixtures)
+  follows?: string[] // the other markets they follow these rules on; absent without any, and in lists
 }
 
 /** Where a strategy read from a pasted chart script came from. The script itself is never kept. */
@@ -1775,6 +1777,7 @@ export type OptimizeCell = {
   totalReturnPct: number
   maxDrawdownPct: number
   trades: number
+  liquidations?: number // under perp rules, when there were any
 }
 export type OptimizeResult = { grid: OptimizeCell[]; best: OptimizeCell[]; current: OptimizeCell } // grid: 5 stops × 5 targets, stops outer
 

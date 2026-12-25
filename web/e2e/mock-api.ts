@@ -4,14 +4,16 @@
 // Playwright runs it as globalSetup (default export); mock-api.test.ts unit-tests the engine.
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { isStockPerp, POPDEX_PERPS } from '../src/pages/strategies/strategy'
+import { isStockPerp, isUSPerp, POPDEX_PERPS } from '../src/pages/strategies/strategy'
 import { initialMargin, liquidationPrice, maintenanceMargin as maintenanceOf } from '../src/lib/perpMargin'
 import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
 import { registerCalendar } from './mock-calendar'
 import { registerHold } from './mock-hold'
+import { leveraged } from './mock-leverage'
 import { mockPlan } from './mock-plan'
 import { registerPush } from './mock-push'
+import { registerScan } from './mock-scan'
 import { exitsView, mountExits, resolveExits, type MockExits } from './mock-exits'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
 import { valueRoutes } from './mock-value'
@@ -1790,11 +1792,15 @@ on('POST', '/api/strategies/backtest', ({ body }): Res<'backtest'> => {
   const { stopLossPct = null, takeProfitPct = null } = (body.spec ?? {}) as { stopLossPct?: number; takeProfitPct?: number }
   const cell = fx.optimizeResult.grid.find((c) => c.stopLossPct === stopLossPct && c.takeProfitPct === takeProfitPct)
   const { metrics, equity, benchmark, trades } = fx.strategy()
-  return { metrics: cell ? { ...metrics, sharpe: cell.sharpe, totalReturnPct: cell.totalReturnPct } : metrics, equity, benchmark, trades }
+  const plain = { metrics: cell ? { ...metrics, sharpe: cell.sharpe, totalReturnPct: cell.totalReturnPct } : metrics, equity, benchmark, trades }
+  return body.perp ? leveraged(body.spec, body.perp, plain, (message) => new Fail(400, 'bad_request', message)) : plain
 })
 on('POST', '/api/strategies/optimize', ({ body }): Res<'optimize'> => {
   if (!body.spec) throw new Fail(400, 'bad_request', 'spec is required.')
-  return fx.optimizeResult
+  if (!body.perp) return fx.optimizeResult
+  const { grid, best, current } = fx.optimizeResult
+  const under = (c: typeof current) => (c.stopLossPct != null && c.stopLossPct < 5 ? c : { ...c, liquidations: 2 })
+  return { grid: grid.map(under), best: best.map(under), current: under(current) }
 })
 
 // ── Autopilot (contract "Autopilot"): the mock enters at once on deploy and never ticks ──
@@ -3192,24 +3198,41 @@ on('POST', '/api/strategies/:id/publish', ({ s, id, body }): Res<'publishStrateg
   s.strategies.set(id, { ...x, community, forward: x.forward?.since === since && x.forward.basis === basis ? x.forward : unavailableForward(since, basis) })
   return { strategy: s.strategies.get(id)! }
 })
-// Follows a strategy's signal; the mock's never changes side.
-const watching = new WeakMap<State, Set<string>>()
-const watchesOf = (s: State) => watching.get(s) ?? watching.set(s, new Set()).get(s)!
+// Follows a strategy's signal; the mock's never changes side. The symbols by strategy, '' for its own market.
+const watching = new WeakMap<State, Map<string, Set<string>>>()
+const watchesOf = (s: State, id: string) => {
+  const all = watching.get(s) ?? watching.set(s, new Map()).get(s)!
+  return all.get(id) ?? all.set(id, new Set()).get(id)!
+}
+const openable = (s: State, id: string) => s.strategies.get(id) ?? find(new Map(labStrategies().map((x) => [x.id, x])), id, 'strategy')
+const watchedMarket = (s: State, id: string, q: URLSearchParams) => {
+  const symbol = q.get('symbol') ?? ''
+  return symbol === (s.strategies.get(id) ?? labStrategies().find((x) => x.id === id))?.spec.symbol ? '' : symbol
+}
 {
   const detail = routes.find((r) => r.method === 'GET' && r.re.test('/api/strategies/x'))!
   routes.unshift({
     ...detail,
     handler: async (c): Promise<Res<'strategy'>> => {
       const { strategy } = (await detail.handler(c)) as Res<'strategy'>
-      return { strategy: { ...strategy, watching: watchesOf(c.s).has(c.id) } }
+      const set = watchesOf(c.s, c.id)
+      return { strategy: { ...strategy, watching: set.has(''), follows: [...set].filter(Boolean).sort() } }
     },
   })
 }
-on('PUT', '/api/strategies/:id/watch', ({ s, id }): Res<'watchStrategy'> => {
-  watchesOf(s).add(id)
+on('PUT', '/api/strategies/:id/watch', ({ s, id, q }): Res<'watchStrategy'> => {
+  watchesOf(s, id).add(watchedMarket(s, id, q))
   return { watching: true, signal: { side: 'flat', since: null, asOf: now() } }
 })
-on('DELETE', '/api/strategies/:id/watch', ({ s, id }) => void watchesOf(s).delete(id), 204)
+on('DELETE', '/api/strategies/:id/watch', ({ s, id, q }) => void watchesOf(s, id).delete(watchedMarket(s, id, q)), 204)
+const market = (test: (symbol: string) => boolean) => tradable.filter((a) => test(a.symbol)).map((a) => ({ symbol: a.symbol, name: a.name, price: mark(a.symbol) }))
+registerScan<State>(
+  on,
+  { us: market(isUSPerp), asia: market((x) => isStockPerp(x) && !isUSPerp(x)), crypto: market((x) => (CORE_SYMBOLS as readonly string[]).includes(x) && !isStockPerp(x)) },
+  openable,
+  watchesOf,
+  (status, code, message) => new Fail(status, code, message),
+)
 on('POST', '/api/strategies/:id/star', ({ s, id, body }): Res<'starStrategy'> => {
   const x = published(s, id)
   const was = x.community!
