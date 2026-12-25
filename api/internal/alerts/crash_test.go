@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -85,12 +86,13 @@ func crashOnAccount(t *testing.T, e *apptest.Env, check func(context.Context, *a
 	}
 }
 
-// failWrites makes every write matching the trigger clause fail until the
-// returned func runs: the crash between a fill and its bookkeeping.
-func failWrites(t *testing.T, e *apptest.Env, clause string) (restore func()) {
+// failWrites makes every write matching the trigger clause (and a condition on
+// its row, when given) fail until the returned func runs: the crash between a
+// fill and its bookkeeping.
+func failWrites(t *testing.T, e *apptest.Env, clause string, when ...string) (restore func()) {
 	t.Helper()
 	if _, err := e.DB.Exec(ctx, `create function crash_now() returns trigger language plpgsql as $$ begin raise exception 'crash'; end $$;
-		create trigger crash_now before `+clause+` for each row execute function crash_now()`); err != nil {
+		create trigger crash_now before `+clause+` for each row `+strings.Join(when, "")+` execute function crash_now()`); err != nil {
 		t.Fatal(err)
 	}
 	return func() {

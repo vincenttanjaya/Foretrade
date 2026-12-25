@@ -26,7 +26,7 @@ import (
 // forecast results, received script alerts and followed strategies; there is no notifications table and no hook in other packages.
 type Notification struct {
 	ID     string    `json:"id"`   // "<kind>:<row id>"
-	Kind   string    `json:"kind"` // alert | alert_order | alert_failed | odds_alert | drawdown_alert | drawdown_order | drawdown_failed | workflow | workflow_order | workflow_failed | stop_loss | take_profit | liquidation | autopilot | copy_order | copy_stopped | forecast_completed | forecast_failed | forecast_resolved | script_alert | script_alert_unread | script_alert_more | strategy_signal
+	Kind   string    `json:"kind"` // alert | alert_order | alert_failed | order_expired | odds_alert | drawdown_alert | drawdown_order | drawdown_failed | workflow | workflow_order | workflow_failed | stop_loss | take_profit | liquidation | autopilot | copy_order | copy_stopped | forecast_completed | forecast_failed | forecast_resolved | script_alert | script_alert_unread | script_alert_more | strategy_signal
 	Title  string    `json:"title"`
 	Body   string    `json:"body"`
 	Symbol *string   `json:"symbol"`
@@ -77,6 +77,27 @@ func feed(ctx context.Context, db *pgxpool.Pool, userID string) ([]Notification,
 			add("alert_order", id, "Alert order filled · "+symbol,
 				fmt.Sprintf("%s %s at %s (trigger %s)", verb, paper.Money(*notional), paper.Money(fill), paper.Money(price)), &sym, "/account", at)
 		}
+		return nil
+	}); err != nil {
+		return nil, 0, err
+	}
+
+	// Orders that lapsed unfilled, the steps of a staged entry as one item.
+	var steps int
+	var nearest float64
+	rows, _ = db.Query(ctx, `select min(id::text), symbol, action, op, count(*), sum(notional), min(price), max(price), max(fired_at) from alerts
+		where user_id = $1 and status = 'expired' and fired_at > now() - interval '14 days'
+		group by coalesce(group_id, id), symbol, action, op order by max(fired_at) desc limit 50`, userID)
+	if _, err := pgx.ForEachRow(rows, []any{&id, &symbol, &action, &op, &steps, &notional, &price, &nearest, &at}, func() error {
+		sym, verb := symbol, map[string]string{"buy": "Buy", "sell": "Sell"}[action]
+		if op == "above" {
+			price, nearest = nearest, price
+		}
+		body := fmt.Sprintf("%s %s at %s: the price never got there.", verb, paper.Money(orZero(notional)), paper.Money(price))
+		if steps > 1 {
+			body = fmt.Sprintf("%s %s in %d steps from %s to %s: the price never got there.", verb, paper.Money(orZero(notional)), steps, paper.Money(nearest), paper.Money(price))
+		}
+		add("order_expired", id, "Order expired · "+symbol, body, &sym, "/automations?tab=history&alert="+id, at)
 		return nil
 	}); err != nil {
 		return nil, 0, err
@@ -164,12 +185,16 @@ func feed(ctx context.Context, db *pgxpool.Pool, userID string) ([]Notification,
 			add("copy_order", id, fmt.Sprintf("Copied %s · %s %s", strings.TrimPrefix(note, "Copy · "), strings.ToLower(verb), symbol),
 				fmt.Sprintf("%s at %s", paper.Money(tradeNotional), paper.Money(price)), &sym, "/account", at)
 		default:
-			title := "Stop loss hit · " + symbol
-			if source == "take_profit" {
-				title = "Target hit · " + symbol
-			} else if source == "liquidation" {
-				title = "Liquidated · " + symbol
+			title := map[string]string{"stop_loss": "Stop loss hit", "take_profit": "Target hit", "liquidation": "Liquidated"}[source]
+			switch { // what the watcher noted (paper/exits.go)
+			case note == paper.NoteTrail:
+				title = "Trailing stop hit"
+			case note == paper.NoteBreakEven:
+				title = "Break-even stop hit"
+			case source == "take_profit" && strings.HasPrefix(note, "Target "):
+				title = note + " hit"
 			}
+			title += " · " + symbol
 			add(source, id, title, fmt.Sprintf("%s %s %s at %s · realized %s", verb, fmtQty(qty), symbol, paper.Money(price), signed(realized)),
 				&sym, "/account", at)
 		}
