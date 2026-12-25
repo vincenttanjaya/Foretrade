@@ -85,7 +85,7 @@ test('on a phone every page is at most two taps away', { tag: '@mobile' }, async
   await more.tap()
   const sheet = page.getByRole('dialog', { name: 'All pages' })
   const links = sheet.getByRole('link')
-  await expect(links).toHaveText(['Today', 'Agent', 'Trade', 'My trades', 'Hold', 'Ideas', 'Screener', 'News', 'Signals', 'Forecasts', 'Strategies', 'Automations', 'Portfolios', 'My rules', 'Account'])
+  await expect(links).toHaveText(['Today', 'Agent', 'Trade', 'My trades', 'Hold', 'Ideas', 'Screener', 'News', 'Calendar', 'Signals', 'Forecasts', 'Strategies', 'Automations', 'Portfolios', 'Journal', 'My rules', 'Account'])
   for (const link of await links.all()) {
     const box = (await link.boundingBox())!
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
