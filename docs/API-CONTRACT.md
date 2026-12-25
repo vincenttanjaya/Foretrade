@@ -882,6 +882,7 @@ call. Costs:
 | forecast update | 5; +1 per newly attached material (at most 10); kept materials are free |
 | strategy generate | 2 |
 | AI portfolio build | 2 |
+| journal: written weekly review | 2; refunded when it fails |
 | arena run | ⌈agents × steps ÷ 2⌉, spent at start, unrun steps refunded (a cancel bills the step in flight) |
 | quick order in chat (an order sentence answered without the model) | 0 |
 
@@ -1161,7 +1162,8 @@ non-null keys plus `expect` = the card's `current`, so a card confirmed again af
 ```
 
 `POST /api/portfolio/reset` `{ "mode"?: "standard" | "perp" }` (an absent mode or body keeps the account's current
-one; any other value is 400) → cash = starting balance, deletes positions, trades and prediction positions →
+one; any other value is 400) → cash = starting balance, deletes positions, trades and prediction positions (the
+"Trading journal" keeps its own copy of the fills and funding, so its round trips and notes stay) →
 `200 { "portfolio": Portfolio }`, the committed state (no positions, equity = cash); needs no market data.
 
 `GET /api/portfolio/equity?range=7d` → `200 { "range": "1d" | "7d" | "30d", "interval": "15m" | "1h" | "4h",
@@ -5240,6 +5242,96 @@ fetched at most once an hour (in-memory cache, 5 s timeout); a failed refresh ke
 fetch has succeeded. The web shows "Fear & Greed 71 · Greed" with a 0–100 meter in neutral tones (agent home "Market now",
 News header) and hides it on `null` or an error. ETF flows and trending tokens: deferred.
 
+### Trading journal
+Auth required. Free except the written review. The journal reads fills and never places, changes or closes an order. It
+rebuilds round trips, keeps the user's notes on them, and measures how they trade.
+
+**Account kinds.** Every trade is `paper` or `real`; each read is of one kind (`account`, default `paper`) and no figure
+mixes them. Real fills come from the sources given to `journal.Register(mux, d, sources...)`; none is wired yet, so
+`real` is empty. `counts` gives both kinds on every list: `{ "paper": { closed, open } | null, "real": … }`, null when
+that account could not be read just now.
+
+**Round trip.** A position from flat to flat; an order that crosses zero closes one and opens the next, its fee split by
+quantity. Fills less than a minute apart are slices of one order, not a scale-in. In hedge mode the long and the short
+side are separate. The id is `p_<fill id>` or `r_<fill id>`, after the opening fill, so it never changes.
+
+```ts
+JournalTrade = { id, account: "paper" | "real", venue: string, beforeReset: boolean, symbol, side: "long" | "short",
+  status: "open" | "closed" | "reset", openedAt, closedAt: string | null, holdSec, // to now while open
+  qty, openQty, entry, exit: number | null, // averages; qty = the most it held
+  notional, gross, fees, funding, pnl, pnlPct, // pnl = gross − fees + funding (funding < 0 = paid); pnlPct is of notional, before leverage
+  fills, adds, reduces, leverage: number | null, stop: number | null, stopFrom: "order" | "later" | "plan" | "",
+  stopsKnown: boolean, target: number | null, riskUsd: number | null, r: number | null,
+  stopMoves: { closer, further, removed }, source, exitSource: string, flags: string[], excursion: Excursion, note: Note | null }
+Excursion = { status: "measured" | "pending" | "unknown", reason: "" | "short" | "candles" | "symbol" | "mismatch" | "open" | "reset",
+  bar, best, worst, bestPct, worstPct, bestR, worstR, keptPct } // numbers null unless measured
+Note = { setup, planStop: number | null, planTarget: number | null, planStopLate: boolean, invalidation, feeling, mistakes: string[],
+  rating: "" | "good" | "ok" | "poor", text, skipped: boolean, updatedAt }
+```
+
+- `r` = pnl ÷ `riskUsd`; `riskUsd` = |entry − first stop| × qty. Closed trades only; null when the first stop is not known,
+  or was set in profit. A stop planned in the note counts (`stopFrom: "plan"`) only when the account shows none and it was
+  written before the close (`planStopLate` otherwise). Paper fills booked before migration 0046 have no recorded stop:
+  `stopsKnown: false`, never "no stop".
+- `stopMoves` counts what someone decided: a trailing stop's own steps and the move to break-even are not in it. A run of
+  such steps is one level (`auto: true`). `target` is the first target; with scale-out targets, their average by share.
+- A position sold in parts (scale-out targets, a part close) is one trade until it is flat; `reduces` counts the parts before
+  the last. `exitSource` is the last fill's source, with `trailing_stop` and `break_even` told apart from `stop_loss`.
+- `flags`: `after_loss` (opened within 30 minutes of a losing close), `oversized` (≥ 2× the median of the user's last 20
+  sizes, with at least 5), `no_stop`, `stop_further`, `stop_removed`, `gave_back` (lost after being up by at least as
+  much), `liquidated`. `after_loss` and `oversized` are for trades the user opened, not an autopilot's or an alert's.
+- `excursion` is the best and worst price while the trade was open, from candles that lie wholly inside it (15m to 1d by
+  holding time) plus its own fills, so it is a floor: a spike in the first or last minutes can be missed. Read once per closed
+  trade in the background, 40 a pass, one candle read at a time for the whole server; `measuring` counts what is pending.
+- **Paper reset.** A reset moves the account's fills and funding into the journal in its own transaction, so ids and notes
+  survive (`beforeReset: true`). A trade still open at the reset has `status: "reset"`, no result, and is left out of every
+  figure. Not attributed to trades: what the simulated insurance fund covers (§"Perp accounts").
+
+| endpoint | returns |
+|---|---|
+| `GET /api/journal/trades` | `{ trades: JournalTrade[], nextCursor: string \| null, total, counts, measuring, skipped }`: open first, then the last closed. `limit` 1–200 (50), `before` = nextCursor. `skipped` = fills that closed something older than the history |
+| `GET /api/journal/trades.csv` | the same filter, every row; a free-text cell that starts like a formula gets a leading `'` |
+| `GET /api/journal/trades/{id}` | `{ trade, fills: { id, side, qty, price, fee, at, source, stop, target, leverage, note, … }[], levels: { at, stop, target, auto }[], setups: string[] }`; its excursion is read now if it is pending or the trade is open |
+| `PATCH /api/journal/trades/{id}/note` | body: any of `setup` (≤ 40), `planStop`, `planTarget` (> 0 or null), `invalidation` (≤ 500), `feeling`, `mistakes`, `rating`, `text` (≤ 4,000), `skipped`; what is absent stays. `{ trade }` |
+| `GET /api/journal/stats` | `Stats` plus `counts` and `measuring` |
+| `GET /api/journal/week` | `account`, `tz`, `start` (a Monday; default this week) → `Week` plus `measuring` |
+| `GET /api/journal/settings` | `{ settings: { setups: string[], prompt: boolean } }` |
+| `PUT /api/journal/settings` | the whole object; ≤ 20 setups of ≤ 40 characters, "None" is reserved |
+| `GET /api/journal/prompt` | `{ trade: JournalTrade \| null, setups }`: the user's newest close by hand in the last 24 h, unless it has a rating or feeling, was skipped, or the prompt is off |
+| `GET /api/journal/reviews` | `{ reviews: Review[], nextCursor }`, newest first, 50 a page |
+| `POST /api/journal/reviews` | `{ account, weekStart, zone }` → `202 { review, credits }`. 2 credits. 400 no trade closed that week, 409 one is already being written, 429 / 503 like every AI endpoint |
+| `GET /api/journal/reviews/{id}` | `{ review }` |
+| `DELETE /api/journal/reviews/{id}` | `204`; 409 while it is being written |
+
+Filters of the first two and of `stats`: `account`, `status` (open, closed), `symbol`, `side`, `setup` (`none` = without one),
+`source` (hand, ai, autopilot, alert, portfolio, copy, exchange), `from`, `to` (days in `tz`, both included, by closing time),
+`tz` (IANA, default UTC), `since=reset`. An unknown value is 400; an id that is not the caller's own is 404.
+`feeling`: calm, confident, nervous, fomo, frustrated. `mistakes`: no_plan, chased, too_big, no_stop, moved_stop, early_exit, late_exit, revenge.
+
+```ts
+Range = { value, low: number | null, high: number | null, n }  // 95%; null under 5 values
+Summary = { trades, early: boolean, wins, losses, winRate: Range | null /* percent, Wilson */, pnl, avgWin, avgLoss,
+  expectancy: Range | null /* USD a trade, bootstrap */, expectancyR: Range | null, profitFactor, drawdown: { usd, from, to, recovered } | null,
+  fees, funding, grossProfit, feesPct, fundingPct, best: { id, symbol, pnl } | null, worst, pnlWithoutBest }
+Stats = Summary & { account, zone, open, cutByReset, beforeReset, skipped, groups: { by, rows: { key, trades, early, winRate: Range, pnl,
+  expectancy: Range, avgR, rTrades }[] }[], patterns: Pattern[], daily: { date, pnl, trades, wins }[] }
+Pattern = { id: "size_after_loss" | "quick_reentry" | "cut_winners" | "moved_stops" | "no_stop", verdict: "early" | "clear" | "unclear",
+  tone: "good" | "bad" | "neutral", title, evidence: string[], trades: string[], n }
+Week = { account, start, zone, over: boolean, summary: Summary, previous: Summary, all: Summary, trades: JournalTrade[], unrated, patterns, reviews: Review[] }
+Review = { id, account, weekStart, zone, status: "running" | "completed" | "failed", error, trades, pnl, createdAt, completedAt,
+  review: { headline, points: { kind: "good" | "bad" | "watch", text, trades: string[] }[], keep: { text, trades }, change: { text, trades }, summary: Summary } | null }
+```
+
+- **Small samples.** `early` = fewer than 20 trades: show the range, give no verdict. `groups[].by`: setup, symbol, side, source,
+  weekday, hour (of the opening, in `tz`), hold, leverage, rating, feeling, mistake (a trade counts under each), exit. With this many
+  groups some look good or bad by luck alone; the page says so.
+- **Patterns** read the last 1,000 trades the user opened. A comparison needs 10 of each kind and 20 in all. `clear` means the 95%
+  range leaves out "no difference" (or, for a habit, that at least 10% of trades is certain, or that there is none in 20).
+- **The written review** gets the measured week and the notes, nothing else: no name, no account or trade id. Notes are wrapped as
+  untrusted text. Go then checks the reply: each point must name a trade of the week, and each figure must match a measured one as
+  rounded. It is sent back once; after that a point that fails is dropped, and without a sound "keep" and "change" the review fails.
+  A failed review, or one a restart cut off, gives its credits back. Numbers written as words are not caught.
+
 ### Holding planner (auth required, 0 credits)
 What past holds of the same length came to at each leverage, what it would have taken to outlast them, what the time
 costs, and the same thesis put on in other ways. Arithmetic on the instrument's own daily history: no model, no row
@@ -6682,6 +6774,33 @@ create table perp_cash (user_id uuid not null references users on delete cascade
 -- 0042_strategy_import.sql: where a strategy read from a pasted script came from (StrategyImport, §3 "Strategy studio");
 -- null for every other one, and never the script itself
 alter table strategies add column imported jsonb;
+-- 0046_journal.sql: §3 "Trading journal"
+alter table trades add column stop_loss double precision, add column take_profit double precision, add column leverage int,
+  add column levels_recorded boolean not null default false, -- the position's levels right after the fill; false: booked before this file
+  add column stop_auto boolean not null default false; -- a trailing stop or the break-even rule put stop_loss there
+create table position_levels (id bigint generated always as identity primary key, user_id uuid not null references users on delete cascade,
+  symbol text not null, stop_loss double precision, take_profit double precision, auto boolean not null default false,
+  at timestamptz not null default clock_timestamp()); -- each change without a fill; a run of a trail's own steps is one row (auto)
+create table journal_fills (id uuid primary key, user_id uuid not null references users on delete cascade, reset_at timestamptz not null,
+  symbol text not null, side text not null, qty double precision not null, price double precision not null, fee double precision not null,
+  source text not null, note text not null, stop_loss double precision, take_profit double precision, leverage int,
+  levels_recorded boolean not null, stop_auto boolean not null, created_at timestamptz not null, seq bigint not null); -- a reset account's trades
+create table journal_funding (user_id uuid not null references users on delete cascade, reset_at timestamptz not null, symbol text not null,
+  at timestamptz not null, amount double precision not null, primary key (user_id, reset_at, at, symbol)); -- and its funding
+create table journal_notes (user_id uuid not null references users on delete cascade, trade_id text not null, setup text not null default '',
+  plan_stop double precision, plan_target double precision, plan_stop_at timestamptz, invalidation text not null default '',
+  feeling text not null default '', mistakes text[] not null default '{}', rating text not null default '' check (rating in ('', 'good', 'ok', 'poor')),
+  text text not null default '', skipped boolean not null default false, created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(), primary key (user_id, trade_id));
+create table journal_settings (user_id uuid primary key references users on delete cascade, setups text[] not null, prompt boolean not null default true);
+create table journal_excursions (user_id uuid not null references users on delete cascade, trade_id text not null, closed_at timestamptz not null,
+  bar text not null default '', best double precision, worst double precision, reason text not null default '',
+  measured_at timestamptz not null default now(), primary key (user_id, trade_id));
+create table journal_reviews (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
+  account text not null check (account in ('paper', 'real')), week_start date not null, zone text not null,
+  status text not null default 'running' check (status in ('running', 'completed', 'failed')), error text not null default '',
+  trades int not null default 0, pnl double precision not null default 0, review jsonb, charged_on date not null,
+  created_at timestamptz not null default now(), completed_at timestamptz); -- unique (user_id) where status = 'running'
 -- 0045_plan.sql: §3 "My rules"
 create table plan_settings (user_id uuid primary key references users on delete cascade, time_zone text not null,
   next_time_zone text, next_at timestamptz,  -- a change that waits for the user's next day

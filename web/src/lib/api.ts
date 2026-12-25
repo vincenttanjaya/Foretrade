@@ -105,7 +105,7 @@ export function setUnauthorizedHandler(fn: () => void) {
 }
 
 /** fetch with cookies + JSON; throws ApiError for network failures and non-2xx responses. */
-async function send(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+export async function send(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   const unauthorized = onUnauthorized // A response belongs to the session that started it.
   const init: RequestInit = { method, credentials: 'include', signal }
   // The API's CSRF rule: every non-GET carries a JSON content type, even with an empty body.

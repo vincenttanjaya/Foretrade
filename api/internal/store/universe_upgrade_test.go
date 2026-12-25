@@ -50,7 +50,7 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 51 || !strings.HasSuffix(files[21], "0022_strategy_community.sql") {
+	if len(files) != 52 || !strings.HasSuffix(files[21], "0022_strategy_community.sql") {
 		t.Fatalf("immutable full-stem inventory %v", files)
 	}
 	if _, err := pool.Exec(ctx, "create table schema_migrations (version text primary key, applied_at timestamptz not null default now())"); err != nil {
@@ -127,6 +127,9 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 			if table == "positions" {
 				projection += " - 'exits'"
 			} // 0049's targets and trailing stop: null at the upgrade
+			if table == "trades" {
+				projection += " - 'stop_loss' - 'take_profit' - 'leverage' - 'levels_recorded' - 'stop_auto'"
+			} // 0046's levels: not known for an older fill (checked below)
 			rows, err := pool.Query(ctx, "select ("+projection+")::text from "+pgx.Identifier{table}.Sanitize()+" r order by ("+projection+")::text")
 			if err != nil {
 				t.Fatal(err)
@@ -152,7 +155,7 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 		}
 	}
 	after := ledger()
-	if len(after) != 51 {
+	if len(after) != 52 {
 		t.Fatalf("full final ledger %v", after)
 	}
 	for _, row := range before {
@@ -173,6 +176,10 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 	if err := pool.QueryRow(ctx, `select (select count(*) from accounts where mode <> 'standard' or funding <> 0 or funding_missed <> 0 or funded_to is not null)
 		+ (select count(*) from positions where leverage is not null or funding <> 0) + (select count(*) from perp_cash)`).Scan(&perp); err != nil || perp != 0 {
 		t.Fatalf("the upgrade touched %d rows' trading mode (%v)", perp, err)
+	}
+	var levels int
+	if err := pool.QueryRow(ctx, `select count(*) from trades where levels_recorded or stop_loss is not null or take_profit is not null or leverage is not null`).Scan(&levels); err != nil || levels != 0 {
+		t.Fatalf("the upgrade claims levels for %d old fills (%v)", levels, err)
 	}
 	if got := snapshot(); !reflect.DeepEqual(got, owned) {
 		t.Fatalf("upgrade changed signed positions/ledger/owner/static JSON: before=%v after=%v", owned, got)

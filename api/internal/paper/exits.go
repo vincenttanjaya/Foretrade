@@ -578,7 +578,7 @@ func (e *Engine) editPosition(ctx context.Context, userID, symbol string, store 
 	if !store {
 		return buildPortfolio(acct, positions, marks), nil
 	}
-	if err := storeLevels(ctx, tx, userID, symbol, pos, &acct); err != nil {
+	if err := storeLevels(ctx, tx, userID, symbol, was, pos, false, &acct); err != nil {
 		return Portfolio{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -587,14 +587,40 @@ func (e *Engine) editPosition(ctx context.Context, userID, symbol string, store 
 	return buildPortfolio(acct, positions, marks), nil
 }
 
-// storeLevels saves a position's stop, target and exits, and counts the change.
-func storeLevels(ctx context.Context, tx pgx.Tx, userID, symbol string, pos position, acct *account) error {
+// storeLevels saves a position's stop, target and exits, and counts the change. auto = the watcher moved the stop.
+func storeLevels(ctx context.Context, tx pgx.Tx, userID, symbol string, was, pos position, auto bool, acct *account) error {
 	if _, err := tx.Exec(ctx, `update positions set stop_loss = $3, take_profit = $4, exits = $5, updated_at = now()
 		where user_id = $1 and symbol = $2`, userID, symbol, pos.StopLoss, pos.TakeProfit, pos.Exits); err != nil {
 		return err
 	}
+	if err := recordLevels(ctx, tx, userID, symbol, was, pos, auto); err != nil {
+		return err
+	}
 	acct.Revision++
 	_, err := tx.Exec(ctx, "update accounts set revision = revision + 1, updated_at = now() where user_id = $1", userID)
+	return err
+}
+
+// recordLevels notes a stop or target moved without a fill, so the trading
+// journal can tell a moved stop from the one the trade began with. A trail
+// tightens on many checks in a row: such a run since the last fill or the last
+// move by hand is one row, holding where it got to.
+func recordLevels(ctx context.Context, tx pgx.Tx, userID, symbol string, was, pos position, auto bool) error {
+	target := pos.planTarget()
+	if sameLevel(was.StopLoss, pos.StopLoss) && sameLevel(was.planTarget(), target) {
+		return nil
+	}
+	if auto {
+		tag, err := tx.Exec(ctx, `update position_levels l set stop_loss = $3, take_profit = $4, at = clock_timestamp()
+			where l.auto and l.id = (select id from position_levels where user_id = $1 and symbol = $2 order by at desc, id desc limit 1)
+				and l.at > (select created_at from trades where user_id = $1 and symbol = $2 order by created_at desc limit 1)`,
+			userID, symbol, pos.StopLoss, target)
+		if err != nil || tag.RowsAffected() > 0 {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, "insert into position_levels (user_id, symbol, stop_loss, take_profit, auto) values ($1, $2, $3, $4, $5)",
+		userID, symbol, pos.StopLoss, target, auto)
 	return err
 }
 
@@ -682,10 +708,11 @@ func (e *Engine) workExits(ctx context.Context, userID, symbol string) error {
 			}
 			o, due := pos.exitOrder(symbol, mark)
 			if !due {
+				was := pos
 				if halted[symbol] || !pos.advance(mark, acct.feeRateOn(symbol)) {
 					return nil
 				}
-				return storeLevels(ctx, tx, userID, symbol, pos, &acct)
+				return storeLevels(ctx, tx, userID, symbol, was, pos, true, &acct)
 			}
 			if _, err := fillOrder(ctx, tx, userID, o, &acct, positions, marks, halted); err != nil {
 				return err

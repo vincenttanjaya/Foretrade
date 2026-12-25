@@ -9,6 +9,7 @@ import { initialMargin, liquidationPrice, maintenanceMargin as maintenanceOf } f
 import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
 import { registerCalendar } from './mock-calendar'
+import { registerJournal } from './mock-journal'
 import { registerHold } from './mock-hold'
 import { leveraged } from './mock-leverage'
 import { mockPlan } from './mock-plan'
@@ -1021,6 +1022,8 @@ const routes: Route[] = []
 /** Registers a handler; its return value is the JSON body (`undefined` for 204 or a stream it wrote itself). */
 const on = (method: string, path: string, handler: Route['handler'], status = 200) =>
   routes.push({ method, re: new RegExp(`^${path.replace(':id', '([^/]+)')}$`), status, handler })
+
+registerJournal(on, Fail)
 
 const sessions = new Map<string, State>()
 registerHold(on, tradable, (status, code, message) => new Fail(status, code, message))
