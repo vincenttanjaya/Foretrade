@@ -80,3 +80,37 @@ func TestMoveLocalCurrency(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
+
+// An order, a step of a staged entry too, keeps the exits it carries: its level can't pass one of them. One whose time is
+// up doesn't move.
+func TestMoveCarriedExits(t *testing.T) {
+	e := apptest.New(t, Register, apptest.Options{})
+	order := create(t, e, `{"symbol":"SOL","op":"below","price":180,"action":"buy","notional":100,"stopLoss":160,"exits":{"targets":[{"price":190,"sharePct":50}]}}`)
+	if code, msg := errMsg(t, e, "PATCH", "/api/alerts/"+order.ID, `{"price":195}`); code != 400 || !strings.Contains(msg, "every target must be above the price ($195.00)") {
+		t.Fatalf("past its target: %d %q", code, msg)
+	}
+	w := e.Do("PATCH", "/api/alerts/"+order.ID, `{"price":185}`)
+	m := apptest.JSON[struct{ Alert Alert }](t, w).Alert
+	if w.Code != 200 || *m.Price != 185 || m.Exits == nil || len(m.Exits.Targets) != 1 || m.Exits.Targets[0].Price != 190 {
+		t.Fatalf("moved: %d %s", w.Code, w.Body)
+	}
+
+	w = e.Do("POST", "/api/alerts/staged", `{"symbol":"SOL","side":"buy","from":190,"to":150,"steps":3,"notional":300,"stopLoss":140,"exits":{"targets":[{"price":195,"sharePct":50}]}}`)
+	if w.Code != 201 {
+		t.Fatalf("staged: %d %s", w.Code, w.Body)
+	}
+	first := apptest.JSON[struct{ Alerts []Alert }](t, w).Alerts[0]
+	if w := e.Do("PATCH", "/api/alerts/"+first.ID, `{"price":188}`); w.Code != 200 {
+		t.Fatalf("a step: %d %s", w.Code, w.Body)
+	}
+	if code, msg := errMsg(t, e, "PATCH", "/api/alerts/"+first.ID, `{"price":197}`); code != 400 || !strings.Contains(msg, "every target") {
+		t.Fatalf("a step past the target: %d %q", code, msg)
+	}
+
+	if _, err := e.DB.Exec(t.Context(), "update alerts set expires_at = now() - interval '1 second' where id = $1", order.ID); err != nil {
+		t.Fatal(err)
+	}
+	if w := e.Do("PATCH", "/api/alerts/"+order.ID, `{"price":181}`); w.Code != 409 {
+		t.Fatalf("expired order: %d %s", w.Code, w.Body)
+	}
+}

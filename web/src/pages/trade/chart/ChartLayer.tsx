@@ -37,6 +37,7 @@ export type ChartTools = {
 export type OpenPanel = 'levels' | 'draw' | 'indicators' | 'compare' | null
 
 const CHIP_GAP = 24 // px between label centres
+const CHIPS_TOP = 26 // the first label's centre
 const HANDLE = 44
 const NUDGE = 0.001
 const DRAG_PX = 3 // a mouse moves this far before a press on a label is a drag
@@ -126,7 +127,9 @@ export function ChartLayer({
       toast(await work())
       drop()
     } catch (err) {
-      setError(errorMessage(err, "That didn't go through. Nothing was changed."))
+      // Refused (a trailing stop holds it, a rule of the user's, a price it passed): the line goes back to what is saved.
+      setPick((p) => p && { id: p.id, price: null })
+      setError(errorMessage(err, 'No answer from the server. Check the level here before you try again.'))
       void refresh()
       alertsChanged()
     } finally {
@@ -414,13 +417,14 @@ export function ChartLayer({
     else nodes.current.delete(id)
   }
   const active = draft ?? selected
+  const top = useRef(CHIPS_TOP) // under the chart's legend, which wraps on a phone once indicators are on
   const position = useEffectEvent(() => {
     const height = view.height()
     const rows = chips.flatMap((l) => {
       const y = view.y(l.price * priceScale)
       return y == null ? [] : [{ id: l.id, y, rank: l.id === pick?.id ? -1 : rankOf(l, base.price) }]
     })
-    const { placed, more: left } = placeChips(rows, CHIP_GAP, 26, height)
+    const { placed, more: left } = placeChips(rows, CHIP_GAP, top.current, height)
     if (left !== more) setMore(left)
     const seen = new Set(placed.map((p) => p.id))
     for (const l of chips) if (!seen.has(l.id)) move(nodes.current.get(l.id), null)
@@ -448,7 +452,11 @@ export function ChartLayer({
     })
   })
   useLayoutEffect(() => view.onDraw(() => position()), [view])
-  useLayoutEffect(() => position())
+  useLayoutEffect(() => {
+    const legend = host.parentElement?.querySelector<HTMLElement>('[data-legend]')
+    top.current = Math.min(Math.max(CHIPS_TOP, legend ? legend.offsetTop + legend.offsetHeight + CHIP_GAP / 2 : 0), view.height() / 3)
+    position()
+  })
 
   // ---- What it says
   const listed = levels.filter((l) => l.kind || Number.isFinite(l.price))
@@ -600,7 +608,7 @@ export function ChartLayer({
   return (
     <>
       {createPortal(overlay, host)}
-      {error && !level && <p role="alert" className="border-t border-border px-4 py-2 text-[12.5px] text-down">{error}</p>}
+      {error && !(level && at != null) && <p role="alert" className="border-t border-border px-4 py-2 text-[12.5px] text-down">{error}</p>}
 
       {level && at != null && effect && (
         <LevelBar

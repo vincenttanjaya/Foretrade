@@ -15,7 +15,8 @@ import (
 // currency, and checks it as Create does. It is one write: cancelling an order
 // and placing another could fill both, or neither. An alert moved to the other
 // side of the price waits for it from there; an order keeps its meaning, so a
-// limit buy moved above the price is refused.
+// limit buy moved above the price is refused. Its stop, target and exits stay
+// where they are, so a level that would pass one of them is refused too.
 func Move(ctx context.Context, d *app.Deps, userID, id string, price float64) (Alert, error) {
 	if !canonical(id) {
 		return Alert{}, app.ErrNotFound
@@ -39,14 +40,17 @@ func Move(ctx context.Context, d *app.Deps, userID, id string, price float64) (A
 		in.Op = map[string]string{"above": "below", "below": "above"}[in.Op]
 		in, _, err = Validate(ctx, d.Market, in)
 	}
+	if err == nil && a.Exits != nil {
+		_, err = d.Paper.PlanEntry(ctx, userID, in.Symbol, in.Action, in.Price, in.StopLoss, a.Exits)
+	}
 	if err != nil {
 		return Alert{}, err
 	}
 	// Only while it still waits at the level that was read: it may fire, or move in another tab, in the meantime.
 	moved, err := scan(d.DB.QueryRow(ctx, `update alerts set op = $3, price = $4, currency = nullif($5::text, '')
-		where id = $1 and user_id = $2 and status = 'active' and price = $6 returning `+columns, id, userID, in.Op, in.Price, in.Currency, *a.Price))
+		where id = $1 and user_id = $2 and status = 'active' and price = $6 and (expires_at is null or expires_at > now()) returning `+columns, id, userID, in.Op, in.Price, in.Currency, *a.Price))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Alert{}, &app.Conflict{Msg: "This alert fired or changed in the meantime."}
+		return Alert{}, &app.Conflict{Msg: "This alert fired, expired or changed in the meantime."}
 	}
 	return moved, err
 }

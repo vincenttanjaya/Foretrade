@@ -12,7 +12,7 @@ import { registerChart } from './mock-chart'
 import { registerHold } from './mock-hold'
 import { mockPlan } from './mock-plan'
 import { registerPush } from './mock-push'
-import { exitsView, mountExits, resolveExits, type MockExits } from './mock-exits'
+import { exitsView, mountExits, resolveExits, trailRefusal, type MockExits } from './mock-exits'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
 import { valueRoutes } from './mock-value'
 import { registerLive } from './mock-live'
@@ -1225,6 +1225,8 @@ on('PATCH', '/api/portfolio/positions/:id', ({ s, id, body }): Res<'setProtectio
   for (const v of [stop, take]) if (v != null && !(v > 0)) throw new Fail(400, 'bad_request', 'stopLoss and takeProfit must be positive prices.')
   if (stop != null && (long ? stop >= px : stop <= px)) throw new Fail(400, 'bad_request', `For a ${side}, the stop must be ${long ? 'below' : 'above'} the price (${price}).`)
   if (take != null && (long ? take <= px : take >= px)) throw new Fail(400, 'bad_request', `For a ${side}, the target must be ${long ? 'above' : 'below'} the price (${price}).`)
+  const held = stop !== undefined ? trailRefusal(lot, stop) : null
+  if (held) throw new Fail(400, 'bad_request', held)
   if (stop !== undefined) lot.stopLoss = stop
   if (take !== undefined) lot.takeProfit = take
   s.revision++

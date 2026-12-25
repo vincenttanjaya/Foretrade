@@ -23,7 +23,7 @@ const guides = () => candleSeries().createPriceLine.mock.results.map((r) => r.va
 async function open(portfolio: Portfolio = holding()) {
   stubSession({ portfolio })
   const r = renderPage(<TradePage />, { route: '/trade/SOL', path: '/trade/:symbol' })
-  if (portfolio.positions.length) await screen.findByRole('button', { name: /^Avg|^Stop at \$/ })
+  if (portfolio.positions.length) await screen.findByRole('button', { name: /^Target at \$/ })
   await waitFor(() => expect(candleSeries().setData).toHaveBeenCalledWith(expect.arrayContaining([expect.anything()])))
   return r
 }
@@ -114,6 +114,39 @@ describe('moving a level', () => {
     await user.click(within(bar).getByRole('button', { name: 'Move stop' }))
     expect(set).toHaveBeenCalledWith('SOL', { stopLoss: 149 })
     expect(await within(bar).findByRole('alert')).toHaveTextContent('The stop must be below the price.') // and the bar stays, to correct it
+  })
+
+  it('puts a dragged stop back where it was when the move is refused, and says why', async () => {
+    const refusal = "A trailing stop holds this position's stop at $140.00. Change or remove the trailing stop to loosen it."
+    vi.spyOn(api, 'setProtection').mockRejectedValueOnce(new ApiError(400, 'bad_request', refusal)).mockRejectedValue(new ApiError(409, 'rule_blocked', 'Your rule: a stop is never moved away.'))
+    const { user } = await open()
+    const chip = screen.getByRole('button', { name: /^Stop at \$140\.00/ })
+    const drop = async () => {
+      fireEvent.pointerDown(chip, at(140))
+      fireEvent.pointerMove(chip, at(130))
+      fireEvent.pointerUp(chip, at(130))
+      fireEvent.click(chip)
+      await user.click(screen.getByRole('button', { name: 'Move stop' }))
+    }
+    await drop()
+    const bar = screen.getByRole('group', { name: 'Stop level' })
+    expect(await within(bar).findByRole('alert')).toHaveTextContent(refusal)
+    expect(bar).toHaveTextContent('Stop $140.00')
+    expect(screen.getByRole('slider', { name: 'Stop price' })).toHaveAttribute('aria-valuenow', '140')
+    expect(screen.queryByRole('button', { name: 'Move stop' })).not.toBeInTheDocument() // nothing is left to confirm
+    await drop()
+    expect(await screen.findByText('Your rule: a stop is never moved away.')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Stop level' })).toHaveTextContent('Stop $140.00')
+  })
+
+  it('says why a first stop was refused, though there is no line to go back to', async () => {
+    vi.spyOn(api, 'setProtection').mockRejectedValue(new ApiError(409, 'rule_blocked', 'Your rule: at most 1% at risk.'))
+    const { user } = await open(holding({ stopLoss: null as never }))
+    await user.click(tool('Levels 2'))
+    await user.click(screen.getByRole('button', { name: 'Set stop' }))
+    await user.click(within(screen.getByRole('group', { name: 'Stop level' })).getByRole('button', { name: 'Set stop' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your rule: at most 1% at risk.')
+    expect(screen.queryByRole('group', { name: 'Stop level' })).not.toBeInTheDocument()
   })
 
   it('asks before it removes a stop', async () => {

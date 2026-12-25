@@ -588,7 +588,7 @@ export function CandleChart({
         style={{ '--panes': `${panes.length * PANE_PX}px` } as CSSProperties}
       >
         {shown && (
-          <div className="pointer-events-none absolute top-2 right-24 left-3 z-10 flex flex-wrap gap-x-2.5 font-mono text-[11px] text-muted tabular-nums">
+          <div data-legend="" className="pointer-events-none absolute top-2 right-24 left-3 z-10 flex flex-wrap gap-x-2.5 font-mono text-[11px] text-muted tabular-nums">
             {(['o', 'h', 'l', 'c'] as const).map((k) => (
               <span key={k} className={k === 'c' ? undefined : 'hidden sm:inline'}>
                 {k.toUpperCase()} <span className="text-text">{num(shown[k])}</span>

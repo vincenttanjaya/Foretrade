@@ -1,5 +1,6 @@
 // The trader's own levels and drawings on the Trade chart: a stop dragged with the mouse, one moved with a finger, and
 // drawings that survive a reload and another interval. CHART_SHOTS names a directory for review shots.
+import { API_URL } from './mock-api'
 import { expect, expectNoHorizontalScroll, test, type Locator, type Page } from './fixtures'
 
 const shots = process.env.CHART_SHOTS
@@ -44,6 +45,27 @@ test('the stop follows the mouse and moves once confirmed', async ({ page, isMob
   await bar.getByRole('button', { name: 'Move stop' }).click()
   await expect(page.getByText(/^Stop moved to \$2,8\d\d\.\d\d \(paper\)$/)).toBeVisible()
   await expect(stopChip(page)).not.toHaveAccessibleName(/^Stop at \$2,800\.00/)
+})
+
+test('a stop its trail holds goes back when it is dragged looser, and says why', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a mouse')
+  await open(page)
+  const trailed = await page.request.put(`${API_URL}/api/portfolio/positions/ETH/exits`, { data: { trail: { pct: 5 } } })
+  expect(trailed.ok()).toBe(true)
+  await page.reload()
+  await expect(stopChip(page)).toHaveAccessibleName(/^Stop at \$2,850\.00/) // 5% under $3,000
+  await chart(page).scrollIntoViewIfNeeded()
+  const from = await middle(stopChip(page))
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x, from.y + 14, { steps: 4 })
+  await page.mouse.up()
+  const bar = page.getByRole('group', { name: 'Stop level' })
+  await bar.getByRole('button', { name: 'Move stop' }).click()
+  await expect(bar.getByRole('alert')).toHaveText("A trailing stop holds this position's stop at $2,850.00. Change or remove the trailing stop to loosen it.")
+  await expect(bar).toContainText('Stop $2,850.00')
+  await expect(page.getByRole('slider', { name: 'Stop price' })).toHaveAttribute('aria-valuenow', '2850')
+  await shot(page, 'refused-desktop')
 })
 
 /** A finger that goes down, moves and lifts. */
