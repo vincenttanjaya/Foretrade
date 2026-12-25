@@ -149,9 +149,9 @@ describe('why is it down?', () => {
   })
 
   it('says that a failed note cost nothing and lets the reader ask again', async () => {
-    one(stock('META', { note: note({ status: 'failed', error: 'No recent news could be read.', refunded: true }) }))
+    one(stock('META', { note: note({ status: 'failed', error: 'No recent coverage of Meta could be found. Your credits were returned.', refunded: true }) }))
     const why = await screen.findByRole('region', { name: 'Why is it down?' })
-    expect(why).toHaveTextContent('No recent news could be read. Your 3 credits were returned.')
+    expect(why).toHaveTextContent('No recent coverage of Meta could be found. Your credits were returned.')
     expect(within(why).getByRole('button', { name: /Ask again · 3 credits/ })).toBeEnabled()
   })
 

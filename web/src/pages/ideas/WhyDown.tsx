@@ -91,9 +91,7 @@ export function WhyDown({ stock, reviewable, onNote }: { stock: IdeaStock; revie
         <div className="mt-3 space-y-4">
           <p role="alert" className="flex gap-2 text-[14px] leading-relaxed text-text">
             <IconAlert size={16} className="mt-0.5 shrink-0 text-down" />
-            <span>
-              {note.error || 'The note could not be written.'} {note.refunded && `Your ${note.credits} credits were returned.`}
-            </span>
+            {note.error || 'The note could not be written.'}
           </p>
           {askButton}
         </div>
@@ -152,7 +150,7 @@ function NoteBody({ view, note }: { view: IdeaNote; note: Note }) {
             <li key={i} className="flex gap-2">
               <span className="w-5 shrink-0 text-right font-mono text-[11.5px] leading-[1.7] text-muted">{i + 1}</span>
               <span className="min-w-0">
-                <a href={s.url} target="_blank" rel="noopener noreferrer nofollow" className="text-text underline underline-offset-2 hover:text-accent-ink">{s.title}</a>
+                {s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer nofollow" className="text-text underline underline-offset-2 hover:text-accent-ink">{s.title}</a> : s.title}
                 <span className="text-muted"> · {s.source}{s.publishedAt && `, ${fmtDay(s.publishedAt)}`}{!s.read && ' · summary only'}</span>
               </span>
             </li>
@@ -177,7 +175,9 @@ function Cited({ claim, sources }: { claim: Claim; sources: IdeaNote['sources'] 
       {claim.by && <span className="text-muted"> Watch: {claim.by}.</span>}
       {claim.sources.map((n) => {
         const s = sources[n - 1]
-        return s && (
+        if (!s) return null
+        if (!s.url) return <span key={n} className="ml-1 font-mono text-[11.5px] text-muted">[{n}]</span>
+        return (
           <a key={n} href={s.url} target="_blank" rel="noopener noreferrer nofollow" aria-label={`Source ${n}: ${s.title}`} title={s.title}
             className="ml-1 inline-flex items-center gap-0.5 font-mono text-[11.5px] text-accent-ink hover:underline">
             [{n}]<IconExternal size={10} />

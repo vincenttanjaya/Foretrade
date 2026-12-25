@@ -94,7 +94,7 @@ export function valueRoutes(on: On, { fail, spend }: Tools) {
     const finishedAt = new Date().toISOString()
     if (n.symbol === 'UNH') {
       s.credits = { ...s.credits, used: s.credits.used - n.credits }
-      Object.assign(n, { status: 'failed', finishedAt, error: 'No recent news on this stock could be read.', refunded: true })
+      Object.assign(n, { status: 'failed', finishedAt, error: 'No recent coverage of UnitedHealth Group could be found. Your credits were returned.', refunded: true })
     } else Object.assign(n, { status: 'done', finishedAt, ...written(need(n.symbol)) })
     return n
   })

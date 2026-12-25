@@ -145,7 +145,7 @@ func (s *Service) refresh(ctx context.Context) (int, error) {
 	}
 	r := &run{fx: map[string][]yahoo.Point{}}
 	if ch, err := s.d.YahooSource().Chart(ctx, indexSymbol, "5y", "1d"); err == nil {
-		r.index = ch.Bars
+		r.index = closed(ch, s.now()).Bars
 	} else {
 		slog.Warn("value: no S&P 500 history this run", "err", err)
 	}
@@ -209,6 +209,7 @@ func (s *Service) read(ctx context.Context, r *run, a market.AssetInfo) (string,
 	if err != nil {
 		return store(statusFailed, upstream(err), nil, nil)
 	}
+	ch = closed(ch, now)
 	rebased := c.rebased(ch)
 	facts := map[string][]Fact{}
 	acc := accounts{Source: srcYahoo, Currency: c.Currency}
@@ -284,6 +285,16 @@ func (s *Service) read(ctx context.Context, r *run, a market.AssetInfo) (string,
 		return "", err
 	}
 	return status, s.follow(ctx, a.Symbol, ch, r.index, now)
+}
+
+// closed leaves out the bar of a session still trading: a run at boot can fall
+// inside one, and everything here is measured on closes.
+func closed(ch yahoo.Chart, now time.Time) yahoo.Chart {
+	if n, m := len(ch.Bars), ch.Meta; n > 0 && m.RegularStart != nil && m.RegularEnd != nil &&
+		now.Before(*m.RegularEnd) && !ch.Bars[n-1].T.Before(*m.RegularStart) {
+		ch.Bars = ch.Bars[:n-1]
+	}
+	return ch
 }
 
 // rebased reports that the chart's close on the day last measured is no longer

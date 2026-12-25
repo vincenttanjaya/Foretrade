@@ -89,7 +89,7 @@ test('a failed note says so and returns the credits', async ({ page }) => {
   await page.goto('/ideas/UNH')
   const why = page.getByRole('region', { name: 'Why is it down?' })
   await why.getByRole('button', { name: /3 credits/ }).click()
-  await expect(why.getByRole('alert')).toContainText('Your 3 credits were returned.', { timeout: 15_000 })
+  await expect(why.getByRole('alert')).toContainText('Your credits were returned.', { timeout: 15_000 })
   await expect(page.getByText('Earnings are falling')).toBeVisible()
 })
 
