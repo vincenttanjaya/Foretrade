@@ -29,6 +29,7 @@ const StrategyDetailPage = page(() => import('./pages/strategies/StrategyDetailP
 const ArenaRunPage = page(() => import('./pages/arena/ArenaRunPage'), 'ArenaRunPage')
 const PortfoliosPage = page(() => import('./pages/portfolios/PortfoliosPage'), 'PortfoliosPage')
 const PortfolioDetailPage = page(() => import('./pages/portfolios/PortfolioDetailPage'), 'PortfolioDetailPage')
+const LivePage = page(() => import('./pages/live/LivePage'), 'LivePage')
 const AutomationsPage = page(() => import('./pages/automations/AutomationsPage'), 'AutomationsPage')
 
 export function App() {
@@ -64,6 +65,7 @@ export function App() {
         <Route path="strategies/:id" element={<StrategyDetailPage />} />
         <Route path="portfolios" element={<PortfoliosPage />} />
         <Route path="portfolios/:id" element={<PortfolioDetailPage />} />
+        <Route path="live" element={<LivePage />} />
         <Route path="automations" element={<AutomationsPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
