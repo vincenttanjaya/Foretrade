@@ -492,10 +492,10 @@ func money(x float64) string {
 	if x < 0 {
 		return "-" + money(-x)
 	}
-	if x < 1 {
+	if x < 100 {
 		return "$" + strconv.FormatFloat(x, 'f', 2, 64)
 	}
-	return paper.Money(x)
+	return strings.TrimSuffix(paper.Money(x), ".00")
 }
 
 func signedMoney(x float64) string {
