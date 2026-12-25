@@ -442,7 +442,7 @@ func TestIntegrationLifecycleDrain(t *testing.T) {
 			isolateAWS(t, *ai.Config().BaseEndpoint)
 			market := markettest.New(t)
 			for k, v := range map[string]string{"DATABASE_URL": dsn, "BINANCE_BASE": market.URL, "HYPERLIQUID_BASE": market.URL, "POPDEX_BASE": market.URL,
-				"YAHOO_BASE": yahootest.New().Serve(t), "SCREENER_MAX_TICKERS": "2", "AI_PROVIDER": "bedrock", "AI_MODEL": llmtest.Model, "BRAVE_API_KEY": "", "CRAWL_TOKEN": "", "LIVE_ARENA": "off", "QUOTES_REALTIME": "", "DEMO_EMAIL": "", "DEMO_PASSWORD": "", "ADMIN_EMAIL": "", "ADMIN_PASSWORD": ""} {
+				"YAHOO_BASE": yahootest.New().Serve(t), "SCREENER_MAX_TICKERS": "2", "VALUE_COMPANIES": "off", "AI_PROVIDER": "bedrock", "AI_MODEL": llmtest.Model, "BRAVE_API_KEY": "", "CRAWL_TOKEN": "", "LIVE_ARENA": "off", "QUOTES_REALTIME": "", "DEMO_EMAIL": "", "DEMO_PASSWORD": "", "ADMIN_EMAIL": "", "ADMIN_PASSWORD": ""} {
 				t.Setenv(k, v)
 			}
 			cfg, err := config.Load()
@@ -544,7 +544,7 @@ func TestIntegrationLifecycleDrain(t *testing.T) {
 			for i, e := range events {
 				positions[e] = i + 1
 			}
-			for _, name := range []string{"paper", "alerts", "research", "scheduled_research", "signals", "live_arena", "autopilot", "strategy_watches", "screener", "quote_feeds", "forecast_recovery", "arena_recovery"} {
+			for _, name := range []string{"paper", "alerts", "research", "scheduled_research", "signals", "live_arena", "autopilot", "strategy_watches", "screener", "value", "quote_feeds", "forecast_recovery", "arena_recovery"} {
 				if positions["task_start:"+name] == 0 || positions["task_done:"+name] == 0 || positions["task_done:"+name] > positions["pool_close_begin"] {
 					t.Fatalf("missing actual completion before pool close for %s: %v", name, events)
 				}

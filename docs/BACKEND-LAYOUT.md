@@ -17,7 +17,7 @@ cmd/api/main.go             wiring: config → pgx pool → migrate → demo use
                             research → aiconfig.Load (AI provider and search keys) → app.Deps → background tasks →
                             routes → server. Tasks: paper (TP/SL watcher), alerts, research (news loop),
                             scheduled_research, signals, forecast_recovery, arena_recovery, live_arena, autopilot,
-                            screener, quote_feeds, realtime_quotes. main → start (config.Load; listens on PORT and,
+                            screener, value, quote_feeds, realtime_quotes. main → start (config.Load; listens on PORT and,
                             when set, ADMIN_PORT) → runWithOptions; run(ctx, cfg, listener) is the seam the
                             integration suite boots. Mounts GET /healthz (X-Api-Commit, X-Quote-Sources) and
                             GET /auth/callback (ChatGPT sign-in), then every package's routes.
@@ -150,6 +150,10 @@ internal/scriptalerts/      Script alerts: the public POST /api/hooks/alerts/{to
                             symbol (symbols.go) and feeds the bell (bell.go); no model or market call, never an order
 internal/signals/           GET /api/signals: the shared momentum board, rebuilt every 4 h; one low-effort model call
                             writes the new picks' descriptions (at most 12 a UTC day); no user credits. Register + Run
+internal/value/             Conviction ideas: /api/value/*. facts.go and periods.go (accounts point in time), edgar.go (the
+                            SEC reader, off without SEC_USER_AGENT), measure.go (numbers), judge.go (the three parts and
+                            the trap check, applied on read), job.go (weekdays 22:30 UTC), note.go ("Why is it down?"),
+                            value.go (Of, Ideas, Snapshot and the handlers)
 internal/screener/          Asia screener: GET /api/screener/asia, /api/screener/asia/quotes. A weekday job screens
                             index constituents against their 200-week moving average, 14-week RSI and drawdown from
                             the all-time high; each request prices the rows at live quotes. Register + Run

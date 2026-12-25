@@ -31,6 +31,8 @@ const ArenaRunPage = page(() => import('./pages/arena/ArenaRunPage'), 'ArenaRunP
 const PortfoliosPage = page(() => import('./pages/portfolios/PortfoliosPage'), 'PortfoliosPage')
 const PortfolioDetailPage = page(() => import('./pages/portfolios/PortfolioDetailPage'), 'PortfolioDetailPage')
 const HoldPage = page(() => import('./pages/hold/HoldPage'), 'HoldPage')
+const IdeasPage = page(() => import('./pages/ideas/IdeasPage'), 'IdeasPage')
+const IdeaPage = page(() => import('./pages/ideas/IdeaPage'), 'IdeaPage')
 const AutomationsPage = page(() => import('./pages/automations/AutomationsPage'), 'AutomationsPage')
 
 export function App() {
@@ -68,6 +70,8 @@ export function App() {
         <Route path="portfolios" element={<PortfoliosPage />} />
         <Route path="portfolios/:id" element={<PortfolioDetailPage />} />
         <Route path="hold" element={<HoldPage />} />
+        <Route path="ideas" element={<IdeasPage />} />
+        <Route path="ideas/:symbol" element={<IdeaPage />} />
         <Route path="automations" element={<AutomationsPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

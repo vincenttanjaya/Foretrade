@@ -71,6 +71,7 @@ REQUIRED_TESTS = frozenset((
     "TestIntegrationForecastMethodsYahooDown",
     "TestIntegrationListed",
     "TestIntegrationScreenerLive",
+    "TestIntegrationValueIdeas",
     "TestIntegrationRealtimeQuotes",
     "TestIntegrationRealtimeVenues",
     "TestIntegrationListeners",

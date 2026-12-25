@@ -5365,6 +5365,126 @@ one: "5 of your 7 worst trades broke your rules". A portfolio reset deletes them
 The web page is `/account/rules`; the ticket's Risk block and the agent chat's trade card show the check before the
 confirm button.
 
+### Conviction ideas (auth required; a note costs 3 credits)
+
+Finds good businesses that are cheap and under pressure, and argues against each of them. Package `api/internal/value`;
+page `/ideas`. Everything here is measured from reported accounts and prices. Only the note uses the AI, and the page
+works without it. It never places an order.
+
+**Which companies.** Every stock the app knows with a Yahoo Finance listing (§2), without funds, indices, coins and
+leveraged products: those that trade as a perpetual first, then the other named stocks, then listed index constituents.
+
+**Accounts, point in time** (`value_facts`). Each reported figure is stored with its period and the day it was public,
+and no calculation uses a figure before that day.
+- *Yahoo Finance* (default): about five quarters and four years for each line, per ADS for ADRs. It never says when a
+  report came out, so `filed` is **estimated** late rather than early (100 days after a year end, 60 after any other
+  period, or the day we first read it if sooner) and `filedEstimated` is true. The endpoint is unofficial: a refusal is
+  recorded and the accounts held stay in use. No cookie or crumb is ever requested.
+- *SEC EDGAR* (off unless `SEC_USER_AGENT` names a contact): company facts for 10-K/10-Q filers, with real filing dates,
+  restatements (a corrected figure counts from its own filing), and notices of unreliable, amended or late accounts. At
+  most 5 requests a second, weekly for each company, and used only when at least as recent as Yahoo's.
+- Twelve months are a reported year, or shorter periods that tile one without a gap. A fourth quarter nobody files is the
+  year less nine months. A gap means no twelve months, and the newest full year is used and named as one.
+- When twelve months have no counterpart a year earlier (usual with Yahoo's few quarters), full years are compared and the
+  twelve months since are set against the newest one: over 1% lower fails the check and says so, and for the core line 10%
+  lower fails the part.
+- Yahoo can have a quarter's net income weeks before its per-share figure. The quarter's EPS is then net income over the
+  share count, only if the quarter before agrees with that sum, and the P/E check says so until Yahoo's own figure arrives.
+- Splits are applied to per-share figures by date. For 14 days after a split there is no P/E from Yahoo's accounts, and a
+  price history that was divided without a split on record keeps the last good measurement instead.
+- A company whose accounts and price are in different currencies is converted at each day's Yahoo rate.
+
+**The three parts.** Each check has a `state`: `pass`, `fail`, `unknown` (the source has no figure) or `na` (it says
+nothing about this kind of company, such as cash flow for a bank). A part's `verdict` is `fail` when a `must` check fails;
+`unknown` when a `must` is unknown, fewer than two checks could be made, or more were unknown than made; otherwise `pass`
+from two thirds passed, `mixed` from half, else `fail`. The three are never added into one score.
+- *Business still good*: makes money (must) · revenue growing · operating income (a bank's earnings per share) not
+  shrinking, where a fall of 10% or more fails the part alone · latest report's EPS no more than 5% below a year earlier ·
+  free cash flow positive and at least 50% of net income · return on capital ≥ 10% (a bank's return on equity ≥ 8%) ·
+  operating margin within 2 points of a year before.
+- *Cheap*: a meaningful P/E (must; a loss has none, and a coin holder's says little) · P/E ≤ 20 · ≥ 15% below its own
+  median · in the lower third of its own range (weekly over up to five years, at least 100 weeks) · below the middle of its
+  sector (our own coarse groups, at least four others) · free cash flow yield ≥ 4%.
+- *Under pressure*: ≥ 20% below the 52-week high (must) · ≥ 25% below the 3-year high · ≥ 10 points behind the S&P 500 and
+  ≥ 5 behind its sector over six months · RSI(14) ≤ 40 · ≥ 60 days since the high.
+
+**The trap check** (`trap`) argues the other side: `eps_falling`, `margins`, `slowing`, `debt`, `dilution`, `peak`
+(earnings ≥ 1.5× or margins ≥ 1.4× their own average), `one_off`, `cash_gap`, `restatement` (SEC only, else `unknown`),
+`stale` (> 200 days) and `one_customer` (never measured; always `unknown`, and says so). `state` is `raised`, `clear` or
+`unknown`. `serious` is true when a raised one undermines the P/E itself (`eps_falling`, `peak`, `one_off`, `restatement`).
+
+**`fit`**: `fits` (three passes, at most one warning, none serious) · `fits_warnings` (three passes) · `close` (two passes,
+one mixed) · `no` · `not_enough` (a part is unknown and none failed). **Ranking** is by rules, stated in `rankedBy`: fit,
+then fewer warnings, then the larger discount to its own median P/E.
+
+**Not backtested**, and `tested` says why: the free source keeps about four years of accounts, does not say when each was
+published, and has nothing on companies that failed. Instead `record` follows every stock for a year from the first close
+it fitted on (`value_picks`): its change, its deepest fall and the S&P 500 over the same days, prices only.
+
+**The job** runs weekdays at 22:30 UTC and at boot for whatever is missing: named companies daily, listed constituents
+once a week (a fifth each weekday), at most one company every 2.5 s, about two Yahoo requests each. Ten failures in a row
+end a run; it is tried again after three hours. No forward P/E is shown: no free source we may cite states one.
+
+`GET /api/value/ideas?fit=&perp=&region=&sector=&q=&saved=&sort=&limit=&offset=` → `200`
+```ts
+// fit: ideas (fits, fits_warnings and close) or one of the five; region: us | asia; perp, saved: true | false;
+// sort: pe | fall | growth, else the ranking; limit 0..200 (0 → 50)
+{ ideas: Idea[]; total: number; counts: Record<Fit, number>;   // counts: under every filter but fit
+  covered: number; read: number; sectors: string[]; asOf: string | null; rankedBy: string; tested: string;
+  record: { picks: { symbol, name, fit, pickedOn, lastOn: string; changePct, lowPct: number; indexPct: number | null }[]; // newest 50
+            count: number; since: string; up: number; medianChangePct, medianIndexPct, medianLowPct: number | null; note: string };
+  sec: boolean; running: boolean }                             // the SEC reader and the job are on
+type Fit = 'fits' | 'fits_warnings' | 'close' | 'no' | 'not_enough'
+interface PartSum { verdict: 'pass' | 'mixed' | 'fail' | 'unknown'; passed: number; made: number }
+interface Idea { symbol, name, venue: string; perp: boolean; region, sector, currency: string; price: number; priceDate: string;
+  fit: Fit; reason: string;                                    // reason: why there is not enough data, else ""
+  business: PartSum; cheap: PartSum; pressure: PartSum; warnings: string[]; serious: boolean;
+  pe, peMedian, peDiscountPct, epsGrowthPct, from52wPct: number | null; accountsTo: string; spark: number[]; saved: boolean; summary: string }
+```
+`GET /api/value/stocks/{symbol}` → `200` the company in full, or `404` for a coin, fund, index or unknown symbol
+```ts
+{ symbol, name, venue: string; perp: boolean; region, sector: string; cyclical: boolean; currency, accountsCurrency: string;
+  price: number; priceDate, high52wOn: string; fit: Fit; reason, summary: string;
+  business: Part; cheap: Part; pressure: Part;                 // Part = PartSum's verdict and passed, failed, unknown, checks
+  trap: { key, label, state, text: string }[]; warnings: number; serious: boolean;
+  measures: { key, group, label: string; value: number; unit, text, note, to, filed: string; filedEstimated: boolean; source, url: string }[];
+  quarters: { to: string; half?: boolean; revenue, revenueGrowthPct, operatingMarginPct, eps, epsYearAgo: number | null;
+              filed: string; filedEstimated, derived: boolean }[];                        // newest 8, oldest first
+  peHistory: { median, low, high, percentile: number; since: string; weeks, skipped: number; points: { date: string; value: number }[] } | null;
+  prices: { date: string; value: number }[];                   // weekly closes, three years
+  leverage: { days: number; dips: { pct, weekPct, monthPct: number }[]; worstDay: { pct: number; date: string } | null; text: string } | null;
+  source, sourceUrl, tested: string; measuredAt: string | null;
+  saved: { at: string; price: number | null; currency: string } | null; note: Note | null; noteCost: number; canNote: boolean }
+// a check: { key, label, state, text, to, filed, source, url: string; must, filedEstimated: boolean }
+```
+`leverage` is what the stock's own last three years would have done to a leveraged long: the share of days after which it
+fell 5, 10 or 20% (by daily lows) within a week and within a month.
+
+`PUT /api/value/saves/{symbol}` → `200 { at, price, currency }` (the first save's price is kept) ·
+`DELETE /api/value/saves/{symbol}` → `204`.
+
+**"Why is it down?"** `POST /api/value/notes` `{ "symbol": string }` → `201 { note: Note, credits: Credits }`. Costs 3
+credits, taken in the transaction that stores the note; the note is then written in the background (at most 4 minutes)
+and survives leaving the page. Refused before any charge: `503 ai_off`; `409` when news search is not set up, nothing is
+measured yet, or a note on the same stock is already being written. A note that fails, or that a restart interrupted, is
+marked `failed` and its credits returned once.
+
+`GET /api/value/notes/{id}` → `200 Note`; another user's is `404`. Poll it while `status` is `running`.
+```ts
+interface Note { id, symbol: string; status: 'running' | 'done' | 'failed'; createdAt: string; finishedAt: string | null;
+  price: number; priceDate, currency: string;                  // the measured close it was written against
+  note: { whatHappened: Claim[]; verdict: 'temporary' | 'structural' | 'mixed' | 'unclear'; verdictWhy: Claim; marketFears: Claim[];
+          provesRight: Claim[]; provesWrong: Claim[]; bearCase: Claim; thesis: { statement, invalidation: string }; dropped: number } | null;
+  sources: { title, url, source: string; publishedAt: string | null; read: boolean }[]; error: string; credits: number; refunded: boolean }
+interface Claim { text: string; by: string; sources: number[] }  // sources: 1-based into sources; by: when it can be seen
+```
+The model sees up to 14 search results (up to 5 read in full) inside `<untrusted_web_content>`, and the measured numbers by
+key. It may quote one only as its key; the server puts the value in. A claim is dropped, and counted in `dropped`, when it
+cites no source it was given, uses an unknown key, or states a P/E, EV/EBIT, RSI or fall from the high that is not the
+measured one (a forward estimate is let through as the source's). Links in its text are removed. A note without a sourced
+"what happened" or bear case fails. `thesis` fits a scheduled thesis review (`POST /api/alerts`, action `research`); both
+fields are empty when either could not stand.
+
 ### Admin console (admin role required)
 Separate SPA in `admin/`, served on `ADMIN_PORT` (§3 "Serving"; Docker: `http://localhost:8081`, this machine only;
 Vite dev server `http://localhost:5174`); pages in
@@ -6100,6 +6220,25 @@ create index plan_overrides_trade on plan_overrides (trade_id);
 create table plan_baselines (user_id uuid not null references users on delete cascade, at timestamptz not null,
   first_id uuid not null,  -- the account's oldest trade or stake then, so a value from before a reset is never used
   equity double precision not null, primary key (user_id, at));
+-- 0054_value.sql: conviction ideas (§3). Accounts point in time, one row per company, the forward record, saves and notes
+create table value_facts (symbol text not null, source text not null check (source in ('yahoo', 'sec')), concept text not null,
+  period_start date not null, period_end date not null, value double precision not null, filed date not null, estimated boolean not null,
+  basis date not null, form text not null default '', accession text not null default '', tag text not null default '',
+  primary key (symbol, source, concept, period_start, period_end, filed));
+create table value_companies (symbol text primary key, status text not null check (status in ('ready', 'unavailable', 'failed')),
+  reason text, attempted_at timestamptz not null, currency text not null default '', accounts_at timestamptz, accounts_error text,
+  sec_at timestamptz, cik bigint not null default 0, sec_currency text not null default '', filings jsonb,
+  splits jsonb not null default '[]', splits_at timestamptz, measured jsonb, measured_at timestamptz);
+create table value_picks (id bigint generated always as identity primary key, symbol text not null,
+  fit text not null check (fit in ('fits', 'fits_warnings')), picked_on date not null, change_pct double precision not null default 0,
+  low_pct double precision not null default 0, index_pct double precision, last_on date not null, unique (symbol, picked_on));
+create table value_saves (user_id uuid not null references users on delete cascade, symbol text not null, price double precision,
+  currency text not null default '', saved_at timestamptz not null default now(), primary key (user_id, symbol));
+create table value_notes (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
+  symbol text not null, status text not null default 'running' check (status in ('running', 'done', 'failed')), credits int not null,
+  charged_on date not null, refunded boolean not null default false, measured jsonb not null, note jsonb,
+  sources jsonb not null default '[]', error text, created_at timestamptz not null default now(), finished_at timestamptz);
+create unique index value_notes_one_running on value_notes (user_id, symbol) where status = 'running';
 ```
 
 ## 5. Configuration (env)
@@ -6141,6 +6280,9 @@ create table plan_baselines (user_id uuid not null references users on delete ca
 | `POPDEX_BASE` | https://api.popdex.xyz | PopDEX's public market data: marks, candles and derivatives of the perps only it lists, and the funding of perp accounts; blank uses the default, no key |
 | `YAHOO_BASE` | https://query1.finance.yahoo.com | keyless Yahoo Finance charts, quotes and FX (paced 2 req/s process-wide); blank uses the default, no key |
 | `SCREENER_MAX_TICKERS` | — (every constituent) | caps each weekday Asia screener run at the first N constituents (tests, ops); `0` or `off` stops the job and the screener's watch-tier quotes in this process |
+| `VALUE_COMPANIES` | — (every company) | caps the conviction ideas job at the first N companies, those with a perpetual first; `0` or `off` stops the job |
+| `SEC_USER_AGENT` | — (off) | turns on reading company accounts from the SEC, e.g. `Your desk you@example.com`. The SEC asks automated readers to name a contact; a value without an email address is refused and the reader stays off |
+| `SEC_BASE` | — | tests only: replaces both SEC hosts |
 | `POLYMARKET_BASE` | https://gamma-api.polymarket.com | Polymarket's Gamma API (public, no key): the forecast desk's market odds and the prediction markets board |
 | `LIVE_ARENA` | off | `on` (any case) runs the shared live paper desk in this process ("Live arena"). Anything else is off: no model calls, no copy mirroring; the board reads `enabled: false` |
 | `QUOTES_REALTIME` | — (none) | the venues whose real-time quote sources are on (§2 "Real-time sources"), opt-in: a comma list of `krx` `hkex` `hose` `sgx` `twse` (any case); unset or empty turns every one off; unknown tokens are logged at boot and ignored. Each source's terms forbid automated reading: check them before turning one on |
