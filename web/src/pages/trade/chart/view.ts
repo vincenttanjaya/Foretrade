@@ -1,6 +1,6 @@
 // The chart as the tools on top of it see it: where a time and a price are on screen, a call on every redraw, and the
 // canvas layer that paints drawings. One per chart; CandleChart makes it, ChartLayer uses it.
-import type { IChartApi, IPrimitivePaneRenderer, ISeriesApi, ISeriesPrimitive, Logical, Time } from 'lightweight-charts'
+import { LineStyle, type IChartApi, type IPriceLine, type IPrimitivePaneRenderer, type ISeriesApi, type ISeriesPrimitive, type Logical, type MouseEventParams, type Time } from 'lightweight-charts'
 import type { Drawing, DrawingPoint } from '../../../lib/chartnotes'
 import type { Candle } from '../../../lib/types'
 import { fibLevels, indexOfTime, timeOfIndex, type Px, type Shape } from './geometry'
@@ -45,7 +45,8 @@ export class ChartView {
   scene: Scene | null = null
   private readonly listeners = new Set<() => void>()
   private requestUpdate = () => {}
-  private readonly layer: ISeriesPrimitive<Time>
+  private guideLine: IPriceLine | null = null
+  private gone = false
 
   constructor(
     readonly chart: IChartApi,
@@ -60,8 +61,13 @@ export class ChartView {
       },
     }
     const views = [{ zOrder: () => 'normal' as const, renderer: () => renderer }]
-    this.layer = { attached: (p) => (this.requestUpdate = p.requestUpdate), detached: () => (this.requestUpdate = () => {}), paneViews: () => views }
-    series.attachPrimitive(this.layer)
+    const layer: ISeriesPrimitive<Time> = { attached: (p) => (this.requestUpdate = p.requestUpdate), detached: () => (this.requestUpdate = () => {}), paneViews: () => views }
+    series.attachPrimitive(layer)
+  }
+  /** The chart is being removed: what still holds this view must leave the library alone. */
+  dispose() {
+    this.gone = true
+    this.listeners.clear()
   }
 
   /** Calls `f` after every redraw of the price pane. */
@@ -69,9 +75,26 @@ export class ChartView {
     this.listeners.add(f)
     return () => void this.listeners.delete(f)
   }
+  /** Calls `f` for a click or a tap on the chart, not for a pan or a pinch. */
+  onTap(f: (e: MouseEventParams<Time>) => void) {
+    this.chart.subscribeClick(f)
+    return () => {
+      if (!this.gone) this.chart.unsubscribeClick(f)
+    }
+  }
   show(scene: Scene) {
     this.scene = scene
     this.requestUpdate()
+  }
+
+  /** The solid line that follows a drag, while the level itself stays where it is; null removes it. */
+  guide(price: number | null, color = '') {
+    if (this.gone) return
+    if (price == null) {
+      if (this.guideLine) this.series.removePriceLine(this.guideLine)
+      this.guideLine = null
+    } else if (this.guideLine) this.guideLine.applyOptions({ price, color })
+    else this.guideLine = this.series.createPriceLine({ price, color, lineWidth: 2, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: '' })
   }
 
   width = () => this.chart.timeScale().width()

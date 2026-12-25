@@ -46,6 +46,7 @@ export class Overlays {
   private panes: readonly PaneKey[] = []
   private peer: Candle[] | null = null
   private bars: Candle[] = []
+  private priceFormat: { type: 'price'; precision: number; minMove: number } | undefined
 
   constructor(
     private readonly chart: IChartApi,
@@ -108,6 +109,13 @@ export class Overlays {
     for (const i of [0, 1] as const) this.made.get(`avg${i}`)!.applyOptions({ visible: p.averages[i].on })
   }
 
+  /** The price's decimals, for every line on the price's own scale. */
+  format(priceFormat: { type: 'price'; precision: number; minMove: number }) {
+    if (this.priceFormat?.precision === priceFormat.precision) return
+    this.priceFormat = priceFormat
+    for (const [key, s] of this.made) if (!paneOf(key)) s.applyOptions({ priceFormat })
+  }
+
   recolor() {
     for (const [key, s] of this.made) if (key !== 'macdHist') s.applyOptions({ color: this.color(key) })
   }
@@ -135,13 +143,14 @@ export class Overlays {
         LineSeries,
         {
           ...LINE,
+          ...(!pane && this.priceFormat && { priceFormat: this.priceFormat }),
           color: this.color(key),
           // An indicator's own scale has no axis: the price axis writes the currency after every number. The legend has the value.
           ...(pane && { priceScaleId: pane, lineWidth: 1.5 as never }),
           ...(key === 'peer' && { lineWidth: 2 }),
           ...((key === 'vwap' || key === 'bollMid') && { lineStyle: LineStyle.Dashed }),
-          // RSI always shows its whole 0..100, so the 30 and 70 lines stay put.
-          ...(key === 'rsi' && { autoscaleInfoProvider: () => ({ priceRange: { minValue: 10, maxValue: 90 } }) }),
+          // RSI always shows its whole range, so the 30 and 70 lines stay put.
+          ...(key === 'rsi' && { autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }) }),
         },
         at,
       )

@@ -26,7 +26,7 @@ export type TicketDraft = {
   entry: number | null // a limit order's trigger; null at market
   stop: number | null
   take: number | null
-  qty: number // unsigned; 0 until an amount is typed
+  notional: number // USD; 0 until an amount is typed
   leverage: number
   liquidation: number | null // of the position it leaves; null when it opens none, or nothing is typed
 }
@@ -39,10 +39,12 @@ export type Holdings = {
   alerts: Alert[] // this symbol's active price alerts and limit orders
   ticket: TicketDraft | null
   plan: Plan | null
-  fx: number | null // USD per unit of the listing's own currency, for an alert set in it
+  /** A listing priced in another currency: that one, and USD per unit of it. Its alerts are set in it. */
+  local?: { currency: string; fx: number } | null
+  show?: (usd: number) => string // in the chart's currency
 }
 
-const usdOf = (a: Alert, fx: number | null) => (a.currency && a.currency !== 'USD' ? (fx ? a.price! * fx : Number.NaN) : a.price!)
+const usdOf = (a: Alert, local: Holdings['local']) => (a.currency && a.currency !== 'USD' ? (local?.currency === a.currency ? a.price! * local.fx : Number.NaN) : a.price!)
 
 export function buildLevels(h: Holdings): Level[] {
   const { position: pos, ticket, plan } = h
@@ -77,7 +79,7 @@ export function buildLevels(h: Holdings): Level[] {
     if (a.price == null) continue
     const order = a.action === 'buy' || a.action === 'sell'
     out.push({
-      id: `alert:${a.id}`, kind: order ? 'order' : 'alert', alert: a, price: usdOf(a, h.fx), drag: true, removable: true, far: true,
+      id: `alert:${a.id}`, kind: order ? 'order' : 'alert', alert: a, price: usdOf(a, h.local), drag: true, removable: true, far: true,
       title: order ? `${a.action === 'buy' ? 'Buy' : 'Sell'} ${fmtUsd(a.notional, { compact: true, decimals: 0 })}` : 'Alert',
       color: order ? (a.action === 'buy' ? '--up' : '--down') : '--accent',
     })
@@ -104,20 +106,21 @@ const money = (x: number) => fmtUsd(Math.abs(x), { decimals: Math.abs(x) >= 100 
 /** What level `l` at `price` does: the money at a stop or target, the distance of an alert, and what stands in the way. */
 export function effectOf(l: Pick<Level, 'kind' | 'alert'>, price: number, h: Holdings): Effect {
   const mark = h.price
+  const show = h.show ?? fmtPrice
   const pct = mark ? (price / mark - 1) * 100 : null
   const ticket = l.kind === 'ticket-stop' || l.kind === 'ticket-target' || l.kind === 'ticket-entry'
   const isStop = l.kind === 'stop' || l.kind === 'ticket-stop'
   if (isStop || l.kind === 'target' || l.kind === 'ticket-target') {
     const long = ticket ? h.ticket?.side !== 'sell' : (h.position?.qty ?? 0) > 0
     const entry = ticket ? (h.ticket?.entry ?? mark) : h.position?.avgPrice
-    const qty = ticket ? (h.ticket?.qty ?? 0) : Math.abs(h.position?.qty ?? 0)
+    const qty = ticket ? (h.ticket?.notional ?? 0) / (entry || 1) : Math.abs(h.position?.qty ?? 0)
     const now = ticket ? entry : mark // a limit order's stop is measured from where it fills
     const side: Side = long ? 'long' : 'short'
     const e: Effect = { pct, short: '', long: '' }
     const below = isStop === long // a long's stop and a short's target sit under the price
-    if (now && (below ? price >= now : price <= now)) e.problem = `For a ${side}, the ${isStop ? 'stop' : 'target'} must be ${below ? 'below' : 'above'} ${ticket && h.ticket?.entry ? 'the entry' : 'the price'} (${fmtPrice(now)}).`
+    if (now && (below ? price >= now : price <= now)) e.problem = `For a ${side}, the ${isStop ? 'stop' : 'target'} must be ${below ? 'below' : 'above'} ${ticket && h.ticket?.entry ? 'the entry' : 'the price'} (${show(now)}).`
     const liq = ticket ? h.ticket?.liquidation : h.position?.perp?.liquidationPrice
-    if (isStop && liq && (long ? price <= liq : price >= liq)) e.warning = `The account is liquidated first, at ${fmtPrice(liq)}: a stop here would never fill.`
+    if (isStop && liq && (long ? price <= liq : price >= liq)) e.warning = `The account is liquidated first, at ${show(liq)}: a stop here would never fill.`
     if (!(qty > 0) || !entry) return { ...e, long: ticket ? 'Type an amount to see the money at risk.' : '' }
     const pnl = (price - entry) * qty * (long ? 1 : -1)
     const share = h.leverage > 1 ? ` (${fmtPct((Math.abs(pnl) / ((qty * entry) / h.leverage)) * 100, { decimals: 0 })} of its margin)` : ''
@@ -141,3 +144,6 @@ export function question(l: Level, price: string, effect: Effect) {
   const at = verb === 'Move' ? 'to' : 'at'
   return `${verb} ${name} ${at} ${price}${effect.short ? `, ${effect.long.replace(/ \(.*/, '')}` : ''}?`
 }
+
+/** What a hidden level is remembered by: an alert by its own id, the rest by symbol, so hiding BTC's stop hides no other. */
+export const hideKey = (symbol: string, id: string) => (id.startsWith('alert:') ? id : `${symbol}:${id}`)

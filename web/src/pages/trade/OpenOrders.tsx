@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { useToast } from '../../components/toast'
 import { Button } from '../../components/ui/Button'
 import { api } from '../../lib/api'
+import { alertsChanged, onAlertsChanged } from '../../lib/chartnotes'
 import { errorMessage } from '../../lib/errors'
 import { fmtPrice, fmtUsd } from '../../lib/format'
 import { usePortfolio } from '../../lib/portfolio'
@@ -15,6 +16,7 @@ export function OpenOrders({ symbol, version }: { symbol: string; version: numbe
   const { toast } = useToast()
   const [orders, setOrders] = useState<Alert[]>([])
   const [reload, setReload] = useState(0)
+  useEffect(() => onAlertsChanged(() => setReload((n) => n + 1)), []) // one moved or cancelled on the chart
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -30,6 +32,7 @@ export function OpenOrders({ symbol, version }: { symbol: string; version: numbe
       await api.cancelAlert(a.id)
       setOrders((list) => list.filter((x) => x.id !== a.id))
       toast(`Limit ${a.action} cancelled.`)
+      alertsChanged()
     } catch (err) {
       toast(errorMessage(err, "Couldn't cancel the order. Please try again."), 'error')
       setReload((n) => n + 1)

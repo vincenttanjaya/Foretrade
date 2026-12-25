@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { AssetIcon } from '../../components/ui/AssetIcon'
@@ -12,14 +12,19 @@ import { PriceChange } from '../../components/ui/PriceChange'
 import { Skeleton } from '../../components/ui/Spinner'
 import { Tabs } from '../../components/ui/Tabs'
 import { useActiveSymbol, useAssets } from '../../lib/assets'
+import { useAuth } from '../../lib/auth'
 import { cx } from '../../lib/cx'
 import { isListedIn, useInstruments } from '../../lib/instruments'
-import { fmtCompact, fmtPrice, fmtUsd } from '../../lib/format'
+import { fmtCompact, fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
 import { feeText } from '../../lib/perp'
 import { usePortfolio } from '../../lib/portfolio'
 import { useUnsent } from '../../lib/unsent'
 import type { Asset, ChartInterval, Instrument, Interval, Plan } from '../../lib/types'
-import { CandleChart, type ChartLine } from './CandleChart'
+import { CandleChart } from './CandleChart'
+import type { TicketPatch } from './chart/ChartLayer'
+import type { ChartEvent } from './chart/events'
+import { buildLevels, type Holdings, type TicketDraft } from './chart/levels'
+import { useSymbolAlerts } from './chart/useAlerts'
 import { DerivativesRow } from './Derivatives'
 import { Copilot, limitGap } from './Copilot'
 import { DeskChip, useDesk } from './DeskChip'
@@ -58,6 +63,10 @@ export function TradePage() {
   const [bottom, setBottom] = useState<'positions' | 'history' | 'news'>('positions')
   const trades = useTrades(50)
   const { closing, close } = useClosePosition(trades.reload)
+  const { user } = useAuth()
+  const alerts = useSymbolAlerts(symbol)
+  const [draft, setDraft] = useState<{ symbol: string; ticket: TicketDraft } | null>(null) // the order being typed
+  const panel = useRef<PanelHandle>(null)
   // The panel (and its plan card) remounts per symbol, so drop the old plan's chart lines too.
   if (plan && plan.symbol !== symbol) setPlan(null)
 
@@ -76,17 +85,6 @@ export function TradePage() {
   const positions = portfolio?.positions ?? null
   const position = positions?.find((p) => p.symbol === symbol)
 
-  const lines: ChartLine[] = []
-  // A neutral plan still carries the setup to wait for: draw it dotted, so it reads as a wait, not a trade.
-  if (plan) {
-    const wait = plan.direction === 'neutral'
-    lines.push(
-      { price: plan.entry, title: wait ? 'Entry (wait)' : 'Entry', color: '--accent', dotted: wait },
-      { price: plan.stopLoss, title: 'Stop', color: '--down', dotted: wait },
-      { price: plan.takeProfit, title: 'Target', color: '--up', dotted: wait },
-    )
-  }
-  if (position) lines.push({ price: position.avgPrice, title: `Avg ${position.qty > 0 ? 'long' : 'short'}`, color: '--text', dotted: true })
   // A quote fresher than Yahoo's delayed bars (a real-time source's, SGX's snapshot) moves the last bar at its own trade time.
   const quote = feed ? asset?.quoteFeed : null
   const local = foreignQuote(asset)
@@ -94,6 +92,13 @@ export function TradePage() {
   const priceScale = currency !== 'USD' && local ? 1 / local.fx : 1
   const lastTrade = quote ? Date.parse(feedQuote(quote).lastTradeAt) / 1000 : Number.NaN
   const tick = quote && movesBars(quote) && price != null && Number.isFinite(lastTrade) ? { t: lastTrade, price, localPrice: quote.localPrice } : null
+
+  const ticket = draft?.symbol === symbol ? draft.ticket : null
+  const holdings: Holdings = { symbol, price, position, leverage: position ? (position.perp?.leverage ?? 1) : (ticket?.leverage ?? 1), alerts, ticket, plan, local }
+  const levels = buildLevels(holdings)
+  const events = (trades.trades ?? []).filter((t) => t.symbol === symbol).map((t): ChartEvent => ({
+    t: Date.parse(t.createdAt) / 1000, kind: t.side, text: `${t.side === 'buy' ? 'Bought' : 'Sold'} ${fmtQty(t.qty)} at ${fmtIn(t.price * priceScale, currency)} (paper)`,
+  }))
 
   return (
     // pb-24 below md: room for the fixed Copilot / Trade bar above the tab bar
@@ -114,7 +119,9 @@ export function TradePage() {
               venue={feed ? 'yahoo' : !perp ? 'binance' : perpVenue(symbol) === 'PopDEX' ? 'popdex' : 'hyperliquid'}
               interval={interval}
               onInterval={setChartInterval}
-              lines={lines}
+              lines={levels}
+              events={events}
+              tools={{ user: user?.id ?? null, holdings, levels, onTicket: (patch, show) => panel.current?.edit(patch, show) }}
               onPrice={(p) => setLive(p == null ? null : { symbol, price: p })}
               tick={tick}
               priceScale={priceScale}
@@ -131,6 +138,8 @@ export function TradePage() {
             price={price}
             row={row}
             waiting={waiting}
+            ref={panel}
+            onDraft={(ticket) => setDraft({ symbol, ticket })}
             onPlan={(p, iv) => {
               setPlan(p)
               setChartInterval(iv) // show the plan on the chart it was read from
@@ -541,6 +550,8 @@ function MarketSearch({
   )
 }
 
+type PanelHandle = { edit: (patch: TicketPatch, show?: boolean) => void }
+
 /** Right panel: Copilot and Manual tabs. Both stay mounted so a pending plan or a half-typed ticket survives a tab switch. */
 function TradePanel({
   symbol,
@@ -549,6 +560,8 @@ function TradePanel({
   waiting,
   onPlan,
   onFilled,
+  onDraft,
+  ref,
 }: {
   symbol: string
   price: number | undefined
@@ -556,6 +569,8 @@ function TradePanel({
   waiting: boolean
   onPlan: (plan: Plan, interval: Interval) => void
   onFilled: () => void
+  onDraft: (ticket: TicketDraft) => void
+  ref: Ref<PanelHandle>
 }) {
   const { portfolio } = usePortfolio()
   const asset = useAssets().bySymbol[symbol]
@@ -593,6 +608,15 @@ function TradePanel({
     document.getElementById(to === 'copilot' ? 'copilot-panel' : 'order-ticket')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
   }
 
+  // The chart sets the ticket's stop, target and limit price; `show` brings the ticket into view to type an amount.
+  useImperativeHandle(ref, () => ({
+    edit(patch, show) {
+      setTicket((t) => ({ ...t, ...patch }))
+      if (show) jump('manual')
+      else setTab('manual')
+    },
+  }))
+
   return (
     <Card>
       <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
@@ -619,7 +643,7 @@ function TradePanel({
         <Copilot symbol={symbol} onPlan={onPlan} onUse={applyPlan} />
       </div>
       <div id="order-ticket" hidden={tab !== 'manual'} className="scroll-mt-16">
-        <OrderTicket symbol={symbol} price={price} ticket={ticket} onChange={setTicket} onFilled={onFilled} waiting={waiting ? 'Waiting for the first Yahoo quote' : undefined} />
+        <OrderTicket symbol={symbol} price={price} ticket={ticket} onChange={setTicket} onFilled={onFilled} onDraft={onDraft} waiting={waiting ? 'Waiting for the first Yahoo quote' : undefined} />
         {quoteFeedAsset(symbol, asset, row) && <p className="px-4 pb-4 text-[12px] text-muted">{!perp && 'Paper fills use the USD price with 2 bps slippage and 0.1% fee; nothing reaches a real venue. '}{quoteFeedNote(listing)}{quoteFeedFx(listing) && ` ${quoteFeedFx(listing)}.`}</p>}
         {isStockPerp(symbol) && <p className="px-4 pb-4 text-[12px] text-muted">Paper fills use the fresh {perpVenue(symbol)} perp mark with 2 bps slippage and {feeText(portfolio)} fee. {perp ? 'Funding accrues hourly. No dividends or split adjustment.' : 'No funding accrual, dividends or split adjustment.'} Regular {sessionLabel(symbol, asset).venue ?? 'exchange'} session closure does not stop paper trading.{fxNote(asset) && ` ${fxNote(asset)}`}</p>}
       </div>
