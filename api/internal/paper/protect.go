@@ -106,6 +106,11 @@ func (e *Engine) protect(ctx context.Context, userID, symbol string, stop, targe
 		where user_id = $1 and symbol = $2`, userID, info.Symbol, pos.StopLoss, pos.TakeProfit); err != nil {
 		return Portfolio{}, err
 	}
+	// The trading journal tells a stop that was moved from the one the trade began with.
+	if _, err := tx.Exec(ctx, "insert into position_levels (user_id, symbol, stop_loss, take_profit) values ($1, $2, $3, $4)",
+		userID, info.Symbol, pos.StopLoss, pos.TakeProfit); err != nil {
+		return Portfolio{}, err
+	}
 	if _, err := tx.Exec(ctx, "update accounts set revision = revision + 1, updated_at = now() where user_id = $1", userID); err != nil {
 		return Portfolio{}, err
 	}
