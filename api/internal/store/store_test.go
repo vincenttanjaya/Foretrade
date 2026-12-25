@@ -76,7 +76,7 @@ func TestMigrateFreshSchema(t *testing.T) {
 	versions, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil || !slices.Equal(versions, []string{"0001_init", "0002_news", "0003_arena", "0004_admin", "0005_account_revision", "0006_trade_seq",
 		"0007_trade_proposals", "0008_forecast_track_record", "0009_autopilot", "0010_signals", "0011_trade_refs", "0012_forecast_context",
-		"0013_alerts", "0014_forecast_updates", "0015_forecast_archives", "0016_showcase_seed", "0017_workflows", "0018_market_positions", "0019_forecast_progress", "0020_weekday_schedules", "0021_odds_alerts", "0022_strategy_community", "0023_forecast_linked_market", "0023_live_arena", "0024_direct_market_alerts", "0024_live_arena_delivery", "0025_chat_images", "0026_user_profiles", "0027_scheduled_ai_research", "0030_news_regions", "0031_forecast_materials", "0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings", "0040_script_alerts", "0041_perp_accounts", "0042_strategy_import", "0043_strategy_watches"}) {
+		"0013_alerts", "0014_forecast_updates", "0015_forecast_archives", "0016_showcase_seed", "0017_workflows", "0018_market_positions", "0019_forecast_progress", "0020_weekday_schedules", "0021_odds_alerts", "0022_strategy_community", "0023_forecast_linked_market", "0023_live_arena", "0024_direct_market_alerts", "0024_live_arena_delivery", "0025_chat_images", "0026_user_profiles", "0027_scheduled_ai_research", "0030_news_regions", "0031_forecast_materials", "0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings", "0040_script_alerts", "0041_perp_accounts", "0042_strategy_import", "0043_strategy_watches", "0049_orders"}) {
 		t.Fatalf("versions %v %v", versions, err)
 	}
 	rows, _ = pool.Query(ctx, "select table_name from information_schema.tables where table_schema = $1 order by 1", schema)
@@ -173,7 +173,7 @@ func TestImageMetadataUpgrade(t *testing.T) {
 	if err := pool.QueryRow(ctx, "select count(*) from schema_migrations").Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if before != 42 {
+	if before != 43 {
 		t.Fatalf("prior full-stem inventory %d", before)
 	}
 	for i := 0; i < 2; i++ {
@@ -192,7 +192,7 @@ func TestImageMetadataUpgrade(t *testing.T) {
 	if err := pool.QueryRow(ctx, `select count(*),count(*) filter(where version in ('0023_forecast_linked_market','0023_live_arena','0024_direct_market_alerts','0024_live_arena_delivery','0025_chat_images')) from schema_migrations`).Scan(&after, &known); err != nil {
 		t.Fatal(err)
 	}
-	if after != 43 || known != 5 {
+	if after != 44 || known != 5 {
 		t.Fatalf("upgrade/rerun stems: %d %d", after, known)
 	}
 }
