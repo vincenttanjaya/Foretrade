@@ -221,6 +221,8 @@ function Controls({ q, plan, set }: { q: HoldQuery; plan: HoldPlan | null; set: 
   const price = plan?.price
   const high = plan?.history.high52w
   const s = plan?.setup
+  // At the full setting the venue's tiers decide what the money carries, which is less than money × leverage for a big one.
+  const size = q.times == null && s && s.money === q.money && s.leverage === leverage ? s.exposure : times * q.money
   return (
     <div className="space-y-5">
       <NumberField label="Most you will lose on this idea" value={q.money} min={10} max={10_000_000} prefix="$" onChange={(money) => money != null && set({ money })} />
@@ -240,7 +242,7 @@ function Controls({ q, plan, set }: { q: HoldQuery; plan: HoldPlan | null; set: 
           min={0.5}
           max={leverage}
           step={0.5}
-          text={`${usd(times * q.money)}, ${fmtTimes(times)} your money`}
+          text={`${usd(size)}, ${fmtTimes(size / q.money)} your money`}
           hint={
             !s || s.leverage !== leverage
               ? undefined
