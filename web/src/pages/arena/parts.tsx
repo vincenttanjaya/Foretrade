@@ -231,7 +231,7 @@ function StepCard({ s, prev, run }: { s: ArenaStep; prev: ArenaStep | undefined;
                 <th className="text-left">Fill</th>
                 <th>Qty</th>
                 <th>Price</th>
-                <th>Notional</th>
+                <th>Value</th>
                 <th>Fee</th>
               </tr>
             </thead>

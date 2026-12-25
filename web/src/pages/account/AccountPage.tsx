@@ -412,7 +412,7 @@ function Hero({ portfolio: p }: { portfolio: Portfolio | null }) {
               <HeroStat label="Buying power" value={p && fmtUsd(p.buyingPower)} />
             </>
           )}
-          <HeroStat label="Gross exposure" value={p && fmtUsd(p.grossExposure)} />
+          <HeroStat label="Gross exposure" value={p && fmtUsd(p.grossExposure)} hint="all positions added up" />
           <HeroStat label="Open positions" value={p && String(p.positions.length)} />
           <HeroStat label="Unrealized P&L" value={p && fmtUsd(p.unrealizedPnl, { sign: true })} tone={p && heroTone(p.unrealizedPnl)} />
           <HeroStat label="Realized P&L" value={p && fmtUsd(p.realizedPnl, { sign: true })} tone={p && heroTone(p.realizedPnl)} />
@@ -439,13 +439,14 @@ function Hero({ portfolio: p }: { portfolio: Portfolio | null }) {
   )
 }
 
-function HeroStat({ label, value, tone }: { label: string; value: ReactNode; tone?: string | null }) {
+function HeroStat({ label, value, tone, hint }: { label: string; value: ReactNode; tone?: string | null; hint?: string }) {
   return (
     <div className="min-w-0">
       <dt className="label text-ink-fg/60">{label}</dt>
       <dd className={cx('mt-1.5 truncate font-mono text-[15px] font-medium tabular-nums', tone || 'text-ink-fg')}>
         {value || <Bone className="h-5 w-24" />}
       </dd>
+      {hint && <dd className="mt-1 text-[11.5px] leading-tight text-ink-fg/60">{hint}</dd>}
     </div>
   )
 }

@@ -458,7 +458,7 @@ function Invest({ p, onInvested }: { p: AIPortfolio; onInvested: () => void }) {
           {busy ? 'Placing paper orders…' : `Invest ${problem ? '' : fmtUsd(amount, { decimals: amount % 1 ? 2 : 0 })} (paper)`}
         </Button>
         <p className="mt-2.5 text-center text-[11.5px] leading-relaxed text-muted">
-          Market buys at the live price ± 2 bps, {feeText(portfolio)} fee. Simulated, nothing leaves this demo.
+          Market buys at the live price ± 0.02%, {feeText(portfolio)} fee. Simulated: no real order is placed.
         </p>
       </form>
     </Card>

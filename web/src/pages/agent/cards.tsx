@@ -252,7 +252,7 @@ function TradeProposalCard({ data }: { data: TradeProposal }) {
               Filled {fmtQty(fill.qty)} {fill.symbol} @ {fmtPrice(fill.price)}
             </p>
             <p className="mt-0.5 font-mono text-[11px] text-muted tabular-nums">
-              vs proposed {fmtPrice(data.price)} ({fmtPct((fill.price / data.price - 1) * 100, { sign: true })}) · {fmtUsd(fill.notional)} notional ·{' '}
+              vs proposed {fmtPrice(data.price)} ({fmtPct((fill.price / data.price - 1) * 100, { sign: true })}) · {fmtUsd(fill.notional)} order ·{' '}
               {fmtUsd(fill.fee)} fee · simulated fill
             </p>
           </div>

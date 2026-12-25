@@ -620,8 +620,8 @@ function TradePanel({
       </div>
       <div id="order-ticket" hidden={tab !== 'manual'} className="scroll-mt-16">
         <OrderTicket symbol={symbol} price={price} ticket={ticket} onChange={setTicket} onFilled={onFilled} waiting={waiting ? 'Waiting for the first Yahoo quote' : undefined} />
-        {quoteFeedAsset(symbol, asset, row) && <p className="px-4 pb-4 text-[12px] text-muted">{!perp && 'Paper fills use the USD price with 2 bps slippage and 0.1% fee; nothing reaches a real venue. '}{quoteFeedNote(listing)}{quoteFeedFx(listing) && ` ${quoteFeedFx(listing)}.`}</p>}
-        {isStockPerp(symbol) && <p className="px-4 pb-4 text-[12px] text-muted">Paper fills use the fresh {perpVenue(symbol)} perp mark with 2 bps slippage and {feeText(portfolio)} fee. {perp ? 'Funding accrues hourly. No dividends or split adjustment.' : 'No funding accrual, dividends or split adjustment.'} Regular {sessionLabel(symbol, asset).venue ?? 'exchange'} session closure does not stop paper trading.{fxNote(asset) && ` ${fxNote(asset)}`}</p>}
+        {quoteFeedAsset(symbol, asset, row) && <p className="px-4 pb-4 text-[12px] text-muted">{!perp && 'Paper fills use the USD price with 0.02% slippage and 0.1% fee; nothing reaches a real venue. '}{quoteFeedNote(listing)}{quoteFeedFx(listing) && ` ${quoteFeedFx(listing)}.`}</p>}
+        {isStockPerp(symbol) && <p className="px-4 pb-4 text-[12px] text-muted">Paper fills use the fresh {perpVenue(symbol)} perp mark with 0.02% slippage and {feeText(portfolio)} fee. {perp ? 'Funding accrues hourly. No dividends or split adjustment.' : 'No funding accrual, dividends or split adjustment.'} Regular {sessionLabel(symbol, asset).venue ?? 'exchange'} session closure does not stop paper trading.{fxNote(asset) && ` ${fxNote(asset)}`}</p>}
       </div>
       {tab === 'copilot' && (
         <div className="border-t border-border px-4 py-3 text-center text-[12.5px] text-muted">

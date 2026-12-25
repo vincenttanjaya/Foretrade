@@ -32,7 +32,7 @@ describe('TradeProposalCard', () => {
   it('shows the fill of a stored, filled card instead of Confirm', async () => {
     proposal({ status: 'filled', trade: fill })
     expect(await screen.findByText('Filled 0.005937 BTC @ $84,213.20')).toBeInTheDocument()
-    expect(screen.getByText(/^vs proposed \$84,000\.00 \(\+0\.25%\) · \$500\.00 notional/)).toBeInTheDocument()
+    expect(screen.getByText(/^vs proposed \$84,000\.00 \(\+0\.25%\) · \$500\.00 order/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Confirm/ })).toBeNull()
   })
 

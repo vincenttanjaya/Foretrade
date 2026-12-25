@@ -628,7 +628,7 @@ export function AutomationsPage() {
                 />
                 <p id="auto-sell-hint" className={cx('mt-1.5 text-[12px]', validSell ? 'text-muted' : 'text-down')}>
                   {validSell
-                    ? `Sells ${sellPct}% of your paper ${form.symbol} long at market when it fires (± 2 bps, ${feeText(portfolio)} fee). It never opens or adds to a short: with no long, you're only notified.`
+                    ? `Sells ${sellPct}% of your paper ${form.symbol} long at market when it fires (± 0.02%, ${feeText(portfolio)} fee). It never opens or adds to a short: with no long, you're only notified.`
                     : 'A whole number from 1 to 100.'}
                 </p>
               </div>
@@ -719,7 +719,7 @@ export function AutomationsPage() {
                   ? 'A paper market order at that time, every time. Buying power is checked then.'
                   : 'A brief on price, 24h move, sentiment and the top headline lands in the bell. No model call, 0 credits.'
                 : order
-                  ? 'Fills at market (± 2 bps) when it fires. Buying power is checked then.'
+                  ? 'Fills at market (± 0.02%) when it fires. Buying power is checked then.'
                   : 'You get a notification in the bell.'}
             </p>
           </form>
