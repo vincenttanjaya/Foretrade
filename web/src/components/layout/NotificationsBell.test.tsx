@@ -189,3 +189,21 @@ it('shows copied fills and stopped plans with their icon tones, account links an
   await user.click(screen.getByRole('button', { name: 'Notifications, 2 unread' }))
   expect(seen).toHaveBeenCalledTimes(1)
 })
+
+it('opens from a digest on the phone, marks it seen and leaves the address clean', async () => {
+  vi.spyOn(api, 'notifications').mockResolvedValue({ items: [
+    fx.notification({ id: 'earnings_soon:1', kind: 'earnings_soon', title: 'NVDA reports tomorrow', body: 'After the close', urgency: 'urgent', link: '/trade/NVDA' }), // a kind this bell has no icon for
+  ], unread: 1 })
+  const seen = vi.spyOn(api, 'notificationsSeen').mockResolvedValue(undefined)
+  const open = vi.fn()
+  HTMLElement.prototype.showPopover = open
+  try {
+    renderPage(<NotificationsBell />, { route: '/?bell=open&x=1' })
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(currentPath()).toBe('/?x=1'))
+    expect(seen).toHaveBeenCalledTimes(1)
+    expect((await screen.findByRole('link', { name: 'NVDA reports tomorrow', hidden: true })).closest('li')!.querySelector('.text-down')).toBeTruthy()
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, 'showPopover')
+  }
+})

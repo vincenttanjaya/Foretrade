@@ -14,6 +14,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     // Set the attribute before re-rendering: child effects (e.g. LineChart) read the CSS variables
     // and run before any effect up here would.
     document.documentElement.dataset.theme = t
+    for (const m of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) m.content = t === 'dark' ? '#0B0D12' : '#F7F5F0' // as index.html does
     setThemeState(t)
     try {
       localStorage.setItem('theme', t)

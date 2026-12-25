@@ -8,6 +8,7 @@ import { AssetsProvider } from './lib/assets'
 import { InstrumentsProvider } from './lib/instruments'
 import { useAuth } from './lib/auth'
 import { PortfolioProvider } from './lib/portfolio'
+import { usePush } from './lib/usePush'
 import { LoginPage } from './pages/LoginPage'
 
 // Route pages load on demand (AppShell wraps the outlet in Suspense), so charts and markdown stay out of the
@@ -15,12 +16,15 @@ import { LoginPage } from './pages/LoginPage'
 const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) =>
   lazy(() => load().then((m) => ({ default: m[name] })))
 
-const AgentPage = page(() => import('./pages/agent/AgentPage'), 'AgentPage')
-const TradePage = page(() => import('./pages/trade/TradePage'), 'TradePage')
+const loadAgent = () => import('./pages/agent/AgentPage')
+const loadTrade = () => import('./pages/trade/TradePage')
+const AgentPage = page(loadAgent, 'AgentPage')
+const TradePage = page(loadTrade, 'TradePage')
 const NewsPage = page(() => import('./pages/news/NewsPage'), 'NewsPage')
 const SignalsPage = page(() => import('./pages/signals/SignalsPage'), 'SignalsPage')
 const ScreenerPage = page(() => import('./pages/screener/ScreenerPage'), 'ScreenerPage')
 const AccountPage = page(() => import('./pages/account/AccountPage'), 'AccountPage')
+const RulesPage = page(() => import('./pages/plan/RulesPage'), 'RulesPage')
 const ForecastsPage = page(() => import('./pages/forecasts/ForecastsPage'), 'ForecastsPage')
 const NewForecastPage = page(() => import('./pages/forecasts/NewForecastPage'), 'NewForecastPage')
 const ForecastDetailPage = page(() => import('./pages/forecasts/ForecastDetailPage'), 'ForecastDetailPage')
@@ -29,9 +33,20 @@ const StrategyDetailPage = page(() => import('./pages/strategies/StrategyDetailP
 const ArenaRunPage = page(() => import('./pages/arena/ArenaRunPage'), 'ArenaRunPage')
 const PortfoliosPage = page(() => import('./pages/portfolios/PortfoliosPage'), 'PortfoliosPage')
 const PortfolioDetailPage = page(() => import('./pages/portfolios/PortfolioDetailPage'), 'PortfolioDetailPage')
+const HoldPage = page(() => import('./pages/hold/HoldPage'), 'HoldPage')
+const IdeasPage = page(() => import('./pages/ideas/IdeasPage'), 'IdeasPage')
+const IdeaPage = page(() => import('./pages/ideas/IdeaPage'), 'IdeaPage')
+const LivePage = page(() => import('./pages/live/LivePage'), 'LivePage')
 const AutomationsPage = page(() => import('./pages/automations/AutomationsPage'), 'AutomationsPage')
 
+// The two pages people open the app on start downloading at once, not after the session check answers. A failure
+// surfaces when the page renders.
+const opensOn = window.location.pathname.split('/')[1]
+if (opensOn === 'trade') loadTrade().catch(() => {})
+else if (opensOn === '' || opensOn === 'chat') loadAgent().catch(() => {})
+
 export function App() {
+  usePush()
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
@@ -56,6 +71,7 @@ export function App() {
         <Route path="signals" element={<SignalsPage />} />
         <Route path="screener" element={<ScreenerPage />} />
         <Route path="account" element={<AccountPage />} />
+        <Route path="account/rules" element={<RulesPage />} />
         <Route path="forecasts" element={<ForecastsPage />} />
         <Route path="forecasts/new" element={<NewForecastPage />} />
         <Route path="forecasts/:id" element={<ForecastDetailPage />} />
@@ -64,6 +80,10 @@ export function App() {
         <Route path="strategies/:id" element={<StrategyDetailPage />} />
         <Route path="portfolios" element={<PortfoliosPage />} />
         <Route path="portfolios/:id" element={<PortfolioDetailPage />} />
+        <Route path="hold" element={<HoldPage />} />
+        <Route path="ideas" element={<IdeasPage />} />
+        <Route path="ideas/:symbol" element={<IdeaPage />} />
+        <Route path="live" element={<LivePage />} />
         <Route path="automations" element={<AutomationsPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

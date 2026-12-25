@@ -8,7 +8,13 @@ import { isStockPerp, POPDEX_PERPS } from '../src/pages/strategies/strategy'
 import { initialMargin, liquidationPrice, maintenanceMargin as maintenanceOf } from '../src/lib/perpMargin'
 import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
+import { registerChart } from './mock-chart'
+import { registerHold } from './mock-hold'
+import { mockPlan } from './mock-plan'
+import { registerPush } from './mock-push'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
+import { valueRoutes } from './mock-value'
+import { registerLive } from './mock-live'
 import type {
   AIPortfolio,
   Alert,
@@ -49,7 +55,6 @@ import type {
   NewsItem,
   OrderRequest,
   PerpCashEntry,
-  UpdateNotificationChannels,
   Point,
   Portfolio,
   PortfolioReview,
@@ -1012,6 +1017,7 @@ const on = (method: string, path: string, handler: Route['handler'], status = 20
   routes.push({ method, re: new RegExp(`^${path.replace(':id', '([^/]+)')}$`), status, handler })
 
 const sessions = new Map<string, State>()
+registerHold(on, tradable, (status, code, message) => new Fail(status, code, message))
 
 const find = <T>(m: Map<string, T>, id: string, what: string) => {
   const v = m.get(id)
@@ -1186,7 +1192,9 @@ on('POST', '/__e2e/history-fixture', ({ s, body }) => {
 on('POST', '/api/orders', ({ s, body }): Res<'placeOrder'> => {
   const o = body as OrderRequest
   if (o.proposalId && filledBy(s, o.proposalId)) throw new Fail(409, 'conflict', 'This proposal was already filled.')
+  const keep = holdToRules(s, o)
   const trade = placeOrder(s, o)
+  keep(trade.id)
   if (o.proposalId) s.fills.set(o.proposalId, trade.id)
   if (o.proposalId) trade.ref = chatRef(s, o.proposalId)
   return { trade, portfolio: portfolioOf(s) }
@@ -1253,13 +1261,16 @@ function investedIn(s: State, p: AIPortfolio): AIPortfolio {
 }
 // ── Trade desk ── end
 
-on('GET', '/api/portfolio/perp-rules', (): Res<'perpRules'> => ({
+const perpRulesOf = (): Res<'perpRules'> => ({
   asOf: '2026-12-24',
   feeRate: PERP_FEE,
   slippage: SLIPPAGE,
   symbols: Object.fromEntries(tradable.filter((a) => hasPerp(a.symbol)).map((a) => [a.symbol, perpTerms(a.symbol)])),
   estimates: fx.perpRules.estimates,
-}))
+})
+on('GET', '/api/portfolio/perp-rules', perpRulesOf)
+/** "My rules" (mock-plan.ts): refuses an order that breaks one. */
+const holdToRules = mockPlan({ on, refuse: (...a) => new Fail(...a), portfolioOf, mark, perpRules: perpRulesOf })
 on('GET', '/api/portfolio/funding', ({ s, q }): Res<'perpFunding'> => {
   const limit = Number(q.get('limit') ?? 100)
   if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Fail(400, 'bad_request', 'limit must be 1..500')
@@ -2169,6 +2180,8 @@ on('POST', '/api/script-alerts/test', ({ s, body }): Res<'testScriptAlert'> => {
   return { signal: keepScriptAlert(s, body.message.replace(/\{\{([^{}]+)\}\}/g, (all: string, name: string) => values[name] ?? all), true) }
 }, 201)
 
+registerLive(on, Fail)
+
 // Asia screener (contract "Asia screener"): the fixture rows filtered, sorted and paged as the API does. The
 // cursor is an offset here; the client treats it as opaque either way.
 const SCREENER_MARKETS = ['JP', 'KR', 'TW', 'HK', 'SG', 'ID', 'TH', 'MY', 'PH', 'VN'] as const
@@ -2404,34 +2417,8 @@ on('GET', '/api/notifications', ({ s, q }): Res<'notifications'> => {
 })
 on('POST', '/api/notifications/seen', ({ s }) => void bellSeen.add(s), 204)
 
-// Notification channels: email "available" like a server with SES; Lark accepts a custom-bot URL and never posts.
-type Channels = Res<'notificationChannels'>['channels']
-const channelState = new WeakMap<State, Channels>()
-const channelsOf = (s: State): Channels => {
-  let c = channelState.get(s)
-  if (!c) channelState.set(s, (c = { email: { enabled: false, address: fx.user.email, available: true }, lark: { enabled: false, webhook: null, signed: false } }))
-  return c
-}
-on('GET', '/api/notifications/channels', ({ s }): Res<'notificationChannels'> => ({ channels: channelsOf(s) }))
-on('PUT', '/api/notifications/channels', ({ s, body }): Res<'updateNotificationChannels'> => {
-  const b = body as UpdateNotificationChannels
-  const c = structuredClone(channelsOf(s))
-  if (b.larkWebhook !== undefined) {
-    if (b.larkWebhook && !/^https:\/\/open\.(larksuite\.com|feishu\.cn)\/open-apis\/bot\/v2\/hook\/[^/?#\s]+$/.test(b.larkWebhook))
-      throw new Fail(400, 'bad_request', 'Paste the webhook URL of a Lark custom bot (https://open.larksuite.com/open-apis/bot/v2/hook/…).')
-    c.lark.webhook = b.larkWebhook ? b.larkWebhook.replace(/hook\/.*?(.{0,4})$/, 'hook/…$1') : null
-  }
-  if (b.larkSecret !== undefined) c.lark.signed = !!b.larkSecret
-  if (b.email !== undefined) c.email.enabled = b.email
-  if (b.lark !== undefined) c.lark.enabled = b.lark
-  if (c.lark.enabled && !c.lark.webhook) throw new Fail(400, 'bad_request', "Add your Lark bot's webhook URL to turn Lark on.")
-  channelState.set(s, c)
-  return { channels: c }
-})
-on('POST', '/api/notifications/channels/test', ({ s }): Res<'testNotificationChannels'> => {
-  const c = channelsOf(s)
-  return { email: c.email.enabled ? 'sent' : 'off', lark: c.lark.enabled ? 'sent' : 'off' }
-})
+registerPush(on, Fail) // notification channels: mock-push.ts
+registerChart(on, Fail, myAlerts, (symbol, ccy) => (ccy ? tradable.find((a) => a.symbol === symbol)!.quoteFeed!.localPrice : mark(symbol))) // drawings, a moved alert: mock-chart.ts
 
 // ── All-time-high drawdown triggers. The mock high is a fixed 1.6 × the fixture price on Jan 19, 2025 (test
 // data, labelled like the API's sources); the mock never fires a trigger. A quote feed's high and price are its
@@ -3563,5 +3550,6 @@ export function seedAccountFixture(s: State, scenario: 'ledger' | 'references' |
   if (boundedFixture) for (let i = 0; i < 55; i++) s.portfolios.unshift(fx.aiPortfolio({ id: `uninvested-${i}`, createdAt: now() }))
   if (scenario === 'unavailable') accountUnavailable.add(s)
 }
+valueRoutes(on, { fail: (status, code, message) => new Fail(status, code, message), spend })
 on('POST', '/__e2e/account-fixture', ({ s, body }) => { seedAccountFixture(s, body.scenario); return { revision: s.revision } })
 // ── Prediction-market odds triggers ── end

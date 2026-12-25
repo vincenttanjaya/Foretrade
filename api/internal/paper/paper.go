@@ -36,6 +36,8 @@ type OrderRequest struct {
 	ProposalID *string  `json:"proposalId"` // the agent card being confirmed: a second fill is ErrProposalFilled
 	RefID      *string  `json:"-"`          // server-only: the AI portfolio of an invest leg, the alert that fired, or the copy plan
 	ReduceOnly bool     `json:"-"`          // server-only: refuse (ErrPositionChanged) unless the locked position still covers qty
+	Accept     []string `json:"accept"`     // the user's own rules (guard.go) they were reminded of and go past
+	ByHand     bool     `json:"-"`          // server-only: from POST /api/orders, whatever source it names
 }
 
 type Trade struct {
@@ -151,6 +153,8 @@ type position struct {
 }
 
 type Engine struct {
+	Guard Guard // the user's own rules; set before the engine serves, nil = none
+
 	db     *pgxpool.Pool
 	market *market.Client
 
@@ -173,6 +177,9 @@ type order struct {
 	leverage             *int
 	source, note         string
 	proposalID, refID    *string
+	accept               []string
+	byHand               bool
+	guard                Guard
 }
 
 // Order validates and fills a market order, returning the trade and the
@@ -191,7 +198,8 @@ func validateOrder(req OrderRequest) (order, error) {
 		return order{}, invalid("unknown symbol %q", req.Symbol)
 	}
 	o := order{symbol: info.Symbol, side: req.Side, stopLoss: req.StopLoss, takeProfit: req.TakeProfit, leverage: req.Leverage,
-		source: cmp.Or(req.Source, "manual"), note: strings.TrimSpace(req.Note), refID: req.RefID, reduceOnly: req.ReduceOnly}
+		source: cmp.Or(req.Source, "manual"), note: strings.TrimSpace(req.Note), refID: req.RefID, reduceOnly: req.ReduceOnly,
+		accept: req.Accept, byHand: req.ByHand}
 	switch {
 	case o.side != "buy" && o.side != "sell":
 		return order{}, invalid("side must be buy or sell")
@@ -207,6 +215,8 @@ func validateOrder(req OrderRequest) (order, error) {
 		return order{}, invalid("note is too long")
 	case strings.ContainsRune(o.note, 0): // Postgres rejects NUL
 		return order{}, invalid("note has an invalid character")
+	case len(req.Accept) > 20:
+		return order{}, invalid("accept names too many rules")
 	}
 	switch o.source {
 	case "manual", "copilot", "agent", "portfolio", "autopilot", "alert", "copy":
@@ -279,6 +289,9 @@ func (e *Engine) executeTx(ctx context.Context, userID string, book func(pgx.Tx,
 	if err != nil {
 		return nil, Portfolio{}, err
 	}
+	if len(orders) > 0 && !orders[0].closeAll {
+		e.Prepare(ctx, userID, symbols...)
+	}
 	tx, err := e.db.Begin(ctx)
 	if err != nil {
 		return nil, Portfolio{}, err
@@ -290,6 +303,7 @@ func (e *Engine) executeTx(ctx context.Context, userID string, book func(pgx.Tx,
 	}
 	trades := make([]Trade, 0, len(orders))
 	for _, o := range orders {
+		o.guard = e.Guard
 		t, err := fillOrder(ctx, tx, userID, o, &acct, positions, marks, halted)
 		if err != nil {
 			return nil, Portfolio{}, err
@@ -414,7 +428,17 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 		}
 	}
 
+	// The user's own rules come last: they only ever see an order that would fill.
+	var record func(tradeID string) error
 	var err error
+	if o.guard != nil && AddsRisk(pos.Qty, f.Qty, mark) {
+		record, err = o.guard.Check(ctx, tx, Growth{UserID: userID, Before: buildPortfolio(*acct, positions, marks), Symbol: o.symbol, Side: o.side, Source: o.source,
+			ByHand: o.byHand, Qty: qty, Price: mark, StopLoss: o.stopLoss, TakeProfit: o.takeProfit, Leverage: o.leverage, Accept: o.accept})
+		if err != nil {
+			return Trade{}, err
+		}
+	}
+
 	if f.Qty == 0 {
 		_, err = tx.Exec(ctx, "delete from positions where user_id = $1 and symbol = $2", userID, o.symbol)
 	} else {
@@ -446,6 +470,11 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 			return Trade{}, ErrProposalFilled
 		}
 		return Trade{}, err
+	}
+	if record != nil {
+		if err := record(t.ID); err != nil {
+			return Trade{}, err
+		}
 	}
 	acct.Cash += f.CashDelta
 	acct.RealizedPnl += f.Realized

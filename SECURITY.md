@@ -36,7 +36,13 @@ Out of scope:
   it lets someone act as another user, read another user's data, or reach secrets.
 - denial of service through heavy but valid use, such as spending one's own AI credits
 
-Foretrade only trades on paper. No code path can move real money, so a finding cannot lead to a real trade.
+Foretrade only trades on paper. No code path can place a real order or move real money, so a finding cannot lead to a
+real trade.
+
+It can read a real exchange account, if a user adds one under My trades: by its public wallet address, which gives no
+control over the account. No key is asked for, and a private key or seed phrase typed there is refused, not stored and
+not logged. What is stored (the address, positions, trades and funding) shows what a person owns, so a way to read
+another user's is a serious finding. Removing the account deletes it.
 
 ## Deploying safely
 
@@ -79,6 +85,17 @@ Brave key, crawl4ai token, ChatGPT sign-in) are stored in Postgres encrypted wit
 The settings API returns only whether a key is set and a hint: the last 4 characters of a key at least 16
 characters long. The audit log records which fields changed, never their values. If `SECRET_KEY` changes, the stored
 secrets can no longer be decrypted and must be entered again, unless you rotate it as below.
+
+**Notifications outside the app.** The server's push key pair and each user's Telegram bot token are encrypted under
+`SECRET_KEY` too. A token is never returned or logged (it is part of Telegram's URLs, so errors are stripped of them), and
+a bot answers only the chat its owner connected: the one that sent a one-time code, or one the owner picked. The server
+sends to `api.telegram.org`, `open.larksuite.com` / `open.feishu.cn`, and the browsers' push services
+(`fcm.googleapis.com`, `updates.push.services.mozilla.com`, `web.push.apple.com`, `*.notify.windows.com`), over HTTPS and
+without following redirects; a subscription that points anywhere else is refused. A push is encrypted for its device
+(RFC 8291), so the push service sees only when it was sent and how large it is. Telegram and Lark can read their messages.
+A lock screen can show them: signing out on a device ends its notifications, and any device can be removed under
+Account > Notifications. A password change or *Sign out other sessions* does not remove devices, so look at that list when a
+phone is lost. The app's service worker shows notifications and an offline page and stores nothing.
 
 **Rotating `SECRET_KEY`.** In `.env`, move the old value to `SECRET_KEY_PREVIOUS`, set `SECRET_KEY` to a new one
 (`openssl rand -hex 32`) and run `docker compose up -d`. At start the API stores every secret that only the old key
@@ -129,7 +146,7 @@ non-public addresses. A `CRAWL_TOKEN` from the environment is sent only to `CRAW
 **Database and backups.** `compose.yaml` does not publish the Postgres port. Keep it that way. A dump from
 `scripts/backup.sh` is readable by its owner only (mode 600) but is not encrypted as a whole: it holds every user's
 email, password hash, chats and portfolio, and notification webhooks, in the clear. Encrypt it before it leaves your
-machines. Provider keys and the ChatGPT sign-in inside it stay encrypted under `SECRET_KEY`, so back up `.env` too,
+machines. Provider keys, the ChatGPT sign-in, Telegram bot tokens and the push key inside it stay encrypted under `SECRET_KEY`, so back up `.env` too,
 and store the two apart: together they open everything. Restoring also brings back the passwords, accounts and
 sessions of the time of the backup, so disable again anyone you have removed since.
 

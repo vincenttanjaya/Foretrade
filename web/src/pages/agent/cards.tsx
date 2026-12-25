@@ -20,6 +20,7 @@ import { usePortfolio } from '../../lib/portfolio'
 import type { Asset, Card as AgentCardType, OutlookDriftCap, OutlookHistory, OutlookHorizon, OutlookLongHorizon, OutlookView, OutlookViewMultiple, PriceOutlook, SourceRef, Trade, TradeProposal } from '../../lib/types'
 import { feedPriceCaption } from '../strategies/quoteFeeds'
 import { viewReading } from '../forecasts/forecast'
+import { openGate, RuleCheck } from '../plan/RuleCheck'
 import { monogram } from '../news/news'
 import { BuildActionCard, DeskReading, ForecastDraftCard } from './ActionCards'
 import { ProtectionCard } from './ProtectionCard'
@@ -126,6 +127,8 @@ function TradeProposalCard({ data }: { data: TradeProposal }) {
   const [amount, setAmount] = useState(() => (Number.isFinite(data.notional) ? String(Math.round(data.notional * 100) / 100) : ''))
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [refusals, setRefusals] = useState(0) // by one of the user's own rules: from the first on, the card shows the check with its ticks
+  const [gate, setGate] = useState(openGate)
   const filled = data.status === 'filled'
   const [fill, setFill] = useState<Trade | null>(filled ? (data.trade ?? null) : null)
   const [already, setAlready] = useState(filled && !data.trade) // filled elsewhere: no receipt to show
@@ -137,13 +140,14 @@ function TradeProposalCard({ data }: { data: TradeProposal }) {
 
   async function confirm(e: FormEvent) {
     e.preventDefault()
-    if (!valid || pending) return
+    if (!valid || pending || gate.blocked) return
     setPending(true)
     setError(null)
     try {
       const res = await api.placeOrder({
         symbol,
         side: buy ? 'buy' : 'sell',
+        accept: gate.accept,
         notional,
         stopLoss: stop ?? undefined,
         takeProfit: take ?? undefined,
@@ -156,6 +160,10 @@ function TradeProposalCard({ data }: { data: TradeProposal }) {
       toast(`Filled ${fmtQty(res.trade.qty)} ${symbol} @ ${fmtPrice(res.trade.price)} (paper)`, 'success')
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && err.message === 'This proposal was already filled.') setAlready(true)
+      if (err instanceof ApiError && (err.code === 'rule_reminder' || err.code === 'rule_blocked')) {
+        setRefusals((n) => n + 1) // checks again, and asks again
+        if (refusals === 0) return // the check says why
+      }
       setError(err instanceof ApiError ? err.message : 'The order could not be placed. Please try again.') // shown inline, next to the button
     } finally {
       setPending(false)
@@ -252,7 +260,7 @@ function TradeProposalCard({ data }: { data: TradeProposal }) {
               Filled {fmtQty(fill.qty)} {fill.symbol} @ {fmtPrice(fill.price)}
             </p>
             <p className="mt-0.5 font-mono text-[11px] text-muted tabular-nums">
-              vs proposed {fmtPrice(data.price)} ({fmtPct((fill.price / data.price - 1) * 100, { sign: true })}) · {fmtUsd(fill.notional)} notional ·{' '}
+              vs proposed {fmtPrice(data.price)} ({fmtPct((fill.price / data.price - 1) * 100, { sign: true })}) · {fmtUsd(fill.notional)} order ·{' '}
               {fmtUsd(fill.fee)} fee · simulated fill
             </p>
           </div>
@@ -284,11 +292,20 @@ function TradeProposalCard({ data }: { data: TradeProposal }) {
               {valid ? `≈ ${fmtQty(notional / live)} ${symbol}` : 'Minimum $10'}
             </p>
           </div>
-          <div className="flex flex-1 flex-wrap items-center justify-end gap-2 sm:pt-[22px]">
+          {refusals > 0 && (
+            <div className="order-1 w-full sm:order-2">
+              <RuleCheck
+                key={refusals}
+                order={valid ? { symbol, side: buy ? 'buy' : 'sell', notional, stopLoss: stop ?? undefined, takeProfit: take ?? undefined } : null}
+                onGate={setGate}
+              />
+            </div>
+          )}
+          <div className={cx('flex flex-1 flex-wrap items-center justify-end gap-2 sm:pt-[22px]', refusals > 0 && 'order-2 sm:order-1')}>
             <Button type="button" variant="ghost" onClick={() => setDismissed(true)} disabled={pending}>
               Dismiss
             </Button>
-            <Button type="submit" variant="primary" loading={pending} disabled={!valid} className="flex-1 sm:flex-none">
+            <Button type="submit" variant="primary" loading={pending} disabled={!valid || gate.blocked} className="flex-1 sm:flex-none">
               Confirm {buy ? 'buy' : 'sell'} (paper)
             </Button>
           </div>
@@ -838,7 +855,7 @@ function FoldButton({ open, onClick, children }: { open: boolean; onClick: () =>
       type="button"
       onClick={onClick}
       aria-expanded={open}
-      className="w-full border-t border-border px-4 py-2 text-[12.5px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text"
+      className="w-full border-t border-border px-4 py-2 pointer-coarse:min-h-11 text-[12.5px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text"
     >
       {children}
     </button>
@@ -862,7 +879,7 @@ function SourceList({ label, items, className }: { label: string; items: SourceR
               href={s.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="line-clamp-2 text-[13.5px] leading-snug font-medium text-text decoration-accent/50 underline-offset-2 hover:text-accent-ink hover:underline"
+              className="line-clamp-2 pointer-coarse:-my-1 pointer-coarse:py-1 text-[13.5px] leading-snug font-medium text-text decoration-accent/50 underline-offset-2 hover:text-accent-ink hover:underline"
             >
               {s.title}
               <IconExternal size={12} className="ml-1 inline-block align-[-1px] text-muted" />

@@ -29,7 +29,8 @@ export const moveAlert = (id: string, price: number) => request<{ alert: Alert }
 
 // The ticket, the alert dialog and the chart each set alerts: whoever changes one says so, and the others read them again.
 const listeners = new Set<() => void>()
-export const alertsChanged = () => listeners.forEach((f) => f())
+/** `by`: the listener that already has the change. */
+export const alertsChanged = (by?: () => void) => listeners.forEach((f) => f !== by && f())
 export function onAlertsChanged(f: () => void) {
   listeners.add(f)
   return () => void listeners.delete(f)

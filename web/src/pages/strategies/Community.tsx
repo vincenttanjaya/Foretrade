@@ -57,7 +57,7 @@ export function StarButton({ id, stars, starred, className }: { id: string; star
       aria-label={`${state.starred ? 'Unstar' : 'Star'} · ${plural(state.stars, 'star')}`}
       onClick={toggle}
       className={cx(
-        'relative z-10 inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 font-mono text-[12.5px] tabular-nums transition-colors',
+        'relative z-10 inline-flex h-8 pointer-coarse:h-11 items-center gap-1 rounded-lg border px-2.5 font-mono text-[12.5px] tabular-nums transition-colors',
         state.starred ? 'border-accent/50 bg-accent-soft text-accent-ink' : 'border-border bg-surface text-muted hover:text-text',
         className,
       )}

@@ -4,6 +4,7 @@ package config
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"net/netip"
 	"os"
 	"slices"
@@ -86,6 +87,14 @@ type Config struct {
 	// screens every constituent, N > 0 the first N, and -1 ("0" or "off") turns the job and
 	// the screener's own quote tier (market.Client.Watch) off.
 	ScreenerMaxTickers int
+
+	// ValueCompanies is how many companies the conviction ideas job reads, those with a
+	// perpetual first (VALUE_COMPANIES): unset reads all, "0" or "off" turns the job off.
+	ValueCompanies int
+	// SECUserAgent turns on reading company accounts from the SEC (SEC_USER_AGENT). Its rules
+	// ask automated readers to name a contact there; without one the reader stays off.
+	SECUserAgent string
+	SECBase      string
 
 	// LiveArena runs the shared live paper desk (contract "Live arena") in this
 	// process. Opt-in (LIVE_ARENA=on): its model calls spend the operator's key.
@@ -198,6 +207,10 @@ func FromEnv() Config {
 
 		ScreenerMaxTickers: screenerCap(os.Getenv("SCREENER_MAX_TICKERS")),
 
+		ValueCompanies: valueCompanies(os.Getenv("VALUE_COMPANIES")),
+		SECUserAgent:   strings.TrimSpace(os.Getenv("SEC_USER_AGENT")),
+		SECBase:        os.Getenv("SEC_BASE"),
+
 		LiveArena: strings.EqualFold(strings.TrimSpace(os.Getenv("LIVE_ARENA")), "on"),
 
 		QuotesRealtimeTWSEYahoo: !offWord(os.Getenv("QUOTES_REALTIME_TWSE_YAHOO")),
@@ -282,6 +295,19 @@ func screenerCap(s string) int {
 		return n
 	}
 	return 0
+}
+
+// valueCompanies reads VALUE_COMPANIES: unset or invalid → all of them, a
+// positive N → N, "0" or "off" → 0 (no job).
+func valueCompanies(s string) int {
+	switch n := screenerCap(s); n {
+	case -1:
+		return 0
+	case 0:
+		return math.MaxInt
+	default:
+		return n
+	}
 }
 
 // prefixes parses a comma list of CIDRs or single addresses; bad is the first

@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { CSV_TEXT, PDF_BYTES } from '../../test/documents'
 import { PNG_DATA, imageBrowser, pngFile } from '../../test/image-browser'
@@ -15,7 +16,7 @@ beforeEach(() => {
 
 describe('useAttachmentQueue', () => {
   it('reserves slots, converts each file on its own and returns the inputs in selection order', async () => {
-    const { result } = renderHook(() => useAttachmentQueue({ max: 5, per: 'per forecast' }))
+    const { result } = renderHook(() => useAttachmentQueue({ max: 5, per: 'per forecast' }), { wrapper: MemoryRouter })
     act(() => result.current.attach([pdf(), pngFile(), csv()]))
     expect(result.current.files.map((f) => [f.name, f.kind])).toEqual([['note.pdf', 'document'], ['chart.png', 'image'], ['prices.csv', 'document']])
     expect(result.current.processing).toBe(true)
@@ -27,7 +28,7 @@ describe('useAttachmentQueue', () => {
 
   it('names its unit in the overflow error, takes the slot count at pick time, and clears errors on remove', async () => {
     let max = 2
-    const { result, rerender } = renderHook(() => useAttachmentQueue({ max, per: 'per forecast' }))
+    const { result, rerender } = renderHook(() => useAttachmentQueue({ max, per: 'per forecast' }), { wrapper: MemoryRouter })
     act(() => result.current.attach([csv('a.csv'), csv('b.csv'), csv('c.csv'), new File(['x'], 'x.zip', { type: 'application/zip' })]))
     expect(result.current.errors).toEqual([
       'x.zip: Unsupported file type. Attach photos, or PDF, Word, Excel, CSV, text, Markdown or HTML files.',
@@ -45,7 +46,7 @@ describe('useAttachmentQueue', () => {
 
   it('adds each failed file to the errors, ignores picks while disabled, and revokes previews on clear and unmount', async () => {
     let disabled = false
-    const { result, rerender, unmount } = renderHook(() => useAttachmentQueue({ max: 5, disabled, per: 'per message' }))
+    const { result, rerender, unmount } = renderHook(() => useAttachmentQueue({ max: 5, disabled, per: 'per message' }), { wrapper: MemoryRouter })
     act(() => result.current.attach([new File(['hello'], 'fake.pdf', { type: 'application/pdf' }), pngFile('one.png')]))
     await waitFor(() => expect(result.current.errors).toEqual(["fake.pdf: This doesn't look like a PDF. Export it as PDF again."]))
     await waitFor(() => expect(result.current.files.map((f) => f.name)).toEqual(['one.png']))
@@ -67,7 +68,7 @@ describe('useAttachmentQueue', () => {
   it('drops a conversion that lands after clear', async () => {
     let resolve!: (image: unknown) => void
     browser.decode.mockImplementation(() => new Promise((r) => (resolve = r)))
-    const { result } = renderHook(() => useAttachmentQueue({ max: 5, per: 'per forecast' }))
+    const { result } = renderHook(() => useAttachmentQueue({ max: 5, per: 'per forecast' }), { wrapper: MemoryRouter })
     act(() => result.current.attach([pngFile()]))
     await waitFor(() => expect(browser.decode).toHaveBeenCalledOnce())
     act(() => result.current.clear())

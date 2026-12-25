@@ -600,6 +600,7 @@ func recoverCopies(ctx context.Context, d *app.Deps, now time.Time) error {
 		return nil
 	}
 	for _, x := range items {
+		d.Paper.Prepare(ctx, x.uid)
 		if err := pgx.BeginFunc(ctx, d.DB, func(tx pgx.Tx) error {
 			disabled, err := lockCopyUser(ctx, tx, x.uid)
 			if err != nil {

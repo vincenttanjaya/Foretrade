@@ -87,7 +87,7 @@ function Chip({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
       aria-pressed={pressed}
       onClick={onClick}
       className={cx(
-        'h-9 rounded-full border px-3.5 font-mono text-[13px] tabular-nums transition-colors',
+        'h-9 pointer-coarse:h-11 rounded-full border px-3.5 font-mono text-[13px] tabular-nums transition-colors',
         pressed ? 'border-accent bg-accent-soft text-text' : 'border-border bg-surface text-text hover:border-accent/50',
       )}
     >
@@ -178,6 +178,12 @@ export function DeployButton({ s, running, onDeployed }: { s: Strategy; running:
           <p className="mt-2 text-sm leading-relaxed text-muted">
             It trades your paper account by itself with the same rules as the backtest. No AI calls, no credits.
           </p>
+          {!sl && !trail && (
+            <p role="note" className="mt-3 rounded-lg bg-accent-soft px-3.5 py-2.5 text-[13px] leading-relaxed text-text">
+              <strong className="font-semibold">This strategy has no stop loss.</strong> Choose one below before it trades. The backtest ran without
+              it, so expect different results.
+            </p>
+          )}
 
           <fieldset className="mt-5">
             <legend className="label mb-2">Allocation</legend>

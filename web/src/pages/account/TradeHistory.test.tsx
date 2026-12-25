@@ -37,6 +37,7 @@ it('loads older trades on request, retries a failure, and says when the history 
   const { user } = open()
   const more = await within(card()).findByRole('button', { name: 'Load more' })
   expect(card()).toHaveTextContent('100 newest trades')
+  await waitFor(() => expect(api.portfolioEquity).toHaveBeenCalled()) // the chart's own first read
   const curves = vi.mocked(api.portfolioEquity).mock.calls.length
 
   await user.click(more)

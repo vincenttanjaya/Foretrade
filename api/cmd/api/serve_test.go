@@ -324,15 +324,15 @@ func TestSPAContentSecurityPolicy(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		onAdmin                bool
-		connect, style, images string
+		onAdmin                        bool
+		connect, style, images, worker string
 	}{
-		{false, "'self' wss://data-stream.binance.vision", "'self' 'unsafe-inline'", "'self' data: blob:"},
-		{true, "'self'", "'self'", "'self' data:"},
+		{false, "'self' wss://data-stream.binance.vision", "'self' 'unsafe-inline'", "'self' data: blob:", "'self'"},
+		{true, "'self'", "'self'", "'self' data:", "(none)"},
 	} {
 		csp := policy(tc.onAdmin, "/")
 		for name, want := range map[string]string{"default-src": "'none'", "connect-src": tc.connect, "style-src": tc.style, "img-src": tc.images,
-			"font-src": "'self'", "base-uri": "'none'", "form-action": "'none'", "frame-ancestors": "'none'"} {
+			"worker-src": tc.worker, "manifest-src": tc.worker, "font-src": "'self'", "base-uri": "'none'", "form-action": "'none'", "frame-ancestors": "'none'"} {
 			if got := directive(csp, name); got != want {
 				t.Errorf("admin %v: %s %s", tc.onAdmin, name, got)
 			}

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"math"
 	"net/netip"
 	"os"
 	"slices"
@@ -236,6 +237,16 @@ func TestLiveArenaOptIn(t *testing.T) {
 		t.Setenv("LIVE_ARENA", v)
 		if c := FromEnv(); c.LiveArena != on {
 			t.Errorf("LIVE_ARENA=%q: live=%v", v, c.LiveArena)
+		}
+	}
+}
+
+// VALUE_COMPANIES: unset or junk reads every company, N caps, 0/off stops the job.
+func TestValueCompanies(t *testing.T) {
+	for v, want := range map[string]int{"": math.MaxInt, "junk": math.MaxInt, "12": 12, "0": 0, " Off ": 0} {
+		t.Setenv("VALUE_COMPANIES", v)
+		if got := FromEnv().ValueCompanies; got != want {
+			t.Fatalf("VALUE_COMPANIES=%q: %d, want %d", v, got, want)
 		}
 	}
 }

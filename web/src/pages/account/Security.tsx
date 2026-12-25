@@ -147,7 +147,7 @@ function PasswordField({ label, name, autoComplete, value, error, hint, onChange
           onClick={() => setShown((s) => !s)}
           aria-label={`${shown ? 'Hide' : 'Show'} ${label.toLowerCase()}`}
           aria-pressed={shown}
-          className="absolute top-1/2 right-1 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-text"
+          className="absolute top-1/2 right-1 grid size-8 pointer-coarse:right-0 pointer-coarse:size-11 -translate-y-1/2 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-text"
         >
           {shown ? <IconEyeOff size={17} /> : <IconEye size={17} />}
         </button>

@@ -12,6 +12,10 @@
       type="image/svg+xml"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='3' y='3' width='58' height='58' rx='13' fill='%230F1B2D' stroke='%23C8962E' stroke-width='4'/%3E%3Cpath fill='%23E0B252' d='M19 31h2v4h3v10h-3v4h-2v-4h-3V35h3zM31 23h2v4h3v10h-3v4h-2v-4h-3V27h3zM43 15h2v4h3v10h-3v4h-2v-4h-3V19h3z'/%3E%3C/svg%3E"
     />
+    <!-- Installs on a phone's home screen, which iPhones ask for before they allow notifications (public/sw.js). -->
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Foretrade" />
     <link
       rel="preload"
       href="./node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2"
@@ -29,6 +33,10 @@
         theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
       }
       document.documentElement.dataset.theme = theme
+      // The status bar follows the theme in use, not the phone's.
+      document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
+        m.content = theme === 'dark' ? '#0B0D12' : '#F7F5F0'
+      })
     </script>
   </head>
   <body>

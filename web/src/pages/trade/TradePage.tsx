@@ -14,6 +14,7 @@ import { Tabs } from '../../components/ui/Tabs'
 import { useActiveSymbol, useAssets } from '../../lib/assets'
 import { useAuth } from '../../lib/auth'
 import { cx } from '../../lib/cx'
+import { readTicket } from '../../lib/hold'
 import { isListedIn, useInstruments } from '../../lib/instruments'
 import { fmtCompact, fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
 import { feeText } from '../../lib/perp'
@@ -30,6 +31,7 @@ import { Copilot, limitGap } from './Copilot'
 import { DeskChip, useDesk } from './DeskChip'
 import { AlertDialog } from './AlertDialog'
 import { NewsFeed } from './News'
+import { holdTicket } from '../hold/ticket'
 import { blankTicket, OrderTicket, type Ticket } from './OrderTicket'
 import { PositionsTable, TradesTable, useClosePosition, useTrades } from './tables'
 import { marketSearchText, MAX_FILL, planAmount, roundPrice } from './util'
@@ -161,7 +163,7 @@ export function TradePage() {
                 { value: 'news', label: 'News' },
               ]}
             />
-            <Link to="/account" className="text-[12.5px] text-muted hover:text-accent-ink">
+            <Link to="/account" className="tap text-[12.5px] text-muted hover:text-accent-ink">
               Account →
             </Link>
           </div>
@@ -374,7 +376,7 @@ function MarketPicker({ symbol, name, assets, originalCurrency }: { symbol: stri
         aria-expanded={open}
         aria-controls={open ? panel : undefined}
         onClick={() => setOpen(!open)}
-        className="flex h-10 w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 text-left text-sm text-text transition-[border-color,box-shadow] duration-150 hover:border-muted/45 focus-visible:border-accent focus-visible:ring-[3px] focus-visible:ring-accent/20 focus-visible:outline-none"
+        className="flex h-10 pointer-coarse:h-11 w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 text-left text-sm text-text transition-[border-color,box-shadow] duration-150 hover:border-muted/45 focus-visible:border-accent focus-visible:ring-[3px] focus-visible:ring-accent/20 focus-visible:outline-none"
       >
         {/* The spaces keep the accessible name "Switch market: BTC Bitcoin"; flex layout ignores them. */}
         <span className="sr-only">Switch market:</span>{' '}
@@ -538,7 +540,7 @@ function MarketSearch({
               aria-expanded={expanded}
               aria-controls={`${id}${key}-rows`}
               onClick={() => setOpen((o) => ({ ...o, [key]: !expanded }))}
-              className="mx-3 mt-0.5 mb-1.5 rounded-md px-0 py-1 text-[12px] font-medium text-accent-ink hover:underline focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
+              className="tap mx-3 mt-0.5 mb-1.5 rounded-md px-0 py-1 text-[12px] font-medium text-accent-ink hover:underline focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
             >
               {expanded ? 'Show fewer' : `Show all ${total}`}
             </button>
@@ -577,13 +579,21 @@ function TradePanel({
   const listing = feedListing(symbol, asset, row)
   const perp = portfolio?.mode === 'perp'
   // ?side=buy|sell (a script alert's "Open ticket") opens the manual ticket on that side; the user still sizes and sends it.
-  const asked = useSearchParams()[0].get('side')
+  const [params] = useSearchParams()
+  const asked = params.get('side')
   const side = asked === 'buy' || asked === 'sell' ? asked : null
   const [tab, setTab] = useUnsent<'copilot' | 'manual'>('tab', side ? 'manual' : 'copilot')
   const [ticket, setTicket] = useUnsent<Ticket>('ticket', () => blankTicket(side ?? 'buy'))
   useEffect(() => {
     if (side) document.getElementById('order-ticket')?.scrollIntoView?.({ block: 'nearest' }) // under the chart on a phone
   }, [side])
+
+  // A holding plan's link fills the ticket too, once the account's rules are known: they decide what `amount` means.
+  const fromHold = portfolio ? params.toString() : ''
+  useEffect(() => {
+    const h = fromHold && readTicket(new URLSearchParams(fromHold))
+    if (h) setTicket(holdTicket(h, perp))
+  }, [fromHold, perp, symbol])
 
   // An entry away from the price (Copilot.limitGap) pre-fills a limit order at the entry; otherwise a market order.
   function applyPlan(p: Plan, mark: number) {
@@ -644,13 +654,13 @@ function TradePanel({
       </div>
       <div id="order-ticket" hidden={tab !== 'manual'} className="scroll-mt-16">
         <OrderTicket symbol={symbol} price={price} ticket={ticket} onChange={setTicket} onFilled={onFilled} onDraft={onDraft} waiting={waiting ? 'Waiting for the first Yahoo quote' : undefined} />
-        {quoteFeedAsset(symbol, asset, row) && <p className="px-4 pb-4 text-[12px] text-muted">{!perp && 'Paper fills use the USD price with 2 bps slippage and 0.1% fee; nothing reaches a real venue. '}{quoteFeedNote(listing)}{quoteFeedFx(listing) && ` ${quoteFeedFx(listing)}.`}</p>}
-        {isStockPerp(symbol) && <p className="px-4 pb-4 text-[12px] text-muted">Paper fills use the fresh {perpVenue(symbol)} perp mark with 2 bps slippage and {feeText(portfolio)} fee. {perp ? 'Funding accrues hourly. No dividends or split adjustment.' : 'No funding accrual, dividends or split adjustment.'} Regular {sessionLabel(symbol, asset).venue ?? 'exchange'} session closure does not stop paper trading.{fxNote(asset) && ` ${fxNote(asset)}`}</p>}
+        {quoteFeedAsset(symbol, asset, row) && <p className="px-4 pb-4 text-[12px] text-muted">{!perp && 'Paper fills use the USD price with 0.02% slippage and 0.1% fee; nothing reaches a real venue. '}{quoteFeedNote(listing)}{quoteFeedFx(listing) && ` ${quoteFeedFx(listing)}.`}</p>}
+        {isStockPerp(symbol) && <p className="px-4 pb-4 text-[12px] text-muted">Paper fills use the fresh {perpVenue(symbol)} perp mark with 0.02% slippage and {feeText(portfolio)} fee. {perp ? 'Funding accrues hourly. No dividends or split adjustment.' : 'No funding accrual, dividends or split adjustment.'} Regular {sessionLabel(symbol, asset).venue ?? 'exchange'} session closure does not stop paper trading.{fxNote(asset) && ` ${fxNote(asset)}`}</p>}
       </div>
       {tab === 'copilot' && (
         <div className="border-t border-border px-4 py-3 text-center text-[12.5px] text-muted">
           Know what you want?{' '}
-          <button type="button" onClick={() => setTab('manual')} className="font-medium text-accent-ink hover:underline">
+          <button type="button" onClick={() => setTab('manual')} className="tap font-medium text-accent-ink hover:underline">
             Open the manual ticket
           </button>
         </div>

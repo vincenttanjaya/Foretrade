@@ -1,0 +1,85 @@
+package paper
+
+import (
+	"math"
+	"slices"
+
+	"github.com/vincenttanjaya/Foretrade/api/internal/market"
+)
+
+// PerpTier is one tier of a contract's margin table.
+type PerpTier = perpTier
+
+// PerpMargin is what one venue asks of one contract: the terms code outside
+// this package (the holding planner) computes liquidations with, so a second
+// venue is another value and not another formula. PopdexMargin reads PopDEX's.
+type PerpMargin struct {
+	Venue           string     `json:"venue"`
+	Contract        string     `json:"contract"` // "" when the venue lists none and the terms stand in
+	AsOf            string     `json:"asOf"`     // when the venue published them
+	MaxLeverage     int        `json:"maxLeverage"`
+	FeeRate         float64    `json:"feeRate"`         // taker, a fraction of the value
+	LiquidationRate float64    `json:"liquidationRate"` // extra charge on a liquidated value
+	Tiers           []PerpTier `json:"tiers"`
+	BaseFunding     float64    `json:"baseFunding"` // hourly, what longs pay while the perp trades at its index
+	FundingCap      float64    `json:"fundingCap"`  // hourly, either way; 0 = none known
+}
+
+// popdexStockFunding is PopDEX's base rate on stock perpetuals, 0.005% per 8 hours (/trading/RWA-futures).
+const popdexStockFunding = 0.00005 / 8
+
+// PopdexMargin is PopDEX's terms for symbol. listed is false when it has no
+// contract for it: the terms are then the ones it gives large US stocks (20x,
+// 3% maintenance), a stand-in to say so of. A perp account is stricter with
+// such a symbol (perpUnlisted): what it allows is not what another venue offers.
+func PopdexMargin(symbol string) (m PerpMargin, listed bool) {
+	info, _ := market.Lookup(symbol)
+	t, listed := perpContracts[market.PopdexName(info.Symbol)]
+	if !listed {
+		t = perpContracts["AAPL"]
+		t.Contract = ""
+	}
+	m = PerpMargin{Venue: "PopDEX", Contract: t.Contract, AsOf: perpTermsAsOf, MaxLeverage: t.MaxLeverage, FeeRate: PerpFeeRate,
+		Tiers: t.Tiers, BaseFunding: popdexStockFunding, FundingCap: t.fundingCap / 8}
+	if info.Class == market.Crypto {
+		m.BaseFunding = 0.0001 / 8
+	}
+	return m, listed
+}
+
+// Initial is the initial margin of a position worth value at a leverage setting.
+func (m PerpMargin) Initial(value float64, leverage int) float64 {
+	return perpTerms{Tiers: m.Tiers}.initial(value, leverage)
+}
+
+// Maintenance is the maintenance margin of a position worth value, the taker fee of closing it included.
+func (m PerpMargin) Maintenance(value float64) float64 {
+	return perpTerms{Tiers: m.Tiers}.tiered(value, func(x perpTier) float64 { return x.MaintenanceRate + m.FeeRate })
+}
+
+// Carries is the largest position whose initial margin at a leverage setting fits in margin.
+func (m PerpMargin) Carries(margin float64, leverage int) float64 {
+	from := 0.0
+	for i, x := range m.Tiers {
+		by := float64(max(min(leverage, x.MaxLeverage), 1))
+		if need := (x.UpTo - from) / by; i < len(m.Tiers)-1 && margin > need {
+			margin, from = margin-need, x.UpTo
+			continue
+		}
+		return from + margin*by
+	}
+	return 0
+}
+
+// LiquidationPrice is the mark at which a position of qty (signed) that has
+// equity behind it at mark meets its maintenance margin; nil when no price does.
+func (m PerpMargin) LiquidationPrice(equity, qty, mark float64) *float64 {
+	t := perpTerms{Tiers: m.Tiers}
+	if m.FeeRate != PerpFeeRate { // perp.go's formulas add PopDEX's fee
+		t.Tiers = slices.Clone(m.Tiers)
+		for i := range t.Tiers {
+			t.Tiers[i].MaintenanceRate += m.FeeRate - PerpFeeRate
+		}
+	}
+	return liquidationPrice(equity, t.maintenance(math.Abs(qty)*mark), qty, mark, t)
+}

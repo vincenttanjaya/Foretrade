@@ -51,7 +51,7 @@ func TestProfileMigrationUpgradeUnionAndRerun(t *testing.T) {
 			}
 			t.Cleanup(db.Close)
 			files, err := fs.Glob(migrations, "migrations/*.sql")
-			if err != nil || len(files) != 43 {
+			if err != nil || len(files) != 48 {
 				t.Fatalf("full stems: %v %v", files, err)
 			}
 			if _, err = db.Exec(ctx, "create table schema_migrations(version text primary key,applied_at timestamptz not null default now())"); err != nil {
@@ -135,7 +135,7 @@ func TestProfileMigrationUpgradeUnionAndRerun(t *testing.T) {
 					t.Fatalf("Research changed persisted Profile: %+v %+v %v", got, oldProfile, e)
 				}
 			}
-			if len(after) != 43 {
+			if len(after) != 48 {
 				t.Fatalf("upgraded stems: %v", after)
 			}
 			for _, old := range before {

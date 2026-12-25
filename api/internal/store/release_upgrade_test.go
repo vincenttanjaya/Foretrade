@@ -48,7 +48,7 @@ func TestMigrateUpgradesDeployedRelease(t *testing.T) {
 		}
 		release[file] = &fstest.MapFile{Data: body}
 	}
-	if !slices.Equal(added, []string{"0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings", "0040_script_alerts", "0041_perp_accounts", "0042_strategy_import", "0043_strategy_watches"}) {
+	if !slices.Equal(added, []string{"0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings", "0040_script_alerts", "0041_perp_accounts", "0042_strategy_import", "0043_strategy_watches", "0044_live", "0045_plan", "0048_push", "0050_chart", "0054_value"}) {
 		t.Fatalf("migrations after %s: %v", mainRelease, added)
 	}
 	if err := migrate(ctx, deployed, release); err != nil {
@@ -78,13 +78,15 @@ func TestMigrateUpgradesDeployedRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Applied after the release's last file, 0032 to 0043 in order.
+	// Applied after the release's last file, 0032 to 0054 in order.
+	// Applied after the release's last file, 0032 to 0044 in order.
+	// Applied after the release's last file, 0032 to 0048 in order.
 	rows, err := deployed.Query(ctx, "select version from schema_migrations order by applied_at, version")
 	if err != nil {
 		t.Fatal(err)
 	}
 	order, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil || len(order) != len(files) || !slices.Equal(order[len(order)-13:], []string{mainRelease, "0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings", "0040_script_alerts", "0041_perp_accounts", "0042_strategy_import", "0043_strategy_watches"}) {
+	if err != nil || len(order) != len(files) || !slices.Equal(order[len(order)-17:], []string{mainRelease, "0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings", "0040_script_alerts", "0041_perp_accounts", "0042_strategy_import", "0043_strategy_watches", "0044_live", "0045_plan", "0048_push", "0050_chart", "0054_value"}) {
 		t.Fatalf("applied order %v %v", order, err)
 	}
 	if got, want := ledger(t, deployed), ledger(t, fresh); !slices.Equal(got, want) {
