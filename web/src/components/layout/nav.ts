@@ -15,6 +15,7 @@ import {
   IconScreener,
   IconSignal,
   IconStrategy,
+  IconToday,
   IconTrade,
 } from '../ui/icons'
 
@@ -32,7 +33,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: 'Start',
     items: [
-      // { to: '/today', label: 'Today', title: 'Today', icon: IconToday, money: 'both' },
+      { to: '/today', label: 'Today', title: 'Today', icon: IconToday, money: 'both' },
       { to: '/', label: 'Agent', title: 'Agent', icon: IconAgent, at: ['/chat'] },
     ],
   },
@@ -76,8 +77,9 @@ export const NAV: { group: string; items: NavItem[] }[] = [
 
 const ITEMS = NAV.flatMap((g) => g.items)
 
-/** The phone's bottom bar, left to right. "More" stands after them and opens everything. Five fit; six do not. */
-export const TABS = ['/trade/BTC', '/ideas', '/live', '/'].map((to) => ITEMS.find((i) => i.to === to)!)
+/** The phone's bottom bar, left to right. "More" stands after them and opens everything. Five fit; six do not. The agent
+ * chat stands at the top of every page instead. */
+export const TABS = ['/today', '/trade/BTC', '/ideas', '/live'].map((to) => ITEMS.find((i) => i.to === to)!)
 
 /** The area a path belongs to: the one with the longest path above it ("/account/rules" is My rules, not Account). */
 export function navItem(pathname: string): NavItem | undefined {

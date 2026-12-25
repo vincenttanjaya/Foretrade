@@ -67,8 +67,10 @@ text-accent bg-accent-soft text-up text-down`. Fonts (self-hosted: `src/fonts.cs
   more than two taps away; its tab is highlighted while a page that has no tab of its own is open. The bar is 56 px + 1 px
   border: the trade page's order bar and the toasts stand on that height. The agent chat is one tap away on every page, at
   the left of the top bar.
+- **Home is Today.** Signing in without a page in mind leads to `/today`, and so do the logo and the app on a phone's home
+  screen (`start_url`). `/` stays the agent chat: links, bookmarks and "Ask the agent" everywhere open it.
 - A page about real money (`money: 'real'`: `/live`) shows `REAL` in the top bar and neither the paper badge nor the paper
-  balance; one about both (`money: 'both'`) shows none of them and labels every figure itself.
+  balance; one about both (`money: 'both'`: `/today`) shows none of them and labels every figure itself.
 - Top bar (56 px): page title slot (left), then right side: `PAPER TRADING` badge, paper equity pill
   (`$100,000.00` + ▲/▼ total P&L %, links to /account), credits pill (`● 482 cr`, tooltip "Daily AI credits,
   resets 00:00 UTC"), theme toggle, user menu (name/email, Log out).
@@ -136,6 +138,7 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 | route | component (file) |
 |---|---|
 | `/login` | `LoginPage` (`src/pages/LoginPage.tsx`) |
+| `/today` (what needs the user now, the last 24 hours, what is coming, ideas; each card in `cards.tsx` reads its own section; its client and types are `src/lib/today.ts`, its mock `e2e/mock-today.ts`) | `TodayPage` (`src/pages/today/TodayPage.tsx`) |
 | `/`, `/chat/:chatId` | `AgentPage` (`src/pages/agent/AgentPage.tsx`) |
 | `/trade` → redirect `/trade/BTC`, `/trade/:symbol` (`?side=buy` or `sell` opens the manual ticket on that side; `from=hold&size=&lev=&stop=&take=&limit=` fills it from a holding plan) | `TradePage` (`src/pages/trade/TradePage.tsx`) |
 | `/account` | `AccountPage` (`src/pages/account/AccountPage.tsx`) |

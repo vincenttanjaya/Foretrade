@@ -38,7 +38,7 @@ export function AppShell() {
       </a>
 
       <aside className="hidden w-[76px] shrink-0 flex-col items-center overflow-y-auto border-r border-border bg-surface md:flex print:hidden">
-        <Link to="/" aria-label="Foretrade home" className="flex h-16 shrink-0 flex-col items-center justify-center gap-1 rounded-lg">
+        <Link to="/today" aria-label="Foretrade home" className="flex h-16 shrink-0 flex-col items-center justify-center gap-1 rounded-lg">
           <LogoMark size={32} />
           <span className="hidden font-mono text-[8.5px] font-medium tracking-[0.16em] text-muted lg:block">FORETRADE</span>
         </Link>

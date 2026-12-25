@@ -38,7 +38,9 @@ function loginError(err: unknown) {
 export function LoginPage() {
   const { user, loading, login } = useAuth()
   const location = useLocation()
-  const from = (location.state as { from?: string } | null)?.from ?? '/'
+  // Signing in starts the day: it leads to Today, unless a page was asked for ("/" alone is no page in particular).
+  const asked = (location.state as { from?: string } | null)?.from ?? '/'
+  const from = asked === '/' ? '/today' : asked
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)

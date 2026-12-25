@@ -3,7 +3,7 @@
   "name": "Foretrade",
   "short_name": "Foretrade",
   "description": "Your trading desk: alerts, research and a paper account.",
-  "start_url": "/",
+  "start_url": "/today",
   "scope": "/",
   "display": "standalone",
   "background_color": "#0F1B2D",

@@ -100,7 +100,7 @@ test('is installable: a manifest with its icons', async ({ page, request }) => {
   await page.goto('/')
   const href = await page.locator('link[rel="manifest"]').getAttribute('href')
   const manifest = await (await request.get(new URL(href!, WEB_URL).href)).json()
-  expect(manifest).toMatchObject({ name: 'Foretrade', display: 'standalone', start_url: '/' })
+  expect(manifest).toMatchObject({ name: 'Foretrade', display: 'standalone', start_url: '/today' })
   for (const src of [...manifest.icons.map((i: { src: string }) => i.src), '/apple-touch-icon.png', '/badge-96.png']) {
     const icon = await request.get(new URL(src, WEB_URL).href)
     expect(icon.headers()['content-type'], src).toBe('image/png')

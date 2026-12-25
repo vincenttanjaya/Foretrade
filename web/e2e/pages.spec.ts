@@ -4,6 +4,7 @@ import { expect, expectAccessible, expectNoHorizontalScroll, test } from './fixt
 import { LEGACY_STRATEGY, SEED } from './mock-api'
 
 const PAGES: { path: string; h1: string | RegExp }[] = [
+  { path: '/today', h1: 'Today' },
   { path: '/', h1: 'Which market is on your mind?' },
   { path: `/chat/${SEED.chat}`, h1: 'Is BTC overbought right now?' },
   { path: '/trade/BTC', h1: 'Bitcoin' },
@@ -84,7 +85,7 @@ test('on a phone every page is at most two taps away', { tag: '@mobile' }, async
   await more.tap()
   const sheet = page.getByRole('dialog', { name: 'All pages' })
   const links = sheet.getByRole('link')
-  await expect(links).toHaveText(['Agent', 'Trade', 'My trades', 'Hold', 'Ideas', 'Screener', 'News', 'Signals', 'Forecasts', 'Strategies', 'Automations', 'Portfolios', 'My rules', 'Account'])
+  await expect(links).toHaveText(['Today', 'Agent', 'Trade', 'My trades', 'Hold', 'Ideas', 'Screener', 'News', 'Signals', 'Forecasts', 'Strategies', 'Automations', 'Portfolios', 'My rules', 'Account'])
   for (const link of await links.all()) {
     const box = (await link.boundingBox())!
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)

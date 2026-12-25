@@ -16,8 +16,10 @@ import { LoginPage } from './pages/LoginPage'
 const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) =>
   lazy(() => load().then((m) => ({ default: m[name] })))
 
+const loadToday = () => import('./pages/today/TodayPage')
 const loadAgent = () => import('./pages/agent/AgentPage')
 const loadTrade = () => import('./pages/trade/TradePage')
+const TodayPage = page(loadToday, 'TodayPage')
 const AgentPage = page(loadAgent, 'AgentPage')
 const TradePage = page(loadTrade, 'TradePage')
 const NewsPage = page(() => import('./pages/news/NewsPage'), 'NewsPage')
@@ -39,10 +41,11 @@ const IdeaPage = page(() => import('./pages/ideas/IdeaPage'), 'IdeaPage')
 const LivePage = page(() => import('./pages/live/LivePage'), 'LivePage')
 const AutomationsPage = page(() => import('./pages/automations/AutomationsPage'), 'AutomationsPage')
 
-// The two pages people open the app on start downloading at once, not after the session check answers. A failure
+// The pages people open the app on start downloading at once, not after the session check answers. A failure
 // surfaces when the page renders.
 const opensOn = window.location.pathname.split('/')[1]
-if (opensOn === 'trade') loadTrade().catch(() => {})
+if (opensOn === 'today') loadToday().catch(() => {})
+else if (opensOn === 'trade') loadTrade().catch(() => {})
 else if (opensOn === '' || opensOn === 'chat') loadAgent().catch(() => {})
 
 export function App() {
@@ -65,6 +68,7 @@ export function App() {
       >
         <Route index element={<AgentPage />} />
         <Route path="chat/:chatId" element={<AgentPage />} />
+        <Route path="today" element={<TodayPage />} />
         <Route path="trade" element={<Navigate to="/trade/BTC" replace />} />
         <Route path="trade/:symbol" element={<TradePage />} />
         <Route path="news" element={<NewsPage />} />

@@ -37,13 +37,13 @@ describe('AppShell', () => {
     const links = (within: HTMLElement) => [...within.querySelectorAll('a')].map((a) => `${a.textContent} ${a.getAttribute('href')}`)
     const groups = within(navs[0]).getAllByRole('group').map((g) => [g.getAttribute('aria-label'), links(g)])
     expect(groups).toEqual([
-      ['Start', ['Agent /']],
+      ['Start', ['Today /today', 'Agent /']],
       ['Trade', ['Trade /trade/BTC', 'My trades /live', 'Hold /hold']],
       ['Research', ['Ideas /ideas', 'Screener /screener', 'News /news', 'Signals /signals', 'Forecasts /forecasts']],
       ['Automate', ['Strategies /strategies', 'Automations /automations', 'Portfolios /portfolios']],
       ['Me', ['My rules /account/rules', 'Account /account']],
     ])
-    expect(links(navs[1])).toEqual(['Trade /trade/BTC', 'Ideas /ideas', 'My trades /live', 'Agent /'])
+    expect(links(navs[1])).toEqual(['Today /today', 'Trade /trade/BTC', 'Ideas /ideas', 'My trades /live'])
     expect(navs[1]).toHaveClass('grid-cols-5') // no horizontal scroll on a phone
     expect(within(navs[1]).getByRole('button')).toHaveAccessibleName('More, now on News')
     expect(screen.getByText('page body')).toBeInTheDocument()
@@ -92,6 +92,16 @@ describe('AppShell', () => {
     expect(document.title).toBe(`${title} · Foretrade`)
     expect(screen.getByRole('banner')).toHaveTextContent(title)
     await act(async () => {})
+  })
+
+  it('leaves the badge and the balance to the items on Today, which is about both kinds of money', async () => {
+    const { portfolio } = stubSession()
+    renderPage(shell, { route: '/today' })
+    await waitFor(() => expect(portfolio).toHaveBeenCalled())
+    await act(async () => {})
+    expect(document.title).toBe('Today · Foretrade')
+    expect(screen.getByRole('banner')).not.toHaveTextContent(/paper trading|paper equity|real/i)
+    expect(within(screen.getByRole('banner')).getByRole('link', { name: 'Ask the agent' })).toHaveAttribute('href', '/')
   })
 
   it('never shows the paper badge or balance on the page of real trades', async () => {
