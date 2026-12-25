@@ -78,6 +78,7 @@ func TestRandomOrdersMatchANaiveLedger(t *testing.T) {
 	symbols := []string{"BTC", "SOL", "DOGE"}
 	sources := []string{"manual", "agent", "copilot", "portfolio", "autopilot"}
 
+	stops, targets, parts := 0, 0, 0
 	for seed := range uint64(4) {
 		r := rand.New(rand.NewPCG(seed, 42))
 		user := storetest.User(t, pool)
@@ -93,9 +94,9 @@ func TestRandomOrdersMatchANaiveLedger(t *testing.T) {
 			}
 		}
 		move()
-		filled, refused, flips, stops, targets, parts := 0, 0, 0, 0, 0, 0
+		filled, refused, flips := 0, 0, 0
 		for step := range 200 {
-			if r.IntN(3) == 0 {
+			if r.IntN(2) == 0 {
 				move()
 				if err := e.checkStops(ctx); err != nil {
 					t.Fatal(err)
@@ -226,9 +227,12 @@ func TestRandomOrdersMatchANaiveLedger(t *testing.T) {
 				t.Fatalf("seed %d step %d: attribution %+v, want total %v fees %v opens %d", seed, step, a, equity-StartingBalance, wantFees, model.opens)
 			}
 		}
-		if filled < 60 || refused == 0 || flips == 0 || stops == 0 || targets < 5 || parts < 5 {
-			t.Errorf("seed %d exercised too little: %d fills, %d refusals, %d flips, %d stops, %d targets, %d partial closes", seed, filled, refused, flips, stops, targets, parts)
+		if filled < 60 || refused == 0 || flips == 0 {
+			t.Errorf("seed %d exercised too little: %d fills, %d refusals, %d flips", seed, filled, refused, flips)
 		}
+	}
+	if stops < 15 || targets < 20 || parts < 40 {
+		t.Errorf("exercised too little: %d stops, %d targets, %d partial closes", stops, targets, parts)
 	}
 }
 
