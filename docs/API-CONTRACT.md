@@ -2,8 +2,8 @@
 
 Foretrade is a self-hosted AI paper-trading workspace: an agent chat and trade copilot, a strategy studio, a forecast
 desk, AI portfolios, a backtest arena and a live arena, alerts and an Asia screener, plus an admin console. **Paper
-trading only — nothing ever executes on a real venue.** This file is the HTTP contract between the Go API and the two
-React apps.
+trading only — nothing ever executes on a real venue.** A real account can be read, never traded (§3 "My trades"). This
+file is the HTTP contract between the Go API and the two React apps.
 
 - Backend: Go 1.27 in `api/` (module `github.com/vincenttanjaya/Foretrade/api`), stdlib `net/http` (1.22 routing
   patterns), pgx v5, bcrypt. It reads its configuration from environment variables only (§5); Docker passes them from
@@ -33,6 +33,7 @@ React apps.
   `wrong_password` (400, the current password given to change it is wrong; not a 401, which clients read as an ended session),
   `forbidden` (403, a cross-site request (CSRF rule below) or a non-admin calling `/api/admin/*`), `not_found` (404),
   `conflict` (409, the resource's state forbids the request, e.g. a second running arena run),
+  `rule_blocked` and `rule_reminder` (409, a paper order breaks one of the user's own rules, §3 "My rules"),
   `ai_quota` (429, daily AI credits exhausted), `ai_owner_only` (403, a non-admin's AI request while the server runs
   on one person's ChatGPT plan or Codex sign-in, §3 "Settings"), `ai_off` (503, an AI request while no AI provider is configured,
   §3 "Settings"), `rate_limited` (429), `insufficient_buying_power` (400),
@@ -58,7 +59,7 @@ React apps.
   `/api/notifications/channels` (BREACH; `internal/httpx/gzip.go` has the reasoning).
 - All `/api/*` routes except `POST /api/auth/login` and `POST /api/hooks/alerts/{token}` (its token stands in for one)
   require a session (401 `unauthorized`).
-- Request bodies are capped at 65,536 bytes, except a script alert at 8,192 and chat streaming and forecast creation and update at 33,554,432 bytes (32 MiB) for file and image attachments (forecast creation was 524,288 bytes; a draft still obeys its own rune limits, so complete linked Unicode rules fit with room to spare). Bodies over 4 MiB share one process-wide upload budget across chat and forecasts (429 `rate_limited` when it stays full for 30 s, at no cost). Caps include trailing whitespace; a body must contain exactly one JSON value. A body has 30 s plus a second per 32 KiB of its declared size (of 32 MiB when chunked) to arrive; a slower one is a `400`, or the connection closes.
+- Request bodies are capped at 65,536 bytes, except a script alert at 8,192, an import of real trades at 4,194,304 (4 MiB) and chat streaming and forecast creation and update at 33,554,432 bytes (32 MiB) for file and image attachments (forecast creation was 524,288 bytes; a draft still obeys its own rune limits, so complete linked Unicode rules fit with room to spare). Bodies over 4 MiB share one process-wide upload budget across chat and forecasts (429 `rate_limited` when it stays full for 30 s, at no cost). Caps include trailing whitespace; a body must contain exactly one JSON value. A body has 30 s plus a second per 32 KiB of its declared size (of 32 MiB when chunked) to arrive; a slower one is a `400`, or the connection closes.
 
 ## 2. Asset universe
 
@@ -740,10 +741,12 @@ and admin console (the Docker image sets both); `ADMIN_PORT` opens a second list
   and a `Permissions-Policy` that denies camera, geolocation, microphone, payment and USB.
 - `index.html` carries a `Content-Security-Policy`: everything from the app's own origin, scripts without
   `unsafe-inline` or `unsafe-eval` (the inline theme script goes by its hash, computed from the file served). The web
-  app's also allows what it needs and no more: `data:` and `blob:` images, inline styles (the chart library's) and
-  `wss://data-stream.binance.vision` (the live candle). A page that loads or calls anything new needs its entry in
+  app's also allows what it needs and no more: `data:` and `blob:` images, inline styles (the chart library's),
+  `wss://data-stream.binance.vision` (the live candle), and its own web app manifest and service worker. A page that loads or calls anything new needs its entry in
   `cmd/api/serve.go`; the Vite dev servers send no policy, so check against the Go server. The policy assumes the apps
   call the API on their own origin (`VITE_API_URL=/`, as the image is built).
+- The web app installs on a phone's home screen (`/manifest.json`, icons from the logo). Its service worker (`/sw.js`)
+  shows pushes and a small offline page, and stores nothing: no API data, no old version of the app.
 
 ### Health
 `GET /healthz` → `200 ok` (text). No auth. Header `X-Api-Commit`: the serving build's commit id, its first 12 hex
@@ -1122,6 +1125,9 @@ confirmable (and read `open`) again. A client may send its own random UUID with 
 an order sent again because its answer never arrived then can't fill twice. `POST /api/alerts` takes `proposalId` the
 same way ("This alert was already set.").
 
+Optional `"accept"?: string[]`: the user's own reminders they ticked to go past; an order that breaks a rule is
+`409 rule_blocked` or `409 rule_reminder` (§3 "My rules").
+
 `POST /api/portfolio/close` `{ "symbol": "BTC" }` → closes the whole position at market →
 `200 { "trade": Trade, "portfolio": Portfolio }` (404 if no position).
 
@@ -1187,7 +1193,7 @@ A perp account's cash entries join it the same way as `source: "funding"` and `s
 #### Perp accounts (exchange rules, opt-in)
 
 `POST /api/portfolio/reset` `{ "mode": "perp" }` starts an account on rules modelled on PopDEX's stock perpetuals. It is
-paper like everything else: no venue is connected, no key or wallet exists. The mode changes only at a reset, so one
+paper: it trades on no venue and holds no key or wallet. The mode changes only at a reset, so one
 history never mixes two. The rules apply in the engine, so to every order source (ticket, agent, alerts, schedules,
 autopilots, copy plans, AI portfolios, stops).
 
@@ -3940,9 +3946,10 @@ alert on a quote feed whose quote is stale (halted) is not fired until a fresh q
 reset leaves alerts alone (`tradeId` becomes null when the reset deletes the trade); deleting a user deletes them.
 
 `GET /api/notifications?limit=30` (1..50, else 400) → `200 { "items": Notification[], "unread": number }`: the bell's
-feed of the last 14 days, newest first, derived on read (no notifications table) from fired and failed alerts, schedule
+feed of the last 14 days, newest first, derived on read from fired and failed alerts, schedule
 runs (`alert_runs`), trades with source `stop_loss` / `take_profit` / `liquidation` / `autopilot`, the user's forecasts
-completed or failed and resolved, received script alerts (§3 "Script alerts") and followed strategies (`strategy_flips`).
+completed or failed and resolved, received script alerts (§3 "Script alerts") and followed strategies (`strategy_flips`),
+plus the items other features post (`bell_items`, "Posted items" below).
 `unread` counts items newer than `users.notifications_seen_at`, capped at 99.
 
 ```ts
@@ -3951,8 +3958,10 @@ type Notification = { id: string; // "<kind>:<row id>"
                           | "workflow" | "workflow_order" | "workflow_failed" | "workflow_research"
                           | "stop_loss" | "take_profit" | "liquidation" | "autopilot" | "copy_order" | "copy_stopped"
                           | "forecast_completed" | "forecast_failed" | "forecast_resolved"
-                          | "script_alert" | "script_alert_unread" | "script_alert_more" | "strategy_signal";
-                      title: string; body: string; symbol: string | null; link: string; at: string }
+                          | "script_alert" | "script_alert_unread" | "script_alert_more" | "strategy_signal"
+                          | string; // a posted item's own kind: show it like any other
+                      title: string; body: string; symbol: string | null; link: string; at: string;
+                      urgency: "low" | "normal" | "urgent" }
 ```
 
 | kind | title | body | link |
@@ -3981,38 +3990,100 @@ type Notification = { id: string; // "<kind>:<row id>"
 
 `POST /api/notifications/seen` `{}` → `204`; sets `users.notifications_seen_at = now()`.
 
-#### Notification channels (email and Lark)
+**Urgency and topic.** `urgent` is what may wake someone: `liquidation` and `stop_loss`. Low: finished forecasts,
+briefs, scheduled research, `copy_stopped`, `script_alert_unread` and `script_alert_more`. The rest is `normal`. A topic is what
+the user picks per channel (below): `positions` (stops, targets, liquidations, autopilot and copied fills), `alerts` (price, odds
+and drawdown alerts, scheduled orders), `signals` (followed strategies, script alerts), `reviews` (briefs, research, forecasts).
 
-Every bell item can also go out by **email** (Amazon SES, from `NOTIFY_EMAIL_FROM`) and to the user's own **Lark
-custom bot** (a group bot's webhook the user pastes in; Lark or Feishu). Each channel is off until the user turns it on
-and sends only items newer than the moment it was last turned on (or its Lark webhook changed), so enabling never
+**Posted items.** Any package puts an item in the bell with `bell.Post(ctx, db, bell.Item{UserID, Kind, Key, Title, Body, Symbol,
+Link, Urgency, Topic})` (`internal/bell`; `db` may be the caller's transaction). It returns false when that user already has the
+same `Kind` and `Key`; an empty `Key` always posts. `Urgency` and `Topic` default by kind (`normal`, none: sent only where the
+channel sends everything). `Link` is a path in the web app. Pruned after 90 days.
+
+#### Notification channels (email, Lark, phones and browsers, Telegram)
+
+Every bell item can also go out by **email** (Amazon SES, from `NOTIFY_EMAIL_FROM`), to the user's own **Lark
+custom bot** (a group bot's webhook the user pastes in; Lark or Feishu), to their **phones and browsers** (Web Push) and through
+their own **Telegram bot**. Each channel is off until the user turns it on
+and sends only items newer than the moment it was last turned on (or its Lark webhook, Telegram chat or list of topics changed;
+for a device, newer than its subscription), so enabling never
 replays the 14-day feed. A background pass every 15 s (beside the alert checks, so a slow send never holds them) reads
-each enabled, not-disabled account's feed, oldest first, and sends each new item once per channel, at most 10 per user per channel per pass (the
+each enabled, not-disabled account's feed, oldest first, and sends each new item once per channel, at most 10 messages per user per channel per pass (the
 rest go next pass): the item is claimed in `notification_deliveries` before it is sent, so it is never sent twice, and a
-failed send keeps its error there and is not retried. The message is the item's title, body and absolute link (the web
+failed send keeps its error there and is not retried. Channels are sent side by side: a mail server that hangs does not hold up a
+phone. The message is the item's title, body and absolute link (the web
 app's origin, `APP_URL`, + `link`). Lark posts are rich-text `post` messages, signed when the user saved the bot's
 signing secret.
 
+- **Topics** (`prefs[channel].topics`): which items the channel sends; `everything` by default.
+- **Digest** (`prefs[channel].digest`, on for push and Telegram, off for email and Lark): after 3 messages in 5 minutes the rest
+  wait, and more waiting items than still fit arrive as one ("7 updates": the first 8 titles, then "and 4 more"; it opens the
+  items' page when they share one, else `/?bell=open`). `urgent` items always go at once, on their own.
+- **Quiet hours** (`quiet`, one setting for all channels, in the user's time zone, may run over midnight): only `urgent` items
+  are sent, or none when `urgentThrough` is off. The others wait until quiet hours end, then arrive with the time they happened
+  in front ("23:10 · Now $174.80").
+- **Web Push**: RFC 8291 (aes128gcm) and RFC 8292 (VAPID, ES256). The server makes its key pair on first use and keeps it in
+  `push_keys`, encrypted under `SECRET_KEY`. Endpoints are accepted only over https at `fcm.googleapis.com`,
+  `updates.push.services.mozilla.com`, `web.push.apple.com` and `*.notify.windows.com`; no redirects. The encrypted payload is
+  `{ title, body, url /* a path */, tag, urgency }`; fills of the paper account start "Paper · ". A 404 or 410 from the push
+  service forgets the device. Browsers offer push only over https (localhost excepted), and an iPhone or iPad only to a web app
+  opened from its Home Screen.
+- **Telegram**: the user's own bot, over `https://api.telegram.org`. The token is encrypted under `SECRET_KEY` and never
+  logged or returned. Plain text; `low` items arrive silently. A bot is public, so only the chat that sends it the one-time
+  code in `startUrl` is connected by itself; any other chat needs the user to pick it.
+
 ```ts
+type Channel = "email" | "lark" | "push" | "telegram"
+type NotificationTopic = "everything" | "positions" | "alerts" | "signals" | "reviews"
 type NotificationChannels = {
   email: { enabled: boolean; address: string /* the account's email */; available: boolean /* this server can send email */ }
   lark: { enabled: boolean; webhook: string | null /* masked: "https://open.larksuite.com/open-apis/bot/v2/hook/…4e5f" */;
           signed: boolean /* a signing secret is saved */ }
+  push: { available: boolean /* SECRET_KEY is set */; publicKey: string | null /* the browser's applicationServerKey */;
+          devices: PushDevice[] /* on for each; [] = off */ }
+  telegram: { available: boolean; enabled: boolean; token: string | null /* masked: "…wxyz"; null = no bot */; bot: string | null /* its username */;
+              startUrl: string | null /* "https://t.me/<bot>?start=<code>" until a chat is connected */;
+              chat: string | null /* the connected chat's name */; error: string | null /* why the last message failed */ }
+  prefs: Record<Channel, { topics: NotificationTopic[]; digest: boolean }>
+  quiet: { enabled: boolean; from: string /* "HH:MM" */; to: string; timeZone: string /* IANA */; urgentThrough: boolean }
 }
+type PushDevice = { id: string; name: string /* "iPhone, Safari" */; createdAt: string; sentAt: string | null; error: string | null }
 ```
 
 `GET /api/notifications/channels` → `200 { "channels": NotificationChannels }`.
 
-`PUT /api/notifications/channels` `{ "email"?: boolean, "lark"?: boolean, "larkWebhook"?: string, "larkSecret"?: string }`
+`PUT /api/notifications/channels` `{ "email"?: boolean, "lark"?: boolean, "larkWebhook"?: string, "larkSecret"?: string,
+"telegram"?: boolean, "prefs"?: Partial<Record<Channel, { topics?, digest? }>>, "quiet"?: Partial<Quiet> }`
 → `200 { "channels": NotificationChannels }`. An omitted field keeps its value; `larkWebhook` or `larkSecret` `""`
-clears it. 400 when `larkWebhook` is not `https://open.larksuite.com/open-apis/bot/v2/hook/<token>` or the
+clears it. All of it is saved, or none. 400 when `larkWebhook` is not `https://open.larksuite.com/open-apis/bot/v2/hook/<token>` or the
 `open.feishu.cn` equivalent ("Paste the webhook URL of a Lark custom bot (…)."), when `larkSecret` is over 128
-characters, when Lark would be on with no webhook ("Add your Lark bot's webhook URL to turn Lark on."), or when email is
-turned on and the server has no sender ("Email notifications are not set up on this server.").
+characters, when Lark would be on with no webhook ("Add your Lark bot's webhook URL to turn Lark on."), when email is
+turned on and the server has no sender ("Email notifications are not set up on this server."), when Telegram is turned on with no
+chat connected, for an unknown channel or topic, no topic at all, an unknown time zone, or quiet hours that end when they start.
 
-`POST /api/notifications/channels/test` `{}` → `200 { "email": string, "lark": string }`: sends "Test notification"
-to each channel that is on, now; each value is `"sent"`, `"off"` or the send's error (e.g. Lark's "sign match fail
-(code 19021)"). At most one test per user per 10 s, else `429 rate_limited`.
+`POST /api/notifications/channels/push` `{ "endpoint": string, "p256dh": string, "auth": string, "publicKey": string, "name"?: string,
+"replaces"?: string }` → `200 { "id": string, "channels": NotificationChannels }`: subscribes this browser (a `PushSubscription`'s
+endpoint and keys, and the server key it subscribed with). The same endpoint again updates it; one that belonged to another account
+moves to this one, since the browser now does. With `replaces` (the endpoint it had before) it only renews a device the user still
+has, else 404. 400 for an endpoint that is not a push service's or bad keys; 409 when `publicKey` is no longer the server's, or past
+10 devices.
+
+`DELETE /api/notifications/channels/push/{id}` → `200 { "channels": NotificationChannels }`; 404 for a device that is not the user's.
+
+`PUT /api/notifications/channels/telegram` `{ "token"?: string, "chatId"?: string }` → `200 { "channels": NotificationChannels }`. A
+`token` is checked with Telegram and replaces the bot and its chat. A `chatId` gets a first message ("Foretrade is connected") and
+turns Telegram on once it arrives. 400 with what to do when Telegram refuses either; 502 when it can't be reached.
+
+`POST /api/notifications/channels/telegram/find` `{}` → `200 { "channels": NotificationChannels, "chats": { id: string, name: string }[] }`:
+reads what was sent to the bot. The chat that sent the code is connected as above and `chats` is empty; otherwise `chats` are
+those that wrote, for the user to pick one (`chatId`).
+
+`DELETE /api/notifications/channels/telegram` → `200 { "channels": NotificationChannels }`: forgets the bot, its token and the chat.
+
+`POST /api/notifications/channels/test` `{ "channel"?: Channel, "device"?: string }` → `200 { "email": string, "lark": string, "push": string,
+"telegram": string }`: sends "Test notification"
+to each channel that is on (or the one named, or the one device), now, quiet hours or not; each value is `"sent"`, `"off"` or the send's error (e.g. Lark's "sign match fail
+(code 19021)"). At most one test per user per 10 s, else `429 rate_limited`; the Telegram calls above, one per second.
 
 Agent tool `set_price_alert(symbol, op, price, currency?, action? = notify, notional_usd?, stop_loss?, take_profit?, note ≤ 200)`:
 validated like `POST /api/alerts` against the live price (errors go back to the model). It never mutates: it emits a
@@ -5159,6 +5230,430 @@ fetched at most once an hour (in-memory cache, 5 s timeout); a failed refresh ke
 fetch has succeeded. The web shows "Fear & Greed 71 · Greed" with a 0–100 meter in neutral tones (agent home "Market now",
 News header) and hides it on `null` or an error. ETF flows and trending tokens: deferred.
 
+### Holding planner (auth required, 0 credits)
+What past holds of the same length came to at each leverage, what it would have taken to outlast them, what the time
+costs, and the same thesis put on in other ways. Arithmetic on the instrument's own daily history: no model, no row
+stored, no order. Package `internal/hold`; the page is `/hold`, the small form `HoldCheck`.
+
+`GET /api/hold/survival?symbol=&side=&days=&down=` → `200 Survival`
+`GET /api/hold/plan?symbol=&side=&days=&money=&exposure=&leverage=&mode=&target=&wrong=&steps=&down=` → `200 HoldPlan`
+(`Survival`'s fields plus the ones below)
+
+| Parameter | Default | |
+|---|---|---|
+| `symbol` | required | an instrument, or a US stock ticker Yahoo serves as an EQUITY or ETF (`ADBE`): it may trade on another venue. At most 200 reads an hour of such tickers per process, then `502 upstream` |
+| `side` | `long` | `long` or `short` |
+| `days` | 60 | 1..365 calendar days |
+| `down` | from today's distance to the 52-week high, rounded down to a ten, 10..50; 20 when it is under 10 | 5..90, the condition of `down` |
+| `money` | 1000 | what may be lost on the idea, USD, 10..10,000,000 |
+| `leverage` | 20, or the cap | the setting; one above the contract's cap is lowered to it |
+| `exposure` | all `money` carries at `leverage` | USD; `400` when its margin at `leverage` is more than `money` |
+| `mode` | `isolated` | `isolated`: the initial margin stands behind the position. `cross`: all of `money` does |
+| `target`, `wrong` | none | USD prices on the right side of today's, else `400` |
+| `steps` | 4 | 2..10 purchases of the staged plan |
+
+```ts
+type Survival = {
+  symbol: string; name: string; side: "long" | "short"; days: number
+  tradable: boolean                 // an instrument with a perpetual here
+  price: number; priceLive: boolean // USD; the last daily close when there is no live quote
+  downNowPct: number; downPct: number
+  all: HoldGroup; down: HoldGroup   // every start; the starts at least downPct below their 52-week high
+  basis: "all" | "down"             // the set the plan reads: down when the stock is that far below now and the set has 10 separate holds
+  history: { source: string; currency: string; from: string; to: string; sessions: number; nights: boolean; high52w: number }
+  terms: { venue: string; contract: string; asOf: string; maxLeverage: number; feeRate: number; liquidationRate: number
+    tiers: { upTo: number; maxLeverage: number; maintenanceRate: number }[]; baseFunding: number; fundingCap: number }
+  termsListed: boolean              // false: the venue has no such contract, its terms for large US stocks (20x, 3%) stand in
+  funding: { source: string; nowPct: number; avgPct: number; highPct: number; hours: number; assumed: boolean } // hourly, % of the value
+  notes: string[]                   // what the figures rest on, to show as they are
+}
+type HoldGroup = {
+  n: number; separate: number; thin: boolean   // separate: starts at least `days` apart; thin: under 10 of them
+  rungs: HoldRung[]                            // by effective leverage, 1 to the cap
+  needs: { survivedPct: 90 | 95 | 99 | 100; collateralPct: number; leverage: number }[] // of the position's value; 100 = the worst start
+  worst: string                                // its date, "" without a start
+}
+type HoldRung = { leverage: number; liquidatedPct: number; lowPct: number; highPct: number // 95% Wilson range for `separate` trials
+  wonLaterPct: number | null }                 // of the liquidated, the share that would have ended in profit; null when none was
+type HoldPlan = Survival & {
+  answer: string[]                  // one to three sentences
+  setup: { exposure: number; leverage: number; mode: "isolated" | "cross"; money: number; behind: number; effective: number; spare: number
+    now: HoldRung; more: { extra: number; effective: number; rung: HoldRung } | null } // more: spare money added, else what 95% needed
+  collateral: { survivedPct: number; collateralPct: number; leverage: number; usd: number }[] // behind setup.exposure
+  cost: { now: number; average: number; high: number; fees: number; breakEvenPct: number   // USD over `days` on setup.exposure; < 0 = received
+    ofMargin: { leverage: number; nowPct: number; averagePct: number; highPct: number }[] } // fees included, % of the money behind it
+  target: number | null; wrong: number; wrongAssumed: boolean // assumed: the price 80% of the past holds never reached
+  options: HoldOption[]             // all_in, yours (when it differs), lower, staged, stop, one; [] without a past start
+}
+type HoldOption = {
+  key: "all_in" | "yours" | "lower" | "staged" | "stop" | "one"
+  notional: number; money: number; effective: number; leverage: number // leverage: the lowest setting that carries it on `money`
+  liquidation: number | null; liquidatedEnd: number | null // today; after `days` of average funding where that is a cost. Staged: with every step filled
+  stop: number | null; stopLossUsd: number | null; levels: { price: number; usd: number }[]
+  costUsd: number; costPct: number
+  atTarget: number | null; twiceAsLong: number | null         // profit when target is reached after `days`, after twice that
+  atTargetFull: number | null; twiceAsLongFull: number | null // staged: with every step filled, not only the first
+  past: HoldOutcome; pastTwice: HoldOutcome | null            // held `days`, and twice that
+}
+type HoldOutcome = { days: number; n: number; separate: number; survivedPct: number; lowPct: number; highPct: number // survived: not liquidated
+  stoppedPct: number; wonPct: number; medianUsd: number; worstUsd: number; medianLossUsd: number } // medianLoss: of the liquidated
+```
+
+- **History.** The listing's whole Yahoo daily history (split-adjusted, highs and lows, in USD at Yahoo's daily FX), as
+  the long outlook reads it; the venue's own bars for a coin or a perp without a listing. Entry is at a day's close,
+  the hold ends at the last close on or before `days` later, and only starts whose whole time has passed count.
+- **Liquidated.** With notional N at the start, the money needed behind it is the largest over the days of
+  `fee + funding so far + the loss at the day's worst price + the maintenance margin there`. It is liquidated at
+  effective leverage λ when that is at least N/λ. A day's worst price is its low (a short's: its high) or the close
+  before, whichever is worse, pushed 0.1 daily standard deviations further where the history has exchange sessions
+  only: perps trade nights and weekends. ESTIMATE, measured on 29 PopDEX stock perps over six weeks (`nightShare`).
+- **Loss.** A liquidation closes at its price, or at the open of a day that gapped past it; what is left comes back,
+  less the fee, and the loss never passes the money behind the position. PopDEX does that with a small isolated position; in cross margin
+  it closes a part first, which counts as liquidated here.
+- **Funding.** PopDEX's settled hourly rates of the last 30 days, else Hyperliquid's, else the venue's base rate
+  (`assumed`). `highPct` is the rate one hour in ten was dearer than for that side. Past holds are charged the average
+  when it is a cost, and never credited when it is an income.
+- **Terms** are a parameter (`paper.PerpMargin`): PopDEX's today. `400 bad_request` names the parameter that is wrong;
+  `502 upstream` when the history can't be read. A history too short for `days` is `200` with `all.n` 0.
+
+### My rules, position size and the pre-trade check (auth required, 0 credits)
+
+The user's own trading rules, held against every paper order that adds risk. Nothing is on until the user turns it on.
+No AI, no real orders.
+
+```ts
+type RuleKey = "dayLoss" | "weekLoss" | "coolDown" | "stopRequired" | "riskPerTrade" | "openRisk" | "totalLeverage"
+  | "positionLeverage" | "positions" | "correlated" | "earnings" | "rewardRisk";
+type Rule = { key: RuleKey; mode: "remind" | "stop"; value: number;
+  unit: "pct" | "usd";  // "usd" on dayLoss and weekLoss only; "pct" on every other rule, whatever its value counts
+  losses: number };     // coolDown only: the losing trades in a row that start it; else 0
+type RuleSettings = {
+  timeZone: string;     // IANA; "" until the user has picked one (days are UTC then)
+  nextTimeZone: { timeZone: string; at: string } | null;
+  rules: Rule[];        // in force now; a rule that is off isn't listed
+  pending: { key: RuleKey; rule: Rule | null /* off */; at: string }[]; // loosened, in force from `at`
+  suggested: Rule[] };  // a starting value for each of the twelve
+```
+
+| key | `value` | the order breaks it when |
+|---|---|---|
+| `dayLoss`, `weekLoss` | % of the equity at the start of the day / of Monday (0.1–100), or $ | the equity is down that much since, open positions, fees and funding included |
+| `coolDown` | minutes (1–10080), after `losses` (1–20) losing trades in a row | the last of them closed less than that ago. A trade is a round trip from flat to flat, net of fees; those an autopilot or a copy plan opened don't count |
+| `stopRequired` | 0 | the position would have no stop |
+| `riskPerTrade` | % of equity (0.05–100) | the whole position after the order loses more than that when its stop is hit |
+| `openRisk` | % of equity (0.1–100) | every position going to its stop from here would lose more than that together (at most 100%) |
+| `totalLeverage` | × (0.1–125) | the value of all positions ÷ equity would be higher |
+| `positionLeverage` | × (whole, 1–125) | the position's leverage would be higher (perp accounts; a standard account has none) |
+| `positions` | count (whole, 1–100) | it opens one more than that |
+| `correlated` | % of equity (1–12500) | the position plus those that move with it (correlation of daily returns ≥ 0.7 in the direction held; a long and a short of the same kind don't add up) would be worth more |
+| `earnings` | hours (whole, 1–336) | the company reports within that time. No calendar is connected yet, so the check says the date is unknown; coins, indices and ETFs never report |
+| `rewardRisk` | ratio (0.1–20) | target distance ÷ stop distance from the fill is lower, or either is missing |
+
+A loss at the stop counts the slippage and fee of the exit and the order's own fee. Where the estimated liquidation
+comes before the stop, or there is no stop, the loss is counted to the liquidation; with neither, the position's whole
+value counts (a short can lose more).
+
+- **Remind me** (`remind`): the user goes on after ticking it. **Stop me** (`stop`): refused.
+- **What is checked.** Every paper fill that opens or grows a position, or flips it. Reducing and closing are never
+  refused, nor is what a stop, a target or a liquidation does. The check runs under the account lock, so two orders at
+  once can't both take the last place. An unknown (no candle that old, too little shared price history, no earnings date) is
+  said, and doesn't refuse.
+- **By hand** (`POST /api/orders`, whatever its `source`: the ticket, the agent chat's trade card): every rule. A broken
+  stop-me rule → `409 rule_blocked`; a broken reminder the request didn't accept → `409 rule_reminder`; `message` is one
+  sentence with the number, e.g. "You are down $312 today and your limit is 3% ($300), so nothing new until tomorrow.
+  Closing or reducing still works." The optional `"accept"?: RuleKey[]` (≤ 20) names the reminders the user ticked; it
+  never gets past a stop-me rule.
+- **Alerts, schedules, AI portfolio baskets**: every stop-me rule (the alert becomes `failed` with the sentence as its
+  `error`, a basket fills nothing: 409). Nobody is there to tick a reminder, so the order fills and is noted as `ticked: false`.
+- **Paper stakes on prediction outcomes** aren't held to the rules yet; what they win or lose does count in the day's and week's P&L.
+- **Autopilots and copy plans**: only `dayLoss`, and only as stop-me. An autopilot logs "Entry skipped: …"; a flip still
+  closes the old side.
+- **Stops.** `PATCH /api/portfolio/positions/{symbol}` that takes a stop off or moves it further from the price is held
+  against `stopRequired`, `riskPerTrade` and `openRisk` where they are stop-me (`409 rule_blocked`). Moving it closer, and
+  the target, are never refused.
+
+`GET /api/plan/rules` → `200 RuleSettings`.
+
+`PUT /api/plan/rules` `{ "timeZone": string, "rules": Rule[] }` replaces the whole list (a rule left out is turned off;
+`[]` turns all off; a missing list, an unknown or repeated key or a value out of range is 400) → `200 RuleSettings`.
+**Tightening counts at once. Loosening waits for the user's next day** (00:00 in their time zone): a higher limit, a shorter
+cool-down, fewer hours or a lower ratio, "stop me" → "remind me" or off, for a stop-me rule; and the same for `dayLoss` and
+`weekLoss` in either mode, where changing between % and $ waits too. A time zone change waits as well while such a rule is on.
+Until then the old rule stands and `pending` shows the new one; sending the old one again drops it, sending the new one
+again changes nothing. A portfolio reset keeps the rules.
+
+`GET /api/plan/today` → `200`:
+
+```ts
+{ timeZone: string; rules: number /* how many are on */; equity: number;
+  day: Period; week: Period; openRiskUsd: number; openRiskPct: number | null; unstopped: string[] /* symbols with no stop */;
+  leverage: number /* value of all positions ÷ equity */; positions: number;
+  losingStreak: number; coolDownUntil: string | null }
+type Period = { endsAt: string; pnl: number | null /* null: couldn't be worked out */; pnlPct: number | null;
+  limitUsd: number | null; mode: "remind" | "stop" | ""; hit: boolean };
+```
+
+The equity a day or week began with is rebuilt from the account's trades and 15-minute candles, as the equity curve is, and
+stored once.
+
+`POST /api/plan/check` `{ "symbol", "side": "buy"|"sell", "notional"?|"qty"?, "price"?, "stopLoss"?, "takeProfit"?, "leverage"? }`
+checks a paper order without placing it. `price` is a limit order's; without it the mark now. Bad input 400, no price 502 →
+
+```ts
+{ level: "ok" | "careful" | "blocked";
+  lines: { key: RuleKey | "liquidation" | "room" | "reduces" | "equity"; level: "ok" | "careful" | "blocked" | "unknown";
+    tick: boolean /* a broken reminder: put its key in the order's `accept` */; text: string }[];
+  rules: number; fits: boolean /* buying power or margin covers it */; price: number }
+```
+
+`liquidation` ("At 20× a 4.4% fall ends this position. Your stop is 6% away, so it would be liquidated first.") and `room`
+(this stop would take the day past its limit) are said whatever the rules are and need no tick.
+
+`POST /api/plan/size` `{ "symbol", "side", "riskPct" (0–100], "entry"?, "stopLoss"?, "leverage"?: number, "equity"?: number,
+"feePct"?: number, "margin"?: "isolated"|"shared" }` → the size that loses `riskPct` of the equity when the stop is hit, fees
+and slippage (0.02% a fill) included. Without `equity` it is for the paper account as it stands. With it, it is a
+calculation for an account Foretrade doesn't see, on the symbol's perp terms: `feePct` of each fill (default 0.05) and `margin`
+count then. →
+
+```ts
+{ equity: number; entry: number;
+  size: { qty: number; notional: number; riskUsd: number; costs: number; stopPct: number; leverage: number /* 0 = none */;
+    margin: number; fits: boolean; liquidated: boolean /* before the stop */; liquidation: number | null /* estimated */;
+    warning: string } | null;                               // null without a stop
+  range: { usd: number; pct: number } | null;               // an average day's range: ATR 14 of closed daily candles
+  stops: { ranges: 1 | 1.5 | 2; price: number; pct: number }[] } // that many ranges from the entry; [] without candles
+```
+
+`GET /api/plan/overrides?days=90` (1–366) → `200 { days, overrides: { tradeId, symbol, side, key, text, ticked, at,
+pnl /* of the round trip it belongs to; null while open */ }[], worst: { trades, broke } }`, newest first: the reminders
+that paper trades went past. `worst` says how many of the (at most 7) worst losing round trips closed in that time went past
+one: "5 of your 7 worst trades broke your rules". A portfolio reset deletes them with the trades.
+
+The web page is `/account/rules`; the ticket's Risk block and the agent chat's trade card show the check before the
+confirm button.
+
+### Conviction ideas (auth required; a note costs 3 credits)
+
+Finds good businesses that are cheap and under pressure, and argues against each of them. Package `api/internal/value`;
+page `/ideas`. Everything here is measured from reported accounts and prices. Only the note uses the AI, and the page
+works without it. It never places an order.
+
+**Which companies.** Every stock the app knows with a Yahoo Finance listing (§2), without funds, indices, coins and
+leveraged products: those that trade as a perpetual first, then the other named stocks, then listed index constituents.
+
+**Accounts, point in time** (`value_facts`). Each reported figure is stored with its period and the day it was public,
+and no calculation uses a figure before that day.
+- *Yahoo Finance* (default): about five quarters and four years for each line, per ADS for ADRs. It never says when a
+  report came out, so `filed` is **estimated** late rather than early (100 days after a year end, 60 after any other
+  period, or the day we first read it if sooner) and `filedEstimated` is true. The endpoint is unofficial: a refusal is
+  recorded and the accounts held stay in use. No cookie or crumb is ever requested.
+- *SEC EDGAR* (off unless `SEC_USER_AGENT` names a contact): company facts for 10-K/10-Q filers, with real filing dates,
+  restatements (a corrected figure counts from its own filing), and notices of unreliable, amended or late accounts. At
+  most 5 requests a second, weekly for each company, and used only when at least as recent as Yahoo's.
+- Twelve months are a reported year, or shorter periods that tile one without a gap. A fourth quarter nobody files is the
+  year less nine months. A gap means no twelve months, and the newest full year is used and named as one.
+- When twelve months have no counterpart a year earlier (usual with Yahoo's few quarters), full years are compared and the
+  twelve months since are set against the newest one: over 1% lower fails the check and says so, and for the core line 10%
+  lower fails the part.
+- Yahoo can have a quarter's net income weeks before its per-share figure. The quarter's EPS is then net income over the
+  share count, only if the quarter before agrees with that sum, and the P/E check says so until Yahoo's own figure arrives.
+- Splits are applied to per-share figures by date. For 14 days after a split there is no P/E from Yahoo's accounts, and a
+  price history that was divided without a split on record keeps the last good measurement instead.
+- A company whose accounts and price are in different currencies is converted at each day's Yahoo rate.
+
+**The three parts.** Each check has a `state`: `pass`, `fail`, `unknown` (the source has no figure) or `na` (it says
+nothing about this kind of company, such as cash flow for a bank). A part's `verdict` is `fail` when a `must` check fails;
+`unknown` when a `must` is unknown, fewer than two checks could be made, or more were unknown than made; otherwise `pass`
+from two thirds passed, `mixed` from half, else `fail`. The three are never added into one score.
+- *Business still good*: makes money (must) · revenue growing · operating income (a bank's earnings per share) not
+  shrinking, where a fall of 10% or more fails the part alone · latest report's EPS no more than 5% below a year earlier ·
+  free cash flow positive and at least 50% of net income · return on capital ≥ 10% (a bank's return on equity ≥ 8%) ·
+  operating margin within 2 points of a year before.
+- *Cheap*: a meaningful P/E (must; a loss has none, and a coin holder's says little) · P/E ≤ 20 · ≥ 15% below its own
+  median · in the lower third of its own range (weekly over up to five years, at least 100 weeks) · below the middle of its
+  sector (our own coarse groups, at least four others) · free cash flow yield ≥ 4%.
+- *Under pressure*: ≥ 20% below the 52-week high (must) · ≥ 25% below the 3-year high · ≥ 10 points behind the S&P 500 and
+  ≥ 5 behind its sector over six months · RSI(14) ≤ 40 · ≥ 60 days since the high.
+
+**The trap check** (`trap`) argues the other side: `eps_falling`, `margins`, `slowing`, `debt`, `dilution`, `peak`
+(earnings ≥ 1.5× or margins ≥ 1.4× their own average), `one_off`, `cash_gap`, `restatement` (SEC only, else `unknown`),
+`stale` (> 200 days) and `one_customer` (never measured; always `unknown`, and says so). `state` is `raised`, `clear` or
+`unknown`. `serious` is true when a raised one undermines the P/E itself (`eps_falling`, `peak`, `one_off`, `restatement`).
+
+**`fit`**: `fits` (three passes, at most one warning, none serious) · `fits_warnings` (three passes) · `close` (two passes,
+one mixed) · `no` · `not_enough` (a part is unknown and none failed). **Ranking** is by rules, stated in `rankedBy`: fit,
+then fewer warnings, then the larger discount to its own median P/E.
+
+**Not backtested**, and `tested` says why: the free source keeps about four years of accounts, does not say when each was
+published, and has nothing on companies that failed. Instead `record` follows every stock for a year from the first close
+it fitted on (`value_picks`): its change, its deepest fall and the S&P 500 over the same days, prices only.
+
+**The job** runs weekdays at 22:30 UTC and at boot for whatever is missing: named companies daily, listed constituents
+once a week (a fifth each weekday), at most one company every 2.5 s, about two Yahoo requests each. Ten failures in a row
+end a run; it is tried again after three hours. No forward P/E is shown: no free source we may cite states one.
+
+`GET /api/value/ideas?fit=&perp=&region=&sector=&q=&saved=&sort=&limit=&offset=` → `200`
+```ts
+// fit: ideas (fits, fits_warnings and close) or one of the five; region: us | asia; perp, saved: true | false;
+// sort: pe | fall | growth, else the ranking; limit 0..200 (0 → 50)
+{ ideas: Idea[]; total: number; counts: Record<Fit, number>;   // counts: under every filter but fit
+  covered: number; read: number; sectors: string[]; asOf: string | null; rankedBy: string; tested: string;
+  record: { picks: { symbol, name, fit, pickedOn, lastOn: string; changePct, lowPct: number; indexPct: number | null }[]; // newest 50
+            count: number; since: string; up: number; medianChangePct, medianIndexPct, medianLowPct: number | null; note: string };
+  sec: boolean; running: boolean }                             // the SEC reader and the job are on
+type Fit = 'fits' | 'fits_warnings' | 'close' | 'no' | 'not_enough'
+interface PartSum { verdict: 'pass' | 'mixed' | 'fail' | 'unknown'; passed: number; made: number }
+interface Idea { symbol, name, venue: string; perp: boolean; region, sector, currency: string; price: number; priceDate: string;
+  fit: Fit; reason: string;                                    // reason: why there is not enough data, else ""
+  business: PartSum; cheap: PartSum; pressure: PartSum; warnings: string[]; serious: boolean;
+  pe, peMedian, peDiscountPct, epsGrowthPct, from52wPct: number | null; accountsTo: string; spark: number[]; saved: boolean; summary: string }
+```
+`GET /api/value/stocks/{symbol}` → `200` the company in full, or `404` for a coin, fund, index or unknown symbol
+```ts
+{ symbol, name, venue: string; perp: boolean; region, sector: string; cyclical: boolean; currency, accountsCurrency: string;
+  price: number; priceDate, high52wOn: string; fit: Fit; reason, summary: string;
+  business: Part; cheap: Part; pressure: Part;                 // Part = PartSum's verdict and passed, failed, unknown, checks
+  trap: { key, label, state, text: string }[]; warnings: number; serious: boolean;
+  measures: { key, group, label: string; value: number; unit, text, note, to, filed: string; filedEstimated: boolean; source, url: string }[];
+  quarters: { to: string; half?: boolean; revenue, revenueGrowthPct, operatingMarginPct, eps, epsYearAgo: number | null;
+              filed: string; filedEstimated, derived: boolean }[];                        // newest 8, oldest first
+  peHistory: { median, low, high, percentile: number; since: string; weeks, skipped: number; points: { date: string; value: number }[] } | null;
+  prices: { date: string; value: number }[];                   // weekly closes, three years
+  leverage: { days: number; dips: { pct, weekPct, monthPct: number }[]; worstDay: { pct: number; date: string } | null; text: string } | null;
+  source, sourceUrl, tested: string; measuredAt: string | null;
+  saved: { at: string; price: number | null; currency: string } | null; note: Note | null; noteCost: number; canNote: boolean }
+// a check: { key, label, state, text, to, filed, source, url: string; must, filedEstimated: boolean }
+```
+`leverage` is what the stock's own last three years would have done to a leveraged long: the share of days after which it
+fell 5, 10 or 20% (by daily lows) within a week and within a month.
+
+`PUT /api/value/saves/{symbol}` → `200 { at, price, currency }` (the first save's price is kept) ·
+`DELETE /api/value/saves/{symbol}` → `204`.
+
+**"Why is it down?"** `POST /api/value/notes` `{ "symbol": string }` → `201 { note: Note, credits: Credits }`. Costs 3
+credits, taken in the transaction that stores the note; the note is then written in the background (at most 4 minutes)
+and survives leaving the page. Refused before any charge: `503 ai_off`; `409` when news search is not set up, nothing is
+measured yet, or a note on the same stock is already being written. A note that fails, or that a restart interrupted, is
+marked `failed` and its credits returned once.
+
+`GET /api/value/notes/{id}` → `200 Note`; another user's is `404`. Poll it while `status` is `running`.
+```ts
+interface Note { id, symbol: string; status: 'running' | 'done' | 'failed'; createdAt: string; finishedAt: string | null;
+  price: number; priceDate, currency: string;                  // the measured close it was written against
+  note: { whatHappened: Claim[]; verdict: 'temporary' | 'structural' | 'mixed' | 'unclear'; verdictWhy: Claim; marketFears: Claim[];
+          provesRight: Claim[]; provesWrong: Claim[]; bearCase: Claim; thesis: { statement, invalidation: string }; dropped: number } | null;
+  sources: { title, url, source: string; publishedAt: string | null; read: boolean }[]; error: string; credits: number; refunded: boolean }
+interface Claim { text: string; by: string; sources: number[] }  // sources: 1-based into sources; by: when it can be seen
+```
+The model sees up to 14 search results (up to 5 read in full) inside `<untrusted_web_content>`, and the measured numbers by
+key. It may quote one only as its key; the server puts the value in. A claim is dropped, and counted in `dropped`, when it
+cites no source it was given, uses an unknown key, or states a P/E, EV/EBIT, RSI or fall from the high that is not the
+measured one (a forward estimate is let through as the source's). Links in its text are removed. A note without a sourced
+"what happened" or bear case fails. `thesis` fits a scheduled thesis review (`POST /api/alerts`, action `research`); both
+fields are empty when either could not stand.
+
+### My trades (real accounts, read-only)
+What the user really holds on an exchange, beside the paper account and never mixed with it. Foretrade reads; there is
+no code that places, changes or cancels an order, and no field that takes a key. Three kinds of account, 5 in all per user:
+
+| `venue` | where its positions come from |
+|---|---|
+| `popdex` | PopDEX's public account API, by wallet address. The address is public information (the exchange shows any account to anyone who knows it); the server sends it to PopDEX |
+| `manual` | positions the user enters, from any exchange |
+| `import` | worked out from a CSV file of fills |
+
+**Keys are refused.** Any text field that holds a run of 48 or more letters and digits (a private key, an API secret) or 11
+or more short words (a seed phrase) is a 400 that says so and advises to treat the key as exposed if it was shared. It is
+not stored, logged or repeated in the answer. The web app makes the same check before anything is sent.
+
+**Routes.** A resource of another user is a 404.
+
+| route | body → answer |
+|---|---|
+| `GET /api/live` | → `LiveSnapshot`. Never waits for an exchange. Tells the background reader that the user is looking |
+| `GET /api/live/fills?account=&limit=` | → `{ "fills": LiveFill[] }`, the newest first, 1..200 (default 50) |
+| `POST /api/live/accounts` | `{ "venue", "address"?, "label"?, "balance"? }` → 201 `{ "account": LiveAccount, "subaccounts": string[] }`. PopDEX: 400 when it has no such account, 409 when it does not answer; the positions are read before the answer, the past afterwards. `subaccounts`: the wallet's own, each an address to add by itself. `balance`: manual and import only |
+| `PATCH /api/live/accounts/{id}` | `{ "label"?, "balance"? }` → `{ "account" }`. `balance: null` forgets it; 400 for a PopDEX account |
+| `DELETE /api/live/accounts/{id}` | → 204. Deletes everything stored for it |
+| `POST /api/live/positions` | `PositionInput` → 201 `{ "account", "positionId" }` |
+| `PUT /api/live/positions/{id}` | `PositionInput`, whole → `{ "account" }`. Once part of it is closed, its symbol, side, entry and opening time are fixed (409) |
+| `POST /api/live/positions/{id}/close` | `{ "price", "qty"?, "fee"?, "at"? }` → `{ "account", "realizedPnl" }` (before fees). Without `qty`, all of it |
+| `DELETE /api/live/positions/{id}` | → 204. A mistake: its fills go too |
+| `POST /api/live/import/preview` | `ImportInput` → what importing would do, storing nothing: `{ "rows", "fills", "known", "errorCount", "errors": [{ "row", "message" }] (20 at most), "timeZone", "first", "last", "symbols": [{ "venueSymbol", "symbol", "fills" }], "sample": LiveFill[], "open": LivePosition[] }` |
+| `POST /api/live/import` | `ImportInput` → `{ "account", "added", "known", "skipped" }` |
+
+409 `conflict`: a sixth account, an address followed already, more than 10 PopDEX accounts added in a minute, a closed
+position, 200 positions by hand or 100,000 fills in one account.
+
+`PositionInput` = `{ "accountId"?, "label"?, "symbol", "side": "long"|"short", "qty", "entry", "leverage" (1..200), "stop"?, "target"?,
+"fees"?, "openedAt"? }`; `ImportInput` = `{ "csv", "accountId"?, "label"?, "utcOffset"? (minutes) }`. Without `accountId`, `label`
+makes a new account; without either, the user's first account of that kind is used, or made.
+
+```ts
+type LiveSnapshot = { at: string; accounts: LiveAccount[] } // the account with the position closest to liquidation first
+type LiveAccount = {
+  id: string; venue: 'popdex' | 'manual' | 'import'; label: string; address: string; createdAt: string
+  estimated: boolean // equity, margin and liquidation are worked out by Foretrade, not read from the venue
+  syncedAt: string | null; problem: '' | 'unreachable' | 'no_account' // the last whole read, and why a later one failed
+  balance: number | null; balanceAt: string | null
+  equity: number | null; freeMargin: number | null
+  marginRatioPct: number | null // maintenance margin / equity of the cross margin; liquidation at 100. Null with no cross position
+  notional: number; effectiveLeverage: number | null // Σ |size| × mark, and that / equity
+  unrealizedPnl: number | null; fundingPerDay: number | null // < 0 = pays
+  positions: LivePosition[] // closest to liquidation first, unknown last
+  history: { fills: number; first: string | null; last: string | null; complete: boolean; limited: boolean }
+}
+type LivePosition = {
+  id: string // of one entered by hand, else ''
+  accountId: string; symbol: string; known: boolean; venueSymbol: string // known: /trade/{symbol} exists
+  side: 'long' | 'short'; qty: number; entry: number
+  mark: number | null; markSource: string; notional: number | null
+  leverage: number | null; marginMode: 'cross' | 'isolated' | ''; margin: number | null // leverage: the setting
+  unrealizedPnl: number | null; unrealizedPctMargin: number | null; unrealizedPctEquity: number | null
+  liquidationPrice: number | null; liquidationMovePct: number | null; liquidationEstimated: boolean // move from the mark, < 0 = a fall
+  stops: 'set' | 'none' | 'unknown'; stop: LiveExit | null; target: LiveExit | null
+  fundingPaid: number | null; fundingRatePct: number | null; fundingPerDay: number | null // paid < 0; the rate is hourly
+  fees: number | null; openedAt: string | null
+  partial: boolean // the imported file starts after this position was opened
+}
+type LiveExit = { price: number; movePct: number | null; change: number | null; pnl: number; coversPct: number; pastLiquidation: boolean }
+type LiveFill = {
+  accountId: string; id: string; symbol: string; venueSymbol: string; side: 'buy' | 'sell'; positionSide: 'long' | 'short' | ''
+  qty: number; price: number; fee: number; feeAsset: string; realizedPnl: number | null; orderId: string; maker: boolean | null
+  cause: '' | 'liquidation' | 'adl' | 'stop' | 'delisting'; at: string
+}
+```
+
+A number that is not known is null, never 0. `LiveExit`: the nearest of the resting orders of its kind; `change` is the
+equity won or lost from here to there and `pnl` the position's result there, over all of them and before fees and
+slippage; `pastLiquidation`: the liquidation comes first, so the stop would not protect.
+
+**Reading PopDEX.** A background task reads each account whole (margin, positions, stops): every 30 s while its page is
+open, every minute while it holds a position or the user was here in the last 10 minutes, else every 15 minutes. One
+server at a time reads an account (a claim in the database, 2 minutes long). A failed read keeps the last state, sets
+`problem` and waits 30 s, doubling to 5 minutes. Account reads take at most 500 of PopDEX's 1,200 weight a minute, so the
+market data keeps its share, and stop for a minute when told to. Fills and funding go back 89 days (PopDEX serves 90), in
+pages, a few with each read; then fills are read when a position changed or 10 minutes passed, funding once an hour. An
+account with 100,000 fills is no longer read for more (`limited`). *Unverified:* the shape of a resting stop order, isolated
+positions and hedge mode follow PopDEX's documentation and were not seen on a live account. A resting order that does not
+read as documented makes `stops` "unknown", never "none".
+
+**Estimates.** For `manual` and `import`, the price is Foretrade's own mark for the symbol (`markSource`), else PopDEX's
+contract of that name; margin and liquidation use PopDEX's published tiers, or a flat 60% of the initial margin where the
+leverage or contract is not PopDEX's. With a `balance` (stated by the user without open profit; what is realized
+afterwards, less fees in dollars, is added) all positions share it as cross margin. Without one, each stands on the margin
+its leverage implies. An imported account has no leverage, so its liquidation is unknown until a balance is stated.
+
+**Files.** CSV split by commas, semicolons or tabs, at most 20,000 rows, with the column names in one of the first 20 lines:
+`time, symbol, side, qty, price`, and optionally `fee, fee_asset, realized_pnl, position_side, id, order_id, maker`. Common
+other names are understood (`importcsv.go`, `columns`), among them those of Binance futures' trade history
+(`Time, Symbol, Side, Price, Quantity, Amount, Fee, Realized Profit, …`): *unverified*, taken from descriptions, not from
+Binance. PopDEX documents no export. Times start with the year, or count seconds or milliseconds; a zone in the time
+column's name wins over `utcOffset` (default UTC). An ambiguous date or number is refused, never guessed. A row that can't be
+read is left out and listed by its number, without its text. A fill keeps its id in every file (the exchange's trade id,
+else the row's content), so importing again adds nothing twice and corrects what changed, for example the time zone.
+Coin-margined contracts are refused. A realized profit that does not fit the entry worked out from the file sets `partial`.
+
 ### Admin console (admin role required)
 Separate SPA in `admin/`, served on `ADMIN_PORT` (§3 "Serving"; Docker: `http://localhost:8081`, this machine only;
 Vite dev server `http://localhost:5174`); pages in
@@ -5660,7 +6155,7 @@ alter table users add column notify_email boolean not null default false, add co
   add column notify_lark boolean not null default false, add column notify_lark_since timestamptz not null default now(),
   add column lark_webhook text, add column lark_secret text;  -- check (not notify_lark or lark_webhook is not null)
 create table notification_deliveries (user_id uuid references users on delete cascade, item_id text, -- "<kind>:<row id>"
-  channel text check (channel in ('email','lark')), sent_at timestamptz default now(), error text,
+  channel text check (channel in ('email','lark')) /* 0048 adds 'push','telegram' */, sent_at timestamptz default now(), error text,
   primary key (user_id, item_id, channel));  -- pruned after 15 days
 -- 0014_forecast_updates.sql
 alter table forecasts add column parent_id uuid references forecasts on delete set null;  -- the run this one updates
@@ -5874,6 +6369,81 @@ create table perp_cash (user_id uuid not null references users on delete cascade
 -- 0042_strategy_import.sql: where a strategy read from a pasted script came from (StrategyImport, §3 "Strategy studio");
 -- null for every other one, and never the script itself
 alter table strategies add column imported jsonb;
+-- 0045_plan.sql: §3 "My rules"
+create table plan_settings (user_id uuid primary key references users on delete cascade, time_zone text not null,
+  next_time_zone text, next_at timestamptz,  -- a change that waits for the user's next day
+  check ((next_time_zone is null) = (next_at is null)));
+create table plan_rules (id bigint generated always as identity primary key, user_id uuid not null references users on delete cascade,
+  key text not null check (key in ('riskPerTrade', 'dayLoss', 'weekLoss', 'openRisk', 'totalLeverage', 'positionLeverage',
+    'positions', 'correlated', 'stopRequired', 'earnings', 'coolDown', 'rewardRisk')),
+  mode text not null check (mode in ('off', 'remind', 'stop')), value double precision not null default 0,
+  unit text not null default 'pct' check (unit in ('pct', 'usd')), losses int not null default 0,
+  effective_at timestamptz not null,  -- every version is kept; in force is a key's latest that isn't in the future
+  created_at timestamptz not null default now());
+create index plan_rules_user on plan_rules (user_id, key, effective_at desc, id desc);
+create table plan_overrides (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
+  trade_id uuid not null references trades on delete cascade, key text not null, message text not null, ticked boolean not null,
+  created_at timestamptz not null default clock_timestamp());
+create index plan_overrides_user on plan_overrides (user_id, created_at desc);
+create index plan_overrides_trade on plan_overrides (trade_id);
+create table plan_baselines (user_id uuid not null references users on delete cascade, at timestamptz not null,
+  first_id uuid not null,  -- the account's oldest trade or stake then, so a value from before a reset is never used
+  equity double precision not null, primary key (user_id, at));
+-- 0054_value.sql: conviction ideas (§3). Accounts point in time, one row per company, the forward record, saves and notes
+create table value_facts (symbol text not null, source text not null check (source in ('yahoo', 'sec')), concept text not null,
+  period_start date not null, period_end date not null, value double precision not null, filed date not null, estimated boolean not null,
+  basis date not null, form text not null default '', accession text not null default '', tag text not null default '',
+  primary key (symbol, source, concept, period_start, period_end, filed));
+create table value_companies (symbol text primary key, status text not null check (status in ('ready', 'unavailable', 'failed')),
+  reason text, attempted_at timestamptz not null, currency text not null default '', accounts_at timestamptz, accounts_error text,
+  sec_at timestamptz, cik bigint not null default 0, sec_currency text not null default '', filings jsonb,
+  splits jsonb not null default '[]', splits_at timestamptz, measured jsonb, measured_at timestamptz);
+create table value_picks (id bigint generated always as identity primary key, symbol text not null,
+  fit text not null check (fit in ('fits', 'fits_warnings')), picked_on date not null, change_pct double precision not null default 0,
+  low_pct double precision not null default 0, index_pct double precision, last_on date not null, unique (symbol, picked_on));
+create table value_saves (user_id uuid not null references users on delete cascade, symbol text not null, price double precision,
+  currency text not null default '', saved_at timestamptz not null default now(), primary key (user_id, symbol));
+create table value_notes (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
+  symbol text not null, status text not null default 'running' check (status in ('running', 'done', 'failed')), credits int not null,
+  charged_on date not null, refunded boolean not null default false, measured jsonb not null, note jsonb,
+  sources jsonb not null default '[]', error text, created_at timestamptz not null default now(), finished_at timestamptz);
+create unique index value_notes_one_running on value_notes (user_id, symbol) where status = 'running';
+-- 0044_live.sql: §3 "My trades". Real accounts, read-only: no row holds anything that could trade or withdraw.
+-- Deleting an account deletes its rows in the other three; (account_id, user_id) references live_accounts (id, user_id).
+create table live_accounts (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
+  venue text not null, label text not null, address text not null default '', -- 'popdex' | 'manual' | 'import'; the public address
+  balance double precision, balance_at timestamptz, created_at timestamptz not null default now(),
+  next_sync_at timestamptz, claimed_until timestamptz, seen_at timestamptz, synced_at timestamptz,
+  failures int not null default 0, problem text not null default '', state jsonb, history jsonb not null default '{}',
+  unique (id, user_id));  -- and unique (user_id, venue, address) where address <> ''
+create table live_fills (account_id uuid not null, user_id uuid not null, ext_id text not null, symbol text not null,
+  venue_symbol text not null, side text not null, position_side text not null default '', qty double precision not null,
+  price double precision not null, fee double precision not null default 0, fee_asset text not null default '',
+  realized_pnl double precision, order_id text not null default '', maker boolean, cause text not null default '',
+  at timestamptz not null, primary key (account_id, ext_id));
+create table live_funding (account_id uuid not null, user_id uuid not null, ext_id text not null, symbol text not null,
+  venue_symbol text not null, position_side text not null default '', qty double precision not null default 0,
+  rate double precision not null default 0, amount double precision not null, at timestamptz not null, primary key (account_id, ext_id));
+create table live_manual (id uuid primary key default gen_random_uuid(), account_id uuid not null, user_id uuid not null,
+  symbol text not null, venue_symbol text not null, side text not null, qty double precision not null, -- still open
+  closed_qty double precision not null default 0, closes int not null default 0, entry double precision not null,
+  leverage double precision not null, stop double precision, target double precision, fees double precision not null default 0,
+  opened_at timestamptz not null, closed_at timestamptz, created_at timestamptz not null default now());
+-- 0048_push.sql: notifications on the phone (contract "Notification channels")
+create table bell_items (id uuid primary key, user_id uuid references users on delete cascade, kind text, key text, title text, body text,
+  symbol text, link text check (link like '/%'), urgency text check (urgency in ('low','normal','urgent')),
+  topic text check (topic in ('','positions','alerts','signals','reviews')), at timestamptz, unique (user_id, kind, key)); -- pruned after 90 days
+create table push_keys (id int generated always as identity primary key, public_key text, private_key bytea, -- sealed under SECRET_KEY
+  created_at timestamptz);  -- the first one SECRET_KEY opens is in use
+create table push_subscriptions (id uuid primary key, user_id uuid references users on delete cascade, key_id int references push_keys on delete cascade,
+  endpoint text unique, p256dh bytea, auth bytea, name text, created_at timestamptz, sent_at timestamptz, error text);
+create table telegram_links (user_id uuid primary key references users on delete cascade, token bytea /* sealed under SECRET_KEY */, token_hint text,
+  bot text, code text, chat_id text, chat_name text, enabled boolean, since timestamptz, check (not enabled or chat_id is not null));
+create table notification_prefs (user_id uuid references users on delete cascade, channel text, topics text[], digest boolean, since timestamptz,
+  primary key (user_id, channel));  -- no row: the defaults
+create table notification_quiet (user_id uuid primary key references users on delete cascade, enabled boolean, from_minute int, to_minute int,
+  time_zone text, urgent_through boolean, check (from_minute <> to_minute));
+-- notification_deliveries.channel also takes 'push' and 'telegram'
 ```
 
 ## 5. Configuration (env)
@@ -5885,7 +6455,7 @@ alter table strategies add column imported jsonb;
 | `WEB_DIR` | — | the built web app (`web/dist`) to serve on `PORT`; unset, no SPA. The Docker image sets `/web` |
 | `ADMIN_DIR` | — | the built admin console (`admin/dist`) to serve on `ADMIN_PORT`; unset, no SPA. The Docker image sets `/admin` |
 | `DATABASE_URL` | — | |
-| `SECRET_KEY` | — | 64 hex characters (`openssl rand -hex 32`) that encrypt the secrets saved in the admin console's Settings (§3). Missing or invalid: the API boots, logs a warning and refuses to save a secret (400). Changing it makes the stored secrets unreadable: enter them again, or set `SECRET_KEY_PREVIOUS` |
+| `SECRET_KEY` | — | 64 hex characters (`openssl rand -hex 32`) that encrypt the secrets saved in the admin console's Settings (§3), the server's push key and users' Telegram bot tokens (§3 "Notification channels"). Missing or invalid: the API boots, logs a warning and refuses to save a secret (400), and push and Telegram are `available: false`. Changing it makes the stored secrets unreadable: enter them again (and turn notifications on again on each device), or set `SECRET_KEY_PREVIOUS` |
 | `SECRET_KEY_PREVIOUS` | — | Optional, to rotate `SECRET_KEY`: the key it replaced. At boot the stored secrets that only it opens are stored again under `SECRET_KEY` (§3); remove it afterwards. Invalid: ignored with a warning |
 | `AI_PROVIDER` | — | when set, the environment controls the whole AI config and the console's AI settings are read-only (§3 "Settings"); unset, the console's saved settings rule (none = AI off). A provider id from the presets, lower-cased |
 | `AI_MODEL` | — (the preset's) | the model id. Optional with `codex` (its own default). `BEDROCK_MODEL` is a deprecated alias, read only when `AI_PROVIDER=bedrock` and `AI_MODEL` is unset |
@@ -5915,13 +6485,16 @@ alter table strategies add column imported jsonb;
 | `POPDEX_BASE` | https://api.popdex.xyz | PopDEX's public market data: marks, candles and derivatives of the perps only it lists, and the funding of perp accounts; blank uses the default, no key |
 | `YAHOO_BASE` | https://query1.finance.yahoo.com | keyless Yahoo Finance charts, quotes and FX (paced 2 req/s process-wide); blank uses the default, no key |
 | `SCREENER_MAX_TICKERS` | — (every constituent) | caps each weekday Asia screener run at the first N constituents (tests, ops); `0` or `off` stops the job and the screener's watch-tier quotes in this process |
+| `VALUE_COMPANIES` | — (every company) | caps the conviction ideas job at the first N companies, those with a perpetual first; `0` or `off` stops the job |
+| `SEC_USER_AGENT` | — (off) | turns on reading company accounts from the SEC, e.g. `Your desk you@example.com`. The SEC asks automated readers to name a contact; a value without an email address is refused and the reader stays off |
+| `SEC_BASE` | — | tests only: replaces both SEC hosts |
 | `POLYMARKET_BASE` | https://gamma-api.polymarket.com | Polymarket's Gamma API (public, no key): the forecast desk's market odds and the prediction markets board |
 | `LIVE_ARENA` | off | `on` (any case) runs the shared live paper desk in this process ("Live arena"). Anything else is off: no model calls, no copy mirroring; the board reads `enabled: false` |
 | `QUOTES_REALTIME` | — (none) | the venues whose real-time quote sources are on (§2 "Real-time sources"), opt-in: a comma list of `krx` `hkex` `hose` `sgx` `twse` (any case); unset or empty turns every one off; unknown tokens are logged at boot and ignored. Each source's terms forbid automated reading: check them before turning one on |
 | `QUOTES_REALTIME_TWSE_YAHOO` | on | Yahoo Taiwan as TWSE's second source after MIS; `off`, `0`, `false` or `no` drops it. robots.txt disallows the path and Yahoo's terms ban automated collection |
 | `QUOTES_REALTIME_BASE` | — | tests only: every real-time source's requests go to this one host; never set in production |
 | `NOTIFY_EMAIL_FROM` | — (off) | the SES sender of notification emails, e.g. `Foretrade <alerts@example.com>` (its domain verified in SES, the account out of the SES sandbox, AWS credentials allowed `ses:SendEmail`); unset, `off`, `0`, `false` or `no` turns email off (`available: false`) |
-| `APP_URL` | the first `ALLOWED_ORIGINS` entry that is not an `ADMIN_ORIGINS` one | the web app's origin for links in notification emails and Lark posts. `compose.yaml` defaults it to `http://localhost:${WEB_PORT}` and also builds it into the admin console's link to the app |
+| `APP_URL` | the first `ALLOWED_ORIGINS` entry that is not an `ADMIN_ORIGINS` one | the web app's origin for links in notification emails, Lark posts and Telegram messages, and (when https) how a push service's operator can reach this server. `compose.yaml` defaults it to `http://localhost:${WEB_PORT}` and also builds it into the admin console's link to the app |
 | `MODEL_KNOWLEDGE_CUTOFF` | — (2026-06-30) | the model's training cutoff (UTC date `YYYY-MM-DD`) when the env sets the AI config; the console has its own field. Arena windows starting on or before it are flagged. An invalid value fails boot. Check it against the model card |
 
 `POSTGRES_PASSWORD`, `WEB_PORT` and `APP_VERSION` in the root `.env.example` are read by `compose.yaml`, not by the

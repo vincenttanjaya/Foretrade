@@ -96,7 +96,7 @@ export function AssetChip({ symbol, onClick }: { symbol: string; onClick: () => 
       type="button"
       onClick={onClick}
       title={`Show ${symbol} headlines`}
-      className="inline-flex h-6 items-center gap-1 rounded-full border border-border bg-surface pr-2 pl-0.5 font-mono text-[11px] font-medium text-text transition-colors hover:border-muted/45 hover:bg-surface-2"
+      className="tap inline-flex h-6 pointer-coarse:h-8 items-center gap-1 rounded-full border border-border bg-surface pr-2 pl-0.5 font-mono text-[11px] font-medium text-text transition-colors hover:border-muted/45 hover:bg-surface-2"
     >
       <AssetIcon symbol={symbol} size={18} />
       {symbol}
@@ -111,7 +111,7 @@ export function Chip({ active, onClick, children }: { active: boolean; onClick: 
       aria-pressed={active}
       onClick={onClick}
       className={cx(
-        'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors',
+        'inline-flex h-8 pointer-coarse:h-11 pointer-coarse:min-w-11 justify-center shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors',
         active ? 'border-ink bg-ink text-ink-fg' : 'border-border bg-surface text-muted hover:border-muted/45 hover:text-text',
       )}
     >

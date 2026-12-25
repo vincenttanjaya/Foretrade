@@ -43,7 +43,7 @@ export function DeskChip({ symbol, price, read }: { symbol: string; price?: numb
       <Link
         to="/forecasts/new"
         state={price ? { idea: deskIdea(symbol, price) } : undefined}
-        className="text-[12.5px] text-muted hover:text-accent-ink hover:underline"
+        className="tap text-[12.5px] text-muted hover:text-accent-ink hover:underline"
       >
         Ask the desk about {symbol} →
       </Link>

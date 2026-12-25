@@ -5,12 +5,15 @@ import { Input, Label } from '../../components/ui/Input'
 import { api, ApiError } from '../../lib/api'
 import { errorMessage } from '../../lib/errors'
 import type { ChannelTestResult, NotificationChannels, UpdateNotificationChannels } from '../../lib/types'
+import { ChannelChoices, QuietHours } from './DeliverySettings'
+import { PushSettings } from './PushSettings'
+import { TelegramSettings } from './TelegramSettings'
 
 const LARK_HOOK = /^https:\/\/open\.(larksuite\.com|feishu\.cn)\/open-apis\/bot\/v2\/hook\/[^/?#\s]+$/
 
 /**
- * Account → Notifications: the bell's alerts also by email and to the user's own Lark custom bot. Hidden when the API
- * predates channels (404).
+ * Account → Notifications: the bell's alerts also on this phone or browser, through the user's own Telegram or Lark
+ * bot, and by email; what each sends, and quiet hours. Hidden when the API predates channels (404).
  */
 export function NotificationSettings() {
   const id = useId()
@@ -80,21 +83,37 @@ export function NotificationSettings() {
     }
   }
 
+  /** Channels as another section saved them, with what to say about it. */
+  function changed(c: NotificationChannels, done = '') {
+    setChannels(c)
+    setError('')
+    setNotice(done)
+    setTest(null)
+  }
+
   if (hidden) return null
   const lark = channels?.lark
+  const choices = channels && { channels, update, disabled: busy != null }
   return (
     <Card className="mt-6">
       <CardHeader label="Notifications" title="Alerts outside the app" />
-      <div className="space-y-5 px-5 pb-5">
+      {/* scroll-mb: what is scrolled to or focused stays clear of the bar at the bottom */}
+      <div className="space-y-5 px-5 pb-5 [&_:is(a,button,input,summary)]:scroll-mb-20">
         <p className="text-[13px] leading-relaxed text-muted">
-          Everything in the bell (price, odds and drawdown alerts, scheduled briefs, stop and target fills, forecast results) can also reach you by
-          email and in Lark, within about 15 seconds. Only alerts from after you turn a channel on are sent.
+          Everything in the bell (price, odds and drawdown alerts, scheduled briefs, stop and target fills, forecast results) can also reach you on
+          your phone, in Telegram or Lark and by email, within about 15 seconds. Only alerts from after you turn a channel on are sent.
         </p>
         {!channels && !error && <p className="text-sm text-muted">Loading…</p>}
-        {channels && (
+        {channels && choices && (
           <>
-            <section aria-label="Email notifications" className="space-y-1.5">
-              <label className="flex items-center gap-3 text-sm font-medium">
+            <PushSettings channels={channels} onChange={changed} test={(device) => api.testNotificationChannels({ device })} />
+            {channels.push.devices.length > 0 && <ChannelChoices channel="push" name="your devices" {...choices} />}
+
+            <TelegramSettings onChange={changed} {...choices} />
+            {channels.telegram.enabled && <ChannelChoices channel="telegram" name="Telegram" {...choices} />}
+
+            <section aria-label="Email notifications" className="space-y-2 border-t border-border pt-3">
+              <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
                 <input
                   type="checkbox"
                   className="size-4 accent-accent"
@@ -105,10 +124,11 @@ export function NotificationSettings() {
                 Email me at {channels.email.address}
               </label>
               {!channels.email.available && <p className="text-[13px] text-muted">Email isn't set up on this server yet.</p>}
+              {channels.email.enabled && <ChannelChoices channel="email" name="Email" {...choices} />}
             </section>
 
-            <section aria-label="Lark notifications" className="space-y-3 border-t border-border pt-5">
-              <label className="flex items-center gap-3 text-sm font-medium">
+            <section aria-label="Lark notifications" className="space-y-2 border-t border-border pt-3">
+              <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
                 <input
                   type="checkbox"
                   className="size-4 accent-accent"
@@ -159,22 +179,32 @@ export function NotificationSettings() {
                   </Button>
                 )}
               </div>
+              {lark?.enabled && <ChannelChoices channel="lark" name="Lark" {...choices} />}
             </section>
 
+            <QuietHours {...choices} />
+
             <div className="flex flex-wrap items-center gap-3 border-t border-border pt-5">
-              <Button variant="secondary" onClick={sendTest} loading={busy === 'test'} disabled={busy != null || (!channels.email.enabled && !lark?.enabled)}>
+              <Button variant="secondary" onClick={sendTest} loading={busy === 'test'} disabled={busy != null || !(channels.email.enabled || lark?.enabled || channels.telegram.enabled || channels.push.devices.length)}>
                 Send a test
               </Button>
               {test && (
                 <p role="status" className="text-[13px] text-muted [overflow-wrap:anywhere]">
                   Email: {test.email} · Lark: {test.lark}
+                  {test.telegram && test.telegram !== 'off' ? ` · Telegram: ${test.telegram}` : ''}
+                  {test.push && test.push !== 'off' ? ` · Devices: ${test.push}` : ''}
                 </p>
               )}
             </div>
           </>
         )}
-        {error && <p role="alert" className="text-[13px] text-down">{error}</p>}
-        {notice && <p role="status" className="text-[13px] text-muted">{notice}</p>}
+        {/* The card is long on a phone: what the last tap did stays in view while the card does. */}
+        {(error || notice) && (
+          <div className="sticky bottom-0 -mx-5 -mb-5 rounded-b-[14px] border-t border-border bg-surface px-5 py-3">
+            {error && <p role="alert" className="text-[13px] text-down">{error}</p>}
+            {notice && <p role="status" className="text-[13px] text-muted">{notice}</p>}
+          </div>
+        )}
       </div>
     </Card>
   )

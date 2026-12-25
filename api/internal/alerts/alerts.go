@@ -439,7 +439,7 @@ insert into alerts (user_id, symbol, trigger, op, price, every, at_minute, weekd
 // runEvery is the time between two passes (tests shorten it).
 var runEvery = 15 * time.Second
 
-// Run checks the alerts and sends new bell items by email and Lark (Deliver),
+// Run checks the alerts and sends new bell items to the user's channels (Deliver),
 // each every 15 s, until ctx ends; main starts it next to the paper watcher.
 // The two loops are separate: a mail server or webhook that hangs must not
 // hold up an order.
@@ -543,8 +543,8 @@ func checkPrices(ctx context.Context, d *app.Deps) error {
 func fire(ctx context.Context, d *app.Deps, id string, mark float64) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	var symbol, action string
-	err := d.DB.QueryRow(ctx, "select symbol, action from alerts where id = $1 and status = 'active'", id).Scan(&symbol, &action)
+	var symbol, action, owner string
+	err := d.DB.QueryRow(ctx, "select symbol, action, user_id::text from alerts where id = $1 and status = 'active'", id).Scan(&symbol, &action, &owner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -559,6 +559,7 @@ func fire(ctx context.Context, d *app.Deps, id string, mark float64) error {
 		if slices.ContainsFunc(quotes, func(a market.Asset) bool { return a.Symbol == symbol && a.Halted && a.QuoteFeed != nil }) {
 			return nil // a closed venue or a silent feed: the engine refuses every order, so the alert waits for a fresh quote
 		}
+		d.Paper.Prepare(ctx, owner, symbol)
 	}
 	return pgx.BeginFunc(ctx, d.DB, func(tx pgx.Tx) error {
 		var userID string
@@ -665,6 +666,11 @@ func Register(mux *http.ServeMux, d *app.Deps) {
 	mux.Handle("GET /api/notifications/channels", auth(h.getChannels))
 	mux.Handle("PUT /api/notifications/channels", auth(h.putChannels))
 	mux.Handle("POST /api/notifications/channels/test", auth(h.testChannels))
+	mux.Handle("POST /api/notifications/channels/push", auth(h.addDevice))
+	mux.Handle("DELETE /api/notifications/channels/push/{id}", auth(h.removeDevice))
+	mux.Handle("PUT /api/notifications/channels/telegram", auth(h.saveTelegram))
+	mux.Handle("POST /api/notifications/channels/telegram/find", auth(h.findTelegram))
+	mux.Handle("DELETE /api/notifications/channels/telegram", auth(h.removeTelegram))
 }
 
 type handler struct{ d *app.Deps }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo"
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo/yahootest"
@@ -84,5 +85,24 @@ func TestFakeCountsCalls(t *testing.T) {
 	f.FXHistory(ctx, "JPY", "1mo")
 	if n.Load() != 1+1+2+1+1 {
 		t.Fatalf("counted %d", n.Load())
+	}
+}
+
+func TestFundamentalsRoundTrip(t *testing.T) {
+	f := yahootest.New()
+	day := time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC)
+	f.Set(yahootest.Daily("ACME", "USD", 10, 11))
+	f.SetFundamentals("acme", yahoo.FundamentalPoint{Item: "DilutedEPS", Annual: true, Months: 12, End: day, Value: 2.5, Currency: "USD"})
+	f.SetSplits("ACME", yahoo.Split{At: day, Ratio: 4})
+	c := yahoo.New(yahoo.Config{Base: f.Serve(t), Unpaced: true})
+	pts, err := c.Fundamentals(context.Background(), "ACME")
+	if err != nil || len(pts) != 1 || pts[0].Value != 2.5 || !pts[0].Annual || !pts[0].End.Equal(day) {
+		t.Fatalf("%+v %v", pts, err)
+	}
+	if sp, err := c.Splits(context.Background(), "ACME"); err != nil || len(sp) != 1 || sp[0].Ratio != 4 {
+		t.Fatalf("%+v %v", sp, err)
+	}
+	if _, err := c.Fundamentals(context.Background(), "FUND"); !yahoo.IsNotFound(err) {
+		t.Fatalf("no accounts: %v", err)
 	}
 }

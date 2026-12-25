@@ -277,7 +277,7 @@ export function AlertCard({ data }: { data: PriceAlertProposal }) {
             <div role="alert" className="flex w-full flex-wrap items-start gap-2 rounded-lg bg-down/8 px-3 py-2 text-[13px] text-down">
               <IconAlert size={15} className="mt-px shrink-0" />
               <span className="min-w-0 flex-1">{error}</span>
-              <button type="button" onClick={askAgain} className="font-medium text-accent-ink hover:underline">
+              <button type="button" onClick={askAgain} className="tap font-medium text-accent-ink hover:underline">
                 {scheduled ? 'Ask the agent for a fix' : 'Ask the agent for a new level'}
               </button>
             </div>

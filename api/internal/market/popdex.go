@@ -277,34 +277,73 @@ func (c *Client) popdexDerivatives(ctx context.Context, symbol string) (*Derivat
 
 // popdexGet reads one public market-data path and decodes its "data" into out.
 func (c *Client) popdexGet(ctx context.Context, path string, q url.Values, out any) (cursor string, err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cmp.Or(c.PopdexBase, "https://api.popdex.xyz")+"/api/v1/market/"+path+"?"+q.Encode(), nil)
+	cursor, _, err = c.popdexRead(ctx, "market/"+path, q, out)
+	return cursor, err
+}
+
+// popdexError is a request PopDEX answered with a refusal.
+type popdexError struct {
+	status    int
+	code, msg string        // of a 200 answer's body
+	retry     time.Duration // the Retry-After header
+}
+
+func (e *popdexError) Error() string {
+	if e.status != http.StatusOK {
+		return fmt.Sprintf("status %d", e.status)
+	}
+	return fmt.Sprintf("code %s %s", e.code, e.msg)
+}
+
+// popdexRead reads one public path below /api/v1/ and decodes its "data" into
+// out. at is the chain's time, zero where the answer states none. Errors name
+// the path's last part only: an account's address stays out of the log.
+func (c *Client) popdexRead(ctx context.Context, path string, q url.Values, out any) (cursor string, at time.Time, err error) {
+	name := path
+	if parts := strings.SplitN(path, "/", 3); parts[0] == "account" {
+		name = "account " + parts[len(parts)-1]
+	} else {
+		name = strings.TrimPrefix(path, "market/")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cmp.Or(c.PopdexBase, "https://api.popdex.xyz")+"/api/v1/"+path+"?"+q.Encode(), nil)
 	if err != nil {
-		return "", err
+		return "", at, err
 	}
 	resp, err := c.http.Do(req)
 	if errors.Is(err, context.Canceled) {
-		return "", err // the caller gave up; PopDEX did not fail
+		return "", at, err // the caller gave up; PopDEX did not fail
 	}
 	if err != nil {
-		return "", fmt.Errorf("%w: popdex: %w", ErrUpstream, err)
+		if e := (*url.Error)(nil); errors.As(err, &e) {
+			err = e.Err // without the URL
+		}
+		return "", at, fmt.Errorf("%w: popdex: %s: %w", ErrUpstream, name, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("%w: popdex: %s: status %d", ErrUpstream, path, resp.StatusCode)
+		seconds, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+		return "", at, fmt.Errorf("%w: popdex: %s: %w", ErrUpstream, name,
+			&popdexError{status: resp.StatusCode, retry: time.Duration(min(max(seconds, 0), 900)) * time.Second})
 	}
 	var answer struct {
-		Code, Msg, Cursor string
-		Data              json.RawMessage
+		Code, Msg, Cursor, BlockTime string
+		Data                         json.RawMessage
 	}
 	err = json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&answer)
 	if err == nil && answer.Code != "200" {
-		err = fmt.Errorf("code %s %s", answer.Code, answer.Msg)
+		if strings.Contains(answer.Msg, "0x") {
+			answer.Msg = "" // it may repeat the address
+		}
+		err = &popdexError{status: http.StatusOK, code: answer.Code, msg: answer.Msg}
 	}
 	if err == nil {
 		err = json.Unmarshal(answer.Data, out)
 	}
 	if err != nil {
-		return "", fmt.Errorf("%w: popdex: %s: %w", ErrUpstream, path, err)
+		return "", at, fmt.Errorf("%w: popdex: %s: %w", ErrUpstream, name, err)
 	}
-	return answer.Cursor, nil
+	if ms, err := strconv.ParseInt(answer.BlockTime, 10, 64); err == nil && ms > 0 {
+		at = time.UnixMilli(ms).UTC()
+	}
+	return answer.Cursor, at, nil
 }

@@ -35,20 +35,25 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/config"
 	"github.com/vincenttanjaya/Foretrade/api/internal/copilot"
 	"github.com/vincenttanjaya/Foretrade/api/internal/forecast"
+	"github.com/vincenttanjaya/Foretrade/api/internal/hold"
 	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
+	"github.com/vincenttanjaya/Foretrade/api/internal/live"
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market/rtquote"
 	"github.com/vincenttanjaya/Foretrade/api/internal/notify"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
+	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
 	"github.com/vincenttanjaya/Foretrade/api/internal/profile"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
 	"github.com/vincenttanjaya/Foretrade/api/internal/screener"
 	"github.com/vincenttanjaya/Foretrade/api/internal/scriptalerts"
+	"github.com/vincenttanjaya/Foretrade/api/internal/secretbox"
 	"github.com/vincenttanjaya/Foretrade/api/internal/signals"
 	"github.com/vincenttanjaya/Foretrade/api/internal/store"
 	"github.com/vincenttanjaya/Foretrade/api/internal/strategy"
 	"github.com/vincenttanjaya/Foretrade/api/internal/usage"
+	"github.com/vincenttanjaya/Foretrade/api/internal/value"
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo"
 )
 
@@ -154,6 +159,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	deps.ForecastDeepResearch, deps.ForecastSearches = cfg.ForecastDeepResearch, cfg.ForecastSearches
 	deps.ForecastMethods = cfg.ForecastMethods
 	deps.LiveArena = cfg.LiveArena
+	deps.ValueCompanies, deps.SECUserAgent, deps.SECBase = cfg.ValueCompanies, cfg.SECUserAgent, cfg.SECBase
 	if cfg.NotifyEmailFrom != "" {
 		awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
 		if err != nil {
@@ -162,6 +168,12 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 		deps.Mailer = notify.NewSES(awsCfg, cfg.NotifyEmailFrom)
 	}
 	deps.AppURL = cfg.AppURL
+	deps.Plan = plan.New(pool, mkt, engine)
+	engine.Guard = deps.Plan // the user's own rules, asked at every paper fill that adds risk
+	deps.Secrets = secretbox.Keys{Current: secretbox.New(cfg.SecretKey), Previous: secretbox.New(cfg.SecretKeyPrevious)}
+	if err := alerts.Reseal(ctx, deps); err != nil { // finishes a SECRET_KEY rotation, as settings.Load does for its own
+		return err
+	}
 	deps.Yahoo = yahoo.New(yahoo.Config{Base: cfg.YahooBase})
 	mkt.Yahoo = deps.Yahoo // prices and charts the quote-feed stocks
 	mkt.Interest = feedInterest(pool)
@@ -197,7 +209,9 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	launch("live_arena", func() { arena.RunLive(ctx, deps) })
 	launch("autopilot", func() { autopilot.Run(ctx, deps) })
 	launch("strategy_watches", func() { strategy.RunWatches(ctx, deps) })
+	launch("live_accounts", func() { live.New(deps).Run(ctx) })
 	launch("screener", func() { screener.Run(ctx, deps, screener.Options{MaxTickers: cfg.ScreenerMaxTickers}) })
+	launch("value", func() { value.Of(deps).Run(ctx) })
 	launch("quote_feeds", func() { mkt.RunFeeds(ctx) })
 	launch("realtime_quotes", func() { mkt.RunRealtime(ctx) })
 
@@ -264,11 +278,13 @@ func useRealtime(mkt *market.Client, cfg config.Config) {
 }
 
 // feedInterest is the quote-feed poller's interest set: every symbol a user
-// holds, has an active alert on, or runs an autopilot on (strategy.Spec's
-// JSON key is "symbol"). Those rows are read every minute while open.
+// holds, on paper or as a real position entered by hand, has an active alert
+// on, or runs an autopilot on (strategy.Spec's JSON key is "symbol"). Those
+// rows are read every minute while open.
 func feedInterest(pool *pgxpool.Pool) func(context.Context) ([]string, error) {
 	return func(ctx context.Context) ([]string, error) {
 		rows, err := pool.Query(ctx, `select symbol from positions where qty <> 0
+			union select symbol from live_manual where closed_at is null
 			union select symbol from alerts where status = 'active' and symbol <> ''
 			union select spec->>'symbol' from autopilots where status = 'running' and spec->>'symbol' is not null`)
 		if err != nil {
@@ -367,15 +383,21 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	signals.Register(mux, d)
 	scriptalerts.Register(mux, public, d)
 	d.Paper.RegisterHistory(mux, d.Auth.Require)
+	if d.Plan != nil {
+		d.Plan.Register(mux, d.Auth.Require)
+	}
 	chat.Register(mux, d)
 	copilot.Register(mux, d)
+	hold.Register(mux, d, hold.New(d))
 	forecast.Register(mux, d)
 	strategy.Register(mux, d)
 	aipf.Register(mux, d)
 	arena.Register(mux, d)
+	live.New(d).Register(mux)
 	autopilot.Register(mux, d)
 	alerts.Register(mux, d)
 	screener.Register(mux, d)
+	value.Register(mux, d)
 	admin.Register(mux, d)
 	return httpx.Log(httpx.Recover(httpx.BodyDeadline(httpx.Gzip(httpx.CORS(allowedOrigins, public)))))
 }

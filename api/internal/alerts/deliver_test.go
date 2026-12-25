@@ -212,7 +212,7 @@ func TestChannelsTest(t *testing.T) {
 	if w := e.Do("PUT", "/api/notifications/channels", map[string]any{"lark": true, "larkWebhook": hook}); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
-	w := e.Do("POST", "/api/notifications/channels/test", map[string]any{})
+	w := e.Do("POST", "/api/notifications/channels/test", nil)
 	var out map[string]string
 	json.Unmarshal(w.Body.Bytes(), &out)
 	if w.Code != 200 || out["email"] != "off" || out["lark"] != "sent" || len(lark.take()) != 1 || lark.signed[0] {

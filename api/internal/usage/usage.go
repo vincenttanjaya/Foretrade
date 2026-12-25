@@ -29,6 +29,7 @@ const (
 	CostMaterial  = 1 // each file newly attached to a forecast run (read once); refunded when the desk cannot read it
 	CostStrategy  = 2
 	CostPortfolio = 2
+	CostValueNote = 3 // a "Why is it down?" note; refunded when it fails
 )
 
 type Credits struct {

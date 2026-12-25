@@ -143,7 +143,7 @@ function Group({
         </ol>
         {items.length > SHOWN && (
           <div className="border-t border-border px-5 py-2.5 print:hidden">
-            <button type="button" onClick={() => setAll(!all)} className="rounded-sm text-[12.5px] font-medium text-accent-ink hover:underline">
+            <button type="button" onClick={() => setAll(!all)} className="tap rounded-sm text-[12.5px] font-medium text-accent-ink hover:underline">
               {all ? 'Show fewer' : `Show all ${items.length}`}
             </button>
           </div>

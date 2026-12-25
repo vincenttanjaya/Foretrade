@@ -18,8 +18,8 @@ What is in the app:
   Go computes the analysis and checks the levels; the model picks the direction and writes the plan.
 - **Perp exchange rules (opt-in).** Reset your paper account into this mode to practise leveraged stock perpetuals on
   rules modelled on PopDEX: its published taker fee, leverage caps and margin tiers, cross margin, liquidation and its
-  hourly funding rates. The stocks PopDEX lists can be traded on paper too. Foretrade only reads PopDEX's public prices:
-  it never connects an account there or sends an order, and the app lists which figures are estimates.
+  hourly funding rates. The stocks PopDEX lists can be traded on paper too. This mode uses only PopDEX's
+  public prices: it never sends an order there, and the app lists which figures are estimates.
 - **Forecast desk.** A rough question becomes a resolvable one. Three specialist agents and an aggregator turn it
   into a probability with an audit trail, set next to Polymarket odds when a matching market exists.
 - **Strategy studio.** Describe a strategy in plain words. The AI writes it as a JSON rule spec (never code), Go
@@ -32,10 +32,16 @@ What is in the app:
 - **AI portfolios.** Describe a portfolio in one sentence. The AI picks a weighted basket, Go backtests it against
   BTC or the S&P 500, and you can invest it on paper.
 - **Automations.** Price, prediction-market odds and drawdown triggers; daily or weekly briefs and recurring buys;
-  scheduled research. Notifications go to an in-app bell, and optionally to email or a Lark bot.
+  scheduled research. Notifications go to an in-app bell, and optionally to your phone, Telegram, Lark or email, with
+  quiet hours that only a stop hit or a liquidation gets through.
+  [How to get them on your phone](#notifications-on-your-phone).
 - **Script alerts.** Give a chart script on OpenMarket or TradingView your private address, and each of its alerts
   shows up as a buy, sell or close signal. Nothing is ordered until you confirm a paper ticket.
   [How to set it up](#script-alerts).
+- **My trades (your real positions, read-only).** Follow what you really hold: a PopDEX account by its public wallet
+  address, positions you enter by hand from any exchange, or a CSV file of your trades. You see how far each position is
+  from liquidation, which have no stop, your real leverage and what funding costs you. Foretrade can read it and can
+  never trade it: it asks for no key, and refuses a private key or seed phrase if one is pasted.
 - **Market views.** A news wire with an AI market brief, a momentum signals board, and an Asia stock screener.
 - **Admin console.** Accounts, daily AI credits, usage, system health, an audit log, and the AI provider settings.
 
@@ -45,8 +51,8 @@ exception: change their passwords there and restart.
 
 ## Disclaimer
 
-- **Paper trading only.** Foretrade never connects to a broker or exchange account and never places a real order.
-  All fills are simulated.
+- **Paper trading only.** Foretrade never places a real order; every fill it makes is simulated. It can read a real
+  exchange account, by its public address and only if you add it (My trades). It holds no key and can never trade it.
 - **Not financial advice.** The AI can be wrong. Nothing the app shows is a recommendation to buy or sell anything.
 - **Market data may be delayed or wrong.** Prices come from free public sources (Binance, Hyperliquid, PopDEX,
   Yahoo Finance, Polymarket). Many stock quotes are delayed.
@@ -261,6 +267,21 @@ whose source you can see, paste the source in the strategy studio instead.
 An alert names a symbol and buy, sell or close. Common spellings work: `NVDAUSDT`, `NASDAQ:NVDA`, `NVDA/USD` and
 `xyz:NVDA` are all NVDA. A symbol Foretrade does not list is kept and marked.
 
+## Notifications on your phone
+
+Open **Account > Notifications**. There are two ways, and you can use both.
+
+**This phone or computer.** Press *Turn on for this device*. Browsers allow this only on a secure address: serve Foretrade
+over HTTPS (localhost is the exception). On an iPhone or iPad, first add Foretrade to the Home Screen (Safari > Share > Add
+to Home Screen), open it from there and sign in. Messages travel through your browser's own push service (Google, Mozilla,
+Apple or Microsoft), encrypted so that only your device can read them.
+
+**Telegram.** Works over plain HTTP too. Make a bot with [@BotFather](https://t.me/BotFather), paste its token, press Start
+in the bot, then *Find my chat*. Telegram can read what a bot sends.
+
+Both need `SECRET_KEY`, which `setup.sh` sets, and links that open on your phone need `APP_URL`. Notifications about fills
+are about the paper account and say so.
+
 ## Configuration
 
 `.env` holds the settings for Docker Compose. These are the main ones; `.env.example` documents them, and
@@ -269,7 +290,7 @@ An alert names a symbol and buy, sell or close. Common spellings work: `NVDAUSDT
 | Variable | Default (compose) | Notes |
 |---|---|---|
 | `POSTGRES_PASSWORD` | set by `setup.sh` | Fixed when the database volume is first created. |
-| `SECRET_KEY` | set by `setup.sh` | 64 hex characters. Encrypts stored keys and the ChatGPT sign-in. If it changes, re-enter them, or rotate it with `SECRET_KEY_PREVIOUS`. |
+| `SECRET_KEY` | set by `setup.sh` | 64 hex characters. Encrypts stored keys, the ChatGPT sign-in, Telegram bot tokens and the push key. If it changes, re-enter them (and turn notifications on again on each device), or rotate it with `SECRET_KEY_PREVIOUS`. |
 | `SECRET_KEY_PREVIOUS` | unset | Only to rotate `SECRET_KEY`: the old key. At start, what it opens is stored again under the new `SECRET_KEY`. Remove it afterwards. |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@example.com` / random | The bootstrap admin. The password must be 12 to 72 characters. |
 | `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`, ... | unset | Set to configure AI from the environment (see above). |
@@ -391,7 +412,10 @@ api/
   internal/llm/         AI client, provider presets, agent loop
   internal/aiconfig/    AI and search settings, ChatGPT sign-in
   internal/...          features: paper, market, research, chat, copilot, forecast, strategy,
-                        arena, aipf, autopilot, alerts, scriptalerts, signals, screener, admin, auth, usage
+                        arena, aipf, autopilot, alerts, scriptalerts, live, signals, screener, admin, auth, usage
+                        hold, plan, value
+  internal/bell/        posting an item to the notifications bell from any feature
+  internal/notify/      email, Lark, Telegram and Web Push
   internal/store/       Postgres pool and embedded migrations
   ci/                   CI's Go test-result checker (REQUIRED_TESTS)
   scripts/              smoke.sh, seed-demo.py, eval-outlook.sh
@@ -416,7 +440,7 @@ More detail:
   proxy.
 - Keep `.env` private. It holds `SECRET_KEY`, the admin password and any provider keys.
 - Set `COOKIE_SECURE=true` once you serve the app over HTTPS.
-- Stored keys and the ChatGPT sign-in are encrypted under `SECRET_KEY`. The API never returns them.
+- Stored keys, the ChatGPT sign-in and Telegram bot tokens are encrypted under `SECRET_KEY`. The API never returns them.
 
 See [SECURITY.md](SECURITY.md) for deployment guidance and how to report a vulnerability.
 

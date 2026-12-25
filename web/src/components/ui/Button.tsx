@@ -13,16 +13,17 @@ const variants: Record<ButtonVariant, string> = {
   danger: 'border border-down/40 bg-surface text-down hover:border-down/70 hover:bg-down/8',
 }
 
+// A finger needs 44 px: on a touch screen every size is at least that tall, whatever height the page asked for.
 const sizes: Record<ButtonSize, string> = {
-  sm: 'h-8 px-3 text-[13px] rounded-lg',
-  md: 'h-10 px-4 text-sm rounded-lg',
+  sm: 'h-8 px-3 text-[13px] rounded-lg pointer-coarse:h-11',
+  md: 'h-10 px-4 text-sm rounded-lg pointer-coarse:h-11',
   lg: 'h-12 px-6 text-[15px] rounded-xl',
 }
 
 /** Button classes for links styled as buttons: <Link className={buttonClass('secondary')}>. */
 export function buttonClass(variant: ButtonVariant = 'primary', size: ButtonSize = 'md', className?: string) {
   return cx(
-    'inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap select-none',
+    'inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap select-none pointer-coarse:min-w-11',
     'transition-[background-color,border-color,color,filter,transform] duration-150 active:translate-y-px',
     'disabled:pointer-events-none [&:disabled:not([aria-busy])]:opacity-45',
     variants[variant],

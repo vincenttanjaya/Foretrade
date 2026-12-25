@@ -205,7 +205,7 @@ export function ExampleChips({
             onClick={() => onPick(ex)}
             aria-pressed={selected.trim() === ex}
             className={cx(
-              'max-w-full rounded-full border px-3.5 py-1.5 text-left text-[13px] leading-snug transition-colors disabled:opacity-55',
+              'max-w-full rounded-full border px-3.5 py-1.5 pointer-coarse:min-h-11 text-left text-[13px] leading-snug transition-colors disabled:opacity-55',
               selected.trim() === ex
                 ? 'border-accent bg-accent-soft text-text'
                 : 'border-border bg-surface text-text hover:border-accent/50 hover:bg-accent-soft/40',
@@ -248,7 +248,7 @@ export function BackLink({ to, children }: { to: string; children: ReactNode }) 
   return (
     <Link
       to={to}
-      className="mb-6 inline-flex items-center gap-1.5 rounded-md text-[13px] font-medium text-muted transition-colors hover:text-text"
+      className="tap mb-6 inline-flex items-center gap-1.5 rounded-md text-[13px] font-medium text-muted transition-colors hover:text-text"
     >
       <span aria-hidden="true">←</span> {children}
     </Link>

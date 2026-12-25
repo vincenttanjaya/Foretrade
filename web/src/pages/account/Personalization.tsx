@@ -72,7 +72,7 @@ function ProfileEditor({ profile }: { profile: Profile }) {
     <Card className="mt-6">
       <CardHeader label="Personalization" title="Your preferences" />
       <div className="space-y-5 px-5 pb-5">
-        <label className="flex items-center gap-3 text-sm font-medium">
+        <label className="flex pointer-coarse:min-h-11 items-center gap-3 text-sm font-medium">
           <input type="checkbox" checked={draft.enabled} onChange={(e) => patch({ enabled: e.target.checked })} className="size-4 accent-accent" />
           Personalize AI responses
         </label>
@@ -94,7 +94,7 @@ function ProfileEditor({ profile }: { profile: Profile }) {
           <div className="mt-2 grid max-h-44 grid-cols-2 gap-1 overflow-y-auto rounded-lg border border-border p-2 sm:grid-cols-3">
             {SYMBOLS.filter(([symbol, name]) => `${symbol} ${name}`.toLowerCase().includes(query.toLowerCase())).map(([symbol, name]) => {
               const selected = draft.focusSymbols.includes(symbol)
-              return <label key={symbol} className="flex min-w-0 items-center gap-2 rounded-md px-1 py-2 text-[13px]" title={name}>
+              return <label key={symbol} className="flex min-w-0 items-center gap-2 rounded-md px-1 py-2 pointer-coarse:min-h-11 text-[13px]" title={name}>
                 <input type="checkbox" aria-label={`Focus ${symbol}`} checked={selected} disabled={!selected && draft.focusSymbols.length >= 10} onChange={() => patch({ focusSymbols: selected ? draft.focusSymbols.filter((s) => s !== symbol) : [...draft.focusSymbols, symbol] })} className="size-4 shrink-0 accent-accent" />
                 <span className="truncate">{symbol}</span>
               </label>

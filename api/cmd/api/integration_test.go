@@ -110,7 +110,9 @@ type options struct {
 	live    bool                                // LIVE_ARENA on: the shared live desk steps at boot (its model calls go to model)
 	yahoo   func(*yahootest.Fake)               // Yahoo data served from boot: the screener's boot run reads the first 3 constituents
 	deep    bool                                // FORECAST_RESEARCH_MODE=deep; off pins quick, so forecasts keep the one-shot research plan
+	value   bool                                // VALUE_COMPANIES=1: the conviction ideas job reads its first company, NVDA, at boot
 	methods bool                                // FORECAST_METHODS on; off pins the event-frame roles and prompts for every question
+	secret  string                              // SECRET_KEY; "" → none, so no push and no Telegram
 	signals bool                                // the signals board's job runs: it analyses every instrument at boot, so only tests that read a computed board opt in
 	rt      *realtimeOpts                       // real-time sources (KRX's alone by default) against a fake host, on the market's own clock; nil: every source off
 }
@@ -175,12 +177,13 @@ func boot(t *testing.T, o options) *server {
 	isolateAWS(t, *s.bedrock.Config().BaseEndpoint)
 	env := map[string]string{
 		"DATABASE_URL": dsn, "PORT": "0", "ALLOWED_ORIGINS": origin + "," + adminOrigin, "ADMIN_ORIGINS": adminOrigin,
-		"AI_PROVIDER": "bedrock", "AI_MODEL": llmtest.Model, "AI_BASE_URL": "", "AI_API_KEY": "", "AI_EFFORT": "", "SECRET_KEY": "", "SECRET_KEY_PREVIOUS": "",
+		"AI_PROVIDER": "bedrock", "AI_MODEL": llmtest.Model, "AI_BASE_URL": "", "AI_API_KEY": "", "AI_EFFORT": "", "SECRET_KEY": o.secret, "SECRET_KEY_PREVIOUS": "",
 		"COOKIE_SECURE": "false", "AI_DAILY_CREDITS": strconv.Itoa(cmp.Or(o.credits, 500)), "MODEL_KNOWLEDGE_CUTOFF": "2026-06-30",
 		"BINANCE_BASE": s.binance.URL, "HYPERLIQUID_BASE": s.binance.URL, "POPDEX_BASE": s.binance.URL /* markettest answers for both */, "DEMO_EMAIL": "", "DEMO_PASSWORD": "", "DEMO_NAME": "",
 		"BRAVE_API_KEY": "", "BRAVE_BASE": "", "BRAVE_DAILY_LIMIT": "", "CRAWL_BASE": "http://127.0.0.1:1", "CRAWL_TOKEN": "",
 		"LIVE_ARENA": "off", // the live desk would call the model at boot; TestIntegrationLiveArena turns it on
 		"YAHOO_BASE": s.yahoo.Serve(t), "SCREENER_MAX_TICKERS": "3",
+		"VALUE_COMPANIES": "off", "SEC_USER_AGENT": "", "SEC_BASE": "", // the conviction ideas job only where a test asks for it
 		"QUOTES_REALTIME": "", "QUOTES_REALTIME_BASE": "", // no real-time source reaches out; TestIntegrationRealtimeQuotes points one at a fake
 		"FORECAST_RESEARCH_MODE": "quick", "FORECAST_RESEARCH_SEARCHES": "", // deep research only where a test asks for it
 		"FORECAST_METHODS": "off", // the desk's per-frame methods only where a test asks for them
@@ -190,6 +193,9 @@ func boot(t *testing.T, o options) *server {
 	}
 	if o.methods {
 		env["FORECAST_METHODS"] = "on"
+	}
+	if o.value {
+		env["VALUE_COMPANIES"] = "1"
 	}
 	if o.live {
 		env["LIVE_ARENA"] = "on"

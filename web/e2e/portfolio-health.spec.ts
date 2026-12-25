@@ -18,7 +18,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.route('**/api/portfolio/review', (route) => route.fulfill({ json: partial }))
     await page.goto('/account')
     const health = page.locator('.card').filter({ has: page.getByText('Portfolio health', { exact: true }) })
-    await expect(health).toContainText('Entry-price estimates')
+    await expect(health).toContainText('they count at your entry price')
     await expect(health).toContainText('Stop: unknown')
     await expect(health.getByText('Stop: unknown', { exact: true })).toHaveClass(/text-muted/)
     await expect(health).toContainText('Prediction stakes$250')

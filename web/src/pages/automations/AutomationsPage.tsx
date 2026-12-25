@@ -460,7 +460,7 @@ export function AutomationsPage() {
                 key={x}
                 type="button"
                 onClick={() => setPrompt(x)}
-                className="rounded-full border border-border bg-surface px-3 py-1.5 text-left text-[13px] text-text transition-colors hover:border-muted/50 hover:bg-surface-2"
+                className="rounded-full border border-border bg-surface px-3 py-1.5 pointer-coarse:min-h-11 text-left text-[13px] text-text transition-colors hover:border-muted/50 hover:bg-surface-2"
               >
                 {x}
               </button>
@@ -628,7 +628,7 @@ export function AutomationsPage() {
                 />
                 <p id="auto-sell-hint" className={cx('mt-1.5 text-[12px]', validSell ? 'text-muted' : 'text-down')}>
                   {validSell
-                    ? `Sells ${sellPct}% of your paper ${form.symbol} long at market when it fires (± 2 bps, ${feeText(portfolio)} fee). It never opens or adds to a short: with no long, you're only notified.`
+                    ? `Sells ${sellPct}% of your paper ${form.symbol} long at market when it fires (± 0.02%, ${feeText(portfolio)} fee). It never opens or adds to a short: with no long, you're only notified.`
                     : 'A whole number from 1 to 100.'}
                 </p>
               </div>
@@ -640,7 +640,7 @@ export function AutomationsPage() {
                   <Textarea id="auto-research-prompt" rows={3} value={form.researchPrompt} onChange={(e) => set({ researchPrompt: e.target.value })} aria-describedby="auto-research-bounds" />
                   <p id="auto-research-bounds" className={cx('mt-1 text-[12px]', researchLength > 500 ? 'text-down' : 'text-muted')}>10–500 characters · {researchLength}/500</p>
                 </div>
-                <label className="flex items-center gap-2 text-[13px] text-text">
+                <label className="flex pointer-coarse:min-h-11 items-center gap-2 text-[13px] text-text">
                   <input type="checkbox" checked={form.trackThesis} onChange={(e) => set({ trackThesis: e.target.checked })} /> Track a thesis
                 </label>
                 {form.trackThesis && <>
@@ -719,7 +719,7 @@ export function AutomationsPage() {
                   ? 'A paper market order at that time, every time. Buying power is checked then.'
                   : 'A brief on price, 24h move, sentiment and the top headline lands in the bell. No model call, 0 credits.'
                 : order
-                  ? 'Fills at market (± 2 bps) when it fires. Buying power is checked then.'
+                  ? 'Fills at market (± 0.02%) when it fires. Buying power is checked then.'
                   : 'You get a notification in the bell.'}
             </p>
           </form>
@@ -771,7 +771,7 @@ export function AutomationsPage() {
                           const f = s.form()
                           if (f) setForm({ ...blank(form.symbol), ...f })
                         }}
-                        className="rounded-full border border-border bg-surface px-3 py-1.5 text-[13px] text-text transition-colors hover:border-muted/50 hover:bg-surface-2"
+                        className="rounded-full border border-border bg-surface px-3 py-1.5 pointer-coarse:min-h-11 text-[13px] text-text transition-colors hover:border-muted/50 hover:bg-surface-2"
                       >
                         {s.label}
                       </button>
