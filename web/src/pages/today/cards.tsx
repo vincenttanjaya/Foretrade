@@ -193,7 +193,7 @@ function Items({ section }: { section: TodaySection }) {
 }
 
 const ICONS: Record<string, typeof IconBell> = {
-  rule: IconRules, margin: IconAlert, stale: IconAlert, order_failed: IconAlert, forecast: IconForecast, forecast_completed: IconForecast, forecast_failed: IconForecast,
+  rule: IconRules, margin: IconAlert, unknown: IconAlert, stale: IconAlert, order_failed: IconAlert, forecast: IconForecast, forecast_completed: IconForecast, forecast_failed: IconForecast,
   forecast_resolved: IconForecast, brief: IconNews, schedule: IconBolt, workflow: IconBolt, workflow_research: IconBolt, result: IconTrade, script_alert: IconSignal, odds_alert: IconSignal,
 }
 

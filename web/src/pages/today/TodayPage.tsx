@@ -37,11 +37,11 @@ export function TodayPage() {
 }
 
 /**
- * The question behind "Talk it through". It repeats the measured sentences, so that the answer is about them. Script alerts
- * stay out: their words come from outside, and would stand here as the user's own.
+ * The question behind "Talk it through". It repeats the measured sentences, so that the answer is about them. Script and
+ * odds alerts stay out: their words come from outside, and would stand here as the user's own.
  */
 export function askPrompt(items: TodayItem[]) {
-  const lines = items.filter((i) => i.kind !== 'script_alert').map((i) => `- ${i.account ? `${i.account === 'real' ? 'Real' : 'Paper'}: ` : ''}${i.text} ${i.detail}`.trim())
+  const lines = items.filter((i) => i.kind !== 'script_alert' && i.kind !== 'odds_alert').map((i) => `- ${i.account ? `${i.account === 'real' ? 'Real' : 'Paper'}: ` : ''}${i.text} ${i.detail}`.trim())
   const about = lines.length ? `My Today page says:\n${lines.join('\n')}\n\n` : ''
   return `${about.slice(0, 3500)}What matters most right now, and what would you do about it first? Check the numbers before you answer.`
 }

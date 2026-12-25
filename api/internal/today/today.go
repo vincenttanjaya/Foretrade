@@ -21,11 +21,13 @@ package today
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
@@ -66,7 +68,7 @@ const (
 // to do something about it.
 type Item struct {
 	Key     string     `json:"key"`  // the same thing keeps its key between reads
-	Kind    string     `json:"kind"` // liquidation | stop | margin | stale | rule | alert | alert_near | order_failed | schedule | forecast | brief | result | idea, or a bell item's kind
+	Kind    string     `json:"kind"` // liquidation | stop | margin | unknown | stale | rule | alert | alert_near | order_failed | schedule | forecast | brief | result | idea, or a bell item's kind
 	Level   string     `json:"level"`
 	Account string     `json:"account"` // real | paper, "" when it is about neither
 	Symbol  string     `json:"symbol"`  // "" when it is about none, or about one Foretrade has no page for
@@ -201,15 +203,16 @@ func (s *Service) Section(ctx context.Context, userID, key string) (Section, err
 	return out, ctx.Err()
 }
 
-// All reads every section, in the page's order.
+// All reads every section, at once, and answers in the page's order.
 func (s *Service) All(ctx context.Context, userID string) ([]Section, error) {
-	out := make([]Section, 0, len(Keys))
-	for _, key := range Keys {
-		sec, err := s.Section(ctx, userID, key)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, sec)
+	out, errs := make([]Section, len(Keys)), make([]error, len(Keys))
+	var wg sync.WaitGroup
+	for i, key := range Keys {
+		wg.Go(func() { out[i], errs[i] = s.Section(ctx, userID, key) })
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

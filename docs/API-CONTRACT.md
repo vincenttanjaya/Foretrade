@@ -5674,7 +5674,7 @@ type TodaySection = {
 }
 type TodayItem = {
   key: string         // the same thing keeps its key between reads
-  kind: string        // liquidation | stop | margin | stale | rule | order_failed | result | brief | alert_near | schedule | forecast | idea, or a Notification kind
+  kind: string        // liquidation | stop | margin | unknown | stale | rule | order_failed | result | brief | alert_near | schedule | forecast | idea, or a Notification kind
   level: 'danger' | 'careful' | 'info'
   account: 'real' | 'paper' | ''; symbol: string // '' = none, or one without a page here
   text: string; detail: string; value: string    // one sentence, the rest of it, the number behind it
@@ -5689,7 +5689,8 @@ then what is closest to happening; then the newest.
 
 - `now`: **positions**, real (as last read, "My trades") and paper with leverage. Under 5% of price from the liquidation is
   `danger`, under 12% `careful`; a stop that closes the whole position before that lowers the first to `careful` and silences the
-  second, and a stop beyond the liquidation is said as such. Leveraged positions without a stop share one line; a whole
+  second, and a stop beyond the liquidation is said as such. Leveraged positions without a stop share one line, as do
+  those whose distance cannot be told (no price, or a leverage nobody stated: `unknown`, `careful`); a whole
   account's margin ratio is said from 50% (`danger` from 80%) when no single position tells of it. An account the exchange has
   not answered for is `stale` (over 5 minutes with something open). **Rules**: the day's or week's loss limit once 70% is used
   (`danger` when reached), and a running break. **Alerts** of the last 24 hours that ask for a decision (price, drawdown, odds,

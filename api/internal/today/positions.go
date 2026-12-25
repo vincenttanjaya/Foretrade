@@ -45,6 +45,7 @@ type holding struct {
 	Stop        *float64 // the nearest
 	Covers      bool     // the stop closes the whole position before the liquidation
 	StopPast    bool     // the liquidation comes first
+	Blind       string   // why its distance to the liquidation cannot be told, "" when it can or there is none
 }
 
 // book is one account's open positions.
@@ -59,7 +60,8 @@ type book struct {
 
 // dangers is what a book has to say: a position close to its liquidation, a
 // stop that cannot work, the leveraged positions without a stop in one line,
-// and the margin of the whole account when no single position tells of it.
+// the ones whose danger cannot be told, and the margin of the whole account
+// when no single position tells of it.
 func (b book) dangers() []Item {
 	var out []Item
 	add := func(i Item) {
@@ -70,7 +72,7 @@ func (b book) dangers() []Item {
 		}
 		out = append(out, i)
 	}
-	var bare []holding
+	var bare, blind []holding
 	last := false
 	for _, h := range b.Holdings {
 		item := Item{Key: h.Name, Kind: "liquidation", Symbol: h.Symbol}
@@ -121,6 +123,9 @@ func (b book) dangers() []Item {
 			default:
 				item.Detail += " Whether a stop is set is unknown here."
 			}
+		case h.Blind != "":
+			blind = append(blind, h)
+			continue
 		case h.Stops == "none" && h.Leverage != 1: // 0: unknown
 			bare = append(bare, h)
 			continue
@@ -132,11 +137,7 @@ func (b book) dangers() []Item {
 	}
 	if n := len(bare); n > 0 {
 		item := Item{Key: "bare", Kind: "stop", Level: Careful, Rank: closeBy, Detail: "Nothing closes a position before its liquidation does."}
-		names := make([]string, n)
-		for i, h := range bare {
-			names[i] = h.Short
-		}
-		names = slices.Compact(names)
+		names := shorts(bare)
 		if n == 1 {
 			item.Symbol, item.Text = bare[0].Symbol, bare[0].Name+" has no stop."
 			if m := bare[0].Move; m != nil {
@@ -145,6 +146,15 @@ func (b book) dangers() []Item {
 			}
 		} else if item.Text = fmt.Sprintf("%d positions have no stop: %s.", n, list(names, 4)); len(names) == 1 {
 			item.Symbol = bare[0].Symbol
+		}
+		add(item)
+	}
+	if n := len(blind); n > 0 { // silence would read as safety
+		item := Item{Key: "blind", Kind: "unknown", Level: Careful, Rank: closeBy + 1, Detail: blind[0].Blind}
+		if n == 1 {
+			item.Symbol, item.Text = blind[0].Symbol, blind[0].Name+": how close it is to liquidation is unknown."
+		} else {
+			item.Text = fmt.Sprintf("How close %d positions are to liquidation is unknown: %s.", n, list(shorts(blind), 4))
 		}
 		add(item)
 	}
@@ -193,6 +203,12 @@ func realBook(a live.Account) book {
 		}
 		if p.Leverage != nil {
 			h.Leverage = *p.Leverage
+		}
+		switch { // an exchange that gives no liquidation price for a position it reads has none
+		case p.Mark == nil && h.Move == nil && h.Leverage != 1:
+			h.Blind = "There is no price here to tell. Look at the exchange."
+		case h.Move == nil && a.Estimated && p.Leverage == nil && p.MarginMode == "":
+			h.Blind = "The leverage is not known. State the account's balance on My trades to have it estimated."
 		}
 		h.Name = name(p.Symbol, p.Side == live.Long, h.Leverage)
 		if h.Move != nil {
@@ -250,7 +266,9 @@ func paperBook(p paper.Portfolio) book {
 		long := x.Qty > 0
 		if x.Perp != nil {
 			h.Leverage = float64(x.Perp.Leverage)
-			if liq := x.Perp.LiquidationPrice; liq != nil && x.MarkPrice > 0 && !slices.Contains(p.Perp.Unpriced, x.Symbol) {
+			if slices.Contains(p.Perp.Unpriced, x.Symbol) {
+				h.Blind = "There is no live price for it right now. The paper account waits for one before it closes anything."
+			} else if liq := x.Perp.LiquidationPrice; liq != nil && x.MarkPrice > 0 {
 				move := (*liq/x.MarkPrice - 1) * 100
 				h.Liquidation, h.Move, h.Past = liq, &move, long == (move >= 0)
 			}
@@ -315,6 +333,14 @@ func limitItems(t plan.Today) []Item {
 			Detail: fmt.Sprintf("You lost %d in a row, and set this rule for that moment.", t.LosingStreak)})
 	}
 	return out
+}
+
+func shorts(list []holding) []string {
+	names := make([]string, len(list))
+	for i, h := range list {
+		names[i] = h.Short
+	}
+	return slices.Compact(names)
 }
 
 // name is "SMSN long 20×".

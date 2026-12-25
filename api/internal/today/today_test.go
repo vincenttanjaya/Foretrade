@@ -61,6 +61,15 @@ func withStop(p live.Position, price, covers float64, past bool) live.Position {
 	return p
 }
 
+// blind is a position with no price; unlevered one with no leverage and no liquidation.
+func blind(symbol string, leverage *float64) live.Position {
+	return live.Position{Symbol: symbol, Side: live.Long, Stops: "unknown", Leverage: leverage}
+}
+
+func unlevered(symbol string) live.Position {
+	return live.Position{Symbol: symbol, Side: live.Long, Stops: "unknown", Mark: new(100.0)}
+}
+
 func TestDangers(t *testing.T) {
 	type said struct{ kind, level, text, detail string }
 	for _, tc := range []struct {
@@ -90,6 +99,12 @@ func TestDangers(t *testing.T) {
 		{"many without a stop are one line", live.Account{Positions: []live.Position{position("A", live.Long, 5, -19, "none"), position("B", live.Long, 5, -19, "none"),
 			position("C", live.Long, 5, -19, "none"), position("D", live.Long, 5, -19, "none"), position("E", live.Long, 5, -19, "none")}},
 			[]said{{"stop", Careful, "5 positions have no stop: A, B, C, D and 1 more.", "Nothing closes a position before its liquidation does."}}, ""},
+		{"no price is not safety", live.Account{Positions: []live.Position{blind("SMSN", new(10.0))}},
+			[]said{{"unknown", Careful, "SMSN long 10×: how close it is to liquidation is unknown.", "There is no price here to tell. Look at the exchange."}}, ""},
+		{"no price without leverage", live.Account{Positions: []live.Position{blind("SMSN", new(1.0))}}, nil, ""},
+		{"an imported position whose leverage nobody knows", live.Account{Estimated: true, Positions: []live.Position{unlevered("A"), unlevered("B")}},
+			[]said{{"unknown", Careful, "How close 2 positions are to liquidation is unknown: A and B.", "The leverage is not known. State the account's balance on My trades to have it estimated."}}, ""},
+		{"an exchange that gives no liquidation price", live.Account{Positions: []live.Position{unlevered("BTC")}}, nil, ""},
 		{"the account as a whole", live.Account{MarginRatioPct: new(83.0), Positions: []live.Position{position("BTC", live.Long, 5, -19, "unknown")}},
 			[]said{{"margin", Danger, "Main: your positions together are near their limit.", "They need 83% of the equity as margin. At 100% they are liquidated."}}, "83%"},
 		{"the account's margin is left out when a position says it", live.Account{MarginRatioPct: new(83.0), Positions: []live.Position{position("BTC", live.Long, 50, -1, "none")}},
@@ -138,7 +153,7 @@ func TestPaperBook(t *testing.T) {
 		}
 	}
 	unpriced := paperBook(paper.Portfolio{Perp: &paper.PerpAccount{Unpriced: []string{"NVDA"}}, Positions: []paper.Position{perp(1, 199, nil)}}).dangers()
-	if len(unpriced) != 1 || unpriced[0].Kind != "stop" || unpriced[0].Value != "" {
+	if len(unpriced) != 1 || unpriced[0].Kind != "unknown" || unpriced[0].Level != Careful || unpriced[0].Value != "" {
 		t.Errorf("a position without a live price must not claim a distance: %+v", unpriced)
 	}
 }
