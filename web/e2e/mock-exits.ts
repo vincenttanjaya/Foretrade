@@ -111,6 +111,12 @@ export function mountExits<S>(d: Deps<S>) {
     const note = part === held ? '' : pct != null ? `Closed ${pct}%` : 'Partial close'
     const trade = d.placeOrder(s, { symbol, side: lot.qty > 0 ? 'sell' : 'buy', qty: part, source: 'manual', note })
     if (proposalId) d.book(s, proposalId, trade)
+    // The steps still waiting were building this position. One whose first step is a resting order has nothing filled here.
+    const stepOnes = new Set(d.alerts(s).filter((a) => a.group?.step === 1).map((a) => a.group!.id))
+    if (!d.lots(s).has(symbol))
+      for (const a of d.alerts(s))
+        if (a.symbol === symbol && a.status === 'active' && a.group?.kind === 'staged' && !stepOnes.has(a.group.id))
+          Object.assign(a, { status: 'cancelled', error: 'The position these steps were building was closed.' })
     return { trade, portfolio: d.portfolioOf(s) }
   })
 

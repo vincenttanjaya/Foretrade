@@ -9,14 +9,15 @@ import { api } from '../../lib/api'
 import { useAssets } from '../../lib/assets'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
+import { exitsApi } from '../../lib/exits'
 import { fmtPct, fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
 import { maxOrder, previewOrder, usePerpRules } from '../../lib/perp'
 import { usePortfolio } from '../../lib/portfolio'
 import { alreadySent, useRetryId } from '../../lib/retryId'
-import type { Side } from '../../lib/types'
+import type { AlertRequest, Side } from '../../lib/types'
 import { feedPriceState } from '../strategies/quoteFeeds'
 import { useTicketExits } from './ExitsFields'
-import { useExpiry } from './LimitTerms'
+import { useExpiry, usePair } from './LimitTerms'
 import { OpenOrders } from './OpenOrders'
 import { LeverageSlider, NoPerp, PerpNotes, PerpSummary } from './PerpTicket'
 import { ReducePosition } from './PositionExits'
@@ -136,6 +137,8 @@ export function OrderTicket({
   // What the exits hang on: the position after the order at its new average. A resting order knows only its own price.
   const after = resultingQty(posQty, ticket.side, amount > 0 ? amount : 0, fillPx)
   const adds = !limit && held != null && posQty * dir > 0 && after !== 0
+  const pair = usePair({ side: ticket.side, price: px, first: trig, posQty })
+  const second = limit ? pair.order : null
   const exits = useTicketExits({
     symbol,
     side: ticket.side,
@@ -143,9 +146,10 @@ export function OrderTicket({
     after,
     entry: adds ? (posQty * held.avgPrice + (after - posQty) * fillPx) / after : !limit && held && after * posQty > 0 ? held.avgPrice : fillPx,
     stop: (stopAtLiq ? liq : stop) ?? (limit || after * posQty <= 0 ? null : (held?.stopLoss ?? null)),
+    ...(second && { pair: { price: second.price!, stop: second.stopLoss ?? null } }),
   })
   const expiry = useExpiry()
-  const ready = portfolio != null && (!perp || terms != null) && px > 0 && Object.keys(errors).length === 0 && !triggerError && !exits.error && !(limit && expiry.error)
+  const ready = portfolio != null && (!perp || terms != null) && px > 0 && Object.keys(errors).length === 0 && !triggerError && !exits.error && !(limit && (expiry.error || pair.error))
   const amountError = ticket.amount !== '' ? errors.amount : undefined
   const qty = fillPx > 0 && amount > 0 ? amount / fillPx : NaN
 
@@ -161,6 +165,7 @@ export function OrderTicket({
       retry.answered()
       exits.reset()
       expiry.reset()
+      pair.reset()
       onChange(limit ? blankTicket(ticket.side) : { ...blankTicket(ticket.side), leverage: ticket.leverage })
       if (!limit) return onFilled()
       setTrigger(null)
@@ -168,7 +173,7 @@ export function OrderTicket({
     }
     try {
       if (limit) {
-        await api.createAlert({
+        const first: AlertRequest = {
           symbol,
           op,
           price: trig,
@@ -182,8 +187,10 @@ export function OrderTicket({
           proposalId,
           exits: exits.plan,
           expiresAt: expiry.expiresAt(),
-        })
-        toast(`Limit ${ticket.side} placed`)
+        }
+        if (second) await exitsApi.pair([first, { ...first, proposalId: undefined, ...second }]) // both or neither, so the first one's id covers both
+        else await api.createAlert(first)
+        toast(second ? 'Both orders placed. The first to fill cancels the other.' : `Limit ${ticket.side} placed`)
         done()
         return
       }
@@ -379,6 +386,7 @@ export function OrderTicket({
           </div>
         )}
 
+        {limit && pair.field}
         {limit && expiry.field}
 
         <div className="grid grid-cols-2 gap-3">
@@ -418,7 +426,7 @@ export function OrderTicket({
         <div>
           <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!ready}>
             {limit
-              ? `Place limit ${ticket.side}${amount > 0 && trig > 0 ? ` · ${fmtUsd(amount, { decimals: 0 })} at ${fmtPrice(trig)}` : ''}`
+              ? `Place ${second ? 'both' : `limit ${ticket.side}`}${amount > 0 && trig > 0 ? ` · ${fmtUsd(amount, { decimals: 0 })} at ${fmtPrice(trig)}${second ? ` or ${fmtPrice(second.price)}` : ''}` : ''}`
               : `Confirm ${ticket.side} (paper)`}
           </Button>
           <p className="mt-2 text-center text-[11.5px] leading-snug text-muted">

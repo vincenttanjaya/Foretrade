@@ -252,7 +252,7 @@ function ExitsEditor({ position: p }: { position: Position }) {
           />
         </span>
         <p id={`${id}-hint`} className={cx('mt-1 text-[12px]', stopError ? 'text-down' : 'text-muted')}>
-          {stopError || (stop == null ? 'Without a stop, R targets have nothing to measure.' : 'Closes whatever is still open.')}
+          {stopError || (stop == null ? 'Without a stop, R targets have nothing to measure.' : p.exits?.trail?.armed ? 'The trail only ever tightens this. To loosen it, change the trail and set the stop.' : 'Closes whatever is still open.')}
         </p>
       </div>
       <ExitsFields draft={draft} onChange={setDraft} read={read} context={context} symbol={p.symbol} />

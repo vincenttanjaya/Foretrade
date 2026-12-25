@@ -102,7 +102,7 @@ test('a position built in steps shows its averages and liquidation prices before
 
   await page.getByLabel('Total size (USD)').fill('200000')
   await expect(steps.getByText('after liquidation')).toHaveCount(0)
-  await expect(steps.getByText(/margin$/)).toHaveCount(4)
+  await expect(steps.getByRole('columnheader', { name: 'Est. liq., margin' })).toBeVisible()
   expect((await (await page.request.get(`${API_URL}/api/alerts?status=active`)).json()).alerts).toEqual([]) // nothing placed yet
   await expectNoHorizontalScroll(page)
   await page.getByRole('button', { name: 'Place 4 steps · $200,000 (paper)' }).click()
@@ -111,4 +111,29 @@ test('a position built in steps shows its averages and liquidation prices before
   await expect(orders.getByRole('listitem')).toHaveCount(3)
   await expect(orders).toContainText('step 4 of 4')
   await expectAccessible(page)
+
+  await page.getByRole('button', { name: 'Close NVDA position at market' }).click() // no position, nothing left to build
+  await expect(orders).toHaveCount(0)
+  await page.goto('/automations')
+  await page.getByRole('button', { name: /^History/ }).click()
+  await expect(page.getByText('The position these steps were building was closed.')).toHaveCount(3)
+})
+
+test('two prices as one-cancels-other: both rest, and one button cancels the pair', { tag: '@mobile' }, async ({ page }) => {
+  await post(page, '/api/portfolio/reset', {})
+  await page.goto('/trade/SOL')
+  await page.getByRole('button', { name: 'Manual', exact: true }).click()
+  await page.getByRole('button', { name: 'Limit', exact: true }).click()
+  await page.getByLabel('Amount (USD)').fill('3000')
+  await page.getByLabel('Trigger price').fill('140')
+  await page.getByRole('button', { name: /^Or at a second price/ }).click()
+  await page.getByLabel('Trigger', { exact: true }).fill('160')
+  await page.getByLabel('Its stop').fill('152')
+  await expectNoHorizontalScroll(page)
+  await page.getByRole('button', { name: 'Place both · $3,000 at $140.00 or $160.00' }).click()
+  const orders = page.getByRole('region', { name: 'Open orders' })
+  await expect(orders.getByText('cancels its pair when it fills')).toHaveCount(2)
+  await expectAccessible(page)
+  await orders.getByRole('button', { name: 'Cancel the pair' }).click()
+  await expect(orders).toHaveCount(0)
 })

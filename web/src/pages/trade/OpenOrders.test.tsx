@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../lib/api'
+import { exitsApi } from '../../lib/exits'
 import * as fx from '../../test/fixtures'
 import { renderPage, stubSession } from '../../test/utils'
 import { blankTicket, OrderTicket, type Ticket } from './OrderTicket'
@@ -79,6 +80,65 @@ describe('OrderTicket · Limit', () => {
     await user.click(screen.getByRole('button', { name: 'Use plan' }))
     expect(screen.getByRole('button', { name: 'Market' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByLabelText('Trigger price')).toBeNull()
+  })
+})
+
+describe('a pair of limit orders', () => {
+  it('sends both prices, each with its own stop and target, and holds back exits that fit only one', async () => {
+    vi.spyOn(api, 'alerts').mockResolvedValue({ alerts: [] })
+    const single = vi.spyOn(api, 'createAlert')
+    const pair = vi.spyOn(exitsApi, 'pair').mockResolvedValue({ alerts: [] })
+    const { user } = renderPage(<Harness />)
+    await screen.findByText('$194,388.00')
+    await user.click(screen.getByRole('button', { name: 'Limit' }))
+    await user.type(screen.getByLabelText('Amount (USD)'), '1000')
+    await user.type(screen.getByLabelText('Stop loss'), '140')
+    await user.click(screen.getByRole('button', { name: /^Or at a second price/ }))
+    const submit = () => screen.getByRole('button', { name: /^Place/ })
+    expect(submit()).toBeDisabled()
+    await user.type(screen.getByLabelText('Trigger'), '160')
+    await user.type(screen.getByLabelText('Its stop'), '161')
+    expect(screen.getByText('For a long, set this below the price.')).toBeInTheDocument()
+    await user.clear(screen.getByLabelText('Its stop'))
+    await user.type(screen.getByLabelText('Its stop'), '152')
+
+    await user.click(screen.getByRole('button', { name: /^Exits/ }))
+    await user.click(screen.getByRole('button', { name: 'Add a target' }))
+    await user.type(screen.getByLabelText('Target 1 price'), '158') // past 148.50, not past 160
+    expect(screen.getByRole('alert')).toHaveTextContent('At the second price: Set this above $160.00.')
+    expect(submit()).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'R multiple' }))
+    await user.type(screen.getByLabelText('Target 1 in R'), '2')
+
+    await user.click(screen.getByRole('button', { name: 'Place both · $1,000 at $148.50 or $160.00' }))
+    const shared = { symbol: 'SOL', action: 'buy', notional: 1000, source: 'ticket', exits: { targets: [{ r: 2, sharePct: 50 }] } }
+    expect(pair).toHaveBeenCalledWith([
+      expect.objectContaining({ ...shared, op: 'below', price: 148.5, stopLoss: 140, proposalId: expect.any(String) }),
+      expect.objectContaining({ ...shared, op: 'above', price: 160, stopLoss: 152, proposalId: undefined }),
+    ])
+    expect(single).not.toHaveBeenCalled()
+    expect(await screen.findByText('Both orders placed. The first to fill cancels the other.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Its stop')).toBeNull() // the ticket starts clean
+  })
+
+  it('is cancelled in one go, and so are the steps of an entry', async () => {
+    const group = (id: string, kind: 'oco' | 'staged', step: number, size: number) => ({ id, kind, step, size })
+    vi.spyOn(api, 'alerts').mockResolvedValue({
+      alerts: [
+        fx.alert({ id: 'p1', group: group('pair', 'oco', 1, 2) }),
+        fx.alert({ id: 'p2', op: 'above', price: 160, group: group('pair', 'oco', 2, 2) }),
+        fx.alert({ id: 's3', price: 130, group: group('steps', 'staged', 3, 3) }),
+        fx.alert({ id: 's2', price: 140, group: group('steps', 'staged', 2, 3) }),
+        fx.alert({ id: 'last', price: 120, group: group('done', 'staged', 4, 4) }), // one left: its own Cancel is enough
+      ],
+    })
+    const cancel = vi.spyOn(exitsApi, 'cancelGroup').mockResolvedValue(undefined)
+    const { user } = renderPage(<Harness />)
+    const orders = await screen.findByRole('region', { name: 'Open orders' })
+    expect(within(orders).getAllByRole('button', { name: /^Cancel (all|the)/ }).map((b) => b.textContent)).toEqual(['Cancel the pair', 'Cancel all 2 steps from $140.00'])
+    await user.click(within(orders).getByRole('button', { name: 'Cancel all 2 steps from $140.00' }))
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('steps')
+    expect(await screen.findByText('2 steps cancelled.')).toBeInTheDocument()
   })
 })
 

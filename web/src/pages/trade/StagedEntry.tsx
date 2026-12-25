@@ -61,8 +61,8 @@ export function StagedEntry({
   const first = now ? price : Number(from)
   const last = Number(to)
   const stopAt = stop.trim() === '' ? null : Number(stop)
-  const done = seen?.preview?.steps.findLast((s) => s.qty !== 0)
-  const exits = useTicketExits({ symbol, side, price: first > 0 ? first : 0, after: done?.qty ?? 0, entry: done?.avgPrice ?? (first + last) / 2, stop: stopAt })
+  const full = seen?.preview?.steps.findLast((s) => s.qty !== 0) // the position once every step that can has filled
+  const exits = useTicketExits({ symbol, side, price: first > 0 ? first : 0, after: full?.qty ?? 0, entry: full?.avgPrice ?? (first + last) / 2, stop: stopAt })
   const better = dir > 0 ? 'below' : 'above'
   const errors = {
     from: !now && from !== '' && !(first > 0 && dir * (price - first) > 0) ? `Set this ${better} ${fmtPrice(price)}, or start now.` : '',
@@ -169,7 +169,7 @@ export function StagedEntry({
   return (
     <form onSubmit={submit} noValidate className="space-y-4 p-4">
       {tabs}
-      <p className="text-[12.5px] leading-snug text-muted">Build one position in parts while the price moves against you, and see the average and the liquidation price of every step first.</p>
+      <p className="text-[12.5px] leading-snug text-muted">Build one position in parts while the price moves against you. You see the average {perp ? 'and the liquidation price after each step' : 'after each step and what the stop would cost'} before anything is placed.</p>
       <Choice
         label="Direction"
         value={side}
@@ -272,20 +272,21 @@ function Preview({ preview: v, perp, stale, stop }: { preview: StagedPreview; pe
         <thead>
           <tr className="text-left text-[11.5px] text-muted">
             <th className="pb-1 font-medium">Step</th>
-            <th className="pb-1 text-right font-medium">Size</th>
-            <th className="pb-1 text-right font-medium">Avg entry</th>
-            <th className="pb-1 text-right font-medium">{perp ? 'Est. liq.' : 'Total'}</th>
+            <th className="pb-1 text-right font-medium">Avg entry, total</th>
+            {perp && <th className="pb-1 text-right font-medium">Est. liq., margin</th>}
           </tr>
         </thead>
         <tbody>
           {v.steps.map((s) => (
             <tr key={s.n} className="border-t border-border align-top">
               <th scope="row" className="py-1.5 text-left font-mono font-normal whitespace-nowrap text-text tabular-nums">
-                <span className="mr-1.5 text-muted">{s.n}</span>
+                <span className="inline-block w-4 text-muted">{s.n}</span>
                 {fmtPrice(s.price)}
-                {s.now && <span className="block pl-3.5 font-sans text-[11.5px] text-muted">now</span>}
+                <span className="block pl-4 text-[11.5px] text-muted">
+                  {fmtUsd(s.notional, { decimals: 0 })}
+                  {s.now && ' now'}
+                </span>
               </th>
-              <td className={cell}>{fmtUsd(s.notional, { decimals: 0 })}</td>
               {s.status === 'liquidated' ? (
                 <td colSpan={2} className="py-1.5 text-right text-down">
                   after liquidation
@@ -294,18 +295,16 @@ function Preview({ preview: v, perp, stale, stop }: { preview: StagedPreview; pe
                 <>
                   <td className={cell}>
                     {s.avgPrice > 0 ? fmtPrice(s.avgPrice) : '—'}
-                    {s.status === 'no_margin' && <span className="block font-sans text-[11.5px] text-down">refused</span>}
+                    <span className={cx('block text-[11.5px]', s.status === 'no_margin' ? 'text-down' : 'text-muted')}>
+                      {s.status === 'no_margin' ? 'step refused' : fmtUsd(s.value, { decimals: 0 })}
+                    </span>
                   </td>
-                  <td className={cell}>
-                    {perp ? (
-                      <>
-                        {fmtPrice(s.liquidationPrice)}
-                        <span className="block text-[11.5px] text-muted">{fmtUsd(s.margin, { decimals: 0 })} margin</span>
-                      </>
-                    ) : (
-                      fmtUsd(s.value, { decimals: 0 })
-                    )}
-                  </td>
+                  {perp && (
+                    <td className={cell}>
+                      {fmtPrice(s.liquidationPrice)}
+                      <span className="block text-[11.5px] text-muted">{fmtUsd(s.margin, { decimals: 0 })}</span>
+                    </td>
+                  )}
                 </>
               )}
             </tr>

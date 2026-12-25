@@ -64,7 +64,7 @@ export function ExitsFields({
   const verb = c.dir > 0 ? 'sells' : 'buys back'
   return (
     <div className="space-y-4">
-      <fieldset>
+      <fieldset className="min-w-0">
         <legend className="label mb-1.5">Targets</legend>
         {d.rows.length > 0 && (
           <div className="mb-2 flex items-center justify-between gap-2">
@@ -165,7 +165,7 @@ export function ExitsFields({
         )}
       </fieldset>
 
-      <fieldset>
+      <fieldset className="min-w-0">
         <legend className="label mb-1.5">Trailing stop</legend>
         <Choice<TrailKind>
           label="Trail kind"
@@ -228,9 +228,26 @@ function Small({ id, label, children }: { id: string; label: string; children: R
 
 /**
  * The ticket's exits: one line, "Exits", with the form behind it. `field` is what to mount, `plan` what to send, and
- * `error` holds the order back while something typed can't be sent. `after` is the signed position the order would leave.
+ * `error` holds the order back while something typed can't be sent. `after` is the signed position the order would leave;
+ * `pair` is where the other order of a pair would open it, which the same exits must fit.
  */
-export function useTicketExits({ symbol, side, price, after, entry, stop }: { symbol: string; side: Side; price: number; after: number; entry: number; stop: number | null }) {
+export function useTicketExits({
+  symbol,
+  side,
+  price,
+  after,
+  entry,
+  stop,
+  pair,
+}: {
+  symbol: string
+  side: Side
+  price: number
+  after: number
+  entry: number
+  stop: number | null
+  pair?: { price: number; stop: number | null }
+}) {
   const [draft, setDraft] = useState(NO_EXITS)
   const [open, setOpen] = useState(false)
   const id = useId()
@@ -239,6 +256,8 @@ export function useTicketExits({ symbol, side, price, after, entry, stop }: { sy
   const context: ExitContext = { dir, price, entry, stop, qty: Math.abs(after), feeRate }
   const read = readExits(draft, context)
   const none = !draft.rows.length && draft.trail === 'off'
+  const misfit = pair && !read.error ? readExits(draft, { ...context, price: pair.price, entry: pair.price, stop: pair.stop }).error : undefined
+  const error = read.error ?? (misfit && `At the second price: ${misfit}`)
   const field = (
     <div className="rounded-lg border border-border">
       <button
@@ -250,8 +269,8 @@ export function useTicketExits({ symbol, side, price, after, entry, stop }: { sy
       >
         <span className="font-medium text-text">Exits</span>
         <span className="flex min-w-0 items-center gap-2 text-[12px]">
-          <span className={cx('truncate', !open && read.error ? 'text-down' : 'text-muted')}>
-            {none ? 'Targets, break-even, trailing stop' : read.error ? 'Needs a fix' : planText(read.plan)}
+          <span className={cx('truncate', !open && error ? 'text-down' : 'text-muted')}>
+            {none ? 'Targets, break-even, trailing stop' : error ? 'Needs a fix' : planText(read.plan)}
           </span>
           <IconChevron size={14} className={cx('shrink-0 text-muted transition-transform duration-150', open ? '-rotate-90' : 'rotate-90')} />
         </span>
@@ -259,9 +278,14 @@ export function useTicketExits({ symbol, side, price, after, entry, stop }: { sy
       {open && (
         <div id={id} className="border-t border-border p-3">
           <ExitsFields draft={draft} onChange={setDraft} read={read} context={context} symbol={symbol} />
+          {misfit && (
+            <p role="alert" className="mt-2 text-[12px] text-down">
+              {error}
+            </p>
+          )}
         </div>
       )}
     </div>
   )
-  return { field, plan: read.plan, error: read.error, reset: () => setDraft(NO_EXITS) }
+  return { field, plan: read.plan, error, reset: () => setDraft(NO_EXITS) }
 }
