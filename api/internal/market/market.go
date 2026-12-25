@@ -54,13 +54,13 @@ type Listing struct {
 }
 
 // Perp reports whether the asset is a stock or index: priced, charted and
-// filled from its perp (Hyperliquid's xyz dex, or PopDEX) or, for a QuoteFeed,
+// filled from its perp (Hyperliquid's xyz dex, PopDEX or Binance) or, for a QuoteFeed,
 // from Yahoo, instead of a Binance spot pair.
 func (a AssetInfo) Perp() bool { return a.Class != Crypto }
 
 // VenueName is where the asset's price comes from, for a reader.
 func (a AssetInfo) VenueName() string {
-	return map[string]string{"binance": "Binance", "hyperliquid": "Hyperliquid", PopdexVenue: "PopDEX", QuoteFeedVenue: "Yahoo"}[a.Venue]
+	return map[string]string{"binance": "Binance", "hyperliquid": "Hyperliquid", PopdexVenue: "PopDEX", BinanceFuturesVenue: "Binance", QuoteFeedVenue: "Yahoo"}[a.Venue]
 }
 
 // Universe is the selected fixed 69 crypto plus 38 stock/index perps on
@@ -224,13 +224,17 @@ var aliases = map[string]string{"TSMC": "TSM"}
 
 // Lookup is case-insensitive and returns the canonical upper-case symbol
 // (an alias such as "TSMC" resolves to TSM): a named instrument in Universe,
-// else a listed one ("6501.t" is 6501.T).
+// else a listed one ("6501.t" is 6501.T), else a venue row ("NVDA@BINANCE", or
+// a stock only Binance prices here; binance_contracts.go).
 func Lookup(symbol string) (AssetInfo, bool) {
 	symbol = strings.ToUpper(strings.TrimSpace(symbol))
 	symbol = cmp.Or(aliases[symbol], symbol)
 	i := slices.IndexFunc(Universe, func(a AssetInfo) bool { return a.Symbol == symbol })
 	if i < 0 {
-		return lookupListed(symbol)
+		if a, ok := lookupListed(symbol); ok {
+			return a, true
+		}
+		return lookupVenue(symbol)
 	}
 	return Universe[i], true
 }
@@ -327,6 +331,8 @@ type Client struct {
 	HyperliquidBase string
 	// PopdexBase is PopDEX's public API; "" is https://api.popdex.xyz. Set before use.
 	PopdexBase string
+	// Futures reads Binance's stock perps; nil leaves them out. Set before use.
+	Futures *BinanceFutures
 
 	// Yahoo prices and charts the quote-feed stocks (quotefeed.go). Set before
 	// use; nil leaves them out of Assets and fails their candles as upstream.
@@ -427,6 +433,13 @@ func (c *cached[T]) get(ctx context.Context, ttl time.Duration, fetch func() (T,
 		c.mu.Unlock()
 		return v, err
 	}
+}
+
+// expire makes the next get fetch.
+func (c *cached[T]) expire() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = time.Time{}
 }
 
 // Assets returns 24h stats for the universe, in universe order. A non-core
@@ -581,6 +594,12 @@ func (c *Client) fetchBars(ctx context.Context, info AssetInfo, interval string,
 	if !info.Perp() {
 		return c.fetchCandles(ctx, info.Pair, interval, limit, endTime)
 	}
+	if name := info.FuturesContractName(); name != "" {
+		if c.Futures == nil {
+			return nil, fmt.Errorf("%w: binance futures are off", ErrVenueUnavailable)
+		}
+		return c.Futures.Candles(ctx, name, interval, limit, endTime)
+	}
 	if calendarInterval(interval) {
 		return c.perpCalendarCandles(ctx, info.Pair, interval, limit, endTime)
 	}
@@ -589,16 +608,17 @@ func (c *Client) fetchBars(ctx context.Context, info AssetInfo, interval string,
 
 // fetchAssets reads Binance's ticker and, at the same time, the perps and
 // the quote feeds: the named rows in Universe order, then the listed rows
-// that have a price, in Listed order.
+// that have a price, in Listed order, then the priced venue rows by symbol.
 func (c *Client) fetchAssets(ctx context.Context) ([]Asset, error) {
 	return c.fetchAssetsWithFresh(ctx, false)
 }
 func (c *Client) fetchAssetsWithFresh(ctx context.Context, fresh bool) ([]Asset, error) {
-	var perps, popdex, feeds map[string]Asset
+	var perps, popdex, feeds, futures map[string]Asset
 	var wg sync.WaitGroup
 	wg.Go(func() { perps = c.perpQuotesWithFresh(ctx, fresh) })
 	wg.Go(func() { popdex = c.popdexQuotes(ctx, fresh) })
 	wg.Go(func() { feeds = c.quoteFeedAssets(ctx, fresh) })
+	wg.Go(func() { futures = c.futuresQuotes(ctx, fresh) })
 	spot, err := c.spotQuotes(ctx)
 	wg.Wait()
 	if err != nil {
@@ -633,7 +653,7 @@ func (c *Client) fetchAssetsWithFresh(ctx context.Context, fresh bool) ([]Asset,
 			out = append(out, as)
 		}
 	}
-	return out, nil
+	return append(out, futuresAssets(futures)...), nil
 }
 
 // spotQuotes is Binance's 24h ticker for the crypto pairs, by symbol.

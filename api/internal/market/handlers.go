@@ -44,7 +44,7 @@ func (c *Client) handleAssets(w http.ResponseWriter, r *http.Request) {
 	var with []string
 	if raw := q.Get("with"); raw != "" {
 		for s := range strings.SplitSeq(raw, ",") {
-			if a, ok := Lookup(s); ok && a.IsListed() && !slices.Contains(with, a.Symbol) {
+			if a, ok := Lookup(s); ok && (a.IsListed() || a.VenueRow()) && !slices.Contains(with, a.Symbol) {
 				with = append(with, a.Symbol)
 			}
 		}
@@ -70,14 +70,22 @@ func (c *Client) handleAssets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	keep := func(a Asset) bool { return !a.IsListed() } // no scope, or named
-	if scope == "listed" {
-		keep = Asset.IsListed
+	if scope == "listed" {                              // another venue's price of a row already there is not one more
+		keep = func(a Asset) bool { return a.IsListed() && OfInstrument(a.Symbol) == a.Symbol }
 	}
+	rows := slices.Clone(assets)
 	assets = slices.DeleteFunc(assets, func(a Asset) bool { return a.Halted || !keep(a) })
 	if len(with) > 0 {
 		fresh, _ := c.freshAssets(r.Context(), with, withFresh)
 		for _, sym := range with {
-			if a, ok := fresh[sym]; ok && !a.Halted {
+			a, ok := fresh[sym]
+			if !ok { // a venue row: priced with the rest
+				i := slices.IndexFunc(rows, func(a Asset) bool { return a.Symbol == sym && a.VenueRow() })
+				if ok = i >= 0; ok {
+					a = rows[i]
+				}
+			}
+			if ok && !a.Halted {
 				assets = append(assets, a)
 			}
 		}
@@ -127,7 +135,8 @@ func InstrumentRows() []Instrument {
 // handleInstruments lists every instrument, named then listed, for the
 // pages that need one the assets list does not carry (unpriced, halted,
 // held). It changes only with a deploy: an hour's private cache, and an ETag
-// of the body's hash and the count.
+// of the body's hash and the count. With Binance's stock perps on, whose list
+// arrives after the start and can change any day, five minutes.
 func (c *Client) handleInstruments(w http.ResponseWriter, r *http.Request) {
 	rows := InstrumentRows()
 	body, err := json.Marshal(map[string]any{"instruments": rows})
@@ -138,7 +147,11 @@ func (c *Client) handleInstruments(w http.ResponseWriter, r *http.Request) {
 	sum := sha256.Sum256(body)
 	etag := fmt.Sprintf(`"%x-%d"`, sum[:8], len(rows))
 	h := w.Header()
-	h.Set("Cache-Control", "private, max-age=3600")
+	age := "3600"
+	if c.Futures != nil {
+		age = "300"
+	}
+	h.Set("Cache-Control", "private, max-age="+age)
 	h.Set("ETag", etag)
 	if match := r.Header.Get("If-None-Match"); match != "" && slices.Contains(strings.Split(strings.ReplaceAll(match, " ", ""), ","), etag) {
 		w.WriteHeader(http.StatusNotModified)
