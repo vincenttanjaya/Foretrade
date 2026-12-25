@@ -92,7 +92,7 @@ func TestDangers(t *testing.T) {
 		{"past it", live.Account{Positions: []live.Position{position("TSLA", live.Short, 10, -0.2, "none")}},
 			[]said{{"liquidation", Danger, "TSLA short 10× is past its liquidation price.", "Look at the exchange now: it may already be closed."}}, ""},
 		{"a stop beyond the liquidation", live.Account{Positions: []live.Position{withStop(position("TSLA", live.Short, 10, 9, ""), 120, 100, true)}},
-			[]said{{"stop", Careful, "TSLA short 10×: liquidation comes before the stop.", "The stop at $120.00 is beyond the liquidation at $100.00, so it cannot save the position."}}, "9%"},
+			[]said{{"stop", Careful, "TSLA short 10×: liquidation comes before the stop.", "The stop at $120.00 is beyond the liquidation at $100.00, 9% away, so it cannot save the position."}}, "9%"},
 		{"one without a stop, far away", live.Account{Positions: []live.Position{position("NVDA", live.Long, 5, -19, "none")}},
 			[]said{{"stop", Careful, "NVDA long 5× has no stop.", "Liquidation is 19% away, and nothing closes it before that."}}, "19%"},
 		{"without leverage a stop is a choice", live.Account{Positions: []live.Position{position("NVDA", live.Long, 1, -99, "none")}}, nil, ""},

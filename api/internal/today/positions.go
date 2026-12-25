@@ -86,13 +86,15 @@ func (b book) dangers() []Item {
 		case h.StopPast && h.Stop != nil && h.Liquidation != nil:
 			item.Kind, item.Level = "stop", Careful
 			item.Text = h.Name + ": liquidation comes before the stop."
-			item.Detail = fmt.Sprintf("The stop at %s is beyond the liquidation at %s, so it cannot save the position.", price(*h.Stop), price(*h.Liquidation))
+			away := ""
 			if h.Move != nil {
 				item.Rank, item.Value = math.Abs(*h.Move), percent(math.Abs(*h.Move))
+				away = ", " + item.Value + " away"
 				if item.Rank < veryClose {
 					item.Level = Danger
 				}
 			}
+			item.Detail = fmt.Sprintf("The stop at %s is beyond the liquidation at %s%s, so it cannot save the position.", price(*h.Stop), price(*h.Liquidation), away)
 		case h.Move != nil && math.Abs(*h.Move) < closeBy && !(h.Covers && math.Abs(*h.Move) >= veryClose):
 			item.Rank, item.Value = math.Abs(*h.Move), percent(math.Abs(*h.Move))
 			word := "rise"

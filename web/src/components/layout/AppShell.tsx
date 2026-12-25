@@ -112,7 +112,7 @@ function RailLink({ item, active }: { item: NavItem; active: boolean }) {
 
 const tab = (active: boolean) =>
   cx(
-    'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 text-[11px] leading-none transition-colors',
+    'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 text-[11px] leading-tight transition-colors',
     active ? 'font-semibold text-accent-ink' : 'text-muted',
   )
 const TabMark = () => <span className="absolute top-0 h-[2px] w-9 rounded-b-full bg-accent" />
@@ -178,7 +178,7 @@ function MoreSheet({ current }: { current?: NavItem }) {
                           onClick={close}
                           aria-current={item === current ? 'page' : undefined}
                           className={cx(
-                            'flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border px-1 text-[12.5px] leading-none',
+                            'flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border px-1 text-[12.5px] leading-tight',
                             item === current ? 'border-accent/45 bg-accent-soft font-semibold text-accent-ink' : 'border-border text-text',
                           )}
                         >
