@@ -6,6 +6,7 @@ export const ColorType = { Solid: 'solid' } as const
 export const CrosshairMode = { Normal: 0 } as const
 export const LineStyle = { Solid: 0, Dotted: 1, Dashed: 2 } as const
 export const TickMarkType = { Year: 0, Month: 1, DayOfMonth: 2, Time: 3, TimeWithSeconds: 4 } as const
+export const PriceScaleMode = { Normal: 0, Percentage: 2 } as const
 export const LineSeries = 'Line'
 export const CandlestickSeries = 'Candlestick'
 export const HistogramSeries = 'Histogram'
@@ -24,15 +25,19 @@ function makeSeries(type: string, options: Record<string, unknown>) {
     setData: vi.fn(),
     update: vi.fn(),
     applyOptions: vi.fn(),
-    createPriceLine: vi.fn((o: Record<string, unknown>) => ({ options: o })),
+    createPriceLine: vi.fn((o: Record<string, unknown>) => ({ options: o, applyOptions: vi.fn((p: Record<string, unknown>) => Object.assign(o, p)) })),
     removePriceLine: vi.fn(),
     priceToCoordinate: vi.fn((price: number): number | null => price), // identity: a price is its own y
+    coordinateToPrice: vi.fn((y: number): number | null => y),
+    priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
+    attachPrimitive: vi.fn((p: { attached?: (p: { requestUpdate: () => void }) => void }) => p.attached?.({ requestUpdate: vi.fn() })),
   }
 }
 
 function makeChart(el: HTMLElement, options: Record<string, unknown>) {
   const series: FakeSeries[] = []
-  const timeScale = { fitContent: vi.fn(), setVisibleLogicalRange: vi.fn(), getVisibleLogicalRange: vi.fn((): { from: number; to: number } | null => null), subscribeVisibleLogicalRangeChange: vi.fn(), unsubscribeVisibleLogicalRangeChange: vi.fn() }
+  const timeScale = { fitContent: vi.fn(), setVisibleLogicalRange: vi.fn(), getVisibleLogicalRange: vi.fn((): { from: number; to: number } | null => null), subscribeVisibleLogicalRangeChange: vi.fn(), unsubscribeVisibleLogicalRangeChange: vi.fn(),
+    width: vi.fn(() => 400), logicalToCoordinate: vi.fn((i: number): number | null => i * 10) } // 10 px a bar, the first at the left edge
   return {
     el,
     options,
@@ -47,6 +52,10 @@ function makeChart(el: HTMLElement, options: Record<string, unknown>) {
     removeSeries: vi.fn((s: FakeSeries) => series.splice(series.indexOf(s), 1)),
     applyOptions: vi.fn(),
     subscribeCrosshairMove: vi.fn(),
+    subscribeClick: vi.fn(),
+    unsubscribeClick: vi.fn(),
+    chartElement: () => el,
+    panes: vi.fn(() => [{ getHeight: () => 400, setStretchFactor: vi.fn() }]),
     remove: vi.fn(),
   }
 }

@@ -135,6 +135,9 @@ internal/hold/              holding planner: GET /api/hold/survival, /api/hold/p
                             holding time over the listing's own daily history under a venue's margin terms
                             (paper.PerpMargin): who was liquidated, what it took to survive, what funding costs, and the
                             same thesis put on in other ways. No model, no table. Exports New, Survival, Plan
+internal/chartnotes/        drawings on a symbol's chart: /api/chart/drawings*, table chart_drawings. Capped per symbol
+                            and user. Exports New, Service.List, Save, Delete. Its indicators_test.go holds the web
+                            chart's indicators and internal/market's to one table of numbers
 internal/forecast/          forecast desk: /api/forecasts*, /api/predictions/markets, /api/market-positions. A rough
                             idea becomes a resolvable question; three specialist agents and an aggregator turn it into
                             a probability estimate with an audit trail. Register + Recover

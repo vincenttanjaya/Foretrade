@@ -32,6 +32,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/auth"
 	"github.com/vincenttanjaya/Foretrade/api/internal/autopilot"
 	"github.com/vincenttanjaya/Foretrade/api/internal/calendar"
+	"github.com/vincenttanjaya/Foretrade/api/internal/chartnotes"
 	"github.com/vincenttanjaya/Foretrade/api/internal/chat"
 	"github.com/vincenttanjaya/Foretrade/api/internal/config"
 	"github.com/vincenttanjaya/Foretrade/api/internal/copilot"
@@ -415,6 +416,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	today.Register(mux, d)
 	autopilot.Register(mux, d)
 	alerts.Register(mux, d)
+	chartnotes.Register(mux, d)
 	screener.Register(mux, d)
 	journal.Register(mux, d)
 	value.Register(mux, d)

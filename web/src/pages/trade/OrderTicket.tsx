@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useState, type FormEvent, type ReactNode } from 'react'
 import { useToast } from '../../components/toast'
 import { Button } from '../../components/ui/Button'
 import { IconAgent, IconX } from '../../components/ui/icons'
@@ -7,6 +7,7 @@ import { Skeleton } from '../../components/ui/Spinner'
 import { Tabs } from '../../components/ui/Tabs'
 import { api } from '../../lib/api'
 import { useAssets } from '../../lib/assets'
+import { alertsChanged } from '../../lib/chartnotes'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
 import { exitsApi } from '../../lib/exits'
@@ -20,6 +21,7 @@ import { openGate } from '../plan/RuleCheck'
 import { feedPriceState } from '../strategies/quoteFeeds'
 import { HoldCheck } from '../hold/HoldCheck'
 import { HoldNote } from '../hold/HoldNote'
+import type { TicketDraft } from './chart/levels'
 import { useTicketExits } from './ExitsFields'
 import { useExpiry, usePair } from './LimitTerms'
 import { OpenOrders } from './OpenOrders'
@@ -29,7 +31,8 @@ import { StagedEntry } from './StagedEntry'
 import { checkTicket, FEE_RATE, MAX_FILL, MIN_NOTIONAL, resultingQty, roundPrice } from './util'
 
 /**
- * Ticket fields as typed (strings), so the Copilot can pre-fill them. `limit` is a Copilot plan's entry ('' = market).
+ * Ticket fields as typed (strings), so the Copilot and the chart can pre-fill them. `limit` is a Copilot plan's entry or
+ * a price chosen on the chart ('' = whatever the order type says).
  * `leverage` (market orders only) makes `amount` the margin: the order's notional is margin × leverage. An account on
  * perp exchange rules has real leverage instead (`perpLev` below), and there `amount` is always the notional.
  */
@@ -72,6 +75,7 @@ export function OrderTicket({
   onChange,
   onFilled,
   waiting,
+  onDraft,
 }: {
   symbol: string
   price: number | undefined // live price; undefined until known
@@ -79,6 +83,7 @@ export function OrderTicket({
   onChange: (t: Ticket) => void
   onFilled: () => void
   waiting?: string // what the price line says until the first price, e.g. a listed stock's first Yahoo quote
+  onDraft?: (d: TicketDraft) => void // the order as it stands, for the chart's lines
 }) {
   const { portfolio, setPortfolio, refresh } = usePortfolio()
   const quote = useAssets().bySymbol[symbol]?.quoteFeed // a quote feed outside its session fills at the last close; an unknown state, at the last quote
@@ -96,7 +101,7 @@ export function OrderTicket({
   const [gate, setGate] = useState(openGate) // what the user's own rules say about the order (RiskBlock)
   const set = (patch: Partial<Ticket>) => onChange({ ...ticket, ...patch })
   useEffect(() => {
-    if (ticket.source === 'manual') return
+    if (ticket.source === 'manual' && !ticket.limit) return
     // "Use this plan" is a market order; "Place limit at …" a limit order at the plan's entry.
     setMode(ticket.limit ? 'limit' : 'market')
     if (ticket.limit) setTrigger(ticket.limit)
@@ -140,6 +145,9 @@ export function OrderTicket({
   // On perp rules nothing is moved for the user: a stop the liquidation would beat is only pointed out.
   const perpLiq = preview && preview.qty * dir > 0 ? preview.liquidationPrice : null
   const stopTooFar = perpLiq != null && stop != null && !errors.stop && (dir > 0 ? stop <= perpLiq : stop >= perpLiq)
+  const draft: TicketDraft = { side: ticket.side, entry: limit && trig > 0 ? trig : null, stop, take, notional: amount > 0 ? amount : 0, leverage: perp ? perpLev : lev, liquidation: perpLiq ?? liq }
+  const report = useEffectEvent(() => onDraft?.(draft))
+  useEffect(() => report(), [JSON.stringify(draft)]) // eslint-disable-line react-hooks/exhaustive-deps -- keyed on its values
   // What the exits hang on: the position after the order at its new average. A resting order knows only its own price.
   const after = resultingQty(posQty, ticket.side, amount > 0 ? amount : 0, fillPx)
   const adds = !limit && held != null && posQty * dir > 0 && after !== 0
@@ -197,6 +205,7 @@ export function OrderTicket({
         if (second) await exitsApi.pair([first, { ...first, proposalId: undefined, ...second }]) // both or neither, so the first one's id covers both
         else await api.createAlert(first)
         toast(second ? 'Both orders placed. The first to fill cancels the other.' : `Limit ${ticket.side} placed`)
+        alertsChanged()
         done()
         return
       }
@@ -275,7 +284,7 @@ export function OrderTicket({
             Pre-filled from the Copilot plan
             <button
               type="button"
-              onClick={() => set({ source: 'manual', note: '' })}
+              onClick={() => set({ source: 'manual', note: '', limit: '' })} // a trigger already shown stays as it is
               aria-label="Treat as a manual order"
               title="Treat as a manual order"
               className="ml-auto grid size-6 place-items-center rounded-md transition-colors hover:bg-accent/15"
@@ -285,7 +294,7 @@ export function OrderTicket({
           </div>
         )}
 
-        {ticket.source === 'hold' && <HoldNote stop={ticket.stop !== ''} onClose={() => set({ source: 'manual', note: '' })} />}
+        {ticket.source === 'hold' && <HoldNote stop={ticket.stop !== ''} onClose={() => set({ source: 'manual', note: '', limit: '' })} />}
 
         {tabs}
 

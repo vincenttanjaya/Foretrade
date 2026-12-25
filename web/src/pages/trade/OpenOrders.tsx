@@ -1,9 +1,10 @@
 // Under the order ticket: this symbol's active limit / stop-entry orders (buy/sell price alerts), each with Cancel.
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useToast } from '../../components/toast'
 import { Button } from '../../components/ui/Button'
 import { api } from '../../lib/api'
+import { alertsChanged, onAlertsChanged } from '../../lib/chartnotes'
 import { errorMessage } from '../../lib/errors'
 import { carriedText, exitsApi } from '../../lib/exits'
 import { fmtPrice, fmtUsd } from '../../lib/format'
@@ -16,6 +17,8 @@ export function OpenOrders({ symbol, version }: { symbol: string; version: numbe
   const { toast } = useToast()
   const [orders, setOrders] = useState<Alert[]>([])
   const [reload, setReload] = useState(0)
+  const reread = useCallback(() => setReload((n) => n + 1), [])
+  useEffect(() => onAlertsChanged(reread), [reread]) // one moved or cancelled on the chart
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -31,9 +34,10 @@ export function OpenOrders({ symbol, version }: { symbol: string; version: numbe
       await api.cancelAlert(a.id)
       setOrders((list) => list.filter((x) => x.id !== a.id))
       toast(`Limit ${a.action} cancelled.`)
+      alertsChanged(reread)
     } catch (err) {
       toast(errorMessage(err, "Couldn't cancel the order. Please try again."), 'error')
-      setReload((n) => n + 1)
+      reread()
     }
   }
 

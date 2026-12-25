@@ -1,16 +1,17 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type CSSProperties } from 'react'
 import {
   CandlestickSeries,
   ColorType,
   createChart,
+  createSeriesMarkers,
   CrosshairMode,
   HistogramSeries,
-  LineSeries,
   LineStyle,
   TickMarkType,
   type AutoscaleInfo,
   type IChartApi,
   type ISeriesApi,
+  type ISeriesMarkersPluginApi,
   type LogicalRange,
   type MouseEventParams,
   type Time,
@@ -25,13 +26,23 @@ import { errorMessage } from '../../lib/errors'
 import { fmtCompact, fmtPct } from '../../lib/format'
 import { useTheme } from '../../lib/theme'
 import type { Asset, Candle, ChartInterval } from '../../lib/types'
-import { foldTick, klineCandle, mergeCandle, pricePrecision, sma, type ChartBars, type Tick } from './util'
+import { ChartLayer, type ChartTools, type OpenPanel } from './chart/ChartLayer'
+import { eventsByBar, markersOf, type ChartEvent } from './chart/events'
+import { indexOfTime } from './chart/geometry'
+import { hideKey, type ChartLine } from './chart/levels'
+import { COLORS, Overlays, PANE_PX, panesOf } from './chart/overlays'
+import { colorCss, ComparePanel, IndicatorPanel, Swatch, ToolButton } from './chart/panels'
+import { usePrefs } from './chart/prefs'
+import { usePeer } from './chart/usePeer'
+import { hasSessions } from './chart/indicators'
+import { ChartView } from './chart/view'
+import { BAR_SECONDS, foldTick, klineCandle, mergeCandle, pricePrecision, type ChartBars, type Tick } from './util'
 
-/** A horizontal level drawn on the chart; `color` is a CSS variable name such as '--up'. */
-export type ChartLine = { price: number; title: string; color: string; dotted?: boolean }
+export type { ChartLine } from './chart/levels'
 
 const INTERVALS: readonly (ChartInterval | { value: ChartInterval; label: string })[] = ['15m', '1h', '4h', '1d', { value: '1w', label: '1W' }, { value: '1M', label: '1M' }]
-const SMA_COLORS = { sma20: '--accent', sma50: '#3B6FD8' } // SMA50 borrows LineChart's first extra hue
+const STEP: Record<ChartInterval, number> = { ...BAR_SECONDS, '1w': 604_800, '1M': 2_592_000 } // seconds; a month's bars are spaced by their own times
+const AXIS_PX = 27 // the time axis under the panes
 type Feed = 'loading' | 'ready' | 'live' | 'delayed' | 'error' | 'polled' | 'paused' | 'stale'
 
 const cssVar = (name: string) =>
@@ -63,8 +74,9 @@ type Handles = {
   chart: IChartApi
   candles: ISeriesApi<'Candlestick'>
   volume: ISeriesApi<'Histogram'>
-  sma20: ISeriesApi<'Line'>
-  sma50: ISeriesApi<'Line'>
+  overlays: Overlays
+  view: ChartView
+  marks: ISeriesMarkersPluginApi<Time> | null // made with the first event
 }
 
 /**
@@ -83,6 +95,8 @@ export function CandleChart({
   bars: barsLabel,
   priceScale = 1,
   currency = 'USD',
+  tools,
+  events,
 }: {
   symbol: string
   pair: string
@@ -97,12 +111,16 @@ export function CandleChart({
   /** Listing units per USD for incoming ticks and levels; original candle history comes from the API. */
   priceScale?: number
   currency?: string
+  /** The user's levels, drawings and what a tap can do; without it the chart only shows. */
+  tools?: ChartTools
+  /** Moments to mark on the bars. */
+  events?: ChartEvent[]
 }) {
   const el = useRef<HTMLDivElement>(null)
   const h = useRef<Handles | null>(null)
   const data = useRef<Candle[]>([])
   const colors = useRef({ up: '', down: '' })
-  const levels = useRef<number[]>([]) // price-line prices, kept inside the autoscaled range
+  const levels = useRef<{ price: number; far?: boolean }[]>([]) // price lines the autoscaled range makes room for
   // The quotes folded into the bars since the page opened, oldest first; a reload drops those its bars now cover.
   const ticks = useRef<{ symbol: string; list: Tick[] }>({ symbol, list: [] })
   const { theme } = useTheme()
@@ -114,7 +132,17 @@ export function CandleChart({
   const [historyError, setHistoryError] = useState('')
   const [historyStart, setHistoryStart] = useState<number | null>(null)
   const requestHistory = useRef<() => void>(() => {})
-  const [overlays, setOverlays] = useState({ sma20: false, sma50: false })
+  const step = useRef(0)
+  step.current = STEP[interval]
+  const [prefs, setPrefs] = usePrefs(tools?.user ?? null)
+  const [host, setHost] = useState<HTMLDivElement | null>(null) // laid over the chart, for the labels and handles
+  const [view, setView] = useState<ChartView | null>(null)
+  const [panel, setPanel] = useState<OpenPanel>(null)
+  const [compare, setCompare] = useState('')
+  const peerSymbol = compare === symbol ? '' : compare
+  const peer = usePeer(peerSymbol, interval, historyStart)
+  const marked = (events ?? []).filter((e) => prefs.fills || (e.kind !== 'buy' && e.kind !== 'sell'))
+  const byBar = useRef(new Map<number, ChartEvent[]>())
   const [legend, setLegend] = useState<{ hover: Candle | null; last: Candle | null; precision: number }>({
     hover: null,
     last: null,
@@ -134,8 +162,7 @@ export function CandleChart({
     const precision = pricePrecision(price)
     const priceFormat = { type: 'price', precision, minMove: 10 ** -precision } as const
     s.candles.applyOptions({ priceFormat })
-    s.sma20.applyOptions({ priceFormat })
-    s.sma50.applyOptions({ priceFormat })
+    s.overlays.format(priceFormat)
     s.chart.applyOptions({ localization: { priceFormatter: (p: number) => `${priceNumber(p, precision)} ${currency}` } })
     setLegend((l) => l.precision === precision ? l : { ...l, precision })
   })
@@ -149,8 +176,16 @@ export function CandleChart({
     formatPrices(cs.at(-1)?.c ?? 0)
     s.candles.setData(cs.map(bar))
     s.volume.setData(cs.map((c) => volBar(c, up, down)))
-    s.sma20.setData(sma(cs, 20).map((p) => ({ time: time(p.t), value: p.v })))
-    s.sma50.setData(sma(cs, 50).map((p) => ({ time: time(p.t), value: p.v })))
+    s.overlays.paint(prefs, interval, cs)
+    mark()
+  })
+
+  const mark = useEffectEvent(() => {
+    const s = h.current!
+    byBar.current = eventsByBar(marked, data.current, STEP[interval])
+    if (!s.marks && !byBar.current.size) return
+    s.marks ??= createSeriesMarkers<Time>(s.candles, [])
+    s.marks.setMarkers(markersOf(byBar.current, data.current, cssVar))
   })
 
   const update = useEffectEvent((c: Candle) => {
@@ -159,10 +194,7 @@ export function CandleChart({
     formatPrices(c.c)
     s.candles.update(bar(c))
     s.volume.update(volBar(c, up, down))
-    for (const [series, n] of [[s.sma20, 20], [s.sma50, 50]] as const) {
-      const p = sma(data.current.slice(-n), n)[0]
-      if (p) series.update({ time: time(p.t), value: p.v })
-    }
+    s.overlays.update(prefs, interval, data.current)
     setLegend((l) => ({ ...l, last: c }))
   })
 
@@ -186,34 +218,40 @@ export function CandleChart({
       crosshair: { mode: CrosshairMode.Normal },
       grid: { vertLines: { visible: false } },
       handleScroll: { vertTouchDrag: false }, // a vertical swipe on a phone scrolls the page, not the chart
+      layout: { panes: { enableResize: false } }, // a swipe across a pane's edge must not resize it
     })
-    const line = { lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, visible: false } as const
+    const candles = chart.addSeries(CandlestickSeries, {
+      borderVisible: false,
+      autoscaleInfoProvider: (base: () => AutoscaleInfo | null) => {
+        const info = base()
+        const r = info?.priceRange
+        if (!r || !levels.current.length) return info
+        const reach = r.maxValue - r.minValue
+        // An alert or a liquidation price far away must not flatten the bars: its label waits at the edge instead.
+        const all = levels.current.filter((l) => !l.far || (l.price > r.minValue - reach && l.price < r.maxValue + reach)).map((l) => l.price)
+        return { ...info, priceRange: { minValue: Math.min(r.minValue, ...all), maxValue: Math.max(r.maxValue, ...all) } }
+      },
+    })
     const s: Handles = {
       chart,
-      candles: chart.addSeries(CandlestickSeries, {
-        borderVisible: false,
-        autoscaleInfoProvider: (base: () => AutoscaleInfo | null) => {
-          const info = base()
-          const r = info?.priceRange
-          if (!r || !levels.current.length) return info
-          const all = [r.minValue, r.maxValue, ...levels.current]
-          return { ...info, priceRange: { minValue: Math.min(...all), maxValue: Math.max(...all) } }
-        },
-      }),
+      candles,
       volume: chart.addSeries(HistogramSeries, {
         priceScaleId: 'volume',
         priceFormat: { type: 'volume' },
         lastValueVisible: false,
         priceLineVisible: false,
       }),
-      sma20: chart.addSeries(LineSeries, line),
-      sma50: chart.addSeries(LineSeries, line),
+      overlays: new Overlays(chart, cssVar),
+      view: new ChartView(chart, candles, () => data.current, () => step.current),
+      marks: null,
     }
     chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } })
     chart.subscribeCrosshairMove((param) => hover(param))
     h.current = s
+    setView(s.view)
     return () => {
       h.current = null
+      s.view.dispose()
       chart.remove()
     }
   }, [])
@@ -228,6 +266,7 @@ export function CandleChart({
         textColor: muted,
         fontFamily: "'JetBrains Mono', ui-monospace, monospace",
         fontSize: 11,
+        panes: { separatorColor: border, separatorHoverColor: border },
       },
       grid: { horzLines: { color: border } },
       crosshair: {
@@ -236,18 +275,33 @@ export function CandleChart({
       },
     })
     s.candles.applyOptions({ upColor: up, downColor: down, wickUpColor: up, wickDownColor: down })
-    s.sma20.applyOptions({ color: cssVar(SMA_COLORS.sma20) })
-    s.sma50.applyOptions({ color: cssVar(SMA_COLORS.sma50) })
+    s.overlays.recolor()
     paint() // volume bars carry their colour per point
   }, [theme, currency])
 
   useEffect(() => h.current!.chart.applyOptions(timeLabels(interval)), [interval])
 
+  // The indicators on, off or over other lengths.
+  const indicators = JSON.stringify({ ...prefs, hidden: null, fills: null })
+  const redraw = useEffectEvent(() => {
+    const { overlays } = h.current!
+    overlays.paint(prefs, interval, data.current)
+    overlays.show(prefs)
+    setLegend((l) => ({ ...l }))
+  })
+  useEffect(() => redraw(), [indicators])
   useEffect(() => {
-    const s = h.current!
-    s.sma20.applyOptions({ visible: overlays.sma20 })
-    s.sma50.applyOptions({ visible: overlays.sma50 })
-  }, [overlays])
+    const { chart, overlays } = h.current!
+    const refresh = () => setLegend((l) => ({ ...l }))
+    overlays.compare(peer.bars)
+    refresh()
+    if (!peer.bars) return
+    chart.timeScale().subscribeVisibleLogicalRangeChange(refresh) // both changes count from the left edge
+    return () => {
+      if (h.current) chart.timeScale().unsubscribeVisibleLogicalRangeChange(refresh)
+    }
+  }, [peer.bars])
+  useEffect(() => mark(), [JSON.stringify(marked)]) // eslint-disable-line react-hooks/exhaustive-deps -- keyed on the values, like the levels below
 
   // Load + live stream for the current symbol/interval.
   useEffect(() => {
@@ -453,16 +507,18 @@ export function CandleChart({
     if (tick) foldNew(tick)
   }, [tick?.t, tick?.price, tick?.localPrice]) // keyed on the quote's values: a caller may pass a fresh object each render
 
-  // Plan / position levels. Keyed on their values so callers can pass a fresh array each render.
-  const lineKey = JSON.stringify(lines)
+  // The levels. Keyed on their values so callers can pass a fresh array each render. One that can be dragged has its
+  // name on a label of its own (ChartLayer), so the axis carries only its price.
+  const drawn = lines.filter((l) => Number.isFinite(l.price) && l.price > 0 && !(l.id && prefs.hidden.includes(hideKey(symbol, l.id))))
+  const lineKey = JSON.stringify(drawn.map((l) => [l.price, l.title, l.color, l.dotted, l.drag, l.far]))
   useEffect(() => {
     const s = h.current!
-    const valid = lines.filter((l) => Number.isFinite(l.price) && l.price > 0)
-    levels.current = valid.map((l) => l.price * priceScale)
+    const valid = drawn
+    levels.current = valid.map((l) => ({ price: l.price * priceScale, far: l.far }))
     const made = valid.map((l) =>
       s.candles.createPriceLine({
         price: l.price * priceScale,
-        title: l.title,
+        title: tools && l.drag ? '' : l.title,
         color: cssVar(l.color),
         lineWidth: 1,
         lineStyle: l.dotted ? LineStyle.Dotted : LineStyle.Dashed,
@@ -478,40 +534,61 @@ export function CandleChart({
   const changingCurrency = dataCurrency !== currency
   const shown = changingCurrency ? null : legend.hover ?? legend.last
   const num = (n: number) => priceNumber(n, legend.precision)
+  // The bar the legend reads: the one under the crosshair, else the last.
+  const index = legend.hover ? indexOfTime(data.current, legend.hover.t, STEP[interval]) : data.current.length - 1
+  const value = (key: string) => h.current?.overlays.at(key, index) ?? Number.NaN
+  const values = shown
+    ? [
+        ...prefs.averages.map((a, i) => ({ on: a.on, name: `${a.type} ${a.length}`, color: i ? COLORS.avg1 : COLORS.avg0, text: num(value(`avg${i}`)) })),
+        { on: prefs.vwap && hasSessions(interval), name: 'VWAP', color: COLORS.vwap, text: num(value('vwap')) },
+        { on: prefs.bollinger.on, name: `BB ${prefs.bollinger.length}`, color: COLORS.boll, text: `${num(value('bollLower'))} – ${num(value('bollUpper'))}` },
+      ].filter((v) => v.on && !v.text.includes('NaN'))
+    : []
+  const panes = panesOf(prefs)
+  const paneText = {
+    rsi: () => `RSI ${prefs.rsi.length}  ${value('rsi').toFixed(1)}`,
+    macd: () => `MACD ${prefs.macd.fast}, ${prefs.macd.slow}, ${prefs.macd.signal}  ${num(value('macd'))} / ${num(value('macdSignal'))}`,
+    atr: () => `ATR ${prefs.atr.length}  ${num(value('atr'))}${shown ? ` (${fmtPct((value('atr') / shown.c) * 100)})` : ''}`,
+  }
+  // The compared symbol's change over what is on screen, as its axis has it.
+  const from = Math.max(0, Math.floor(h.current?.chart.timeScale().getVisibleLogicalRange()?.from ?? 0))
+  const change = (at: (i: number) => number) => fmtPct((at(index) / at(from) - 1) * 100, { sign: true })
 
   return (
     <div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-3 py-2.5 sm:px-4">
         <Tabs value={interval} onChange={onInterval} items={INTERVALS} size="sm" aria-label="Chart interval" />
         <div className="flex items-center gap-1" role="group" aria-label="Overlays">
-          {(['sma20', 'sma50'] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              aria-pressed={overlays[k]}
-              onClick={() => setOverlays((o) => ({ ...o, [k]: !o[k] }))}
-              className={cx(
-                'inline-flex h-7 items-center gap-1.5 rounded-md px-2 font-mono text-[11px] tracking-wide transition-colors',
-                overlays[k] ? 'bg-surface-2 text-text' : 'text-muted hover:bg-surface-2 hover:text-text',
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className={cx('h-0.5 w-3 rounded-full transition-opacity', !overlays[k] && 'opacity-40')}
-                style={{ background: SMA_COLORS[k].startsWith('--') ? `var(${SMA_COLORS[k]})` : SMA_COLORS[k] }}
-              />
-              {k.toUpperCase().replace('SMA', 'SMA ')}
-            </button>
-          ))}
+          {([0, 1] as const).map((i) => {
+            const { on, type, length } = prefs.averages[i]
+            return (
+              <button
+                key={i}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setPrefs({ averages: prefs.averages.map((a, j) => (i === j ? { ...a, on: !on } : a)) as typeof prefs.averages })}
+                className={cx(
+                  'tap inline-flex h-7 items-center gap-1.5 rounded-md px-2 font-mono text-[11px] tracking-wide transition-colors',
+                  on ? 'bg-surface-2 text-text' : 'text-muted hover:bg-surface-2 hover:text-text',
+                )}
+              >
+                <span aria-hidden="true" className={cx('h-0.5 w-3 rounded-full transition-opacity', !on && 'opacity-40')} style={{ background: colorCss(i ? COLORS.avg1 : COLORS.avg0) }} />
+                {`${type} ${length}`}
+              </button>
+            )
+          })}
         </div>
         <span className="font-mono text-[10.5px] text-muted" title={`Chart prices in ${currency}`}>{currency}</span>
         <FeedBadge feed={feed} venue={venue} bars={barsLabel} currency={currency} />
       </div>
 
       {feed === 'stale' && <p role="status" className="px-4 py-2 text-[12px] text-muted">{error} Showing the last measured candles; retrying every 30 seconds.</p>}
-      <div className="relative h-[320px] sm:h-[400px] xl:h-[460px]">
+      <div
+        className="relative h-[calc(320px+var(--panes))] sm:h-[calc(400px+var(--panes))] xl:h-[calc(460px+var(--panes))]"
+        style={{ '--panes': `${panes.length * PANE_PX}px` } as CSSProperties}
+      >
         {shown && (
-          <div className="pointer-events-none absolute top-2 right-28 left-3 z-10 flex flex-wrap gap-x-2.5 font-mono text-[11px] text-muted tabular-nums">
+          <div data-legend="" className="pointer-events-none absolute top-2 right-24 left-3 z-10 flex flex-wrap gap-x-2.5 font-mono text-[11px] text-muted tabular-nums">
             {(['o', 'h', 'l', 'c'] as const).map((k) => (
               <span key={k} className={k === 'c' ? undefined : 'hidden sm:inline'}>
                 {k.toUpperCase()} <span className="text-text">{num(shown[k])}</span>
@@ -523,9 +600,31 @@ export function CandleChart({
             <span className="hidden sm:inline">
               V <span className="text-text">{fmtCompact(shown.v)}</span>
             </span>
+            {values.map((v) => (
+              <span key={v.name} className="inline-flex items-center gap-1">
+                <Swatch color={v.color} /> {v.name} <span className="text-text">{v.text}</span>
+              </span>
+            ))}
+            {peer.bars && Number.isFinite(value('peer')) && (
+              <span className="inline-flex items-center gap-1" title="Change since the left edge of the chart">
+                {symbol} <span className="text-text">{change((i) => data.current[i]?.c ?? Number.NaN)}</span>
+                <Swatch color={COLORS.peer} /> {peerSymbol} <span className="text-text">{change((i) => h.current!.overlays.at('peer', i))}</span>
+              </span>
+            )}
+            {(byBar.current.get(index) ?? []).slice(0, 2).map((e, i) => legend.hover && <span key={i} className="text-text">{e.text}</span>)}
           </div>
         )}
         <div ref={el} className="absolute inset-0" style={{ visibility: changingCurrency ? 'hidden' : undefined }} />
+        {shown && panes.map((key, i) => (
+          <span
+            key={key}
+            className="pointer-events-none absolute left-3 z-10 rounded bg-surface/80 px-1 font-mono text-[11px] whitespace-pre text-muted tabular-nums"
+            style={{ bottom: AXIS_PX + (panes.length - i) * PANE_PX - 20 }} // the pane's top left corner
+          >
+            {paneText[key]().replace(/NaN.*/, 'needs more bars')}
+          </span>
+        ))}
+        <div ref={setHost} className="pointer-events-none absolute inset-0 z-10" style={{ visibility: changingCurrency ? 'hidden' : undefined }} />
         {feed === 'loading' && (
           <div className="absolute inset-0 z-20 grid place-items-center bg-surface/70">
             <Spinner className="size-5 text-muted" label={`Loading ${symbol} ${interval} candles`} />
@@ -543,6 +642,33 @@ export function CandleChart({
           </div>
         )}
       </div>
+      <div role="group" aria-label="Chart tools" className="flex items-center gap-1 overflow-x-auto border-t border-border px-2 py-1 sm:px-3">
+        {([...(tools ? ['levels', 'draw'] as const : []), 'indicators', 'compare'] as const).map((p) => (
+          <ToolButton key={p} aria-expanded={panel === p} onClick={() => setPanel(panel === p ? null : p)} className={cx(panel === p && 'bg-surface-2 text-text ring-1 ring-border')}>
+            {p === 'levels' && drawn.length > 0 ? `Levels ${drawn.length}` : p[0].toUpperCase() + p.slice(1)}
+          </ToolButton>
+        ))}
+      </div>
+      {tools && host && view && !changingCurrency && (
+        <ChartLayer
+          key={symbol}
+          view={view}
+          host={host}
+          symbol={symbol}
+          currency={currency}
+          priceScale={priceScale}
+          prefs={prefs}
+          onPrefs={setPrefs}
+          tools={tools}
+          panel={panel}
+          onPanel={setPanel}
+          css={cssVar}
+          theme={theme}
+          notesAt={(i) => (byBar.current.get(i) ?? []).map((e) => e.text)}
+        />
+      )}
+      {panel === 'indicators' && <IndicatorPanel prefs={prefs} onChange={setPrefs} interval={interval} />}
+      {panel === 'compare' && <ComparePanel symbol={symbol} value={peerSymbol} onChange={setCompare} error={peer.error} />}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 sm:px-4">
         <span aria-live="polite" className="text-[11.5px] text-muted">
           {historyState === 'error' ? historyError : historyState === 'end' ? 'No earlier candles available from this feed.' : historyStart != null ? `History from ${new Date(historyStart * 1000).toLocaleDateString('en-US', isDayBar(interval) ? { ...DAY, timeZone: 'UTC' } : DAY)} · Pan left for more` : 'Earlier history loads as you pan left.'}

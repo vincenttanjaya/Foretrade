@@ -46,6 +46,13 @@ function advance(l: Lot, mark: number) {
   if (l.stopLoss == null || dir * (levelOf(t, dir) - l.stopLoss) > 0) l.stopLoss = levelOf(t, dir)
 }
 
+/** Why a PATCH can't put the stop there (null takes it off): an armed trail would put it back. */
+export function trailRefusal(l: Lot, stop: number | null): string | null {
+  const t = l.exits?.trail, dir = Math.sign(l.qty)
+  if (t?.best == null || (stop != null && dir * (levelOf(t, dir) - stop) <= 0)) return null
+  return `A trailing stop holds this position's stop at ${money(levelOf(t, dir))}. Change or remove the trailing stop to loosen it.`
+}
+
 /** The plan as a lot's exits, refused by the API's rules and in its words. */
 export function resolveExits(plan: ExitPlan | undefined, l: Lot, price: number, fee: number, refuse: (msg: string) => never): MockExits | undefined {
   if (!plan || (!plan.targets?.length && !plan.trail && !plan.breakEven)) return undefined

@@ -727,6 +727,7 @@ func Register(mux *http.ServeMux, d *app.Deps) {
 	mux.Handle("GET /api/alerts/ath", auth(h.ath))
 	mux.Handle("POST /api/alerts", auth(h.create))
 	mux.Handle("DELETE /api/alerts/{id}", auth(h.cancel))
+	mux.Handle("PATCH /api/alerts/{id}", auth(h.move)) // move.go
 	mux.Handle("POST /api/alerts/oco", auth(h.createOCO))
 	mux.Handle("POST /api/alerts/staged", auth(h.createStaged))
 	mux.Handle("POST /api/alerts/staged/preview", auth(h.previewStaged))

@@ -3944,6 +3944,12 @@ as above); labels and notes read "weekdays 08:00 UTC" ("Workflow: buy $100 BTC w
 `DELETE /api/alerts/{id}` → `204`, status `cancelled`. Unknown or another user's id → 404; not active → `409 conflict`
 ("This alert already fired.", or "This alert was already cancelled.").
 
+`PATCH /api/alerts/{id}` `{price}` → `{alert}` moves the level of an active price alert or limit order in one write, in the
+alert's own currency, with the checks of a create. A notify alert moved to the other side of the price waits for it from
+there (`op` flips); an order is refused instead (`400`, "SOL is already below …"). Another trigger → `400`; unknown or
+another user's id → 404; not active, fired, expired or moved in the meantime → `409 conflict`. An order's own stop, target and
+exits stay where they are, and a level that would pass one of them is refused (`400`).
+
 **Firing.** A server goroutine checks every 15 s the active alerts of enabled accounts (`users.disabled_at` null; with
 none it makes no market call) against the cached marks: above fires at mark ≥ price, below at mark ≤ price (last price
 only: a wick between checks is missed). A level in a local `currency` is checked against that listing's local quote,
@@ -5843,6 +5849,32 @@ A figure that is not known is null, never guessed; prices of two currencies are 
 venue's, a quote feed's its listing's in its own currency. Daily closes are kept for 30 minutes in memory, and one call
 reads at most 12 it does not have: `more` says that the next call has the rest.
 
+### Chart drawings (auth required, 0 credits)
+What the user draws on a symbol's chart, anchored to times and prices so it shows on every interval. Owner only.
+
+```ts
+type Drawing = {
+  id: string            // the browser's own UUID: saving it again changes the drawing, and an undo puts the same one back
+  symbol: string
+  kind: "hline" | "trend" | "zone" | "fib" | "text"
+  points: { t: number; price: number }[]  // t: a bar's open, unix seconds; 1 point for hline and text, else 2.
+                        // fib: where the move began, then where it ended (its 0%)
+  currency: string      // the prices' currency (ISO code): a listed stock's chart shows its own or USD
+  color: "gold" | "blue" | "green" | "red" | "gray"
+  text: string          // a note's words, at most 200 characters
+  createdAt: string; updatedAt: string
+}
+```
+
+`GET /api/chart/drawings?symbol=NVDA` → `{drawings: Drawing[]}`, oldest first. Unknown symbol → `400`.
+`PUT /api/chart/drawings/{id}` with `symbol, kind, points, currency, color, text` → `{drawing}`: creates it, or changes the
+one with this id. The id of a drawing on another symbol or of another kind → `409`. At most 100 on a symbol and 1,000 in
+all; one more → `409`. An empty note, a wrong number of points or a price not above zero → `400`.
+`DELETE /api/chart/drawings/{id}` → `204`; unknown or another user's id → `404`.
+
+The measure tool and the indicators' settings are kept by the browser only. The chart's indicators use the formulas of
+`internal/market/indicators.go`; both are tested against `web/src/pages/trade/chart/indicator-cases.json`.
+
 ### Event calendar (auth required, 0 credits)
 
 What is coming that can move a position: company results, central-bank decisions and economic releases, exchange holidays
@@ -6965,6 +6997,12 @@ create table notification_prefs (user_id uuid references users on delete cascade
 create table notification_quiet (user_id uuid primary key references users on delete cascade, enabled boolean, from_minute int, to_minute int,
   time_zone text, urgent_through boolean, check (from_minute <> to_minute));
 -- notification_deliveries.channel also takes 'push' and 'telegram'
+-- 0050_chart.sql: drawings on a symbol's chart (contract "Chart drawings")
+create table chart_drawings (user_id uuid references users on delete cascade, id uuid, symbol text,
+  kind text check (kind in ('hline','trend','zone','fib','text')), points jsonb /* 1 or 2 of {t, price} */, currency text,
+  color text check (color in ('gold','blue','green','red','gray')), body text check (char_length(body) <= 200),
+  created_at timestamptz, updated_at timestamptz, primary key (user_id, id));
+create index chart_drawings_symbol on chart_drawings (user_id, symbol, created_at);
 -- 0047_calendar.sql: the event calendar
 create table earnings_dates (symbol text, source text check (source in ('sec','yahoo')), day date /* the exchange's */,
   session text check (session in ('','before','after')), primary key (symbol, source, day));
