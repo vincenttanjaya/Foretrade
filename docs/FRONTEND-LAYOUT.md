@@ -177,11 +177,13 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   A row with `tradableSymbol` offers **Set drawdown alert** (`/automations?create=drawdown&symbol=X`) and **Trade**
   ("via ADR" when through the US listing); others **View**, which opens the agent with an analysis prompt of the row's
   measured facts. Footer: not-financial-advice note, data as-of, last/next run, price and FX sources, each index list's
-  source and as-of. The table scrolls sideways inside its card on phones (sticky first column).
-- **Account** — equity hero, replayed performance and P&L by source, open cash-asset positions,
+  source and as-of. The table scrolls sideways inside its card on phones (sticky first column), where the market moves
+  under the ticker so the price and its distance from the average show first.
+- **Account** — in this order: equity hero, open positions and predictions, performance, health, plans, fills, and the settings
+  forms last (the header's Settings link jumps to them). Replayed performance and P&L by source, open cash-asset positions,
   prediction positions/stakes, active and recent copy plans, every simulated fill and confirmed Reset portfolio.
   Account revisions refresh fill history without redundant close/reset reloads; copy fills and Stop remain visible.
-  **Portfolio health** (`src/pages/account/PortfolioHealth.tsx`) under the hero reads the free,
+  **Portfolio health** (`src/pages/account/PortfolioHealth.tsx`) below the positions reads the free,
   caller-owned `GET /api/portfolio/review` on account revisions and every 60 seconds while visible. Loading,
   refreshing, retained stale facts, error/Retry and recovery are explicit; request generations, aborts and revision/
   request-time ordering reject older results. Concentration remains useful for one holding; prediction-only books
