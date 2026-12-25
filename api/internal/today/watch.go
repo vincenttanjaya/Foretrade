@@ -379,6 +379,7 @@ func (s *Service) histories(ctx context.Context, symbols []string) (out map[stri
 		}
 		due = due[:historyReads]
 	}
+	asked := ctx
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	read := make([]history, len(due))
@@ -403,6 +404,9 @@ func (s *Service) histories(ctx context.Context, symbols []string) (out map[stri
 		s.past = map[string]history{}
 	}
 	for i, sym := range due {
+		if read[i].failed && asked.Err() != nil {
+			continue // the user left: that says nothing about the market
+		}
 		s.past[sym], out[sym] = read[i], read[i] // at most one row for each of Foretrade's markets
 	}
 	return out, more

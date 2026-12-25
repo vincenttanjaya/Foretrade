@@ -118,7 +118,7 @@ function Row({ item: i, row: r, waiting }: { item: WatchItem; row?: WatchRow; wa
         {i.target != null && (
           <p className="mt-0.5 text-[12.5px] leading-snug">
             Target {fmtIn(i.target, i.currency)}
-            {target != null && <span className="text-muted">{Math.abs(target) < 0.05 ? ', reached' : `, ${away(target)} ${target < 0 ? 'below' : 'above'} the price`}</span>}
+            {target != null && <span className="text-muted">{Math.abs(target) < 0.05 ? ', where the price is now' : `, ${away(target)} ${target < 0 ? 'below' : 'above'} the price`}</span>}
           </p>
         )}
         {i.note && <p className="mt-0.5 text-[12.5px] leading-snug text-muted italic [overflow-wrap:anywhere]">{i.note}</p>}

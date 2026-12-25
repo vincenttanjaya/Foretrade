@@ -1,6 +1,7 @@
 package today
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -307,6 +308,17 @@ func TestWatchRows(t *testing.T) {
 	if got, _ = rows(); got[0].FromHighPct == nil || e.Yahoo.Calls("6501.T") == calls {
 		t.Errorf("after a failed read: %+v (%d calls, then %d)", got[0], calls, e.Yahoo.Calls("6501.T"))
 	}
+
+	// A user who leaves while it is read says nothing about the market: it is read again at once.
+	gone, leave := context.WithCancel(t.Context())
+	leave()
+	known := e.s.past
+	e.s.past = nil
+	e.s.histories(gone, []string{"6501.T"})
+	if h, ok := e.s.past["6501.T"]; ok {
+		t.Errorf("kept from a read that was given up: %+v", h)
+	}
+	e.s.past = known
 
 	// A long list is read in parts.
 	n := 0
