@@ -74,6 +74,7 @@ var (
 	zoneSuffix = regexp.MustCompile(`(?i)\(?(?:utc|gmt)\s*(?:([+-])\s*(\d{1,2})(?::?(\d{2}))?)?\)?\s*$`)
 	grouped    = regexp.MustCompile(`^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$`)
 	withAsset  = regexp.MustCompile(`^([+-]?[\d.,]+(?:[eE][+-]?\d+)?)\s*([A-Za-z][0-9A-Za-z]{1,9})$`)
+	exponent   = regexp.MustCompile(`^[eE]\d+$`)
 	coinMargin = regexp.MustCompile(`USD_(PERP|\d{6})$`)
 )
 
@@ -304,7 +305,7 @@ func parseSide(side, position string) (order, of string, ok bool) {
 // semicolons, "1.234,5". A comma that could mean either is refused.
 func parseNumber(text string, decimalComma bool) (v float64, asset string, ok bool) {
 	text = strings.TrimPrefix(strings.ReplaceAll(text, "\u00a0", " "), "$")
-	if m := withAsset.FindStringSubmatch(text); m != nil {
+	if m := withAsset.FindStringSubmatch(text); m != nil && !exponent.MatchString(m[2]) { // 1e5 is no amount of a coin E5
 		text, asset = m[1], strings.ToUpper(m[2])
 	}
 	if strings.Contains(text, ",") {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -73,7 +74,7 @@ func (n *numbers) of(s string) float64 {
 		return 0
 	}
 	v, err := strconv.ParseFloat(s, 64)
-	if err != nil || !finite(v) {
+	if err != nil || !finite(v) || math.Abs(v) > 1e18 {
 		n.ok = false
 	}
 	return v
