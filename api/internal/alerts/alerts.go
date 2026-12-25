@@ -543,8 +543,8 @@ func checkPrices(ctx context.Context, d *app.Deps) error {
 func fire(ctx context.Context, d *app.Deps, id string, mark float64) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	var symbol, action string
-	err := d.DB.QueryRow(ctx, "select symbol, action from alerts where id = $1 and status = 'active'", id).Scan(&symbol, &action)
+	var symbol, action, owner string
+	err := d.DB.QueryRow(ctx, "select symbol, action, user_id::text from alerts where id = $1 and status = 'active'", id).Scan(&symbol, &action, &owner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -559,6 +559,7 @@ func fire(ctx context.Context, d *app.Deps, id string, mark float64) error {
 		if slices.ContainsFunc(quotes, func(a market.Asset) bool { return a.Symbol == symbol && a.Halted && a.QuoteFeed != nil }) {
 			return nil // a closed venue or a silent feed: the engine refuses every order, so the alert waits for a fresh quote
 		}
+		d.Paper.Prepare(ctx, owner, symbol)
 	}
 	return pgx.BeginFunc(ctx, d.DB, func(tx pgx.Tx) error {
 		var userID string
