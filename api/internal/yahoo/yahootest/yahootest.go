@@ -30,6 +30,8 @@ type Fake struct {
 	batches   []int // symbols per Quotes call
 	sparks    []int // symbols per served spark request
 	unbatched bool
+	accounts  map[string][]yahoo.FundamentalPoint // fundamentals.go
+	splits    map[string][]yahoo.Split
 }
 
 var (
@@ -260,7 +262,13 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 			write(w, notFoundDoc)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"chart": map[string]any{"result": []any{result(c)}, "error": nil}})
+		res := result(c)
+		if r.URL.Query().Get("events") == "split" {
+			res["events"] = f.splitEvents(c.Meta.Symbol)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"chart": map[string]any{"result": []any{res}, "error": nil}})
+	case strings.HasPrefix(r.URL.Path, "/ws/fundamentals-timeseries/v1/finance/timeseries/"):
+		f.serveFundamentals(w, strings.TrimPrefix(r.URL.Path, "/ws/fundamentals-timeseries/v1/finance/timeseries/"))
 	case r.URL.Path == "/v7/finance/spark":
 		var res []any
 		syms := strings.Split(r.URL.Query().Get("symbols"), ",")
