@@ -8,6 +8,7 @@ import { isStockPerp, POPDEX_PERPS } from '../src/pages/strategies/strategy'
 import { initialMargin, liquidationPrice, maintenanceMargin as maintenanceOf } from '../src/lib/perpMargin'
 import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
+import { mockPlan } from './mock-plan'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
 import type {
   AIPortfolio,
@@ -1186,7 +1187,9 @@ on('POST', '/__e2e/history-fixture', ({ s, body }) => {
 on('POST', '/api/orders', ({ s, body }): Res<'placeOrder'> => {
   const o = body as OrderRequest
   if (o.proposalId && filledBy(s, o.proposalId)) throw new Fail(409, 'conflict', 'This proposal was already filled.')
+  const keep = holdToRules(s, o)
   const trade = placeOrder(s, o)
+  keep(trade.id)
   if (o.proposalId) s.fills.set(o.proposalId, trade.id)
   if (o.proposalId) trade.ref = chatRef(s, o.proposalId)
   return { trade, portfolio: portfolioOf(s) }
@@ -1253,13 +1256,16 @@ function investedIn(s: State, p: AIPortfolio): AIPortfolio {
 }
 // ── Trade desk ── end
 
-on('GET', '/api/portfolio/perp-rules', (): Res<'perpRules'> => ({
+const perpRulesOf = (): Res<'perpRules'> => ({
   asOf: '2026-12-24',
   feeRate: PERP_FEE,
   slippage: SLIPPAGE,
   symbols: Object.fromEntries(tradable.filter((a) => hasPerp(a.symbol)).map((a) => [a.symbol, perpTerms(a.symbol)])),
   estimates: fx.perpRules.estimates,
-}))
+})
+on('GET', '/api/portfolio/perp-rules', perpRulesOf)
+/** "My rules" (mock-plan.ts): refuses an order that breaks one. */
+const holdToRules = mockPlan({ on, refuse: (...a) => new Fail(...a), portfolioOf, mark, perpRules: perpRulesOf })
 on('GET', '/api/portfolio/funding', ({ s, q }): Res<'perpFunding'> => {
   const limit = Number(q.get('limit') ?? 100)
   if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Fail(400, 'bad_request', 'limit must be 1..500')

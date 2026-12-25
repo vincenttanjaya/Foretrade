@@ -1,7 +1,8 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, api } from '../../lib/api'
+import { plan } from '../../lib/plan'
 import type { Card as AgentCardType, PriceOutlook, SourceRef, TradeProposal } from '../../lib/types'
 import * as fx from '../../test/fixtures'
 import { currentPath, renderPage, stubSession } from '../../test/utils'
@@ -51,6 +52,22 @@ describe('TradeProposalCard', () => {
     expect(screen.getByRole('link', { name: /View account/ })).toHaveAttribute('href', '/account')
     expect(screen.queryByRole('button', { name: /Confirm/ })).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows the user’s own rules when one refuses the order, and sends the tick with the next try', async () => {
+    const text = 'This position loses $400 at its stop, 4% of your equity. Your limit is 1%.'
+    const order = vi.spyOn(api, 'placeOrder').mockRejectedValueOnce(new ApiError(409, 'rule_reminder', `${text} Tick the reminder to go on.`)).mockResolvedValue({ trade: fill, portfolio: fx.portfolio })
+    const check = vi.spyOn(plan, 'check').mockResolvedValue({ level: 'careful', rules: 1, fits: true, price: 84000, lines: [{ key: 'riskPerTrade', level: 'careful', tick: true, text }] })
+    const { user } = proposal()
+    expect(check).not.toHaveBeenCalled() // a chat can hold many cards: only one the user acts on asks
+    await user.click(screen.getByRole('button', { name: 'Confirm buy (paper)' }))
+    const tick = await screen.findByRole('checkbox', { name: text })
+    expect(check).toHaveBeenCalledWith({ symbol: 'BTC', side: 'buy', notional: 500, stopLoss: 80000, takeProfit: 92000 })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm buy (paper)' })).toBeDisabled())
+    await user.click(tick)
+    await user.click(screen.getByRole('button', { name: 'Confirm buy (paper)' }))
+    expect(order).toHaveBeenLastCalledWith(expect.objectContaining({ notional: 500, accept: ['riskPerTrade'], proposalId: fx.proposal().proposalId }))
+    expect(await screen.findByText('Filled 0.005937 BTC @ $84,213.20')).toBeInTheDocument()
   })
 
   it('sends the proposalId, and a forecast note when a forecast informed it', async () => {
