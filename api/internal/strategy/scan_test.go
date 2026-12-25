@@ -308,7 +308,7 @@ func TestScanRead(t *testing.T) {
 	}
 	want := []string{"Of 3 markets, the rules are long on 1, short on 0 and out of 2.",
 		"Over their past they beat buying and holding on 1 of the 2 they traded, with a short record on 1.",
-		"The best of 2 looks good by luck alone, so expect less from it than its past shows."}
+		"With 2 markets tried, the best one can look good by luck alone: expect less from it than its past shows."}
 	if got := s.read(); !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}

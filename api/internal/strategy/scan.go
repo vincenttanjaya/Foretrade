@@ -462,7 +462,7 @@ func (s *Scan) read() []string {
 		out = append(out, line+".")
 	}
 	if traded > 1 {
-		out = append(out, fmt.Sprintf("The best of %d looks good by luck alone, so expect less from it than its past shows.", traded))
+		out = append(out, fmt.Sprintf("With %d markets tried, the best one can look good by luck alone: expect less from it than its past shows.", traded))
 	}
 	return out
 }

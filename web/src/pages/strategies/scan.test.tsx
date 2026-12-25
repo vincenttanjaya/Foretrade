@@ -17,7 +17,7 @@ const scan = (over: Partial<StrategyScan> = {}): StrategyScan => ({
   id: 'scan1', strategyId: 's1', name: 'SOL EMA cross', interval: '4h', group: 'us', status: 'done', total: 3,
   rows: [row({ side: 'long', since: '2026-12-24T08:00:00Z', movePct: 2.4 }), row({ symbol: 'TSLA', name: 'Tesla', trades: 0, totalReturnPct: 0 })],
   failed: [{ symbol: 'AAPL', reason: 'Its prices could not be read.' }],
-  read: ['Of 2 markets, the rules are long on 1, short on 0 and out of 1.', 'The best of 2 looks good by luck alone, so expect less from it than its past shows.'],
+  read: ['Of 2 markets, the rules are long on 1, short on 0 and out of 1.', 'With 2 markets tried, the best one can look good by luck alone: expect less from it than its past shows.'],
   createdAt: new Date().toISOString(), finishedAt: new Date().toISOString(), ...over,
 })
 

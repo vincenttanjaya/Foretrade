@@ -28,7 +28,7 @@ function read(rows: ScanRow[]) {
   return [
     `Of ${rows.length} markets, the rules are long on ${count(rows, 'long')}, short on ${count(rows, 'short')} and out of ${count(rows, 'flat')}.`,
     `Over their past they beat buying and holding on ${traded.filter((r) => r.totalReturnPct > r.buyHoldReturnPct).length} of the ${traded.length} they traded, with a short record on ${traded.filter((r) => r.shortSample).length}.`,
-    `The best of ${traded.length} looks good by luck alone, so expect less from it than its past shows.`,
+    `With ${traded.length} markets tried, the best one can look good by luck alone: expect less from it than its past shows.`,
   ]
 }
 

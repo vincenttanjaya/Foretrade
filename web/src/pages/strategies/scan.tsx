@@ -260,7 +260,7 @@ function Row({ r, busy, onFollow }: { r: ScanRow; busy: boolean; onFollow: (on: 
           </span>
         </span>
       </Link>
-      <p className="text-[12.5px] leading-snug text-muted max-md:col-start-1 max-md:row-start-2 max-md:pl-10">
+      <p className="text-[12.5px] leading-snug text-muted max-md:col-span-2 max-md:row-start-2 max-md:pb-1 max-md:pl-10">
         {r.trades === 0 ? (
           'Never traded here'
         ) : (
@@ -270,17 +270,20 @@ function Row({ r, busy, onFollow }: { r: ScanRow; busy: boolean; onFollow: (on: 
           </>
         )}
       </p>
-      <Button
-        variant={r.watching ? 'secondary' : 'ghost'}
-        loading={busy}
+      <button
+        type="button"
+        disabled={busy}
         aria-pressed={r.watching}
         aria-label={`Notify me when ${r.symbol} changes`}
         title={r.watching ? 'Notifying you' : 'Notify me when it changes'}
         onClick={() => onFollow(!r.watching)}
-        className="size-11 px-0 max-md:row-span-2"
+        className={cx(
+          'grid size-11 place-items-center rounded-lg transition-colors disabled:opacity-45',
+          r.watching ? 'bg-accent-soft text-accent-ink' : 'text-muted hover:bg-surface-2 hover:text-text',
+        )}
       >
-        {!busy && <IconBell size={16} className={r.watching ? 'text-accent-ink' : undefined} />}
-      </Button>
+        <IconBell size={18} />
+      </button>
     </li>
   )
 }
