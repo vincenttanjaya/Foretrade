@@ -439,7 +439,7 @@ insert into alerts (user_id, symbol, trigger, op, price, every, at_minute, weekd
 // runEvery is the time between two passes (tests shorten it).
 var runEvery = 15 * time.Second
 
-// Run checks the alerts and sends new bell items by email and Lark (Deliver),
+// Run checks the alerts and sends new bell items to the user's channels (Deliver),
 // each every 15 s, until ctx ends; main starts it next to the paper watcher.
 // The two loops are separate: a mail server or webhook that hangs must not
 // hold up an order.
@@ -665,6 +665,11 @@ func Register(mux *http.ServeMux, d *app.Deps) {
 	mux.Handle("GET /api/notifications/channels", auth(h.getChannels))
 	mux.Handle("PUT /api/notifications/channels", auth(h.putChannels))
 	mux.Handle("POST /api/notifications/channels/test", auth(h.testChannels))
+	mux.Handle("POST /api/notifications/channels/push", auth(h.addDevice))
+	mux.Handle("DELETE /api/notifications/channels/push/{id}", auth(h.removeDevice))
+	mux.Handle("PUT /api/notifications/channels/telegram", auth(h.saveTelegram))
+	mux.Handle("POST /api/notifications/channels/telegram/find", auth(h.findTelegram))
+	mux.Handle("DELETE /api/notifications/channels/telegram", auth(h.removeTelegram))
 }
 
 type handler struct{ d *app.Deps }

@@ -45,6 +45,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
 	"github.com/vincenttanjaya/Foretrade/api/internal/screener"
 	"github.com/vincenttanjaya/Foretrade/api/internal/scriptalerts"
+	"github.com/vincenttanjaya/Foretrade/api/internal/secretbox"
 	"github.com/vincenttanjaya/Foretrade/api/internal/signals"
 	"github.com/vincenttanjaya/Foretrade/api/internal/store"
 	"github.com/vincenttanjaya/Foretrade/api/internal/strategy"
@@ -162,6 +163,10 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 		deps.Mailer = notify.NewSES(awsCfg, cfg.NotifyEmailFrom)
 	}
 	deps.AppURL = cfg.AppURL
+	deps.Secrets = secretbox.Keys{Current: secretbox.New(cfg.SecretKey), Previous: secretbox.New(cfg.SecretKeyPrevious)}
+	if err := alerts.Reseal(ctx, deps); err != nil { // finishes a SECRET_KEY rotation, as settings.Load does for its own
+		return err
+	}
 	deps.Yahoo = yahoo.New(yahoo.Config{Base: cfg.YahooBase})
 	mkt.Yahoo = deps.Yahoo // prices and charts the quote-feed stocks
 	mkt.Interest = feedInterest(pool)

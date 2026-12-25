@@ -173,7 +173,7 @@ func TestImageMetadataUpgrade(t *testing.T) {
 	if err := pool.QueryRow(ctx, "select count(*) from schema_migrations").Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if before != 42 {
+	if before != 43 {
 		t.Fatalf("prior full-stem inventory %d", before)
 	}
 	for i := 0; i < 2; i++ {
@@ -192,7 +192,7 @@ func TestImageMetadataUpgrade(t *testing.T) {
 	if err := pool.QueryRow(ctx, `select count(*),count(*) filter(where version in ('0023_forecast_linked_market','0023_live_arena','0024_direct_market_alerts','0024_live_arena_delivery','0025_chat_images')) from schema_migrations`).Scan(&after, &known); err != nil {
 		t.Fatal(err)
 	}
-	if after != 43 || known != 5 {
+	if after != 44 || known != 5 {
 		t.Fatalf("upgrade/rerun stems: %d %d", after, known)
 	}
 }
