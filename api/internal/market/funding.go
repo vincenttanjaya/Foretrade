@@ -32,8 +32,8 @@ func (c *Client) FundingHistory(ctx context.Context, symbol string, from, to tim
 	switch info.Venue {
 	case PopdexVenue:
 		return c.PopdexFunding(ctx, info.Symbol, from, to)
-	case BinanceFuturesVenue: // only the hours it settled at, every 4 or 8
-		return c.futuresFunding(ctx, info, from, to)
+	case BinanceFuturesVenue:
+		return c.futuresFundingHourly(ctx, info, from, to)
 	}
 	if d, err := c.Derivatives(ctx, symbol); err != nil || d == nil {
 		return nil, false, err

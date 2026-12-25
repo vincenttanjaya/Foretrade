@@ -164,6 +164,9 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   Short / Auto → plan card: direction, entry/SL/TP, R:R, confidence meter, rationale bullets, invalidation,
   price-outlook ProbabilityBars → "Use plan" pre-fills the ticket) and **Manual** (buy/sell, USD amount with
   25/50/100% of buying power, optional SL/TP, Confirm (paper)). Bottom: Positions (close button) / Trade history.
+  Where Binance's stock perps are on (`GET /api/market/venues`), a stock two exchanges price gets a switch between them in
+  the header (`VenueSwitch.tsx`, helpers in `src/lib/binance.ts`): `/trade/NVDA` and `/trade/NVDA@BINANCE` are two
+  instruments with their own position. Where Binance turns the server away the header says so in one line.
 - **Automations** — create form (asset, rises above / falls below, price with its % from live, Notify me / Buy /
   Sell with amount and optional SL/TP, note), Active / History tabs, each alert a node graph Trigger → Action → status
   chip (Active / Fired … → Filled / Failed: … / Cancelled), Cancel on active ones; empty state chips prefill the form

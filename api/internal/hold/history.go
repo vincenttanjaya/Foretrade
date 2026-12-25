@@ -226,7 +226,7 @@ type Funding struct {
 const fundingHours = 720 // 30 days, two reads
 
 // loadRates reads the hourly rates the symbol's perp settled over the last 30
-// days: PopDEX's contract, else the one Hyperliquid lists. nil, nil when neither has one.
+// days: PopDEX's contract, else the one Hyperliquid lists, or Binance's where only it prices the symbol. nil, nil when neither has one.
 func loadRates(ctx context.Context, m *market.Client, symbol string, now time.Time) (rates []float64, source string, err error) {
 	to := now.UTC().Truncate(time.Hour)
 	half := to.Add(-fundingHours / 2 * time.Hour)
@@ -254,6 +254,9 @@ func loadRates(ctx context.Context, m *market.Client, symbol string, now time.Ti
 	}
 	rates, err2 := read(m.FundingHistory)
 	if len(rates) > 0 {
+		if info.Venue == market.BinanceFuturesVenue {
+			return rates, info.VenueName(), nil
+		}
 		return rates, "Hyperliquid", nil
 	}
 	return nil, "", errors.Join(err, err2)

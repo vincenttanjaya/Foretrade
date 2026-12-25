@@ -34,7 +34,7 @@ export function LeverageSlider({ value, terms, onChange }: { value: number; term
       <div id="ticket-leverage-hint" className="flex justify-between gap-3 text-[11.5px] text-muted">
         <span>1×</span>
         <span>
-          up to {terms.maxLeverage}×{!terms.contract && ' (our estimate, not on PopDEX)'}
+          up to {terms.maxLeverage}×{!terms.contract ? ' (our estimate, not on PopDEX)' : terms.estimated && ' (our estimate)'}
         </span>
       </div>
     </div>
@@ -74,7 +74,7 @@ export function PerpSummary({
   return (
     <>
       <Row label="Margin needed">{!preview ? '—' : preview.margin > 0.005 ? fmtUsd(preview.margin) : `None, frees ${fmtUsd(-preview.margin)}`}</Row>
-      <Row label={`Est. fee (${feeText(portfolio)})`}>{preview ? fmtUsd(preview.fee) : '—'}</Row>
+      <Row label={`Est. fee (${feeText(portfolio, preview?.feeRate)})`}>{preview ? fmtUsd(preview.fee) : '—'}</Row>
       <Row label="Est. funding per day">
         {perDay == null ? '—' : Math.abs(perDay) < 0.005 ? fmtUsd(0) : `You ${perDay < 0 ? 'pay' : 'receive'} ${fmtUsd(Math.abs(perDay))}`}
       </Row>
@@ -108,7 +108,14 @@ export function PerpNotes({ rules, terms, leverage }: { rules: PerpRules; terms:
       <p>
         The leverage cap falls as a position grows:{' '}
         {terms.tiers.map((t, i) => `${i ? `${t.maxLeverage}×` : `${t.maxLeverage}× on the first`} ${i ? 'to ' : ''}${upTo(t)}`).join(', ')}.{' '}
-        {terms.contract ? `These are PopDEX’s terms for ${terms.contract}.` : 'PopDEX has no contract for this one, so its most cautious terms stand in.'}
+        {terms.wholeTier && 'Past a limit the whole position takes the lower leverage. '}
+        {terms.venue === 'Binance'
+          ? terms.estimated
+            ? `Binance’s limits for ${terms.contract} aren’t known here, so the lowest ones it uses stand in.`
+            : `These are Binance’s terms for ${terms.contract}, as recorded on ${terms.asOf}.`
+          : terms.contract
+            ? `These are PopDEX’s terms for ${terms.contract}.`
+            : 'PopDEX has no contract for this one, so its most cautious terms stand in.'}
       </p>
       <p>Margin is checked every 15 s here. A real venue checks all the time, so a fast move can end worse than the price shown.</p>
       <PerpEstimates rules={rules} />

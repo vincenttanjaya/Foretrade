@@ -913,7 +913,7 @@ type Instrument = { symbol: string; pair: string; name: string;
   region: "us" | "asia" | null; sessionVenue: string | null;   // as Asset; null for crypto
   localCurrency: string | null; underlying: string | null;
   yahoo: string | null;      // the Yahoo listing ("005930.KS" for SMSN, the symbol itself for a listed row); null when none
-  listed: boolean;           // a listed instrument (§2 "Listed instruments")
+  listed: boolean;           // outside the named universe: a listed instrument (§2 "Listed instruments"), or a stock only Binance prices
   index: string | null }     // a listed row's index ("Nikkei 225"; "" once it left every list); null for a named row
 ```
 
@@ -1246,7 +1246,7 @@ type PerpPosition = { leverage: number; maxLeverage: number; marginUsed: number;
   $200,000 / 20 + $200,000 / 10 = $30,000. An order that grows a position fills only if, after it, `marginEquity` ≥ `marginUsed`,
   else `400 insufficient_buying_power` "Not enough margin: open positions would need $120,000 of initial margin after this
   order and the account would have $99,480.04." Reducing and closing always fill. `buyingPower` is what `freeMargin` carries
-  on the most cautious table (5× up to $200,000, 4× up to $500,000 …), so it fits in any symbol not held yet. A prediction position can be bought with `freeMargin` only.
+  on the most cautious table (5× up to $200,000, 4× up to $500,000 …), so it fits in any symbol not held yet (a thinly traded Binance contract takes less past $50,000). A prediction position can be bought with `freeMargin` only.
 - **Liquidation.** The 15 s watcher, after the stops, closes every position of an account whose `maintenanceMargin` has
   reached its `marginEquity`: at the mark with slippage and the fee, trade `source: "liquidation"`, a `liquidation`
   notification each. It rechecks under the account lock, and does nothing while any position has no live mark or its

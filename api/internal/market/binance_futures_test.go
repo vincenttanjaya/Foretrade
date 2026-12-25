@@ -311,10 +311,16 @@ func TestFuturesFunding(t *testing.T) {
 	// By the hour, as the paper account books it: both rates of one time add up.
 	c := testMarketClient(srv.URL)
 	c.Futures = b
-	hours, listed, err := c.futuresFunding(t.Context(), AssetInfo{Symbol: "KO", Pair: "binance-futures:KOUSDT", Venue: BinanceFuturesVenue},
-		start.Add(199*8*time.Hour), start.Add(200*8*time.Hour))
-	if err != nil || !listed || len(hours) != 2 || !near(hours[0].Rate, -0.0039) || !near(hours[1].Rate, 0.0001) || !hours[0].Hour.Equal(start.Add(199*8*time.Hour)) {
-		t.Errorf("%+v %v %v", hours, listed, err)
+	ko := AssetInfo{Symbol: "KO", Pair: "binance-futures:KOUSDT", Venue: BinanceFuturesVenue}
+	hours, err := c.FuturesFunding(t.Context(), ko, start.Add(199*8*time.Hour), start.Add(200*8*time.Hour))
+	if err != nil || len(hours) != 2 || !near(hours[0].Rate, -0.0039) || !near(hours[1].Rate, 0.0001) || !hours[0].Hour.Equal(start.Add(199*8*time.Hour)) {
+		t.Errorf("%+v %v", hours, err)
+	}
+	// Beside venues that settle hourly, each is spread over its eight hours; none goes before the range asked for.
+	even, listed, err := c.futuresFundingHourly(t.Context(), ko, start.Add(199*8*time.Hour), start.Add(200*8*time.Hour+3*time.Hour))
+	if err != nil || !listed || len(even) != 9 || !near(even[0].Rate, -0.0039/8) || !near(even[1].Rate, 0.0001/8) || !near(even[8].Rate, 0.0001/8) ||
+		!even[0].Hour.Equal(hours[0].Hour) || !even[1].Hour.Equal(hours[0].Hour.Add(time.Hour)) || !even[8].Hour.Equal(hours[1].Hour) {
+		t.Errorf("%+v %v %v", even, listed, err)
 	}
 }
 
@@ -524,7 +530,8 @@ func TestRefreshFutures(t *testing.T) {
 		d.NextFundingAt == nil || d.OpenInterestUsd != 4000*1327 || d.PremiumPct < 0.0999 || d.PremiumPct > 0.1001 {
 		t.Errorf("%+v %v", d, err)
 	}
-	if got, listed, err := c.FundingHistory(t.Context(), "KO", time.Now().Add(-24*time.Hour), time.Now()); err != nil || !listed || len(got) != 3 || got[0].Hour.Hour()%8 != 0 {
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -2)
+	if got, listed, err := c.FundingHistory(t.Context(), "KO", day.Add(time.Hour), day.Add(17*time.Hour)); err != nil || !listed || len(got) != 16 || !got[0].Hour.Equal(day.Add(time.Hour)) || !near(got[15].Rate, 0.0001/8) {
 		t.Errorf("%+v %v %v", got, listed, err)
 	}
 }

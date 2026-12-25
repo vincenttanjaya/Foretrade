@@ -50,6 +50,32 @@ describe('previewOrder', () => {
   })
 })
 
+// The numbers are the ones worked by hand in api/internal/paper/perp_binance_test.go.
+describe('a contract on Binance’s terms', () => {
+  const tiers = (rows: [number, number, number][]) => rows.map(([upTo, maxLeverage, maintenanceRate]) => ({ upTo, maxLeverage, maintenanceRate }))
+  const binance = { venue: 'Binance' as const, asOf: '2026-11-30', feeRate: 0.0005, wholeTier: true, noClosingFee: true }
+  const rules = { ...fx.perpRules, symbols: { ...fx.perpRules.symbols,
+    'NVDA@BINANCE': { ...binance, contract: 'NVDAUSDT', maxLeverage: 50, tiers: tiers([[50e3, 50, 0.01], [250e3, 25, 0.02], [1e6, 20, 0.025], [2e6, 15, 0.0333]]) },
+    KO: { ...binance, contract: 'KOUSDT', maxLeverage: 20, tiers: tiers([[5e3, 20, 0.025], [10e3, 10, 0.05], [50e3, 5, 0.1], [100e3, 4, 0.125]]) } } }
+
+  it('opens $400,000 at 20×: its fee, the whole value at the bracket’s leverage, maintenance without a fee', () => {
+    const p = previewOrder(fx.flatPerpPortfolio, rules, { ...nvda, symbol: 'NVDA@BINANCE', notional: 400_000 })!
+    expect(p.fee).toBeCloseTo(200, 6)
+    expect(p.margin).toBeCloseTo(19_996.0008, 2)
+    expect(p.ratioPct).toBeCloseTo((8_248.0004 / 99_720.016) * 100, 3)
+    expect(p.liquidationPrice).toBeCloseTo(153.0819, 3)
+    expect(feeText(fx.flatPerpPortfolio, p.feeRate)).toBe('0.05%')
+  })
+
+  it('a thin stock past $10,000 takes 5× as a whole, and the largest order still fits', () => {
+    const at = (notional: number) => previewOrder(fx.flatPerpPortfolio, rules, { symbol: 'KO', side: 'buy', price: 100, leverage: 20, notional })!
+    expect(at(30_006).margin).toBeCloseTo(6_000, 0)
+    const most = maxOrder(fx.flatPerpPortfolio, rules, { symbol: 'KO', side: 'buy', price: 100, leverage: 20 })
+    expect(at(most).fits).toBe(true)
+    expect(at(most * 1.001).fits).toBe(false)
+  })
+})
+
 describe('maxOrder', () => {
   it.each([
     ['opening', fx.flatPerpPortfolio, { ...nvda }],

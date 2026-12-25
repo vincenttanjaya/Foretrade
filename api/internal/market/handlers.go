@@ -118,7 +118,7 @@ func InstrumentRows() []Instrument {
 	all := Instruments()
 	out := make([]Instrument, len(all))
 	for i, a := range all {
-		row := Instrument{Symbol: a.Symbol, Pair: a.Pair, Name: a.Name, Class: a.Class, Venue: a.Venue, Listed: a.IsListed()}
+		row := Instrument{Symbol: a.Symbol, Pair: a.Pair, Name: a.Name, Class: a.Class, Venue: a.Venue, Listed: a.IsListed() || a.VenueRow()}
 		if l := a.Listing; l != nil {
 			row.Region, row.SessionVenue, row.LocalCurrency, row.Underlying = &l.Region, &l.SessionVenue, &l.LocalCurrency, &l.Underlying
 			if l.Yahoo != "" {

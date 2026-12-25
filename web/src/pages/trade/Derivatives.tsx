@@ -8,7 +8,12 @@ import type { Derivatives } from '../../lib/types'
 import { usePoll } from '../../lib/usePoll'
 import { isStockPerp } from '../strategies/strategy'
 
-function aboutOf(symbol: string, venue: Derivatives['venue'], perp: boolean) {
+function aboutOf(symbol: string, d: Derivatives, perp: boolean) {
+  const venue = d.venue
+  if (venue === 'Binance') {
+    const every = `Binance settles funding every ${d.fundingIntervalHours ?? 8} hours; the rate here is spread over them.`
+    return perp ? `${every} Your account pays or receives it then.` : `${every} Paper fills use its mark; no funding accrual, dividends or split adjustment.`
+  }
   if (perp) return `${venue} perp context. Your account pays or receives this funding every hour${venue === 'PopDEX' ? '' : ', as an estimate'}.`
   if (isStockPerp(symbol)) return `${venue} perp context. Paper fills use its mark; no funding accrual, dividends or split adjustment.`
   return `Perpetual-futures data from ${venue}, for context. Paper trades here are spot.`
@@ -27,7 +32,7 @@ export function DerivativesRow({ symbol }: { symbol: string }) {
   }, [symbol, perp])
   usePoll(load, 60_000, true, perp ? 'perp' : 'spot')
   if (!d) return null
-  const about = aboutOf(symbol, d.venue, perp)
+  const about = aboutOf(symbol, d, perp)
 
   const tone = d.fundingRatePct > 0 ? 'text-up' : d.fundingRatePct < 0 ? 'text-down' : 'text-text'
   return (

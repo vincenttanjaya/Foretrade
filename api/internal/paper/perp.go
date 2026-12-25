@@ -309,6 +309,8 @@ type PerpPosition struct {
 
 // addMargin fills p's perp fields and its buying power: the notional any
 // symbol not held yet can still take, so what the free margin carries on the most cautious terms.
+// ponytail: PopDEX's. A thin Binance contract takes less past $50,000 (4x, then 3x and 2x); such an order is refused
+// with the margin it needs. Carry its table too if that turns up often.
 func (p *Portfolio) addMargin(a account, positions map[string]position, marks map[string]float64) {
 	equity, initial, maintenance := margin(a.Cash, positions, marks)
 	m := &PerpAccount{FeeRate: PerpFeeRate, MarginEquity: equity, MarginUsed: initial, FreeMargin: max(equity-initial, 0),

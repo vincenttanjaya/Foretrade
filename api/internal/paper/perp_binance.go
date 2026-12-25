@@ -23,7 +23,7 @@ import (
 //   - Funding is settled every 8 hours, or 4, at the rate of the moment.
 const (
 	binanceTermsAsOf = "2026-11-30"
-	// BinanceFeeRate is the taker fee of a regular user. Stock perps were at 0.04% until 2026-12-30 as a promotion.
+	// BinanceFeeRate is the taker fee of a regular user. Stock perps cost less, 0.04%, until 2026-12-30 (a promotion).
 	BinanceFeeRate = 0.0005
 	// binanceFundingBound is past any settlement of a stock perp: 2% of regular funding and a large special dividend. More is a misread.
 	binanceFundingBound = 0.25
@@ -58,7 +58,7 @@ func binanceTerms(info market.AssetInfo) perpTerms {
 func (e *Engine) readBinanceFunding(ctx context.Context, f market.FuturesInstrument, to time.Time) (*fundingSeries, error) {
 	s := &fundingSeries{to: to, rates: map[int64]float64{}, free: map[int64]bool{}}
 	from := to.Add(-fundingCatchUp)
-	rates, _, err := e.market.FundingHistory(ctx, f.Symbol, from, to)
+	rates, err := e.market.FuturesFunding(ctx, f.AssetInfo, from, to)
 	if errors.Is(err, market.ErrVenueUnavailable) && e.market.FuturesClosed() {
 		return s, nil // it won't answer this server: the hour counts as missed, and the account's other positions go on
 	}

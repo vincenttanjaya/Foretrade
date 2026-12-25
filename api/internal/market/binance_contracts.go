@@ -593,18 +593,19 @@ func (c *Client) FuturesClosed() bool {
 	return state == FuturesRestricted || state == FuturesRefused
 }
 
-// futuresFunding is FundingHistory of a Binance contract: only the hours it
-// settled at, a dividend's special rate added to the regular one.
-func (c *Client) futuresFunding(ctx context.Context, a AssetInfo, from, to time.Time) (rates []FundingRate, listed bool, err error) {
+// FuturesFunding is what a Binance contract settled from the hour from through
+// the hour to, oldest first: only the hours it settled at, every 4 or 8, each
+// with the whole rate charged then, a dividend's special rate included.
+func (c *Client) FuturesFunding(ctx context.Context, a AssetInfo, from, to time.Time) (rates []FundingRate, err error) {
 	if c.Futures == nil {
-		return nil, false, fmt.Errorf("%w: binance futures are off", ErrVenueUnavailable)
+		return nil, fmt.Errorf("%w: binance futures are off", ErrVenueUnavailable)
 	}
 	if hours := to.Sub(from).Hours(); hours < 0 || hours >= maxFundingHours {
-		return nil, true, fmt.Errorf("funding history of %v hours", hours)
+		return nil, fmt.Errorf("funding history of %v hours", hours)
 	}
 	rows, err := c.Futures.Funding(ctx, a.FuturesContractName(), from, to.Add(time.Minute)) // a rate is stamped just after its hour
 	if err != nil {
-		return nil, true, err
+		return nil, err
 	}
 	for _, r := range rows {
 		hour := r.At.Truncate(time.Hour)
@@ -613,6 +614,34 @@ func (c *Client) futuresFunding(ctx context.Context, a AssetInfo, from, to time.
 		} else {
 			rates = append(rates, FundingRate{Hour: hour, Rate: r.Rate})
 		}
+	}
+	return rates, nil
+}
+
+// futuresFundingHourly is FundingHistory of a Binance contract: each
+// settlement spread evenly over the hours it was for, so its rates compare with
+// the venues that settle hourly. The hours since the last one are absent.
+func (c *Client) futuresFundingHourly(ctx context.Context, a AssetInfo, from, to time.Time) (rates []FundingRate, listed bool, err error) {
+	settled, err := c.FuturesFunding(ctx, a, from, to)
+	if err != nil {
+		return nil, true, err
+	}
+	every := 8
+	if f, ok := FuturesOf(a.Symbol); ok && f.Contract.FundingHours > 0 {
+		every = f.Contract.FundingHours
+	}
+	last := time.Time{}
+	for _, s := range settled {
+		hours := every
+		if gap := int(s.Hour.Sub(last).Hours()); !last.IsZero() && gap < hours {
+			hours = gap // the interval was shorter then
+		}
+		for h := hours - 1; h >= 0; h-- {
+			if at := s.Hour.Add(-time.Duration(h) * time.Hour); !at.Before(from) {
+				rates = append(rates, FundingRate{Hour: at, Rate: s.Rate / float64(hours)})
+			}
+		}
+		last = s.Hour
 	}
 	return rates, true, nil
 }
