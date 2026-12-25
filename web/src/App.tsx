@@ -37,6 +37,7 @@ const HoldPage = page(() => import('./pages/hold/HoldPage'), 'HoldPage')
 const IdeasPage = page(() => import('./pages/ideas/IdeasPage'), 'IdeasPage')
 const IdeaPage = page(() => import('./pages/ideas/IdeaPage'), 'IdeaPage')
 const LivePage = page(() => import('./pages/live/LivePage'), 'LivePage')
+const CalendarPage = page(() => import('./pages/calendar/CalendarPage'), 'CalendarPage')
 const AutomationsPage = page(() => import('./pages/automations/AutomationsPage'), 'AutomationsPage')
 
 // The two pages people open the app on start downloading at once, not after the session check answers. A failure
@@ -84,6 +85,7 @@ export function App() {
         <Route path="ideas" element={<IdeasPage />} />
         <Route path="ideas/:symbol" element={<IdeaPage />} />
         <Route path="live" element={<LivePage />} />
+        <Route path="calendar" element={<CalendarPage />} />
         <Route path="automations" element={<AutomationsPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

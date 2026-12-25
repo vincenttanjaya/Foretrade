@@ -26,6 +26,7 @@ import { Copilot, limitGap } from './Copilot'
 import { DeskChip, useDesk } from './DeskChip'
 import { AlertDialog } from './AlertDialog'
 import { NewsFeed } from './News'
+import { EventNotice } from '../calendar/UpcomingEvents'
 import { holdTicket } from '../hold/ticket'
 import { blankTicket, OrderTicket, type Ticket } from './OrderTicket'
 import { PositionsTable, TradesTable, useClosePosition, useTrades } from './tables'
@@ -297,6 +298,8 @@ function AssetHeader({ symbol, asset, row, price, waiting, assets, originalCurre
 
       {/* Below xl the market list is hidden; this searchable picker switches markets instead. */}
       <MarketPicker symbol={symbol} name={name} assets={assets} originalCurrency={originalCurrency} />
+
+      <EventNotice symbol={symbol} />
 
       {desk !== undefined && (
         <div className="-mt-2 w-full min-w-0">
