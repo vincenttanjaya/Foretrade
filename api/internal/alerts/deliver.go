@@ -503,9 +503,11 @@ func (h *handler) testChannels(w http.ResponseWriter, r *http.Request) {
 		Channel string `json:"channel"`
 		Device  string `json:"device"`
 	}
-	if err := httpx.Decode(w, r, &in); err != nil {
-		app.WriteError(w, bad("%s", err.Error()))
-		return
+	if r.ContentLength != 0 { // a bare POST has always tested every channel
+		if err := httpx.Decode(w, r, &in); err != nil {
+			app.WriteError(w, bad("%s", err.Error()))
+			return
+		}
 	}
 	if in.Device != "" {
 		in.Channel = "push"
