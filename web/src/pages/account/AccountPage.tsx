@@ -85,22 +85,19 @@ export function AccountPage() {
         title="Paper account"
         subtitle="Equity, open positions and every simulated fill."
         actions={
-          <Button variant="danger" disabled={!portfolio} onClick={() => { setMode(null); setResetError(''); dialog.current?.showModal() }}>
-            Reset portfolio
-          </Button>
+          <>
+            <a href="#settings" className={buttonClass('secondary')}>
+              Settings
+            </a>
+            <Button variant="danger" disabled={!portfolio} onClick={() => { setMode(null); setResetError(''); dialog.current?.showModal() }}>
+              Reset portfolio
+            </Button>
+          </>
         }
       />
 
       <Hero portfolio={portfolio} />
       {portfolio?.perp && <PerpAccountCard portfolio={portfolio} />}
-      <Personalization />
-      <NotificationSettings />
-      <Security />
-      <PortfolioHealth revision={portfolio ? (portfolio.revision ?? 0) : null} />
-      {/* The newest page only: "Load more" below must not switch the chart's range. */}
-      <Performance revision={portfolio ? (portfolio.revision ?? 0) : null} trades={trades.trades?.slice(0, TRADES_PAGE) ?? null} tradesFailed={!!trades.error} />
-
-      <AccountCopyPlans revision={revision} onStopped={trades.reload} />
 
       <Card className="mt-6 overflow-hidden">
         <CardHeader
@@ -124,6 +121,11 @@ export function AccountPage() {
 
       <PredictionMarkets revision={portfolio ? (portfolio.revision ?? 0) : null} />
 
+      {/* The newest page only: "Load more" below must not switch the chart's range. */}
+      <Performance revision={portfolio ? (portfolio.revision ?? 0) : null} trades={trades.trades?.slice(0, TRADES_PAGE) ?? null} tradesFailed={!!trades.error} />
+      <PortfolioHealth revision={portfolio ? (portfolio.revision ?? 0) : null} />
+      <AccountCopyPlans revision={revision} onStopped={trades.reload} />
+
       <Card className="mt-6 overflow-hidden">
         <CardHeader label="Trade history" title="Every simulated fill" actions={<ExportTrades disabled={!trades.trades?.length} />} />
         <TradesTable
@@ -144,6 +146,13 @@ export function AccountPage() {
           end={trades.trades && trades.trades.length > TRADES_PAGE ? `All ${trades.trades.length} trades` : undefined}
         />
       </Card>
+
+      {/* Last: someone opening this page on a phone wants their positions, not three forms. The header links here. */}
+      <section id="settings" aria-label="Settings" className="scroll-mt-4">
+        <Personalization />
+        <NotificationSettings />
+        <Security />
+      </section>
 
       <dialog
         ref={dialog}
