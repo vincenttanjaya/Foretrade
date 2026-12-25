@@ -233,7 +233,14 @@ func (p *pilot) trade(ctx context.Context, d *app.Deps, want string, mark float6
 	}
 	var invalid *paper.ValidationError
 	var halted *paper.HaltedError
+	var rule *paper.RuleError
 	switch {
+	case errors.As(err, &rule): // the user's daily loss limit
+		p.log(now, "error", "Entry skipped: "+rule.Msg)
+		if p.Qty != 0 {
+			return p.trade(ctx, d, "flat", mark, now) // the close still stands
+		}
+		return nil, nil, nil
 	case errors.Is(err, paper.ErrInsufficient):
 		p.log(now, "error", "Not enough buying power; skipped.")
 		return nil, nil, nil

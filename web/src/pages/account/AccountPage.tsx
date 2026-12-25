@@ -16,6 +16,7 @@ import { cx } from '../../lib/cx'
 import { fmtPct, fmtUsd } from '../../lib/format'
 import { usePortfolio } from '../../lib/portfolio'
 import type { AccountMode, EquityCurve, EquityRange, MarketPosition, Portfolio, SourcePnl, Trade, TradeSource } from '../../lib/types'
+import { RulesCard } from '../plan/RulesCard'
 import { PositionsTable, SourceBadge, TradesTable, useClosePosition, useTrades } from '../trade/tables'
 import { errorMessage } from '../../lib/errors'
 import { AccountCopyPlans } from '../arena/copy'
@@ -93,6 +94,7 @@ export function AccountPage() {
 
       <Hero portfolio={portfolio} />
       {portfolio?.perp && <PerpAccountCard portfolio={portfolio} />}
+      <RulesCard />
       <Personalization />
       <NotificationSettings />
       <Security />

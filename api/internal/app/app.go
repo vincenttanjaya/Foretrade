@@ -19,6 +19,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/notify"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
+	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
 	"github.com/vincenttanjaya/Foretrade/api/internal/usage"
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo"
@@ -31,6 +32,7 @@ type Deps struct {
 	LLM      *llm.Client
 	Usage    *usage.Meter
 	Paper    *paper.Engine
+	Plan     *plan.Service // the user's trading rules, the position sizer and the pre-trade check; nil in package tests
 	Auth     *auth.Service
 	Research *research.Service // news/web search, page reading, stored wire, market brief
 	Yahoo    yahoo.Source      // keyless Yahoo Finance charts, quotes and FX; read it through YahooSource
@@ -117,11 +119,15 @@ func WriteError(w http.ResponseWriter, err error) {
 	var conflict *Conflict
 	var invalid *paper.ValidationError
 	var halted *paper.HaltedError
+	var rule *paper.RuleError
 	switch {
 	case errors.As(err, &bad):
 		httpx.Error(w, http.StatusBadRequest, "bad_request", bad.Msg)
 	case errors.As(err, &conflict):
 		httpx.Error(w, http.StatusConflict, "conflict", conflict.Msg)
+	case errors.As(err, &rule): // before invalid, which it also is
+		status, code := rule.HTTP()
+		httpx.Error(w, status, code, rule.Msg)
 	case errors.As(err, &invalid):
 		httpx.Error(w, http.StatusBadRequest, "bad_request", invalid.Msg)
 	case errors.As(err, &halted):

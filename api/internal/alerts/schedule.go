@@ -66,20 +66,21 @@ func dollars(x float64) string { return strings.TrimSuffix(paper.Money(x), ".00"
 
 // dueSchedule is a schedule whose slot has come.
 type dueSchedule struct {
-	id, every, symbol, action string
-	at, weekday               int
-	slot                      time.Time
+	id, userID            string
+	every, symbol, action string
+	at, weekday           int
+	slot                  time.Time
 }
 
 // runSchedules runs each due schedule of an enabled account once (runSchedule).
 // ponytail: runs missed while the API was down are not replayed; a late check runs once, then the next slot.
 func runSchedules(ctx context.Context, d *app.Deps) error {
-	rows, _ := d.DB.Query(ctx, `select a.id::text, a.every, a.symbol, a.action, a.at_minute, coalesce(a.weekday, 0), a.next_run_at
+	rows, _ := d.DB.Query(ctx, `select a.id::text, a.user_id::text, a.every, a.symbol, a.action, a.at_minute, coalesce(a.weekday, 0), a.next_run_at
 		from alerts a join users u on u.id = a.user_id
 		where a.trigger = 'schedule' and a.action<>'research' and a.status = 'active' and a.next_run_at <= now() and u.disabled_at is null`)
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (dueSchedule, error) {
 		var s dueSchedule
-		return s, r.Scan(&s.id, &s.every, &s.symbol, &s.action, &s.at, &s.weekday, &s.slot)
+		return s, r.Scan(&s.id, &s.userID, &s.every, &s.symbol, &s.action, &s.at, &s.weekday, &s.slot)
 	})
 	if err != nil {
 		return err
@@ -112,6 +113,7 @@ func runSchedule(ctx context.Context, d *app.Deps, s dueSchedule) error {
 		if quotes, err = orderQuotes(read, d, s.symbol); err != nil {
 			slog.Warn("schedule run: no quotes", "id", s.id, "err", err)
 		}
+		d.Paper.Prepare(read, s.userID, s.symbol)
 	} else {
 		body = brief(read, d, s.symbol)
 	}

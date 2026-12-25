@@ -61,6 +61,7 @@ func (e *Engine) handleOrder(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	req.ByHand = true
 	t, p, err := e.Order(r.Context(), httpx.UserID(r.Context()), req)
 	if err != nil {
 		writeErr(w, r, err)
@@ -106,7 +107,11 @@ func (e *Engine) handleReset(w http.ResponseWriter, r *http.Request) {
 func writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	var ve *ValidationError
 	var halted *HaltedError
+	var rule *RuleError
 	switch {
+	case errors.As(err, &rule): // before ve, which it also is
+		status, code := rule.HTTP()
+		httpx.Error(w, status, code, rule.Msg)
 	case errors.As(err, &ve):
 		httpx.Error(w, http.StatusBadRequest, "bad_request", ve.Msg)
 	case errors.As(err, &halted):

@@ -33,6 +33,7 @@ React apps.
   `wrong_password` (400, the current password given to change it is wrong; not a 401, which clients read as an ended session),
   `forbidden` (403, a cross-site request (CSRF rule below) or a non-admin calling `/api/admin/*`), `not_found` (404),
   `conflict` (409, the resource's state forbids the request, e.g. a second running arena run),
+  `rule_blocked` and `rule_reminder` (409, a paper order breaks one of the user's own rules, §3 "My rules"),
   `ai_quota` (429, daily AI credits exhausted), `ai_owner_only` (403, a non-admin's AI request while the server runs
   on one person's ChatGPT plan or Codex sign-in, §3 "Settings"), `ai_off` (503, an AI request while no AI provider is configured,
   §3 "Settings"), `rate_limited` (429), `insufficient_buying_power` (400),
@@ -1121,6 +1122,9 @@ changes nothing. `Trade` JSON is unchanged. A portfolio reset deletes trades, so
 confirmable (and read `open`) again. A client may send its own random UUID with any other order (the ticket does):
 an order sent again because its answer never arrived then can't fill twice. `POST /api/alerts` takes `proposalId` the
 same way ("This alert was already set.").
+
+Optional `"accept"?: string[]`: the user's own reminders they ticked to go past; an order that breaks a rule is
+`409 rule_blocked` or `409 rule_reminder` (§3 "My rules").
 
 `POST /api/portfolio/close` `{ "symbol": "BTC" }` → closes the whole position at market →
 `200 { "trade": Trade, "portfolio": Portfolio }` (404 if no position).
@@ -5245,6 +5249,122 @@ type HoldOutcome = { days: number; n: number; separate: number; survivedPct: num
 - **Terms** are a parameter (`paper.PerpMargin`): PopDEX's today. `400 bad_request` names the parameter that is wrong;
   `502 upstream` when the history can't be read. A history too short for `days` is `200` with `all.n` 0.
 
+### My rules, position size and the pre-trade check (auth required, 0 credits)
+
+The user's own trading rules, held against every paper order that adds risk. Nothing is on until the user turns it on.
+No AI, no real orders.
+
+```ts
+type RuleKey = "dayLoss" | "weekLoss" | "coolDown" | "stopRequired" | "riskPerTrade" | "openRisk" | "totalLeverage"
+  | "positionLeverage" | "positions" | "correlated" | "earnings" | "rewardRisk";
+type Rule = { key: RuleKey; mode: "remind" | "stop"; value: number;
+  unit: "pct" | "usd";  // "usd" on dayLoss and weekLoss only; "pct" on every other rule, whatever its value counts
+  losses: number };     // coolDown only: the losing trades in a row that start it; else 0
+type RuleSettings = {
+  timeZone: string;     // IANA; "" until the user has picked one (days are UTC then)
+  nextTimeZone: { timeZone: string; at: string } | null;
+  rules: Rule[];        // in force now; a rule that is off isn't listed
+  pending: { key: RuleKey; rule: Rule | null /* off */; at: string }[]; // loosened, in force from `at`
+  suggested: Rule[] };  // a starting value for each of the twelve
+```
+
+| key | `value` | the order breaks it when |
+|---|---|---|
+| `dayLoss`, `weekLoss` | % of the equity at the start of the day / of Monday (0.1–100), or $ | the equity is down that much since, open positions, fees and funding included |
+| `coolDown` | minutes (1–10080), after `losses` (1–20) losing trades in a row | the last of them closed less than that ago. A trade is a round trip from flat to flat, net of fees; those an autopilot or a copy plan opened don't count |
+| `stopRequired` | 0 | the position would have no stop |
+| `riskPerTrade` | % of equity (0.05–100) | the whole position after the order loses more than that when its stop is hit |
+| `openRisk` | % of equity (0.1–100) | every position going to its stop from here would lose more than that together (at most 100%) |
+| `totalLeverage` | × (0.1–125) | the value of all positions ÷ equity would be higher |
+| `positionLeverage` | × (whole, 1–125) | the position's leverage would be higher (perp accounts; a standard account has none) |
+| `positions` | count (whole, 1–100) | it opens one more than that |
+| `correlated` | % of equity (1–12500) | the position plus those that move with it (correlation of daily returns ≥ 0.7 in the direction held; a long and a short of the same kind don't add up) would be worth more |
+| `earnings` | hours (whole, 1–336) | the company reports within that time. No calendar is connected yet, so the check says the date is unknown; coins, indices and ETFs never report |
+| `rewardRisk` | ratio (0.1–20) | target distance ÷ stop distance from the fill is lower, or either is missing |
+
+A loss at the stop counts the slippage and fee of the exit and the order's own fee. Where the estimated liquidation
+comes before the stop, or there is no stop, the loss is counted to the liquidation; with neither, the position's whole
+value counts (a short can lose more).
+
+- **Remind me** (`remind`): the user goes on after ticking it. **Stop me** (`stop`): refused.
+- **What is checked.** Every paper fill that opens or grows a position, or flips it. Reducing and closing are never
+  refused, nor is what a stop, a target or a liquidation does. The check runs under the account lock, so two orders at
+  once can't both take the last place. An unknown (no candle that old, too little shared price history, no earnings date) is
+  said, and doesn't refuse.
+- **By hand** (`POST /api/orders`, whatever its `source`: the ticket, the agent chat's trade card): every rule. A broken
+  stop-me rule → `409 rule_blocked`; a broken reminder the request didn't accept → `409 rule_reminder`; `message` is one
+  sentence with the number, e.g. "You are down $312 today and your limit is 3% ($300), so nothing new until tomorrow.
+  Closing or reducing still works." The optional `"accept"?: RuleKey[]` (≤ 20) names the reminders the user ticked; it
+  never gets past a stop-me rule.
+- **Alerts, schedules, AI portfolio baskets**: every stop-me rule (the alert becomes `failed` with the sentence as its
+  `error`, a basket fills nothing: 409). Nobody is there to tick a reminder, so the order fills and is noted as `ticked: false`.
+- **Paper stakes on prediction outcomes** aren't held to the rules yet; what they win or lose does count in the day's and week's P&L.
+- **Autopilots and copy plans**: only `dayLoss`, and only as stop-me. An autopilot logs "Entry skipped: …"; a flip still
+  closes the old side.
+- **Stops.** `PATCH /api/portfolio/positions/{symbol}` that takes a stop off or moves it further from the price is held
+  against `stopRequired`, `riskPerTrade` and `openRisk` where they are stop-me (`409 rule_blocked`). Moving it closer, and
+  the target, are never refused.
+
+`GET /api/plan/rules` → `200 RuleSettings`.
+
+`PUT /api/plan/rules` `{ "timeZone": string, "rules": Rule[] }` replaces the whole list (a rule left out is turned off;
+`[]` turns all off; a missing list, an unknown or repeated key or a value out of range is 400) → `200 RuleSettings`.
+**Tightening counts at once. Loosening waits for the user's next day** (00:00 in their time zone): a higher limit, a shorter
+cool-down, fewer hours or a lower ratio, "stop me" → "remind me" or off, for a stop-me rule; and the same for `dayLoss` and
+`weekLoss` in either mode, where changing between % and $ waits too. A time zone change waits as well while such a rule is on.
+Until then the old rule stands and `pending` shows the new one; sending the old one again drops it, sending the new one
+again changes nothing. A portfolio reset keeps the rules.
+
+`GET /api/plan/today` → `200`:
+
+```ts
+{ timeZone: string; rules: number /* how many are on */; equity: number;
+  day: Period; week: Period; openRiskUsd: number; openRiskPct: number | null; unstopped: string[] /* symbols with no stop */;
+  leverage: number /* value of all positions ÷ equity */; positions: number;
+  losingStreak: number; coolDownUntil: string | null }
+type Period = { endsAt: string; pnl: number | null /* null: couldn't be worked out */; pnlPct: number | null;
+  limitUsd: number | null; mode: "remind" | "stop" | ""; hit: boolean };
+```
+
+The equity a day or week began with is rebuilt from the account's trades and 15-minute candles, as the equity curve is, and
+stored once.
+
+`POST /api/plan/check` `{ "symbol", "side": "buy"|"sell", "notional"?|"qty"?, "price"?, "stopLoss"?, "takeProfit"?, "leverage"? }`
+checks a paper order without placing it. `price` is a limit order's; without it the mark now. Bad input 400, no price 502 →
+
+```ts
+{ level: "ok" | "careful" | "blocked";
+  lines: { key: RuleKey | "liquidation" | "room" | "reduces" | "equity"; level: "ok" | "careful" | "blocked" | "unknown";
+    tick: boolean /* a broken reminder: put its key in the order's `accept` */; text: string }[];
+  rules: number; fits: boolean /* buying power or margin covers it */; price: number }
+```
+
+`liquidation` ("At 20× a 4.4% fall ends this position. Your stop is 6% away, so it would be liquidated first.") and `room`
+(this stop would take the day past its limit) are said whatever the rules are and need no tick.
+
+`POST /api/plan/size` `{ "symbol", "side", "riskPct" (0–100], "entry"?, "stopLoss"?, "leverage"?: number, "equity"?: number,
+"feePct"?: number, "margin"?: "isolated"|"shared" }` → the size that loses `riskPct` of the equity when the stop is hit, fees
+and slippage (0.02% a fill) included. Without `equity` it is for the paper account as it stands. With it, it is a
+calculation for an account Foretrade doesn't see, on the symbol's perp terms: `feePct` of each fill (default 0.05) and `margin`
+count then. →
+
+```ts
+{ equity: number; entry: number;
+  size: { qty: number; notional: number; riskUsd: number; costs: number; stopPct: number; leverage: number /* 0 = none */;
+    margin: number; fits: boolean; liquidated: boolean /* before the stop */; liquidation: number | null /* estimated */;
+    warning: string } | null;                               // null without a stop
+  range: { usd: number; pct: number } | null;               // an average day's range: ATR 14 of closed daily candles
+  stops: { ranges: 1 | 1.5 | 2; price: number; pct: number }[] } // that many ranges from the entry; [] without candles
+```
+
+`GET /api/plan/overrides?days=90` (1–366) → `200 { days, overrides: { tradeId, symbol, side, key, text, ticked, at,
+pnl /* of the round trip it belongs to; null while open */ }[], worst: { trades, broke } }`, newest first: the reminders
+that paper trades went past. `worst` says how many of the (at most 7) worst losing round trips closed in that time went past
+one: "5 of your 7 worst trades broke your rules". A portfolio reset deletes them with the trades.
+
+The web page is `/account/rules`; the ticket's Risk block and the agent chat's trade card show the check before the
+confirm button.
+
 ### Admin console (admin role required)
 Separate SPA in `admin/`, served on `ADMIN_PORT` (§3 "Serving"; Docker: `http://localhost:8081`, this machine only;
 Vite dev server `http://localhost:5174`); pages in
@@ -5960,6 +6080,26 @@ create table perp_cash (user_id uuid not null references users on delete cascade
 -- 0042_strategy_import.sql: where a strategy read from a pasted script came from (StrategyImport, §3 "Strategy studio");
 -- null for every other one, and never the script itself
 alter table strategies add column imported jsonb;
+-- 0045_plan.sql: §3 "My rules"
+create table plan_settings (user_id uuid primary key references users on delete cascade, time_zone text not null,
+  next_time_zone text, next_at timestamptz,  -- a change that waits for the user's next day
+  check ((next_time_zone is null) = (next_at is null)));
+create table plan_rules (id bigint generated always as identity primary key, user_id uuid not null references users on delete cascade,
+  key text not null check (key in ('riskPerTrade', 'dayLoss', 'weekLoss', 'openRisk', 'totalLeverage', 'positionLeverage',
+    'positions', 'correlated', 'stopRequired', 'earnings', 'coolDown', 'rewardRisk')),
+  mode text not null check (mode in ('off', 'remind', 'stop')), value double precision not null default 0,
+  unit text not null default 'pct' check (unit in ('pct', 'usd')), losses int not null default 0,
+  effective_at timestamptz not null,  -- every version is kept; in force is a key's latest that isn't in the future
+  created_at timestamptz not null default now());
+create index plan_rules_user on plan_rules (user_id, key, effective_at desc, id desc);
+create table plan_overrides (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
+  trade_id uuid not null references trades on delete cascade, key text not null, message text not null, ticked boolean not null,
+  created_at timestamptz not null default clock_timestamp());
+create index plan_overrides_user on plan_overrides (user_id, created_at desc);
+create index plan_overrides_trade on plan_overrides (trade_id);
+create table plan_baselines (user_id uuid not null references users on delete cascade, at timestamptz not null,
+  first_id uuid not null,  -- the account's oldest trade or stake then, so a value from before a reset is never used
+  equity double precision not null, primary key (user_id, at));
 ```
 
 ## 5. Configuration (env)

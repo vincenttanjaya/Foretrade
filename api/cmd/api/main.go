@@ -42,6 +42,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/market/rtquote"
 	"github.com/vincenttanjaya/Foretrade/api/internal/notify"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
+	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
 	"github.com/vincenttanjaya/Foretrade/api/internal/profile"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
 	"github.com/vincenttanjaya/Foretrade/api/internal/screener"
@@ -163,6 +164,8 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 		deps.Mailer = notify.NewSES(awsCfg, cfg.NotifyEmailFrom)
 	}
 	deps.AppURL = cfg.AppURL
+	deps.Plan = plan.New(pool, mkt, engine)
+	engine.Guard = deps.Plan // the user's own rules, asked at every paper fill that adds risk
 	deps.Yahoo = yahoo.New(yahoo.Config{Base: cfg.YahooBase})
 	mkt.Yahoo = deps.Yahoo // prices and charts the quote-feed stocks
 	mkt.Interest = feedInterest(pool)
@@ -368,6 +371,9 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	signals.Register(mux, d)
 	scriptalerts.Register(mux, public, d)
 	d.Paper.RegisterHistory(mux, d.Auth.Require)
+	if d.Plan != nil {
+		d.Plan.Register(mux, d.Auth.Require)
+	}
 	chat.Register(mux, d)
 	copilot.Register(mux, d)
 	hold.Register(mux, d, hold.New(d))

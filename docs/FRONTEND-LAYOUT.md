@@ -128,6 +128,7 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 | `/`, `/chat/:chatId` | `AgentPage` (`src/pages/agent/AgentPage.tsx`) |
 | `/trade` → redirect `/trade/BTC`, `/trade/:symbol` (`?side=buy` or `sell` opens the manual ticket on that side; `from=hold&size=&lev=&stop=&take=&limit=` fills it from a holding plan) | `TradePage` (`src/pages/trade/TradePage.tsx`) |
 | `/account` | `AccountPage` (`src/pages/account/AccountPage.tsx`) |
+| `/account/rules` (the user's own trading rules, a position sizer, the rules past trades went by) | `RulesPage` (`src/pages/plan/RulesPage.tsx`) |
 | `/forecasts`, `/forecasts/new`, `/forecasts/:id` | `ForecastsPage`, `NewForecastPage`, `ForecastDetailPage` (`src/pages/forecasts/*.tsx`) |
 | `/strategies`, `/strategies/:id` | `StrategiesPage`, `StrategyDetailPage` (`src/pages/strategies/*.tsx`) |
 | `/portfolios`, `/portfolios/:id` | `PortfoliosPage`, `PortfolioDetailPage` (`src/pages/portfolios/*.tsx`) |
@@ -207,6 +208,18 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   inline errors and a show/hide button each, and "Sign out other sessions" behind a confirm dialog. A wrong current
   password is a 400 on its field, never a sign-out. For a `managed` account the card says the server's environment
   sets the password instead of showing the form; signing out other sessions still works.
+- **My rules** (`src/pages/plan/`, client and wording in `src/lib/plan.ts`) — `/account/rules`, reached from a card on
+  Account (`RulesCard.tsx`) and the ticket's Risk block. Where the account stands today, then the twelve rules
+  (`RulesForm.tsx`): Off / Remind me / Stop me with one number each, all off until the user turns one on, one time zone
+  for the day. A change says whether it counts now or from tomorrow before it is saved, and a waiting one keeps the old
+  value in sight. **How big?** (`Sizer.tsx`) sizes from equity, stop and risk for the paper account, or for another
+  account from typed numbers, marked "Calculation only" with no way to order. **Rules you went past** lists the ticked
+  reminders with their result.
+  The trade ticket mounts `RiskBlock.tsx` above its confirm button: today against the daily limit (only while one is
+  set), a risk % that fills in the amount from the stop (never over an amount the user typed), stop ideas when there is
+  none, and `RuleCheck.tsx`, which holds the order to the rules. Blocked disables Confirm; a reminder needs a tick, tied
+  to that exact order, and goes along as `accept`; a check that fails leaves the order to the server, which decides
+  either way. The agent's trade card shows the same check once a rule has refused its order.
 - **Forecasts** — dashboard like a research desk: hero "Your forecasts." + counts (In flight / Completed / Total),
   filter chips (status + shape), list rows with question, shape badge, headline probability, status, dates.
   **New**: big serif "Point it at the future.", rough-idea textarea (0/400) → Draft with AI → editable review
