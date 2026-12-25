@@ -55,7 +55,11 @@ internal/attach/            validates files and images attached to a chat messag
                             header sniffing, mediaType/extension agreement, one process-wide budget for upload-sized
                             bodies; attachtest builds synthetic fixtures
 internal/notify/            delivers one bell item outside the app: email through Amazon SES (off unless
-                            NOTIFY_EMAIL_FROM is set) or a post to the user's own Lark bot
+                            NOTIFY_EMAIL_FROM is set), the user's own Lark or Telegram bot, or Web Push (webpush.go:
+                            RFC 8291 encryption and VAPID on the standard library); notifytest fakes the last two
+internal/bell/              Post: how any feature puts an item in the notifications bell, with an urgency and a topic;
+                            the defaults of the bell's own kinds
+internal/secretbox/         AES-256-GCM under SECRET_KEY, and SECRET_KEY_PREVIOUS while it is rotated
 
 internal/llm/               the AI provider client: Complete, CompleteJSON, CompleteWith / CompleteJSONWith (one turn
                             with an image or document), Agent (streaming tool loop). The provider is a preset on one
@@ -135,7 +139,8 @@ internal/autopilot/         /api/autopilots*: runs a saved or built-in strategy 
                             with strategy.Decide; Go rules only, no model call, no credits
 internal/alerts/            Automations: /api/alerts*, /api/notifications*. Price, schedule, odds and drawdown triggers
                             checked every 15 s (no model call, no credits), the notifications bell's feed, delivery
-                            channels, and scheduled research
+                            channels (deliver.go; prefs.go: topics, digests, quiet hours; push.go, telegram.go), and
+                            scheduled research
 internal/scriptalerts/      Script alerts: the public POST /api/hooks/alerts/{token} and /api/script-alerts*. Reads a
                             message from OpenMarket or TradingView into a buy/sell/close signal (parse.go), maps its
                             symbol (symbols.go) and feeds the bell (bell.go); no model or market call, never an order
@@ -173,7 +178,7 @@ type Deps struct {
     Yahoo    yahoo.Source      // keyless Yahoo feed; read via d.YahooSource() (yahoo.Disabled when nil)
     Settings *aiconfig.Service // the AI provider and search keys the admin console sets; nil in package tests
     // … plus Version, StartedAt, Managed, AdminOrigins, PolymarketBase, the forecast research switches,
-    // LiveArena, Mailer, Lark and AppURL (see app.go)
+    // LiveArena, Mailer, Lark, Telegram, Push, Secrets and AppURL (see app.go)
 }
 func (d *Deps) AIOff() bool // no provider configured: background jobs that call the model skip their turn quietly
 func WriteError(w http.ResponseWriter, err error) // usage.ErrOwnerOnly→403 ai_owner_only; usage.ErrQuota→429 ai_quota;

@@ -6,7 +6,7 @@ import type { NotificationChannel, NotificationChannels, NotificationTopic, Upda
 type Update = (body: UpdateNotificationChannels, what: string, done: string) => void
 
 const TOPICS: [NotificationTopic, string, string][] = [
-  ['positions', 'My positions and stops', 'stop and target hits, liquidations, autopilot and copied fills'],
+  ['positions', 'My positions and stops', 'stop and target hits, liquidations, autopilot and copied fills (paper account)'],
   ['alerts', 'Alerts I set', 'price, odds and drawdown alerts, scheduled orders'],
   ['signals', 'Signals', 'strategies you follow, chart script alerts'],
   ['reviews', 'Reviews and briefs', 'scheduled briefs, research, forecast results'],
@@ -64,7 +64,7 @@ export function ChannelChoices({ channel, name, channels, update, disabled }: { 
 function Check({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (on: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
   const id = useId()
   return (
-    <div className="flex min-h-11 items-start gap-3 py-2.5">
+    <div className="relative flex min-h-11 items-start gap-3 py-2.5">
       <input
         id={id}
         type="checkbox"
@@ -75,7 +75,8 @@ function Check({ checked, onChange, label, hint, disabled }: { checked: boolean;
         onChange={(e) => onChange(e.target.checked)}
       />
       <div className="min-w-0 flex-1 text-sm">
-        <label htmlFor={id} className="block font-medium">{label}</label>
+        {/* the whole row takes the tap */}
+        <label htmlFor={id} className="block font-medium before:absolute before:inset-0">{label}</label>
         {hint && <p id={`${id}-hint`} className="text-[12.5px] leading-snug text-muted">{hint}</p>}
       </div>
     </div>
@@ -135,7 +136,7 @@ export function QuietHours({ channels, update, disabled }: { channels: Notificat
             checked={quiet.urgentThrough}
             disabled={disabled}
             label="Urgent gets through"
-            hint="a stop loss hit or a liquidation"
+            hint="a stop loss hit or a liquidation (paper account)"
             onChange={(on) => update({ quiet: { urgentThrough: on } }, 'quiet', on ? 'Urgent notifications get through quiet hours.' : 'Nothing gets through quiet hours.')}
           />
           {here !== quiet.timeZone && (

@@ -111,7 +111,7 @@ export function NotificationSettings() {
             <TelegramSettings onChange={changed} {...choices} />
             {channels.telegram.enabled && <ChannelChoices channel="telegram" name="Telegram" {...choices} />}
 
-            <section aria-label="Email notifications" className="space-y-3 border-t border-border pt-5">
+            <section aria-label="Email notifications" className="space-y-2 border-t border-border pt-3">
               <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
                 <input
                   type="checkbox"
@@ -126,7 +126,7 @@ export function NotificationSettings() {
               {channels.email.enabled && <ChannelChoices channel="email" name="Email" {...choices} />}
             </section>
 
-            <section aria-label="Lark notifications" className="space-y-3 border-t border-border pt-5">
+            <section aria-label="Lark notifications" className="space-y-2 border-t border-border pt-3">
               <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
                 <input
                   type="checkbox"
@@ -197,8 +197,13 @@ export function NotificationSettings() {
             </div>
           </>
         )}
-        {error && <p role="alert" className="text-[13px] text-down">{error}</p>}
-        {notice && <p role="status" className="text-[13px] text-muted">{notice}</p>}
+        {/* The card is long on a phone: what the last tap did stays in view while the card does. */}
+        {(error || notice) && (
+          <div className="sticky bottom-0 -mx-5 -mb-5 rounded-b-[14px] border-t border-border bg-surface px-5 py-3">
+            {error && <p role="alert" className="text-[13px] text-down">{error}</p>}
+            {notice && <p role="status" className="text-[13px] text-muted">{notice}</p>}
+          </div>
+        )}
       </div>
     </Card>
   )

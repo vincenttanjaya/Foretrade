@@ -72,6 +72,10 @@ text-accent bg-accent-soft text-up text-down`. Fonts (self-hosted: `src/fonts.cs
   (`NotificationsBell.tsx`, desktop and mobile) polls `GET /api/notifications` every 30 s and on focus, swallows errors
   (no badge, no toast), badge = unread (99+); its dropdown lists 20 items (kind icon, title, body, time, link; an
   `alert` item adds "Ask the agent"), POSTs `/seen` on open and links "All automations →" (the mobile way in).
+  `/?bell=open` opens it (where a digest on the phone leads).
+- **Installable** (`public/manifest.json`, icons drawn from the logo). `public/sw.js` shows pushes, opens what they point to
+  in the window that is there, and has an offline page; it stores nothing. It is registered only once this browser takes
+  notifications or runs from the home screen (`src/lib/push.ts`, `usePush.ts`). `theme-color` follows the theme in use.
 
 ## Shared code
 ```
@@ -197,6 +201,9 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   basket weights, direction, supported pair correlations and coverage/revision/request time. Revisions, investment
   success/partial failure and visible 60-second polling refresh it; Account outages preserve saved static allocation/
   backtest and detail error/Retry while withholding unqualified overlap. Caller facts stay response-local.
+  **Notifications** (`NotificationSettings.tsx`): this device (`PushSettings.tsx`: turn on, what stands in the way, the
+  iPhone's Home Screen steps, the devices with Test and Remove), Telegram in three steps (`TelegramSettings.tsx`), email,
+  Lark; under each channel that is on, what it sends, and quiet hours for all of them (`DeliverySettings.tsx`).
   **Security** (`src/pages/account/Security.tsx`), below the notification settings: current/new/confirm password with
   inline errors and a show/hide button each, and "Sign out other sessions" behind a confirm dialog. A wrong current
   password is a 400 on its field, never a sign-out. For a `managed` account the card says the server's environment

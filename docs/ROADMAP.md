@@ -48,4 +48,6 @@ owner.
   against a position you hold the other way. An order sent again after a lost answer fills once. A forecast only you can
   resolve can't be archived with a stake on it. Portfolio volatility counts a stock's trading days, not the calendar's.
   A chat answer that hits the length limit says so.
+- Notifications on the phone: Web Push to installed or open browsers and the user's own Telegram bot, with topics per
+  channel, digests and quiet hours that only urgent items get through. Foretrade installs on a home screen.
 - Encrypted settings: `SECRET_KEY` rotates without re-entering every key (`SECRET_KEY_PREVIOUS`).
