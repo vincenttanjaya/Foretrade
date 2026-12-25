@@ -122,7 +122,7 @@ func buildPortfolio(a account, positions map[string]position, marks map[string]f
 		cost := math.Abs(pos.Qty) * pos.AvgPrice
 		pp := Position{Symbol: sym, Qty: pos.Qty, AvgPrice: pos.AvgPrice, MarkPrice: mark,
 			MarketValue: pos.Qty * mark, UnrealizedPnl: (mark - pos.AvgPrice) * pos.Qty,
-			StopLoss: pos.StopLoss, TakeProfit: pos.TakeProfit}
+			StopLoss: pos.StopLoss, TakeProfit: pos.TakeProfit, Exits: pos.exitsView(a.feeRate())}
 		if cost > 0 {
 			pp.UnrealizedPnlPct = pp.UnrealizedPnl / cost * 100
 		}

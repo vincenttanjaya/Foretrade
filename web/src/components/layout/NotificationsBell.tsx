@@ -26,6 +26,7 @@ const ICONS: Record<NotificationKind, [ComponentType<{ size?: number }>, string]
   alert: [IconBolt, 'text-accent-ink'],
   alert_order: [IconCheck, 'text-up'],
   alert_failed: [IconAlert, 'text-down'],
+  order_expired: [IconBolt, 'text-muted'],
   odds_alert: [IconSignal, 'text-accent-ink'], // Polymarket moved past an odds trigger's level
   drawdown_alert: [IconArrowDown, 'text-accent-ink'], // a drawdown trigger fired
   drawdown_order: [IconCheck, 'text-up'],

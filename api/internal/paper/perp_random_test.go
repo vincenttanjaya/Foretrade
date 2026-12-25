@@ -79,8 +79,8 @@ func (n *perpNaive) state(marks map[string]float64) (equity, initial, maintenanc
 	return
 }
 
-// Random leveraged orders, flips, funding hours, violent moves, liquidations
-// and resets through the real engine agree with the naive perp ledger after
+// Random leveraged orders, flips, partial closes, exits with the watcher working
+// them, funding hours, violent moves, liquidations and resets through the real engine agree with the naive perp ledger after
 // every step, and the trades and cash entries rebuild the same account.
 func TestRandomPerpLedger(t *testing.T) {
 	pool := storetest.Schema(t)
@@ -90,7 +90,7 @@ func TestRandomPerpLedger(t *testing.T) {
 	pairs := map[string]string{"BTC": "BTCUSDT", "NVDA": "xyz:NVDA", "PLTR": "xyz:PLTR", "DOGE": "DOGEUSDT"}
 	coins := map[string]string{"BTC": "popdex:BTCUSDT", "NVDA": "popdex:NVDAUSDT", "PLTR": "xyz:PLTR", "DOGE": "popdex:DOGEUSDT"}
 	symbols := []string{"BTC", "NVDA", "PLTR", "DOGE"}
-	liquidations, gaps, fundings := 0, 0, 0
+	liquidations, gaps, fundings, stops, targets, parts := 0, 0, 0, 0, 0, 0
 	for seed := range uint64(4) {
 		r := rand.New(rand.NewPCG(seed, 4242))
 		user := storetest.User(t, pool)
@@ -110,10 +110,25 @@ func TestRandomPerpLedger(t *testing.T) {
 		}
 		move(0.01)
 		filled, refused, resets := 0, 0, 0
-		for step := range 250 {
-			switch k := r.IntN(20); {
+		for step := range 320 {
+			switch k := r.IntN(30); {
+			case k >= 23:
+				sym := symbols[r.IntN(4)]
+				model.setExits(t, r, e, user, sym, marks[sym], 0.00032)
+			case k >= 20:
+				sym := symbols[r.IntN(4)]
+				if model.closePart(t, r, e, user, sym, marks[sym], 0.00032, func(signed, price float64) { model.trade(sym, signed, price) }) {
+					parts++
+				}
 			case k < 5: // the market moves, now and then through every liquidation price at once
 				move([]float64{0.005, 0.01, 0.02, 0.15}[r.IntN(4)])
+				if err := e.checkStops(ctx); err != nil {
+					t.Fatal(err)
+				}
+				for _, sym := range symbols {
+					s, n := model.work(sym, marks[sym], 0.00032, func(signed, price float64) { model.trade(sym, signed, price) })
+					stops, targets = stops+s, targets+n
+				}
 				equity, _, maintenance := model.state(marks)
 				if err := e.checkLiquidations(ctx); err != nil {
 					t.Fatal(err)
@@ -184,7 +199,7 @@ func TestRandomPerpLedger(t *testing.T) {
 					Notional: ptr(max(10, equity*r.Float64()*min(most, 20)*0.7))}
 				tr, _, err := e.Order(ctx, user, req)
 				after := newPerpNaive()
-				after.cash, after.realized, after.opens = model.cash, model.realized, model.opens
+				after.cash, after.realized, after.opens, after.exits = model.cash, model.realized, model.opens, model.cloneExits()
 				for s, u := range model.units {
 					after.units[s], after.leverage[s] = append([][2]float64(nil), u...), model.leverage[s]
 				}
@@ -196,6 +211,7 @@ func TestRandomPerpLedger(t *testing.T) {
 					signed = -signed
 				}
 				after.trade(sym, signed, price)
+				after.follow(sym, marks[sym], 0.00032)
 				if grows := math.Abs(after.qty(sym)) > math.Abs(held); grows {
 					after.leverage[sym] = float64(lev)
 					if eq, initial, _ := after.state(marks); !(eq >= initial) {
@@ -226,6 +242,7 @@ func TestRandomPerpLedger(t *testing.T) {
 			for _, pos := range p.Positions {
 				q := model.qty(pos.Symbol)
 				held++
+				model.sameExits(t, pos)
 				if !cents(pos.Qty*marks[pos.Symbol], q*marks[pos.Symbol]) || !cents(pos.Qty*pos.AvgPrice, model.cost(pos.Symbol)) ||
 					float64(pos.Perp.Leverage) != model.leverage[pos.Symbol] {
 					t.Fatalf("seed %d step %d: %+v %+v, want qty %v cost %v leverage %v", seed, step, pos, pos.Perp, q, model.cost(pos.Symbol), model.leverage[pos.Symbol])
@@ -262,8 +279,9 @@ func TestRandomPerpLedger(t *testing.T) {
 			t.Errorf("seed %d exercised too little: %d fills, %d refusals, %d resets", seed, filled, refused, resets)
 		}
 	}
-	if liquidations < 5 || gaps == 0 || fundings < 20 {
-		t.Errorf("exercised too little: %d liquidations, %d through a gap, %d funding payments", liquidations, gaps, fundings)
+	if liquidations < 5 || gaps == 0 || fundings < 20 || stops < 10 || targets < 20 || parts < 20 {
+		t.Errorf("exercised too little: %d liquidations, %d through a gap, %d funding payments, %d stops, %d targets, %d partial closes",
+			liquidations, gaps, fundings, stops, targets, parts)
 	}
 }
 
@@ -312,8 +330,15 @@ func TestConcurrentPerpWriters(t *testing.T) {
 						lev := 5 + r.IntN(16)
 						_, _, err = e.Order(ctx, user, OrderRequest{Symbol: []string{"NVDA", "TSLA"}[r.IntN(2)], Side: []string{"buy", "sell"}[r.IntN(2)],
 							Notional: ptr(10 + 200_000*r.Float64()), Leverage: &lev})
-					case k < 9:
+					case k < 8:
 						_, _, err = e.Close(ctx, user, "TSLA", "manual")
+					case k < 9:
+						if _, _, err = e.ClosePart(ctx, user, CloseRequest{Symbol: "NVDA", Pct: ptr(20)}); err == nil {
+							_, err = e.SetExits(ctx, user, "NVDA", ExitRequest{ExitPlan: ExitPlan{Trail: &TrailPlan{Pct: 1}}})
+						}
+						if err == nil {
+							err = e.checkStops(ctx)
+						}
 					case k < 12:
 						if r.IntN(2) == 0 {
 							bin.SetPrice("xyz:NVDA", 235*(0.93+0.1*r.Float64()))

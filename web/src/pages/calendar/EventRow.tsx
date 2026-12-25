@@ -13,7 +13,7 @@ export function EventRow({ event: e, why, onSetDate }: { event: CalendarEvent; w
   const [open, setOpen] = useState(false)
   const id = useId()
   const moved = movesText(e)
-  const danger = dangerText(e)
+  const liquidates = Boolean(e.liquidation?.held && dangerText(e)?.past) // red is for a position the reader has
   const sure = certaintyText(e)
   const time = eventTime(e)
   return (
@@ -28,7 +28,7 @@ export function EventRow({ event: e, why, onSetDate }: { event: CalendarEvent; w
             {sure && <Badge tone={e.certainty === 'estimated' ? 'accent' : 'outline'} className="normal-case tracking-normal">{sure}</Badge>}
             {e.major && <Badge tone="outline">Moves everything</Badge>}
           </span>
-          {moved && <span className={cx('mt-1 block text-[12.5px] leading-snug', e.mine && danger?.past ? 'text-down' : 'text-muted')}>{moved}{e.mine && e.liquidation?.held && danger?.past ? ', further than your liquidation' : ''}</span>}
+          {moved && <span className={cx('mt-1 block text-[12.5px] leading-snug', liquidates ? 'text-down' : 'text-muted')}>{moved}{liquidates && ', further than your liquidation'}</span>}
         </span>
         <span className="sr-only">{KIND[e.kind]}</span>
         <IconChevron size={16} className={cx('mt-1.5 shrink-0 text-muted transition-transform duration-150', open ? '-rotate-90' : 'rotate-90')} />

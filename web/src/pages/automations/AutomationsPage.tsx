@@ -21,6 +21,7 @@ import { useAssets } from '../../lib/assets'
 import { useInstruments } from '../../lib/instruments'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
+import { carriedText } from '../../lib/exits'
 import { fmtPct } from '../../lib/format'
 import { feeText } from '../../lib/perp'
 import { usePortfolio } from '../../lib/portfolio'
@@ -1104,6 +1105,7 @@ function AlertRow({ alert: a, mark, onCancel, onResume }: { alert: Alert; mark: 
           <>
             {action}
             {levels && <span className="mt-0.5 block font-mono text-[11.5px] text-muted tabular-nums">{levels}</span>}
+            {carriedText(a) && <span className="mt-0.5 block text-[11.5px] text-muted">{carriedText(a)}</span>}
           </>
         }
         deliver={deliverText(a.action)}
@@ -1175,7 +1177,19 @@ function Status({ alert: a }: { alert: Alert }) {
     case 'paused':
       return <Badge tone="down">Paused</Badge>
     case 'cancelled':
-      return <Badge>Cancelled</Badge>
+      return (
+        <span className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted">
+          <Badge>Cancelled</Badge>
+          {a.error}
+        </span>
+      )
+    case 'expired':
+      return (
+        <span className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted">
+          <Badge>Expired</Badge>
+          {a.firedAt && `Not filled by ${shortTime(a.firedAt)}`}
+        </span>
+      )
     case 'failed':
       return <span className="text-[12.5px] leading-snug text-down">Failed: {a.error}</span>
   }

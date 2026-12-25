@@ -165,6 +165,7 @@ export function TradePage() {
               closing={closing}
               onClose={close}
               active={symbol}
+              onChanged={trades.reload}
               empty={
                 <EmptyState
                   icon={<IconTrade size={20} />}
