@@ -37,6 +37,17 @@ for (const { path, h1 } of PAGES) {
   })
 }
 
+test('the trade page downloads while the session is still being checked', async ({ page }) => {
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => { answer = resolve })
+  await page.route('**/api/auth/me', async (route) => { await held; await route.continue() })
+  const chunk = page.waitForResponse(/\/assets\/TradePage-[^/]+\.js$/)
+  await page.goto('/trade/BTC')
+  expect((await chunk).ok()).toBe(true)
+  answer()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bitcoin')
+})
+
 test('a short window scrolls the rail, not the whole app', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 600 })
   await page.goto('/news')
