@@ -146,6 +146,22 @@
     color: var(--muted);
   }
 
+  /* A small control (text link, chip, icon) that keeps its look but gets a 44 px finger target on a touch screen. */
+  @media (pointer: coarse) {
+    .tap {
+      position: relative;
+    }
+    .tap::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
+
   /* Rendered markdown (agent answers, explanations). */
   .md {
     font-size: 14.5px;

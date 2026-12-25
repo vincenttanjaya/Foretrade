@@ -413,7 +413,7 @@ api/
   internal/aiconfig/    AI and search settings, ChatGPT sign-in
   internal/...          features: paper, market, research, chat, copilot, forecast, strategy,
                         arena, aipf, autopilot, alerts, scriptalerts, live, signals, screener, admin, auth, usage
-                        arena, aipf, autopilot, alerts, scriptalerts, signals, screener, admin, auth, usage
+                        hold, plan, value
   internal/bell/        posting an item to the notifications bell from any feature
   internal/notify/      email, Lark, Telegram and Web Push
   internal/store/       Postgres pool and embedded migrations

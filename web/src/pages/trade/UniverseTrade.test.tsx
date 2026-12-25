@@ -270,7 +270,7 @@ describe('quote-feed presentation', () => {
     await user.click(screen.getByRole('button', { name: 'Manual' }))
     await user.type(screen.getByLabelText('Amount (USD)'), '100')
     expect(screen.getByText('DBS at $61.448 · last close')).toBeInTheDocument()
-    const note = screen.getByText(/^Paper fills use the USD price with 2 bps slippage and 0\.1% fee/)
+    const note = screen.getByText(/^Paper fills use the USD price with 0\.02% slippage and 0\.1% fee/)
     expect(note).toHaveTextContent('Quote feed: prices follow SGX hours. Outside them, as now, paper fills use the last close (as of Oct 5, 20:00 UTC).')
     expect(note).toHaveTextContent('SGD→USD at Yahoo FX: 1 SGD = $0.7822 (as of Oct 6, 08:58 UTC).')
     expect(screen.queryByText(/No funding accrual/)).toBeNull()

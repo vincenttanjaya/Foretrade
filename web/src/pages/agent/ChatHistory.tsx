@@ -111,7 +111,7 @@ function HistoryRow({
             setBusy(false)
             setFailed(!deleted)
           }}
-          className="h-7 rounded-md bg-down px-2.5 text-[12px] font-medium text-bg transition-opacity hover:opacity-90 disabled:opacity-50"
+          className="h-7 pointer-coarse:h-11 rounded-md bg-down px-2.5 text-[12px] font-medium text-bg transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           {busy ? 'Deleting…' : 'Delete'}
         </button>
@@ -120,7 +120,7 @@ function HistoryRow({
           autoFocus
           disabled={busy}
           onClick={() => setConfirming(false)}
-          className="h-7 rounded-md px-2 text-[12px] text-muted transition-colors hover:bg-surface-2 hover:text-text"
+          className="h-7 pointer-coarse:h-11 rounded-md px-2 text-[12px] text-muted transition-colors hover:bg-surface-2 hover:text-text"
         >
           Cancel
         </button>
@@ -135,7 +135,7 @@ function HistoryRow({
         onClick={onNavigate}
         aria-current={active ? 'page' : undefined}
         className={cx(
-          'flex h-[52px] flex-col justify-center rounded-lg pr-10 pl-3 transition-colors',
+          'flex h-[52px] flex-col justify-center rounded-lg pr-10 pl-3 pointer-coarse:pr-12 transition-colors',
           active ? 'bg-surface-2' : 'hover:bg-surface-2/70',
         )}
       >
@@ -150,7 +150,7 @@ function HistoryRow({
         onClick={() => { setFailed(false); setConfirming(true) }}
         aria-label={`Delete chat: ${title}`}
         title="Delete chat"
-        className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted opacity-0 transition-[opacity,color,background-color] group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-down/10 hover:text-down focus-visible:opacity-100 pointer-coarse:opacity-100"
+        className="absolute top-1/2 right-1.5 grid size-7 pointer-coarse:right-0 pointer-coarse:size-11 -translate-y-1/2 place-items-center rounded-md text-muted opacity-0 transition-[opacity,color,background-color] group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-down/10 hover:text-down focus-visible:opacity-100 pointer-coarse:opacity-100"
       >
         <IconTrash size={15} />
       </button>

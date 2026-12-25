@@ -102,7 +102,7 @@ export function NewsPage() {
         <FearGreedTile className="mr-auto" />
         <Link
           to="/signals"
-          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-surface px-3 text-[13px] font-medium text-text transition-colors hover:border-muted/45 hover:bg-surface-2"
+          className="inline-flex h-8 pointer-coarse:h-11 items-center gap-1.5 rounded-full border border-border bg-surface px-3 text-[13px] font-medium text-text transition-colors hover:border-muted/45 hover:bg-surface-2"
         >
           <IconSignal size={15} />
           Signals board →
@@ -297,7 +297,7 @@ function BriefHero({
                           target="_blank"
                           rel="noopener noreferrer"
                           title={n.title}
-                          className="inline-flex items-center gap-0.5 font-mono text-[11px] text-muted underline decoration-border underline-offset-2 hover:text-accent-ink hover:decoration-current"
+                          className="tap inline-flex items-center gap-0.5 font-mono text-[11px] text-muted underline decoration-border underline-offset-2 hover:text-accent-ink hover:decoration-current"
                         >
                           {n.source}
                           <IconExternal size={11} />
@@ -322,7 +322,7 @@ function BriefHero({
                 onClick={() => onRegion(r.region)}
                 title={`Show ${REGION_LABEL[r.region]} headlines`}
                 className={cx(
-                  'label transition-colors hover:text-accent-ink',
+                  'tap label transition-colors hover:text-accent-ink',
                   region === r.region && 'text-accent-ink underline decoration-current underline-offset-4',
                 )}
               >

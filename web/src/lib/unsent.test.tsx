@@ -1,8 +1,11 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { App } from '../App'
+import { CSV_TEXT } from '../test/documents'
 import * as fx from '../test/fixtures'
+import { imageBrowser, pngFile } from '../test/image-browser'
+import { JPEG_BYTES } from '../test/image-fixtures'
 import { currentPath, renderPage, stubSession } from '../test/utils'
 import { api, ApiError } from './api'
 
@@ -56,12 +59,51 @@ describe('text typed when the session expires', () => {
     expect(await composer()).toHaveValue('Is SOL overbought?')
   })
 
+  const attach = async (...files: File[]) => {
+    fireEvent.change(screen.getByLabelText('Attach files or photos'), { target: { files } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled()) // converted
+  }
+  const attached = async () => {
+    await composer()
+    return within(screen.getByRole('list', { name: 'Attached files' })).getAllByRole('listitem').map((li) => li.textContent)
+  }
+
+  it('comes back with the files that were attached to it', async () => {
+    imageBrowser(JPEG_BYTES)
+    const { user, box } = await agent()
+    await user.type(box, 'What does this say?')
+    await attach(pngFile(), new File([CSV_TEXT], 'prices.csv', { type: 'text/csv' }))
+    const before = await attached()
+    expect(before).toHaveLength(2)
+    await expire()
+    await signIn(user)
+    expect(await composer()).toHaveValue('What does this say?')
+    expect(await attached()).toEqual(before)
+    expect(screen.getByAltText('Preview chart.png')).toHaveAttribute('src', expect.stringMatching(/^data:image\/png;base64,/)) // its blob went with the page
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled()
+  })
+
+  it('comes back with its files when sending it is what found the session over', async () => {
+    const { user, box } = await agent()
+    await user.type(box, 'Read this')
+    await attach(new File([CSV_TEXT], 'prices.csv', { type: 'text/csv' }))
+    vi.mocked(fetch).mockImplementation(async () => unauthorized())
+    vi.mocked(api.me).mockRejectedValue(new ApiError(401, 'unauthorized', 'Sign in to continue'))
+    await user.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(currentPath()).toBe('/login'))
+    await signIn(user)
+    expect(await composer()).toHaveValue('Read this')
+    expect(await attached()).toEqual([expect.stringContaining('prices.csv')])
+  })
+
   it('is not shown to someone else, nor after signing out', async () => {
     const { user, box } = await agent()
     await user.type(box, 'My private question')
+    await attach(new File([CSV_TEXT], 'private.csv', { type: 'text/csv' }))
     await expire()
     await signIn(user, { ...fx.user, id: 'u2', email: 'other@example.com' })
     expect(await composer()).toHaveValue('')
+    expect(screen.queryByRole('list', { name: 'Attached files' })).toBeNull()
 
     await user.type(await composer(), 'Theirs')
     vi.spyOn(api, 'logout').mockResolvedValue(undefined)

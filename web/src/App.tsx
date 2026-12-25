@@ -16,8 +16,10 @@ import { LoginPage } from './pages/LoginPage'
 const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) =>
   lazy(() => load().then((m) => ({ default: m[name] })))
 
-const AgentPage = page(() => import('./pages/agent/AgentPage'), 'AgentPage')
-const TradePage = page(() => import('./pages/trade/TradePage'), 'TradePage')
+const loadAgent = () => import('./pages/agent/AgentPage')
+const loadTrade = () => import('./pages/trade/TradePage')
+const AgentPage = page(loadAgent, 'AgentPage')
+const TradePage = page(loadTrade, 'TradePage')
 const NewsPage = page(() => import('./pages/news/NewsPage'), 'NewsPage')
 const SignalsPage = page(() => import('./pages/signals/SignalsPage'), 'SignalsPage')
 const ScreenerPage = page(() => import('./pages/screener/ScreenerPage'), 'ScreenerPage')
@@ -36,6 +38,12 @@ const IdeasPage = page(() => import('./pages/ideas/IdeasPage'), 'IdeasPage')
 const IdeaPage = page(() => import('./pages/ideas/IdeaPage'), 'IdeaPage')
 const LivePage = page(() => import('./pages/live/LivePage'), 'LivePage')
 const AutomationsPage = page(() => import('./pages/automations/AutomationsPage'), 'AutomationsPage')
+
+// The two pages people open the app on start downloading at once, not after the session check answers. A failure
+// surfaces when the page renders.
+const opensOn = window.location.pathname.split('/')[1]
+if (opensOn === 'trade') loadTrade().catch(() => {})
+else if (opensOn === '' || opensOn === 'chat') loadAgent().catch(() => {})
 
 export function App() {
   usePush()

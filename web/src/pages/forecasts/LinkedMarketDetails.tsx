@@ -18,7 +18,7 @@ export function LinkedMarketDetails({ market: m, className }: { market: LinkedMa
         {source ? <ExternalLink href={source.href}>Resolution source</ExternalLink> : <span className="text-muted">Resolution source: {m.resolutionSource || 'Not supplied; see complete rules.'}</span>}
       </div>
       <details className="mt-3">
-        <summary className="cursor-pointer font-medium text-accent-ink">Complete original rules</summary>
+        <summary className="tap cursor-pointer font-medium text-accent-ink">Complete original rules</summary>
         <p className="mt-2 whitespace-pre-wrap text-muted">{m.description}</p>
       </details>
     </section>

@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/Button'
 import { Input, Label, Select, Textarea } from '../../components/ui/Input'
 import { api } from '../../lib/api'
 import { errorMessage } from '../../lib/errors'
+import { fmtDate } from '../../lib/format'
 import type { AlertOp, PredictionEvent, PredictionMarket } from '../../lib/types'
 import { pctLabel } from './OddsAlertButton'
 
@@ -49,7 +50,7 @@ export function CrowdOddsAlertForm({ market: m, event, asOf, onClose }: {
       <p className="mt-1 text-[13px] text-muted">
         {event.title} · own Yes {pctLabel(m.yesPrice)}. Free · notify only. The server checks fresh odds before setting it.
       </p>
-      {asOf && <p className="mt-1 text-[12px] text-muted">Displayed quote read {asOf}.</p>}
+      {asOf && <p className="mt-1 text-[12px] text-muted">Displayed quote read {fmtDate(asOf, { time: true })}.</p>}
       {created ? (
         <>
           <p role="status" className="mt-3 text-sm">Alert set. You will receive a bell when the crowd crosses your level.</p>

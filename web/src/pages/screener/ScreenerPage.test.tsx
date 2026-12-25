@@ -42,7 +42,11 @@ describe('ScreenerPage', () => {
     const samsung = within(await screen.findByRole('row', { name: /^005930\.KS / }))
     expect(screener).toHaveBeenCalledWith({ filter: 'all', market: undefined, q: undefined, sort: 'pctVsSma', limit: 50 }, expect.any(AbortSignal))
     expect(samsung.getByText('Samsung Electronics Co., Ltd.')).toBeInTheDocument()
-    expect(samsung.getByText('KR')).toBeInTheDocument()
+    // The market shows once at any width: under the ticker on a phone, whose first screen then holds the price and its
+    // distance from the average, and in its own column from md up.
+    const [underTicker, badge] = samsung.getAllByText('KR')
+    expect(underTicker).toHaveClass('md:hidden')
+    expect(badge.closest('td')).toHaveClass('max-md:hidden')
     expect(samsung.getByText('KOSPI 200')).toBeInTheDocument()
     expect(samsung.getByText('₩272,000')).toBeInTheDocument()
     expect(samsung.getByText('$203.22')).toHaveAttribute('title', expect.stringMatching(/^KRWUSD=X 0\.000747133 · /))
@@ -142,7 +146,7 @@ describe('ScreenerPage', () => {
     const tsmc = within(row('2330.TW'))
     const [cell, button] = tsmc.getAllByRole('link', { name: 'Trade TSM (via ADR)' })
     expect(button).toHaveAttribute('title', 'NYSE: TSM ADS = 5 TWSE 2330 shares')
-    expect(cell).toHaveTextContent('2330.TWTaiwan Semiconductor Manufacturing Company Limited')
+    expect(cell).toHaveTextContent('2330.TWTWTaiwan Semiconductor Manufacturing Company Limited')
     expect(cell.closest('td')).toHaveClass('sticky', 'left-0')
     expect(tsmc.getByText('via ADR')).toBeInTheDocument()
     expect(tsmc.getByRole('button', { name: 'Set drawdown alert on TSM' })).toBeEnabled()
@@ -158,10 +162,10 @@ describe('ScreenerPage', () => {
     const [cell, button] = r.getAllByRole('link', { name: 'Trade 6501.T' })
     expect(cell).toHaveAttribute('href', '/trade/6501.T')
     expect(cell).toHaveClass('focus-visible:ring-2')
-    expect(cell).toHaveTextContent('6501.THitachi, Ltd.')
+    expect(cell).toHaveTextContent('6501.TJPHitachi, Ltd.')
     expect(button).toHaveAttribute('href', '/trade/6501.T')
     expect(r.getByRole('button', { name: 'Set drawdown alert on 6501.T' })).toBeEnabled()
-    expect(r.getByText('6501.T').closest('td')).toHaveTextContent(/^6501\.THitachi, Ltd\.$/)
+    expect(r.getByText('6501.T').closest('td')).toHaveTextContent(/^6501\.TJPHitachi, Ltd\.$/)
     await user.click(cell)
     expect(currentPath()).toBe('/trade/6501.T')
   })
@@ -353,10 +357,10 @@ describe('ScreenerPage · live prices', () => {
     // The badge takes the session line's place and the phone's note sits on the USD line: a stale row is no taller.
     expect(dfi.getByText('Stale').parentElement).toHaveTextContent(/^StaleOct 14$/)
     expect(dfi.queryByText('Open · Oct 14')).toBeNull()
-    expect(dfi.getByText('stale quote')).toHaveClass('md:hidden') // beside the price on a phone, where Updated is a scroll away
-    expect(dfi.getByText('stale quote').parentElement).toHaveTextContent(/^USD-quotedstale quote$/)
+    expect(dfi.getByText('stale')).toHaveClass('md:hidden') // beside the price on a phone, where Updated is a scroll away
+    expect(dfi.getByText('stale').parentElement).toHaveTextContent(/^USD-quotedstale$/)
     expect(row('BBCA.JK')).not.toHaveClass('opacity-90')
-    expect(within(row('BBCA.JK')).queryByText('stale quote')).toBeNull()
+    expect(within(row('BBCA.JK')).queryByText('stale')).toBeNull()
     const lines = () => within(row('BBCA.JK')).getByText(/^delayed · last trade/).parentElement!.children.length
     const fresh = lines()
     expect(within(row('BBCA.JK')).getByText('Open · Oct 14')).toBeInTheDocument()

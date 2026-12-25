@@ -190,7 +190,8 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   A row with `tradableSymbol` offers **Set drawdown alert** (`/automations?create=drawdown&symbol=X`) and **Trade**
   ("via ADR" when through the US listing); others **View**, which opens the agent with an analysis prompt of the row's
   measured facts. Footer: not-financial-advice note, data as-of, last/next run, price and FX sources, each index list's
-  source and as-of. The table scrolls sideways inside its card on phones (sticky first column).
+  source and as-of. The table scrolls sideways inside its card on phones (sticky first column), where the market moves
+  under the ticker so the price and its distance from the average show first.
 - **Conviction ideas** (contract "Conviction ideas"; types, client and formatters in `src/lib/value.ts`) — a ranked list with
   views Ideas / Do not fit / Not enough data / All / Saved, filters in the URL (folded away on phones), and for each company
   three separate answers (Good business, Cheap, Under pressure: Yes / Partly / No / Unknown with the checks passed), its P/E
@@ -199,13 +200,14 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   "Is it cheap for a good reason?" (the trap check, with what could not be measured under "Look these up yourself");
   "Why is it down?" (`WhyDown.tsx`: the 3-credit AI note, polled every 4 s while it is written, cited, and its thesis
   tracked in one tap as a weekly scheduled review); "Holding it with leverage" (said once, with the stock's own dips, and
-  the marked mount point for the hold planner); P/E and price history; reports; every number with its date and source.
+  `HoldCheck`); P/E and price history; reports; every number with its date and source.
   `<Fundamentals symbol>` (`Fundamentals.tsx`) is the same company in one card for the trade page: it loads itself and shows
   nothing for a coin, fund or index. The page is not in the navigation of `AppShell.tsx` yet.
-- **Account** — equity hero, replayed performance and P&L by source, open cash-asset positions,
+- **Account** — in this order: equity hero, open positions and predictions, performance, health, plans, fills, and the settings
+  forms last (the header's Settings link jumps to them). Replayed performance and P&L by source, open cash-asset positions,
   prediction positions/stakes, active and recent copy plans, every simulated fill and confirmed Reset portfolio.
   Account revisions refresh fill history without redundant close/reset reloads; copy fills and Stop remain visible.
-  **Portfolio health** (`src/pages/account/PortfolioHealth.tsx`) under the hero reads the free,
+  **Portfolio health** (`src/pages/account/PortfolioHealth.tsx`) below the positions reads the free,
   caller-owned `GET /api/portfolio/review` on account revisions and every 60 seconds while visible. Loading,
   refreshing, retained stale facts, error/Retry and recovery are explicit; request generations, aborts and revision/
   request-time ordering reject older results. Concentration remains useful for one holding; prediction-only books
