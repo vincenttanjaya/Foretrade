@@ -81,19 +81,19 @@ func tradeRecord(t Trade) []string {
 	if t.Ref != nil {
 		ref = *t.Ref
 	}
-	return []string{t.CreatedAt.UTC().Format(time.RFC3339Nano), t.Symbol, t.Side, csvNumber(t.Qty), csvNumber(t.Price),
-		csvNumber(t.Notional), csvNumber(t.Fee), csvNumber(t.RealizedPnl), t.Source, csvText(t.Note), ref.Kind, ref.ID, csvText(ref.Label), t.ID}
+	return []string{t.CreatedAt.UTC().Format(time.RFC3339Nano), t.Symbol, t.Side, CSVNumber(t.Qty), CSVNumber(t.Price),
+		CSVNumber(t.Notional), CSVNumber(t.Fee), CSVNumber(t.RealizedPnl), t.Source, CSVText(t.Note), ref.Kind, ref.ID, CSVText(ref.Label), t.ID}
 }
 
-// csvNumber is the shortest decimal that reads back as exactly x, never in
+// CSVNumber is the shortest decimal that reads back as exactly x, never in
 // exponent form.
-func csvNumber(x float64) string { return strconv.FormatFloat(x, 'f', -1, 64) }
+func CSVNumber(x float64) string { return strconv.FormatFloat(x, 'f', -1, 64) }
 
-// csvText keeps a free-text cell (written by a user or the AI) from running as a
+// CSVText keeps a free-text cell (written by a user or the AI) from running as a
 // formula when a spreadsheet opens the file: one that starts like a formula,
 // ASCII or full-width, gets a leading apostrophe (OWASP "CSV Injection").
 // Numbers never pass through here, so a negative amount stays a number.
-func csvText(s string) string {
+func CSVText(s string) string {
 	if strings.IndexAny(s, "=+-@\t\r\n＝＋－＠") == 0 {
 		return "'" + s
 	}

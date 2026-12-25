@@ -124,6 +124,9 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 			if table == "accounts" || table == "positions" {
 				projection += " - 'mode' - 'funding' - 'funding_missed' - 'funded_to' - 'leverage'"
 			} // 0041's perp mode: every existing account stays 'standard' (checked below), the rest zero or null
+			if table == "trades" {
+				projection += " - 'stop_loss' - 'take_profit' - 'leverage' - 'levels_recorded'"
+			} // 0046's levels: not known for an older fill (checked below)
 			rows, err := pool.Query(ctx, "select ("+projection+")::text from "+pgx.Identifier{table}.Sanitize()+" r order by ("+projection+")::text")
 			if err != nil {
 				t.Fatal(err)
@@ -170,6 +173,10 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 	if err := pool.QueryRow(ctx, `select (select count(*) from accounts where mode <> 'standard' or funding <> 0 or funding_missed <> 0 or funded_to is not null)
 		+ (select count(*) from positions where leverage is not null or funding <> 0) + (select count(*) from perp_cash)`).Scan(&perp); err != nil || perp != 0 {
 		t.Fatalf("the upgrade touched %d rows' trading mode (%v)", perp, err)
+	}
+	var levels int
+	if err := pool.QueryRow(ctx, `select count(*) from trades where levels_recorded or stop_loss is not null or take_profit is not null or leverage is not null`).Scan(&levels); err != nil || levels != 0 {
+		t.Fatalf("the upgrade claims levels for %d old fills (%v)", levels, err)
 	}
 	if got := snapshot(); !reflect.DeepEqual(got, owned) {
 		t.Fatalf("upgrade changed signed positions/ledger/owner/static JSON: before=%v after=%v", owned, got)
