@@ -117,6 +117,7 @@ type Level struct {
 // Plan is GET /api/hold/plan.
 type Plan struct {
 	Survival
+	Answer     []string     `json:"answer"` // the result in one to three sentences, the first the shortest that answers
 	Setup      Setup        `json:"setup"`
 	Collateral []Collateral `json:"collateral"`
 	Cost       Cost         `json:"cost"`
@@ -212,6 +213,7 @@ func (s *Service) Plan(ctx context.Context, a Ask, terms Terms) (Plan, error) {
 	if len(basis) == 0 { // no past start to learn from: the costs still hold
 		p.Wrong, p.Collateral = a.Wrong, []Collateral{}
 		p.WrongAssumed = a.Wrong == 0
+		p.Answer = []string{fmt.Sprintf("%s has %d days of price history here, too few to look back on a %d-day hold.", q.out.Symbol, q.series.info.Sessions, q.days)}
 		return p, nil
 	}
 	group := q.series.group(basis, q.days, nil)
@@ -237,6 +239,8 @@ func (s *Service) Plan(ctx context.Context, a Ask, terms Terms) (Plan, error) {
 	if m := p.Setup.More; m != nil {
 		m.Rung = rung(basis, group.Separate, m.Effective)
 	}
+
+	p.Answer = p.answer()
 
 	p.Wrong = a.Wrong
 	if p.Wrong == 0 {
@@ -281,6 +285,45 @@ func (s *Service) Plan(ctx context.Context, a Ask, terms Terms) (Plan, error) {
 	add("one", single(a.Money, a.Money, 0))
 	return p, nil
 }
+
+// answer says Setup.Now and Setup.More in words.
+func (p *Plan) answer() []string {
+	x := p.Setup
+	what := fmt.Sprintf("past %d-day %ss of %s", p.Days, map[string]string{"long": "hold", "short": "short"}[p.Side], p.Symbol)
+	if p.Basis == "down" {
+		what += fmt.Sprintf(" that started %.0f%% or more below its 52-week high", p.DownPct)
+	}
+	lead := fmt.Sprintf("At %d× isolated", x.Leverage)
+	if x.Mode == "cross" {
+		lead = fmt.Sprintf("In cross margin, %s with %s behind it (effective %s×)", usd(x.Exposure), usd(x.Money), times(x.Effective))
+	}
+	out := []string{fmt.Sprintf("%s, %s of %s were liquidated.", lead, share(x.Now.LiquidatedPct), what)}
+	if m := x.More; m != nil {
+		out = append(out, fmt.Sprintf("With %s more behind it (effective %s×): %s.", usd(math.Ceil(m.Extra)), times(m.Effective), share(m.Rung.LiquidatedPct)))
+	}
+	if won := x.Now.WonLaterPct; won != nil && x.Now.LiquidatedPct >= 1 {
+		out = append(out, fmt.Sprintf("Of the liquidated ones, %s would have ended in profit had they survived.", share(*won)))
+	}
+	return out
+}
+
+// share is a percentage in words where the number would mislead: none seen is not 0%.
+func share(pct float64) string {
+	switch {
+	case pct == 0:
+		return "none"
+	case pct == 100:
+		return "all"
+	case pct < 1:
+		return "under 1%"
+	case pct > 99:
+		return "over 99%"
+	}
+	return fmt.Sprintf("%.0f%%", pct)
+}
+
+// times is a leverage to a tenth, without a useless ".0".
+func times(x float64) string { return fmt.Sprintf("%g", math.Round(x*10)/10) }
 
 // cost is what q.days cost a position of exposure.
 func (q *query) cost(exposure float64, setting int) Cost {

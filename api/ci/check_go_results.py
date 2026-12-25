@@ -78,6 +78,7 @@ REQUIRED_TESTS = frozenset((
     "TestIntegrationAccountSecurity",
     "TestIntegrationScriptAlerts",
     "TestIntegrationPerpAccount",
+    "TestIntegrationHold",
 ))
 
 
