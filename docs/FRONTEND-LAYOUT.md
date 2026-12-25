@@ -132,12 +132,17 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 | `/strategies`, `/strategies/:id` | `StrategiesPage`, `StrategyDetailPage` (`src/pages/strategies/*.tsx`) |
 | `/portfolios`, `/portfolios/:id` | `PortfoliosPage`, `PortfolioDetailPage` (`src/pages/portfolios/*.tsx`) |
 | `/automations` (`?symbol=SOL` preselects; `?create=drawdown&symbol=SOL` opens the Drawdown form) | `AutomationsPage` (`src/pages/automations/AutomationsPage.tsx`) |
+| `/journal` (`?tab=patterns` or `reviews`, `?account=real`), `/journal/trades/:id` | `JournalPage`, `JournalTradePage` (`src/pages/journal/*.tsx`) |
 | `/screener` (`?filter=&market=&q=&sort=`) | `ScreenerPage` (`src/pages/screener/ScreenerPage.tsx`) |
 | `/news` (the market wire and brief, by region) | `NewsPage` (`src/pages/news/NewsPage.tsx`) |
 | `/signals` (the shared signals board, a momentum screen: its exits and track record; `?tab=alerts` shows the user's script alerts, `ScriptAlerts.tsx`) | `SignalsPage` (`src/pages/signals/SignalsPage.tsx`) |
 | `/strategies/arena/:id` (one AI backtest arena run) | `ArenaRunPage` (`src/pages/arena/ArenaRunPage.tsx`) |
 
 Each area keeps its files in its own `src/pages/<area>/` folder and imports the shared code above.
+
+The journal's client, types and words are in `src/lib/journal.ts`, its test data (used by the unit tests and the mock)
+in `src/test/journal.ts`. `JournalPrompt` is mounted next to the shell in `App.tsx`: it asks three questions after a
+trade closes, on whatever page the user is, and shows nothing when the journal can't be reached.
 After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfolio().refresh()`.
 
 ## Page specs (summary)
