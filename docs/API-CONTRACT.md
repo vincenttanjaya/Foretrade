@@ -1265,7 +1265,7 @@ type CashEntry = { kind: "funding" | "insurance"; symbol: string; // "" for insu
 ```
 
 Not simulated: isolated margin, partial liquidation (the venue closes only as much as it must while the ratio is under 160%,
-and from 160% takes the whole account), an order book, maker fills, leverage in backtests.
+and from 160% takes the whole account), an order book, maker fills. Backtests take leverage in "Leveraged backtests".
 
 #### Portfolio health
 
@@ -3594,7 +3594,8 @@ were when the user began to follow. Unpublishing ends it for everyone but the ow
 places an order; that is an autopilot's job.
 
 `POST /api/strategies/backtest` `{ "spec": StrategySpec }` (0 credits, not saved) →
-`200 { "metrics": Metrics, "equity": Point[], "benchmark": Point[], "trades": BacktestTrade[] }`
+`200 { "metrics": Metrics, "equity": Point[], "benchmark": Point[], "trades": BacktestTrade[] }`. Both this and `/optimize`
+also take `perp`, an exchange's rules: "Leveraged backtests".
 
 `POST /api/strategies/optimize` `{ "spec": StrategySpec }` (0 credits, not saved; an invalid spec or too little history →
 400 like `/backtest`) → `200 { "grid": OptimizeCell[], "best": OptimizeCell[], "current": OptimizeCell }`. `grid` = the spec
@@ -5653,6 +5654,98 @@ column's name wins over `utcOffset` (default UTC). An ambiguous date or number i
 read is left out and listed by its number, without its text. A fill keeps its id in every file (the exchange's trade id,
 else the row's content), so importing again adds nothing twice and corrects what changed, for example the time zone.
 Coin-margined contracts are refused. A realized profit that does not fit the entry worked out from the file sets `partial`.
+
+### Leveraged backtests (auth required, 0 credits)
+A backtest under a perp exchange's rules: the same spec and bars, traded with borrowed money. Optional on two existing
+routes, never saved. Without `perp` both answer exactly as before (a golden test pins the plain engine).
+
+`POST /api/strategies/backtest` `{ "spec": StrategySpec, "perp"?: PerpOptions }` → the plain body, computed under the rules, plus `perp: PerpReport`
+`POST /api/strategies/optimize` `{ "spec": StrategySpec, "perp"?: PerpOptions }` → every cell under the rules: `maxDrawdownPct` is then
+the worst fall inside bars too, and `liquidations` is present when there were any
+
+```ts
+type PerpOptions = {
+  leverage: number        // whole, 1..200; one above the contract's cap is lowered to it (a note says so)
+  marginPct?: number      // 1..100, % of the account posted per trade; default the spec's positionPct
+  mode?: "isolated" | "cross" // isolated: the posted margin stands behind the trade. cross: the whole account does
+  feePct?: number         // 0..1, taker, per side; default the venue's 0.032. The spec's feePct is not used
+  slippageBps?: number    // 0..200 per fill, default 2
+  fundingPct?: number     // -2..2 per 8 hours, only for hours without a settled rate
+  accountUsd?: number     // 100..10,000,000, default 10,000: margin tiers are in dollars
+}
+type PerpReport = {
+  leverage: number; maxLeverage: number; marginPct: number; mode: "isolated" | "cross"   // as used
+  feePct: number; slippageBps: number; accountUsd: number
+  venue: string; termsListed: boolean; termsAsOf: string // termsListed false: no such contract there, its terms for large US stocks stand in
+  liquidationMovePct: number      // how far price goes against a new long before it is liquidated; 0 = never
+  liquidations: number
+  fundingPct: number; feesPct: number   // % of the starting account; fundingPct is net, < 0 = paid
+  worstDrawdownPct: number        // from a closing high to the lows inside bars; metrics.maxDrawdownPct sees closes only
+  endUsd: number
+  funding: { settledPct: number; sources: string[]; assumedRatePct: number; assumedFrom: "yours" | "average" | "base" }
+  levels: { leverage: number; allowed: boolean // false: above the cap, every figure 0
+            totalReturnPct: number; worstDrawdownPct: number; liquidations: number; trades: number
+            fundingPct: number; feesPct: number
+            holdReturnPct: number; holdLiquidated: boolean }[] // buying at the start with the same margin and leverage, and holding
+  read: string[]; notes: string[] // plain sentences: what it came to; what it rests on
+}
+```
+`levels` is 1, 3, 5, 10, 20 and the leverage asked for, ascending. `BacktestTrade.reason` gains `"liquidation"`, and under `perp`
+each trade has `equityPct`, what it did to the whole account.
+
+**Rules.** Signals on the close and fills at the next open, as in the plain engine. Margin, tiers and the liquidation price are
+`paper.PerpMargin`, the arithmetic of perp accounts and the holding planner. On each bar a position first pays its funding (what
+it would receive counts only if it lasts through the bar), then is liquidated if the bar's low (a short's high) reaches the
+price at which its margin equals the maintenance margin and the closing fee; then its stop; then its target. A stop nearer than that price fills
+first, unless the bar opened beyond both. A liquidation fills at its price, or at the open after a gap, with slippage and the
+fee, and costs no more than the margin behind the trade. What is left stays in the account: PopDEX closes in parts and
+another exchange can keep the remainder. An order under $10 is not placed.
+
+**Funding.** Settled hourly rates of the last 4,990 hours of the window at most: PopDEX's contract, else Hyperliquid's; read once and kept in
+memory. The other hours take `fundingPct` when it is given, else the average of the settled hours (168 or more of them), else
+the venue's base rate. Rates are clamped to the venue's cap. A failed read is not an error: `settledPct` and a note say what was assumed.
+
+`400`: an option out of range, or a quote-feed stock ("SE has no perpetual here, so leverage can't be tested on it. …"). Terms of
+other venues, Binance included, are not modelled: `feePct` covers the fee, the notes say the margin can differ.
+
+### Scan a strategy (auth required, 0 credits)
+Where one strategy's rules stand now on every market of a group, and what the same rules did there. No model and no order. It runs in the
+background (a group of stocks takes about a minute of Hyperliquid's budget) and shows what it has read so far. One at a time per user;
+the newest 10 are kept.
+
+| Endpoint | |
+|---|---|
+| `POST /api/strategy-scans` `{ "strategyId", "group": "us" \| "asia" \| "crypto" \| "mine" }` | `202 { "scan": StrategyScan }`. Any strategy the user can open. `404` otherwise, `400` for another group or a `mine` with no symbols, `409` while one is running |
+| `GET /api/strategy-scans/{id}` | `200 { "scan": StrategyScan }`; poll it every 2 s while `status` is `running` |
+| `GET /api/strategy-scans?strategyId=` | `200 { "scan": StrategyScan \| null }`: the newest of that strategy |
+| `DELETE /api/strategy-scans/{id}` | `204`: stops it, and keeps what was read. Idempotent |
+
+```ts
+type StrategyScan = {
+  id: string; strategyId: string; name: string; interval: string
+  group: "us" | "asia" | "crypto" | "mine"
+  status: "running" | "done" | "stopped" // stopped: by the user, or interrupted (no sign of life for 2 minutes)
+  total: number                          // markets to read; rows + failed once done
+  rows: ScanRow[]                        // long, short, then flat; the newest signal first
+  failed: { symbol: string; reason: string }[]
+  read: string[]                         // plain sentences; empty while it runs
+  createdAt: string; finishedAt: string | null
+}
+type ScanRow = StrategySignal & {        // side, since, asOf: as on the strategy's own page
+  symbol: string; name: string; price: number // the last closed bar's close
+  movePct: number | null                 // how far price went the signal's way since; null when flat or given on the last bar
+  totalReturnPct: number; buyHoldReturnPct: number; maxDrawdownPct: number; winRatePct: number | null; trades: number; shortSample: boolean
+  watching: boolean                      // the user hears when these rules change side on it
+}
+```
+`us` and `asia` are the stock and index perpetuals of that region (no quote-feed stocks), `crypto` every coin, `mine` the symbols of
+the user's positions, running autopilot, followed signals, active alerts and saved strategies, 60 at most. Each market is a plain backtest of the spec over its own
+`bars`. Four markets are read at once over all users, bars are kept until the next one closes, and Hyperliquid is asked for at most
+about 500 of its 1,200 weight a minute. A scan ends after 8 minutes; what it did not reach is in `failed`.
+
+**Following on another market.** `PUT` and `DELETE /api/strategies/{id}/watch` take `?symbol=`: the same rules on that market, with their own
+bell entry (`Unknown symbol.` → `400`). Without it, or with the strategy's own symbol, it is the strategy's own watch. All count towards the 20.
+A full Strategy body gains `follows?: string[]`, those other markets; absent without any.
 
 ### Admin console (admin role required)
 Separate SPA in `admin/`, served on `ADMIN_PORT` (§3 "Serving"; Docker: `http://localhost:8081`, this machine only;

@@ -29,19 +29,22 @@ type PerpOptions struct {
 
 // PerpReport is the leveraged part of a backtest (contract PerpReport).
 type PerpReport struct {
-	Leverage     int     `json:"leverage"` // as used
-	MaxLeverage  int     `json:"maxLeverage"`
-	MarginPct    float64 `json:"marginPct"`
-	Mode         string  `json:"mode"`
-	FeePct       float64 `json:"feePct"`
-	SlippageBps  float64 `json:"slippageBps"`
-	AccountUSD   float64 `json:"accountUsd"`
-	Venue        string  `json:"venue"`       // whose margin terms
-	TermsListed  bool    `json:"termsListed"` // false: it has no such contract, and its terms for large US stocks stand in
-	TermsAsOf    string  `json:"termsAsOf"`
-	Liquidations int     `json:"liquidations"`
-	FundingPct   float64 `json:"fundingPct"` // net, in percent of the starting equity; < 0 = paid
-	FeesPct      float64 `json:"feesPct"`
+	Leverage    int     `json:"leverage"` // as used
+	MaxLeverage int     `json:"maxLeverage"`
+	MarginPct   float64 `json:"marginPct"`
+	Mode        string  `json:"mode"`
+	FeePct      float64 `json:"feePct"`
+	SlippageBps float64 `json:"slippageBps"`
+	AccountUSD  float64 `json:"accountUsd"`
+	Venue       string  `json:"venue"`       // whose margin terms
+	TermsListed bool    `json:"termsListed"` // false: it has no such contract, and its terms for large US stocks stand in
+	TermsAsOf   string  `json:"termsAsOf"`
+	// LiquidationMovePct is how far price has to go against a long opened with
+	// the starting account before it is liquidated; 0 = it never is.
+	LiquidationMovePct float64 `json:"liquidationMovePct"`
+	Liquidations       int     `json:"liquidations"`
+	FundingPct         float64 `json:"fundingPct"` // net, in percent of the starting equity; < 0 = paid
+	FeesPct            float64 `json:"feesPct"`
 	// WorstDrawdownPct counts the lows inside bars; metrics.maxDrawdownPct only sees closes.
 	WorstDrawdownPct float64         `json:"worstDrawdownPct"`
 	EndUSD           float64         `json:"endUsd"`
@@ -247,6 +250,12 @@ func perpBacktest(s Spec, candles []market.Candle, o PerpOptions, terms paper.Pe
 	p := perp{terms: terms, leverage: rep.Leverage, share: rep.MarginPct / 100, cross: rep.Mode == "cross",
 		slip: rep.SlippageBps / 10_000, usd: rep.AccountUSD / 100, funding: barFunding(candles, market.BarSeconds(s.Interval), rate)}
 
+	if units, margin := p.open(100, 100); units > 0 {
+		if q := p.liquidation(margin, units, 100); q > 0 {
+			rep.LiquidationMovePct = round2(100 - q)
+		}
+	}
+
 	run := simulate(s, candles, sig, start, &p)
 	res := run.result(s, candles[start:])
 	end := run.equity[len(run.equity)-1]
@@ -312,6 +321,13 @@ func (r *PerpReport) read(s Spec, m Metrics) []string {
 		out = append(out, fmt.Sprintf("Leverage made it worse: the extra borrowing at %d× cost more than it earned.", r.Leverage))
 	} else if r.Leverage > 1 && r.WorstDrawdownPct >= 50 {
 		out = append(out, fmt.Sprintf("On the way it was %.0f%% below its high at one point. Few people sit through that.", r.WorstDrawdownPct))
+	}
+	if move := r.LiquidationMovePct; move > 0 {
+		line := fmt.Sprintf("A move of about %.1f%% against a new position liquidates it", move)
+		if s.StopLossPct >= move {
+			line += fmt.Sprintf(", so the %.4g%% stop never gets its turn", s.StopLossPct)
+		}
+		out = append(out, line+".")
 	}
 	if m.Trades < 30 {
 		out = append(out, fmt.Sprintf("That is %s: too few to expect the same again.", plural(m.Trades, "trade")))

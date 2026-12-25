@@ -222,9 +222,15 @@ func TestPerpLevels(t *testing.T) {
 			t.Errorf("%s: worst drawdown %v is under the closes' %v", s.Name, rep.WorstDrawdownPct, res.Metrics.MaxDrawdownPct)
 		}
 	}
-	// Above the cap is lowered to it, and said.
+	// Above the cap is lowered to it, and said. So is a stop that lies beyond the liquidation: 1 − 0.95/0.97 = 2.06%.
 	c := goldenCandles(1, labs[0].spec.Interval, labs[0].spec.Bars)
-	res, err := PerpBacktest(labs[0].spec, c, PerpOptions{Leverage: 50}, freeTerms(), true, Rates{})
+	stopped := labs[0].spec
+	stopped.StopLossPct = 4
+	res, err := PerpBacktest(stopped, c, PerpOptions{Leverage: 20, MarginPct: 50}, freeTerms(), true, Rates{})
+	if err != nil || res.Perp.LiquidationMovePct != 2.06 || !slices.Contains(res.Perp.Read, "A move of about 2.1% against a new position liquidates it, so the 4% stop never gets its turn.") {
+		t.Fatalf("a stop beyond the liquidation: %+v %v", res.Perp, err)
+	}
+	res, err = PerpBacktest(labs[0].spec, c, PerpOptions{Leverage: 50}, freeTerms(), true, Rates{})
 	if err != nil || res.Perp.Leverage != 20 || !strings.Contains(res.Perp.Notes[0], "at most 20×") {
 		t.Fatalf("over the cap: %+v %v", res.Perp, err)
 	}

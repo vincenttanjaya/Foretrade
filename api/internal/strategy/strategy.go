@@ -38,11 +38,12 @@ type Strategy struct {
 	Explanation string         `json:"explanation"`
 	ShortSample bool           `json:"shortSample"` // see shortSample
 	CreatedAt   time.Time      `json:"createdAt"`
-	Community   *CommunityInfo `json:"community"` // nil for built-in Labs
-	Forward     *Forward       `json:"forward"`   // the saved rules' forward result or explicit availability state
-	Imported    *Imported      `json:"imported"`  // read from a pasted script; nil otherwise and for other users
-	Signal      *Signal        `json:"signal"`    // where the rules stand now; nil in lists and while market data is unavailable
-	Watching    bool           `json:"watching"`  // the user hears when Signal changes (watch.go); false in lists
+	Community   *CommunityInfo `json:"community"`         // nil for built-in Labs
+	Forward     *Forward       `json:"forward"`           // the saved rules' forward result or explicit availability state
+	Imported    *Imported      `json:"imported"`          // read from a pasted script; nil otherwise and for other users
+	Signal      *Signal        `json:"signal"`            // where the rules stand now; nil in lists and while market data is unavailable
+	Watching    bool           `json:"watching"`          // the user hears when Signal changes (watch.go); false in lists
+	Follows     []string       `json:"follows,omitempty"` // the other markets they follow these rules on; absent in lists
 }
 
 type Summary struct {
@@ -96,11 +97,14 @@ type handler struct {
 	labs    labsCache
 	fwd     forwardCache
 	funding fundingCache
+	scans   scanner
 }
 
-// Register mounts /api/strategies* behind the session check.
-func Register(mux *http.ServeMux, d *app.Deps) {
-	h := &handler{d: d}
+// Register mounts /api/strategies* and /api/strategy-scans* behind the session check.
+func Register(mux *http.ServeMux, d *app.Deps) { register(mux, &handler{d: d}) }
+
+func register(mux *http.ServeMux, h *handler) {
+	d := h.d
 	auth := func(f http.HandlerFunc) http.Handler { return d.Auth.Require(f) }
 	mux.Handle("POST /api/strategies/generate", auth(h.generate))
 	mux.Handle("POST /api/strategies/backtest", auth(h.backtest))
@@ -113,6 +117,10 @@ func Register(mux *http.ServeMux, d *app.Deps) {
 	mux.Handle("POST /api/strategies/{id}/copy", auth(h.copy))
 	mux.Handle("PUT /api/strategies/{id}/watch", auth(h.watch))
 	mux.Handle("DELETE /api/strategies/{id}/watch", auth(h.unwatch))
+	mux.Handle("POST /api/strategy-scans", auth(h.startScan))
+	mux.Handle("GET /api/strategy-scans", auth(h.latestScan))
+	mux.Handle("GET /api/strategy-scans/{id}", auth(h.getScan))
+	mux.Handle("DELETE /api/strategy-scans/{id}", auth(h.stopScan))
 }
 
 // closed fetches the spec's last Bars closed candles: signals never read the
