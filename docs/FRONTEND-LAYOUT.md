@@ -72,6 +72,10 @@ text-accent bg-accent-soft text-up text-down`. Fonts (self-hosted: `src/fonts.cs
   (`NotificationsBell.tsx`, desktop and mobile) polls `GET /api/notifications` every 30 s and on focus, swallows errors
   (no badge, no toast), badge = unread (99+); its dropdown lists 20 items (kind icon, title, body, time, link; an
   `alert` item adds "Ask the agent"), POSTs `/seen` on open and links "All automations →" (the mobile way in).
+  `/?bell=open` opens it (where a digest on the phone leads).
+- **Installable** (`public/manifest.json`, icons drawn from the logo). `public/sw.js` shows pushes, opens what they point to
+  in the window that is there, and has an offline page; it stores nothing. It is registered only once this browser takes
+  notifications or runs from the home screen (`src/lib/push.ts`, `usePush.ts`). `theme-color` follows the theme in use.
 
 ## Shared code
 ```
@@ -91,6 +95,10 @@ src/lib/api.ts                       ApiError {status, code, message}; one typed
                                      ReadableStream SSE parser (handles chunk boundaries); ChatStreamEvent is a
                                      discriminated union {event:'chat'|'tool_call'|'tool_result'|'delta'|'card'|'done'|'error', data}
                                      401 anywhere → AuthProvider sends the user to /login.
+src/lib/exits.ts                     position exits and grouped orders: exitsApi (partial close, exits, pairs, staged entries), the
+                                     exits form's reading of what is typed (readExits), a position's ladder (rungsOf). Shown by
+                                     pages/trade/: PositionExits (row, partial close), ExitsFields (the form, useTicketExits),
+                                     LimitTerms (expiry, second price), StagedEntry (the ticket's "Steps")
 src/lib/format.ts                    fmtUsd(n, opts?), fmtPrice(n) (precision by magnitude: ≥1000 → 2dp with commas, ≥1 → 2–4dp,
                                      <1 → 4–6 significant), fmtPct(n, {sign}), fmtCompact(n), fmtProb(p) ("62%"), timeAgo(iso),
                                      fmtDate(iso)
@@ -189,7 +197,8 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   A row with `tradableSymbol` offers **Set drawdown alert** (`/automations?create=drawdown&symbol=X`) and **Trade**
   ("via ADR" when through the US listing); others **View**, which opens the agent with an analysis prompt of the row's
   measured facts. Footer: not-financial-advice note, data as-of, last/next run, price and FX sources, each index list's
-  source and as-of. The table scrolls sideways inside its card on phones (sticky first column).
+  source and as-of. The table scrolls sideways inside its card on phones (sticky first column), where the market moves
+  under the ticker so the price and its distance from the average show first.
 - **Conviction ideas** (contract "Conviction ideas"; types, client and formatters in `src/lib/value.ts`) — a ranked list with
   views Ideas / Do not fit / Not enough data / All / Saved, filters in the URL (folded away on phones), and for each company
   three separate answers (Good business, Cheap, Under pressure: Yes / Partly / No / Unknown with the checks passed), its P/E
@@ -198,13 +207,14 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   "Is it cheap for a good reason?" (the trap check, with what could not be measured under "Look these up yourself");
   "Why is it down?" (`WhyDown.tsx`: the 3-credit AI note, polled every 4 s while it is written, cited, and its thesis
   tracked in one tap as a weekly scheduled review); "Holding it with leverage" (said once, with the stock's own dips, and
-  the marked mount point for the hold planner); P/E and price history; reports; every number with its date and source.
+  `HoldCheck`); P/E and price history; reports; every number with its date and source.
   `<Fundamentals symbol>` (`Fundamentals.tsx`) is the same company in one card for the trade page: it loads itself and shows
   nothing for a coin, fund or index. The page is not in the navigation of `AppShell.tsx` yet.
-- **Account** — equity hero, replayed performance and P&L by source, open cash-asset positions,
+- **Account** — in this order: equity hero, open positions and predictions, performance, health, plans, fills, and the settings
+  forms last (the header's Settings link jumps to them). Replayed performance and P&L by source, open cash-asset positions,
   prediction positions/stakes, active and recent copy plans, every simulated fill and confirmed Reset portfolio.
   Account revisions refresh fill history without redundant close/reset reloads; copy fills and Stop remain visible.
-  **Portfolio health** (`src/pages/account/PortfolioHealth.tsx`) under the hero reads the free,
+  **Portfolio health** (`src/pages/account/PortfolioHealth.tsx`) below the positions reads the free,
   caller-owned `GET /api/portfolio/review` on account revisions and every 60 seconds while visible. Loading,
   refreshing, retained stale facts, error/Retry and recovery are explicit; request generations, aborts and revision/
   request-time ordering reject older results. Concentration remains useful for one holding; prediction-only books
@@ -220,6 +230,9 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   basket weights, direction, supported pair correlations and coverage/revision/request time. Revisions, investment
   success/partial failure and visible 60-second polling refresh it; Account outages preserve saved static allocation/
   backtest and detail error/Retry while withholding unqualified overlap. Caller facts stay response-local.
+  **Notifications** (`NotificationSettings.tsx`): this device (`PushSettings.tsx`: turn on, what stands in the way, the
+  iPhone's Home Screen steps, the devices with Test and Remove), Telegram in three steps (`TelegramSettings.tsx`), email,
+  Lark; under each channel that is on, what it sends, and quiet hours for all of them (`DeliverySettings.tsx`).
   **Security** (`src/pages/account/Security.tsx`), below the notification settings: current/new/confirm password with
   inline errors and a show/hide button each, and "Sign out other sessions" behind a confirm dialog. A wrong current
   password is a 400 on its field, never a sign-out. For a `managed` account the card says the server's environment

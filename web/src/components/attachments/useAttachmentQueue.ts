@@ -3,6 +3,7 @@
 // names the file it belongs to.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChatAttachmentInput } from '../../lib/types'
+import { useUnsent } from '../../lib/unsent'
 import { UNSUPPORTED, classify, prepareAttachment } from '../../pages/agent/attachments'
 import { safeImageName } from '../../pages/agent/images'
 
@@ -20,21 +21,36 @@ export type AttachmentQueue = {
   inputs: () => ChatAttachmentInput[] // the converted files, in selection order
 }
 
+/** Converted files as queue entries: what an expired session gives back, whose blob previews are gone. */
+export const selectionsOf = (inputs: ChatAttachmentInput[]): Selection[] =>
+  inputs.map((input, i) => ({
+    key: i + 1,
+    name: input.name,
+    kind: input.kind,
+    input,
+    size: Math.floor((input.data.length * 3) / 4), // base64
+    ...(input.kind === 'image' ? { url: `data:${input.mediaType};base64,${input.data}` } : {}),
+  }))
+
 /**
  * `max` is the number of slots (it may shrink while files are queued: the next pick sees it); `per` names the unit in
- * the overflow error ("per message", "per forecast"). Nothing attaches while `disabled`.
+ * the overflow error ("per message", "per forecast"). Nothing attaches while `disabled`. Converted files outlive an
+ * expired session, like typed text (lib/unsent.ts).
  */
 export function useAttachmentQueue({ max, disabled = false, per }: { max: number; disabled?: boolean; per: string }): AttachmentQueue {
-  const [files, setFiles] = useState<Selection[]>([])
+  const [unsent, setUnsent] = useUnsent<ChatAttachmentInput[]>('files', [])
+  const [files, setFiles] = useState(() => selectionsOf(unsent))
   const [errors, setErrors] = useState<string[]>([])
-  const selected = useRef<Selection[]>([])
+  const selected = useRef(files)
   const generation = useRef(0)
-  const sequence = useRef(0)
+  const sequence = useRef(files.length)
   const mounted = useRef(true)
 
   const update = (next: Selection[]) => {
     selected.current = next
-    if (mounted.current) setFiles(next)
+    if (!mounted.current) return
+    setFiles(next)
+    setUnsent(next.flatMap((file) => (file.input ? [file.input] : [])))
   }
   const dropAll = () => {
     generation.current++
@@ -43,6 +59,7 @@ export function useAttachmentQueue({ max, disabled = false, per }: { max: number
   }
   useEffect(() => {
     mounted.current = true
+    selected.current = files // restored ones too: StrictMode's rehearsal unmount emptied the ref
     return () => {
       mounted.current = false
       dropAll()

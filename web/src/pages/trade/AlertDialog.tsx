@@ -160,7 +160,7 @@ function AlertForm({ id, symbol, given, initialKind, dialog }: { id: string; sym
               setError('')
             }}
             className={cx(
-              'h-8 rounded-lg border px-3 text-[12.5px] font-medium transition-colors',
+              'h-8 pointer-coarse:h-11 rounded-lg border px-3 text-[12.5px] font-medium transition-colors',
               kind === k ? 'border-accent bg-accent/10 text-accent-ink' : 'border-border text-text hover:bg-surface-2',
             )}
           >

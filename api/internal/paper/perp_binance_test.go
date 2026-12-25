@@ -116,6 +116,36 @@ func TestBinanceMarginByHand(t *testing.T) {
 	reconcile(t, e, user)
 }
 
+// A stop moved to break-even after a target covers Binance's own fee, not PopDEX's lower one:
+// 200.04 × 1.0005 ÷ (0.9998 × 0.9995) = 200.2804 a share.
+func TestBinanceBreakEven(t *testing.T) {
+	e, user, set := perpEngine(t)
+	bin := markettest.New(t)
+	bin.SetPrice("binance-futures:NVDAUSDT", 200)
+	set("xyz:NVDA", 200)
+	withBinance(t, e, bin.URL)
+	plan := &ExitPlan{Targets: []ExitTarget{{Price: 210, SharePct: 50}}, BreakEven: true}
+	if _, _, err := e.Order(t.Context(), user, OrderRequest{Symbol: "NVDA@BINANCE", Side: "buy", Qty: ptr(100), Leverage: new(5), Exits: plan}); err != nil {
+		t.Fatal(err)
+	}
+	bin.SetPrice("binance-futures:NVDAUSDT", 211)
+	if _, err := e.market.FreshAssets(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.checkStops(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.Portfolio(t.Context(), user)
+	if err != nil || len(p.Positions) != 1 {
+		t.Fatalf("%+v %v", p.Positions, err)
+	}
+	pos := p.Positions[0]
+	if want := breakEven(200.04, 1, BinanceFeeRate); !near(want, 200.2804) || pos.Qty != 50 || pos.StopLoss == nil || !near(*pos.StopLoss, want) || !near(pos.Exits.BreakEven.Price, want) {
+		t.Errorf("%+v, want half of it left and the stop at %v", pos, want)
+	}
+	reconcile(t, e, user)
+}
+
 // Binance settles NVDA every 8 hours: the hours between cost nothing and are
 // not missed, a settlement is charged in full although it is above PopDEX's hourly bound.
 func TestBinanceFunding(t *testing.T) {

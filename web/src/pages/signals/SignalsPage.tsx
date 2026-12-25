@@ -367,7 +367,7 @@ function PickCard({ pick: p, legacy }: { pick: SignalPick; legacy: boolean }) {
             <button
               type="button"
               onClick={() => navigate('/', { state: { prompt, context: { symbol: p.symbol } } })}
-              className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-left text-[12.5px] text-text transition-colors hover:border-accent hover:text-accent-ink"
+              className="inline-flex pointer-coarse:min-h-11 items-center gap-1.5 rounded-full border border-border px-3 py-1 text-left text-[12.5px] text-text transition-colors hover:border-accent hover:text-accent-ink"
             >
               <IconAgent size={13} className="shrink-0 text-muted" />
               {prompt}

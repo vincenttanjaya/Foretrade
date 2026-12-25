@@ -19,5 +19,5 @@ export const isAlternative = (symbol: string) => symbol.endsWith('@BINANCE')
 export const instrumentOf = (symbol: string) => symbol.split('@')[0]
 /** Whether Binance's futures mark prices it; `venue` is the asset's or the catalogue row's, when there is one. */
 export const onBinance = (symbol: string, venue?: Asset['venue']) => venue === 'binance-futures' || isAlternative(symbol)
-/** Binance's taker fee on a perp account, for copy; the ticket's figures use PerpTerms.feeRate. */
+/** Binance's taker fee on a perp account. The ticket's own figures use PerpTerms.feeRate. */
 export const BINANCE_FEE = 0.0005

@@ -75,6 +75,7 @@ REQUIRED_TESTS = frozenset((
     "TestIntegrationBinanceStocks",
     "TestIntegrationRealtimeQuotes",
     "TestIntegrationRealtimeVenues",
+    "TestIntegrationPush",
     "TestIntegrationListeners",
     "TestIntegrationHistory",
     "TestIntegrationAccountSecurity",

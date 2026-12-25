@@ -21,6 +21,7 @@ func (e *Engine) Register(mux *http.ServeMux, require func(http.Handler) http.Ha
 	mux.Handle("GET /api/portfolio/funding", require(http.HandlerFunc(e.handleFunding)))
 	mux.Handle("GET /api/portfolio/perp-rules", require(http.HandlerFunc(e.handlePerpRules)))
 	mux.Handle("PATCH /api/portfolio/positions/{symbol}", require(http.HandlerFunc(e.handleProtect)))
+	mux.Handle("PUT /api/portfolio/positions/{symbol}/exits", require(http.HandlerFunc(e.handleExits)))
 }
 
 func (e *Engine) handlePortfolio(w http.ResponseWriter, r *http.Request) {
@@ -71,14 +72,12 @@ func (e *Engine) handleOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (e *Engine) handleClose(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Symbol string `json:"symbol"`
-	}
+	var req CloseRequest
 	if err := httpx.Decode(w, r, &req); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	t, p, err := e.Close(r.Context(), httpx.UserID(r.Context()), req.Symbol, "manual")
+	t, p, err := e.ClosePart(r.Context(), httpx.UserID(r.Context()), req)
 	if err != nil {
 		writeErr(w, r, err)
 		return
@@ -122,6 +121,8 @@ func writeErr(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, http.StatusNotFound, "not_found", "No open position in that symbol.")
 	case errors.Is(err, ErrProposalFilled):
 		httpx.Error(w, http.StatusConflict, "conflict", "This proposal was already filled.")
+	case errors.Is(err, ErrPositionChanged):
+		httpx.Error(w, http.StatusConflict, "conflict", "Your position changed in the meantime. Check its size and set the exits again.")
 	case errors.Is(err, ErrLevelsChanged):
 		httpx.Error(w, http.StatusConflict, "conflict",
 			"This position's stop or target changed since the card was drafted. Ask the agent for fresh levels.")

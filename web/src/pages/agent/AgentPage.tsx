@@ -157,7 +157,13 @@ export function AgentPage() {
     return () => ctrl.abort()
   }, [chatId, loadAttempt])
 
-  useEffect(() => () => { stream.current?.abort(); retryImages.current = null; keepUnsent(path.current, 'message', unstored.current) }, []) // leaving the page ends the stream
+  // Leaving the page ends the stream. A message the server never stored goes back to the composer if the session ended.
+  useEffect(() => () => {
+    stream.current?.abort()
+    keepUnsent(path.current, 'message', unstored.current)
+    if (unstored.current) keepUnsent(path.current, 'files', retryImages.current?.attachments)
+    retryImages.current = null
+  }, [])
 
   // The answer to a reopened chat is still being generated (its stream was left): re-read the chat until it is stored.
   usePoll(
@@ -395,7 +401,7 @@ export function AgentPage() {
           <button
             type="button"
             popoverTarget="agent-chat-history"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text"
+            className="inline-flex h-8 pointer-coarse:h-11 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text"
           >
             <IconHistory size={17} />
             Chats
@@ -408,7 +414,7 @@ export function AgentPage() {
             onClick={newChat}
             aria-label="New chat"
             title="New chat"
-            className="grid size-8 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-text"
+            className="grid size-8 pointer-coarse:size-11 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-text"
           >
             <IconPlus size={18} />
           </button>
@@ -427,7 +433,7 @@ export function AgentPage() {
               tabIndex={away ? 0 : -1}
               aria-hidden={!away}
               className={cx(
-                'absolute -top-11 left-1/2 inline-flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-surface px-3 text-[12.5px] font-medium text-text shadow-[0_8px_24px_-12px_rgb(15_27_45/0.35)] transition-opacity duration-150 hover:bg-surface-2',
+                'absolute -top-11 pointer-coarse:-top-13 left-1/2 inline-flex h-8 pointer-coarse:h-11 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-surface px-3 text-[12.5px] font-medium text-text shadow-[0_8px_24px_-12px_rgb(15_27_45/0.35)] transition-opacity duration-150 hover:bg-surface-2',
                 away ? 'opacity-100' : 'pointer-events-none opacity-0',
               )}
             >
@@ -437,6 +443,7 @@ export function AgentPage() {
             <Composer
               key={composerEpoch}
               className="mx-auto max-w-3xl"
+              compact
               onSend={send}
               onStop={stop}
               streaming={streaming}

@@ -205,7 +205,7 @@ function Odds({ m, desk, refresh, busy }: { m: MarketOdds; desk: number | null; 
                     aria-label="Refresh market odds"
                     disabled={busy}
                     onClick={refresh}
-                    className="rounded-sm text-accent-ink hover:underline disabled:text-muted disabled:no-underline"
+                    className="tap rounded-sm text-accent-ink hover:underline disabled:text-muted disabled:no-underline"
                   >
                     {busy ? 'Refreshing…' : 'Refresh'}
                   </button>
@@ -328,7 +328,7 @@ function PositionPanel({ f, m, desk, onBought }: { f: Forecast; m: MarketOdds; d
             disabled={busy}
             onClick={() => setSide(s)}
             className={cx(
-              'h-10 rounded-lg border px-3 text-[13.5px] font-medium tabular-nums transition-colors disabled:opacity-55',
+              'h-10 pointer-coarse:h-11 rounded-lg border px-3 text-[13.5px] font-medium tabular-nums transition-colors disabled:opacity-55',
               side === s
                 ? s === 'yes'
                   ? 'border-up bg-up/10 text-up'
@@ -354,7 +354,7 @@ function PositionPanel({ f, m, desk, onBought }: { f: Forecast; m: MarketOdds; d
             aria-pressed={valid && stake === v}
             onClick={() => setText(String(v))}
             className={cx(
-              'h-8 rounded-md border px-2.5 font-mono text-[12.5px] transition-colors disabled:opacity-55',
+              'h-8 pointer-coarse:h-11 rounded-md border px-2.5 font-mono text-[12.5px] transition-colors disabled:opacity-55',
               valid && stake === v ? 'border-ink bg-ink text-ink-fg' : 'border-border bg-surface text-text hover:bg-surface-2',
             )}
           >
@@ -428,7 +428,7 @@ function Positions({ positions }: { positions: MarketPosition[] }) {
 export function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <>
-      <a href={href} target="_blank" rel="noopener noreferrer" className="min-w-0 break-words text-accent-ink hover:underline">
+      <a href={href} target="_blank" rel="noopener noreferrer" className="tap min-w-0 break-words text-accent-ink hover:underline">
         {children}
         {/* The no-break space glues the icon to the last word, so it never wraps onto a line of its own. */}
         {' '}

@@ -343,7 +343,7 @@ function Rules({ spec, modified }: { spec: StrategySpec | undefined; modified: b
         </p>
         {/* No black box: the exact spec, not a paraphrase. */}
         <details className="mt-4 border-t border-border pt-3">
-          <summary className="cursor-pointer text-[13px] font-medium text-text marker:text-muted">Rule spec (JSON)</summary>
+          <summary className="tap cursor-pointer text-[13px] font-medium text-text marker:text-muted">Rule spec (JSON)</summary>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <p className="text-[12.5px] text-muted">This JSON is exactly what the backtester and Autopilot run. No hidden code.</p>
             <Button

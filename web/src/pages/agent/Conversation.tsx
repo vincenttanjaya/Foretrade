@@ -86,7 +86,7 @@ export function TurnView({ turn: received, onRetry, onFollowup, reattach }: { tu
                 <button
                   type="button"
                   onClick={() => onFollowup?.(p)}
-                  className="max-w-full rounded-full border border-border bg-surface px-3 py-1.5 text-left text-[13px] leading-snug text-text transition-colors hover:border-accent/50 hover:bg-surface-2"
+                  className="max-w-full rounded-full border border-border bg-surface px-3 py-1.5 pointer-coarse:min-h-11 text-left text-[13px] leading-snug text-text transition-colors hover:border-accent/50 hover:bg-surface-2"
                 >
                   {p}
                 </button>
@@ -153,7 +153,7 @@ function ToolStrip({ tools, streaming, done }: { tools: ToolStep[]; streaming: b
               type="button"
               onClick={() => setOpen(!open)}
               aria-expanded={open}
-              className="inline-flex h-7 items-center gap-0.5 rounded-full px-2 text-[12px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text"
+              className="inline-flex h-7 pointer-coarse:h-11 items-center gap-0.5 rounded-full px-2 text-[12px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text"
             >
               <IconChevron size={13} strokeWidth={2} className={cx('transition-transform duration-150', open && 'rotate-90')} />
               {open ? 'Hide work' : 'Show work'}

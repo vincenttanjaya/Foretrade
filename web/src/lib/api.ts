@@ -130,7 +130,7 @@ async function send(method: string, path: string, body?: unknown, signal?: Abort
   throw new ApiError(res.status, err?.code ?? 'internal', err?.message ?? `Request failed (${res.status})`)
 }
 
-/** One API call. A feature's own client (lib/plan.ts) builds on it. */
+/** One JSON call. Exported for the features that keep their client in a file of their own (lib/plan.ts, lib/exits.ts). */
 export async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await send(method, path, body, signal)
   return (res.status === 204 ? undefined : await res.json()) as T
@@ -359,7 +359,8 @@ export const api = {
   notificationChannels: (signal?: AbortSignal) => get<{ channels: NotificationChannels }>('/api/notifications/channels', signal),
   updateNotificationChannels: (body: UpdateNotificationChannels) =>
     request<{ channels: NotificationChannels }>('PUT', '/api/notifications/channels', body),
-  testNotificationChannels: () => post<ChannelTestResult>('/api/notifications/channels/test'),
+  /** To every channel that is on; or to one device of the list. */
+  testNotificationChannels: (only: { device?: string } = {}) => post<ChannelTestResult>('/api/notifications/channels/test', only),
 }
 
 export type SSEFrame = { event: string; data: string }

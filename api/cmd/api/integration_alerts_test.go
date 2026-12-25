@@ -18,7 +18,7 @@ import (
 
 const (
 	alertKeys        = "prompt thesis notifyWhen quotaStreak id symbol trigger op price every at weekday nextRunAt lastRun action notional stopLoss takeProfit note source proposalId status tradeId error firedPrice createdAt firedAt forecastId market marketId marketSlug linkedMarket drawdown currency"
-	notificationKeys = "id kind title body symbol link at"
+	notificationKeys = "id kind title body symbol link at urgency"
 )
 
 // Automations: an alert set over HTTP fires on the next check (run here

@@ -201,7 +201,7 @@ function Setup({ data, url, setAddress, reload }: {
               </Button>
             </div>
             <div>
-              <label className="flex items-center gap-3 text-sm font-medium">
+              <label className="flex pointer-coarse:min-h-11 items-center gap-3 text-sm font-medium">
                 <input
                   type="checkbox"
                   className="size-4 accent-accent"
@@ -501,7 +501,7 @@ function SignalCard({ signal: s, heldQty }: { signal: ScriptSignal; heldQty: num
           )}
           {s.symbol && s.action === 'close' && !side && heldQty != null && <span className="text-[13px] text-muted">You hold no {s.symbol} to close.</span>}
           <details className="min-w-0 basis-full">
-            <summary className="cursor-pointer text-[13px] text-muted marker:text-muted hover:text-text">Message</summary>
+            <summary className="tap cursor-pointer text-[13px] text-muted marker:text-muted hover:text-text">Message</summary>
             {raw}
           </details>
         </div>

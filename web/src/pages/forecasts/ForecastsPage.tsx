@@ -399,7 +399,7 @@ function Chip({ active, onClick, count, children }: { active: boolean; onClick: 
       aria-pressed={active}
       onClick={onClick}
       className={cx(
-        'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors',
+        'inline-flex h-8 pointer-coarse:h-11 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors',
         active ? 'border-ink bg-ink text-ink-fg' : 'border-border bg-surface text-muted hover:border-muted/45 hover:text-text',
       )}
     >

@@ -113,6 +113,7 @@ type options struct {
 	value   bool                                // VALUE_COMPANIES=1: the conviction ideas job reads its first company, NVDA, at boot
 	futures bool                                // Binance's stock perps, from the fake
 	methods bool                                // FORECAST_METHODS on; off pins the event-frame roles and prompts for every question
+	secret  string                              // SECRET_KEY; "" → none, so no push and no Telegram
 	signals bool                                // the signals board's job runs: it analyses every instrument at boot, so only tests that read a computed board opt in
 	rt      *realtimeOpts                       // real-time sources (KRX's alone by default) against a fake host, on the market's own clock; nil: every source off
 }
@@ -177,7 +178,7 @@ func boot(t *testing.T, o options) *server {
 	isolateAWS(t, *s.bedrock.Config().BaseEndpoint)
 	env := map[string]string{
 		"DATABASE_URL": dsn, "PORT": "0", "ALLOWED_ORIGINS": origin + "," + adminOrigin, "ADMIN_ORIGINS": adminOrigin,
-		"AI_PROVIDER": "bedrock", "AI_MODEL": llmtest.Model, "AI_BASE_URL": "", "AI_API_KEY": "", "AI_EFFORT": "", "SECRET_KEY": "", "SECRET_KEY_PREVIOUS": "",
+		"AI_PROVIDER": "bedrock", "AI_MODEL": llmtest.Model, "AI_BASE_URL": "", "AI_API_KEY": "", "AI_EFFORT": "", "SECRET_KEY": o.secret, "SECRET_KEY_PREVIOUS": "",
 		"COOKIE_SECURE": "false", "AI_DAILY_CREDITS": strconv.Itoa(cmp.Or(o.credits, 500)), "MODEL_KNOWLEDGE_CUTOFF": "2026-06-30",
 		"BINANCE_BASE": s.binance.URL, "HYPERLIQUID_BASE": s.binance.URL, "POPDEX_BASE": s.binance.URL /* markettest answers for both */, "DEMO_EMAIL": "", "DEMO_PASSWORD": "", "DEMO_NAME": "",
 		"BRAVE_API_KEY": "", "BRAVE_BASE": "", "BRAVE_DAILY_LIMIT": "", "CRAWL_BASE": "http://127.0.0.1:1", "CRAWL_TOKEN": "",

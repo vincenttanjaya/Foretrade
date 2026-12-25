@@ -162,7 +162,7 @@ export function TradePage() {
                 { value: 'news', label: 'News' },
               ]}
             />
-            <Link to="/account" className="text-[12.5px] text-muted hover:text-accent-ink">
+            <Link to="/account" className="tap text-[12.5px] text-muted hover:text-accent-ink">
               Account →
             </Link>
           </div>
@@ -172,6 +172,7 @@ export function TradePage() {
               closing={closing}
               onClose={close}
               active={symbol}
+              onChanged={trades.reload}
               empty={
                 <EmptyState
                   icon={<IconTrade size={20} />}
@@ -378,7 +379,7 @@ function MarketPicker({ symbol, name, assets, originalCurrency }: { symbol: stri
         aria-expanded={open}
         aria-controls={open ? panel : undefined}
         onClick={() => setOpen(!open)}
-        className="flex h-10 w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 text-left text-sm text-text transition-[border-color,box-shadow] duration-150 hover:border-muted/45 focus-visible:border-accent focus-visible:ring-[3px] focus-visible:ring-accent/20 focus-visible:outline-none"
+        className="flex h-10 pointer-coarse:h-11 w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 text-left text-sm text-text transition-[border-color,box-shadow] duration-150 hover:border-muted/45 focus-visible:border-accent focus-visible:ring-[3px] focus-visible:ring-accent/20 focus-visible:outline-none"
       >
         {/* The spaces keep the accessible name "Switch market: BTC Bitcoin"; flex layout ignores them. */}
         <span className="sr-only">Switch market:</span>{' '}
@@ -542,7 +543,7 @@ function MarketSearch({
               aria-expanded={expanded}
               aria-controls={`${id}${key}-rows`}
               onClick={() => setOpen((o) => ({ ...o, [key]: !expanded }))}
-              className="mx-3 mt-0.5 mb-1.5 rounded-md px-0 py-1 text-[12px] font-medium text-accent-ink hover:underline focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
+              className="tap mx-3 mt-0.5 mb-1.5 rounded-md px-0 py-1 text-[12px] font-medium text-accent-ink hover:underline focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
             >
               {expanded ? 'Show fewer' : `Show all ${total}`}
             </button>
@@ -642,13 +643,13 @@ function TradePanel({
       </div>
       <div id="order-ticket" hidden={tab !== 'manual'} className="scroll-mt-16">
         <OrderTicket symbol={symbol} price={price} ticket={ticket} onChange={setTicket} onFilled={onFilled} waiting={waiting ? 'Waiting for the first Yahoo quote' : undefined} />
-        {quoteFeedAsset(symbol, asset, row) && <p className="px-4 pb-4 text-[12px] text-muted">{!perp && 'Paper fills use the USD price with 2 bps slippage and 0.1% fee; nothing reaches a real venue. '}{quoteFeedNote(listing)}{quoteFeedFx(listing) && ` ${quoteFeedFx(listing)}.`}</p>}
-        {isStockPerp(symbol, venue) && <p className="px-4 pb-4 text-[12px] text-muted">Paper fills use the fresh {perpVenue(symbol, venue)} perp mark with 2 bps slippage and {feeText(portfolio, onBinance(symbol, venue) ? BINANCE_FEE : undefined)} fee. {perp ? `Funding accrues ${onBinance(symbol, venue) ? 'when Binance settles it, every 4 or 8 hours' : 'hourly'}. No dividends or split adjustment.` : 'No funding accrual, dividends or split adjustment.'} Regular {sessionLabel(symbol, asset).venue ?? 'exchange'} session closure does not stop paper trading.{fxNote(asset) && ` ${fxNote(asset)}`}</p>}
+        {quoteFeedAsset(symbol, asset, row) && <p className="px-4 pb-4 text-[12px] text-muted">{!perp && 'Paper fills use the USD price with 0.02% slippage and 0.1% fee; nothing reaches a real venue. '}{quoteFeedNote(listing)}{quoteFeedFx(listing) && ` ${quoteFeedFx(listing)}.`}</p>}
+        {isStockPerp(symbol, venue) && <p className="px-4 pb-4 text-[12px] text-muted">Paper fills use the fresh {perpVenue(symbol, venue)} perp mark with 0.02% slippage and {feeText(portfolio, onBinance(symbol, venue) ? BINANCE_FEE : undefined)} fee. {perp ? `Funding accrues ${onBinance(symbol, venue) ? 'when Binance settles it, every 4 or 8 hours' : 'hourly'}. No dividends or split adjustment.` : 'No funding accrual, dividends or split adjustment.'} Regular {sessionLabel(symbol, asset).venue ?? 'exchange'} session closure does not stop paper trading.{fxNote(asset) && ` ${fxNote(asset)}`}</p>}
       </div>
       {tab === 'copilot' && (
         <div className="border-t border-border px-4 py-3 text-center text-[12.5px] text-muted">
           Know what you want?{' '}
-          <button type="button" onClick={() => setTab('manual')} className="font-medium text-accent-ink hover:underline">
+          <button type="button" onClick={() => setTab('manual')} className="tap font-medium text-accent-ink hover:underline">
             Open the manual ticket
           </button>
         </div>
