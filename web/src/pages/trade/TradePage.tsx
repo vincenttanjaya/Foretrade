@@ -13,6 +13,7 @@ import { Skeleton } from '../../components/ui/Spinner'
 import { Tabs } from '../../components/ui/Tabs'
 import { useActiveSymbol, useAssets } from '../../lib/assets'
 import { cx } from '../../lib/cx'
+import { readTicket } from '../../lib/hold'
 import { isListedIn, useInstruments } from '../../lib/instruments'
 import { fmtCompact, fmtPrice, fmtUsd } from '../../lib/format'
 import { feeText } from '../../lib/perp'
@@ -25,6 +26,7 @@ import { Copilot, limitGap } from './Copilot'
 import { DeskChip, useDesk } from './DeskChip'
 import { AlertDialog } from './AlertDialog'
 import { NewsFeed } from './News'
+import { holdTicket } from '../hold/ticket'
 import { blankTicket, OrderTicket, type Ticket } from './OrderTicket'
 import { PositionsTable, TradesTable, useClosePosition, useTrades } from './tables'
 import { marketSearchText, MAX_FILL, planAmount, roundPrice } from './util'
@@ -562,13 +564,21 @@ function TradePanel({
   const listing = feedListing(symbol, asset, row)
   const perp = portfolio?.mode === 'perp'
   // ?side=buy|sell (a script alert's "Open ticket") opens the manual ticket on that side; the user still sizes and sends it.
-  const asked = useSearchParams()[0].get('side')
+  const [params] = useSearchParams()
+  const asked = params.get('side')
   const side = asked === 'buy' || asked === 'sell' ? asked : null
   const [tab, setTab] = useUnsent<'copilot' | 'manual'>('tab', side ? 'manual' : 'copilot')
   const [ticket, setTicket] = useUnsent<Ticket>('ticket', () => blankTicket(side ?? 'buy'))
   useEffect(() => {
     if (side) document.getElementById('order-ticket')?.scrollIntoView?.({ block: 'nearest' }) // under the chart on a phone
   }, [side])
+
+  // A holding plan's link fills the ticket too, once the account's rules are known: they decide what `amount` means.
+  const fromHold = portfolio ? params.toString() : ''
+  useEffect(() => {
+    const h = fromHold && readTicket(new URLSearchParams(fromHold))
+    if (h) setTicket(holdTicket(h, perp))
+  }, [fromHold, perp, symbol])
 
   // An entry away from the price (Copilot.limitGap) pre-fills a limit order at the entry; otherwise a market order.
   function applyPlan(p: Plan, mark: number) {
