@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"uuid"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
