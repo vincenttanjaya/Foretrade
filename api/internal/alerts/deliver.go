@@ -532,8 +532,10 @@ func (h *handler) testChannels(w http.ResponseWriter, r *http.Request) {
 	out := map[string]string{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	for _, ch := range channels {
+	for _, ch := range channels { // all of them before the first send starts writing to out
 		out[ch] = "off"
+	}
+	for _, ch := range channels {
 		if on, _ := u.on(h.d, ch); on && (in.Channel == "" || in.Channel == ch) {
 			wg.Go(func() {
 				res := outcome(send(ctx, h.d, u, ch, m, clock().Add(time.Hour))) // every device

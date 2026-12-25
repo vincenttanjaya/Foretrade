@@ -64,18 +64,18 @@ export function ChannelChoices({ channel, name, channels, update, disabled }: { 
 function Check({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (on: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
   const id = useId()
   return (
-    <div className="relative flex min-h-11 items-start gap-3 py-2.5">
+    <div className="relative isolate flex min-h-11 items-start gap-3 py-2.5">
       <input
         id={id}
         type="checkbox"
-        className="mt-0.5 size-4 shrink-0 accent-accent"
+        className="relative z-1 mt-0.5 size-4 shrink-0 accent-accent"
         checked={checked}
         disabled={disabled}
         aria-describedby={hint && `${id}-hint`}
         onChange={(e) => onChange(e.target.checked)}
       />
       <div className="min-w-0 flex-1 text-sm">
-        {/* the whole row takes the tap */}
+        {/* the whole row takes the tap; the box, above it, its own */}
         <label htmlFor={id} className="block font-medium before:absolute before:inset-0">{label}</label>
         {hint && <p id={`${id}-hint`} className="text-[12.5px] leading-snug text-muted">{hint}</p>}
       </div>

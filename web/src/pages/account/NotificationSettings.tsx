@@ -97,7 +97,8 @@ export function NotificationSettings() {
   return (
     <Card className="mt-6">
       <CardHeader label="Notifications" title="Alerts outside the app" />
-      <div className="space-y-5 px-5 pb-5">
+      {/* scroll-mb: what is scrolled to or focused stays clear of the bar at the bottom */}
+      <div className="space-y-5 px-5 pb-5 [&_:is(a,button,input,summary)]:scroll-mb-20">
         <p className="text-[13px] leading-relaxed text-muted">
           Everything in the bell (price, odds and drawdown alerts, scheduled briefs, stop and target fills, forecast results) can also reach you on
           your phone, in Telegram or Lark and by email, within about 15 seconds. Only alerts from after you turn a channel on are sent.
