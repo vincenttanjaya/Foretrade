@@ -98,7 +98,11 @@ func (b *book) flows(concept string, asOf time.Time) []span {
 				if long.days() > maxYear || long.days()-short.days() < 60 {
 					continue
 				}
-				d := span{V: long.V - short.V, Filed: later(long.Filed, short.Filed), Estimated: long.Estimated || short.Estimated, Derived: true}
+				d := span{V: long.V - short.V, Filed: later(long.Filed, short.Filed), Estimated: long.Estimated || short.Estimated, Derived: true,
+					Form: long.Form, Accession: long.Accession}
+				if short.Filed.After(long.Filed) {
+					d.Form, d.Accession = short.Form, short.Accession
+				}
 				switch {
 				case near(long.Start, short.Start):
 					d.Start, d.End = short.End.AddDate(0, 0, 1), long.End
@@ -160,7 +164,8 @@ func yearEnding(spans []span, end time.Time) (span, bool) {
 			}
 			next := s
 			if n > 0 {
-				next = span{Start: s.Start, End: sum.End, V: sum.V + s.V, Filed: later(sum.Filed, s.Filed), Estimated: sum.Estimated || s.Estimated, Derived: true}
+				next = span{Start: s.Start, End: sum.End, V: sum.V + s.V, Filed: later(sum.Filed, s.Filed), Estimated: sum.Estimated || s.Estimated, Derived: true,
+					Form: sum.Form, Accession: sum.Accession} // the filing of its newest piece
 			}
 			walk(s.Start.AddDate(0, 0, -1), days+s.days(), n+1, next)
 		}

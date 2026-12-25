@@ -49,6 +49,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/store"
 	"github.com/vincenttanjaya/Foretrade/api/internal/strategy"
 	"github.com/vincenttanjaya/Foretrade/api/internal/usage"
+	"github.com/vincenttanjaya/Foretrade/api/internal/value"
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo"
 )
 
@@ -154,6 +155,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	deps.ForecastDeepResearch, deps.ForecastSearches = cfg.ForecastDeepResearch, cfg.ForecastSearches
 	deps.ForecastMethods = cfg.ForecastMethods
 	deps.LiveArena = cfg.LiveArena
+	deps.ValueCompanies, deps.SECUserAgent, deps.SECBase = cfg.ValueCompanies, cfg.SECUserAgent, cfg.SECBase
 	if cfg.NotifyEmailFrom != "" {
 		awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
 		if err != nil {
@@ -198,6 +200,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	launch("autopilot", func() { autopilot.Run(ctx, deps) })
 	launch("strategy_watches", func() { strategy.RunWatches(ctx, deps) })
 	launch("screener", func() { screener.Run(ctx, deps, screener.Options{MaxTickers: cfg.ScreenerMaxTickers}) })
+	launch("value", func() { value.Of(deps).Run(ctx) })
 	launch("quote_feeds", func() { mkt.RunFeeds(ctx) })
 	launch("realtime_quotes", func() { mkt.RunRealtime(ctx) })
 
@@ -376,6 +379,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	autopilot.Register(mux, d)
 	alerts.Register(mux, d)
 	screener.Register(mux, d)
+	value.Register(mux, d)
 	admin.Register(mux, d)
 	return httpx.Log(httpx.Recover(httpx.BodyDeadline(httpx.Gzip(httpx.CORS(allowedOrigins, public)))))
 }

@@ -35,6 +35,7 @@ const (
 // at boot whatever is missing or older than the last weekday slot, then every
 // slot. Each company is stored as it is read, so a restart carries on.
 func (s *Service) Run(ctx context.Context) {
+	s.Recover(ctx, time.Now())
 	if s.o.Companies <= 0 {
 		slog.Info("value: off (VALUE_COMPANIES)")
 		return

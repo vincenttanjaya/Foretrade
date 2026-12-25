@@ -57,7 +57,7 @@ type Note struct {
 // Claim is one statement and the sources it rests on (indexes into Sources, from 1).
 type Claim struct {
 	Text    string `json:"text"`
-	By      string `json:"by,omitempty"` // when it can be seen, for the "proves" lists
+	By      string `json:"by"` // when it can be seen, for the "proves" lists
 	Sources []int  `json:"sources"`
 }
 
@@ -88,7 +88,7 @@ type NoteView struct {
 	Currency   string     `json:"currency"`
 	Note       *Note      `json:"note"`
 	Sources    []Source   `json:"sources"`
-	Error      string     `json:"error,omitempty"`
+	Error      string     `json:"error"`
 	Credits    int        `json:"credits"`
 	Refunded   bool       `json:"refunded"`
 }

@@ -38,13 +38,13 @@ type Check struct {
 	Key       string `json:"key"`
 	Label     string `json:"label"` // the rule: "Revenue is growing"
 	State     string `json:"state"`
-	Must      bool   `json:"must,omitempty"` // the part cannot pass without it
-	Text      string `json:"text"`           // the numbers behind the state, or why there are none
-	To        string `json:"to,omitempty"`   // the day the figures reach
-	Filed     string `json:"filed,omitempty"`
-	Estimated bool   `json:"filedEstimated,omitempty"`
-	Source    string `json:"source,omitempty"`
-	URL       string `json:"url,omitempty"`
+	Must      bool   `json:"must"` // the part cannot pass without it
+	Text      string `json:"text"` // the numbers behind the state, or why there are none
+	To        string `json:"to"`   // the day the figures reach
+	Filed     string `json:"filed"`
+	Estimated bool   `json:"filedEstimated"`
+	Source    string `json:"source"`
+	URL       string `json:"url"`
 }
 
 // Part is one of the three questions, answered by its own checks. The three
@@ -686,8 +686,8 @@ type Snapshot struct {
 	HighOn    string  `json:"high52wOn"` // the day of its 52-week high, "" without prices
 
 	Fit      string    `json:"fit"`
-	Reason   string    `json:"reason,omitempty"` // why there is not enough data
-	Summary  string    `json:"summary"`          // one sentence, for the chat and Today
+	Reason   string    `json:"reason"`  // why there is not enough data
+	Summary  string    `json:"summary"` // one sentence, for the chat and Today
 	Business Part      `json:"business"`
 	Cheap    Part      `json:"cheap"`
 	Pressure Part      `json:"pressure"`
@@ -715,12 +715,12 @@ type Measure struct {
 	Value     float64 `json:"value"`
 	Unit      string  `json:"unit"` // x, %, pts, days or a currency
 	Text      string  `json:"text"` // the value as written: "14.2×"
-	Note      string  `json:"note,omitempty"`
+	Note      string  `json:"note"`
 	To        string  `json:"to"`
-	Filed     string  `json:"filed,omitempty"`
-	Estimated bool    `json:"filedEstimated,omitempty"`
+	Filed     string  `json:"filed"`
+	Estimated bool    `json:"filedEstimated"`
 	Source    string  `json:"source"`
-	URL       string  `json:"url,omitempty"`
+	URL       string  `json:"url"`
 }
 
 // Leverage is what the stock's own moves would do to a leveraged long.

@@ -6,7 +6,7 @@
 //
 // Go API, for the chat and the Today page:
 //
-//	New(d *app.Deps, o Options) *Service
+//	Of(d *app.Deps) *Service                          the server's one service
 //	(*Service).Ideas(ctx, Filter) (Board, error)     the ranked list, lighter rows
 //	(*Service).Snapshot(ctx, symbol) (Snapshot, error) one company in full; app.ErrNotFound
 //	    when the symbol is not a company we cover (a coin, a fund, an index)
@@ -45,6 +45,22 @@ type Options struct {
 	Pace         time.Duration // least time between two companies; 0 → 2.5 s
 }
 
+// services holds one Service for each server's Deps, so the pages, the job and
+// the chat share its copy in memory.
+var services sync.Map
+
+// Of is d's service, set up from its ValueCompanies and SEC settings.
+func Of(d *app.Deps) *Service {
+	if s, ok := services.Load(d); ok {
+		return s.(*Service)
+	}
+	s, _ := services.LoadOrStore(d, New(d, Options{Companies: d.ValueCompanies, SECUserAgent: d.SECUserAgent, SECBase: d.SECBase}))
+	return s.(*Service)
+}
+
+// Register mounts d's service.
+func Register(mux *http.ServeMux, d *app.Deps) { Of(d).Register(mux) }
+
 type Service struct {
 	d     *app.Deps
 	o     Options
@@ -80,7 +96,7 @@ type Idea struct {
 	PriceDate string  `json:"priceDate"`
 
 	Fit      string  `json:"fit"`
-	Reason   string  `json:"reason,omitempty"` // why there is not enough data
+	Reason   string  `json:"reason"` // why there is not enough data
 	Business PartSum `json:"business"`
 	Cheap    PartSum `json:"cheap"`
 	Pressure PartSum `json:"pressure"`
@@ -386,8 +402,8 @@ func (s *Service) Snapshot(ctx context.Context, symbol string) (Snapshot, error)
 type Track struct {
 	Picks  []Pick   `json:"picks"` // newest first, at most 50
 	Count  int      `json:"count"`
-	Since  string   `json:"since,omitempty"` // the first pick's day
-	Up     int      `json:"up"`              // how many are above their price then
+	Since  string   `json:"since"` // the first pick's day
+	Up     int      `json:"up"`    // how many are above their price then
 	Change *float64 `json:"medianChangePct"`
 	Index  *float64 `json:"medianIndexPct"` // the S&P 500 over each one's own days
 	Low    *float64 `json:"medianLowPct"`   // the deepest fall on the way

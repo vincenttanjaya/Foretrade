@@ -54,6 +54,11 @@ type Deps struct {
 	// value keeps every question on the event-frame roles and prompts.
 	ForecastMethods bool
 
+	// Conviction ideas (internal/value).
+	ValueCompanies int    // VALUE_COMPANIES: how many companies its job reads; 0 → off
+	SECUserAgent   string // SEC_USER_AGENT: names a contact, as the SEC asks of automated readers; "" → its reader is off
+	SECBase        string // SEC_BASE: replaces the SEC's hosts (tests)
+
 	LiveArena bool // LIVE_ARENA: the shared live paper desk runs in this process (off = the board reads paused)
 
 	// Notification channels (contract "Notification channels"): bell items also
