@@ -32,7 +32,7 @@ export const fillsOf = (t: JournalTrade): JournalFill[] => {
   ]
 }
 
-const MARKETS = [['ETH', 4000], ['BTC', 100_000], ['NVDA', 235], ['SOL', 200], ['TSLA', 369]] as const
+const MARKETS = [['ETH', 2985], ['BTC', 84_000], ['NVDA', 235], ['SOL', 200], ['TSLA', 369]] as const
 
 /** `n` closed trades, one every 34 hours up to yesterday, newest first, then one still open on top. */
 export function journalTrades(n: number): JournalTrade[] {

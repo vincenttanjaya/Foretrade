@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router'
 import { Button } from '../../components/ui/Button'
 import { IconX } from '../../components/ui/icons'
 import { PriceChange } from '../../components/ui/PriceChange'
-import { FEELINGS, journal, RATINGS, type JournalTrade, type Rating } from '../../lib/journal'
+import { FEELINGS, journal, RATINGS, type JournalTrade } from '../../lib/journal'
 import { usePortfolio } from '../../lib/portfolio'
 import type { Portfolio } from '../../lib/types'
 import { useNoteSaver } from './NoteForm'
@@ -44,23 +44,42 @@ export function JournalPrompt() {
   return <Questions key={ask.trade.id} {...ask} close={() => setAsk(null)} />
 }
 
+type Step = 'setup' | 'feeling' | 'rating'
+const ASK: Record<Step, { title: string; label: string }> = {
+  setup: { title: 'Why did you take it?', label: 'Setup' },
+  feeling: { title: 'How did you feel?', label: 'Feeling' },
+  rating: { title: 'Was it a good decision, whatever the result?', label: 'Rating of the decision' },
+}
+
+/** One question at a time, so the card stays small on a phone; each tap is saved and brings the next one. */
 function Questions({ trade: t, setups, close }: { trade: JournalTrade; setups: string[]; close: () => void }) {
-  const [picked, setPicked] = useState({ setup: t.note?.setup ?? '', feeling: '', rating: '' as Rating | '' })
+  const steps = (['setup', 'feeling', 'rating'] as const).filter((s) => s !== 'setup' || (setups.length > 0 && !t.note?.setup))
+  const [at, setAt] = useState(0)
+  const [answered, setAnswered] = useState(false) // the API doesn't ask again about a trade with a feeling or a rating
   const { save, retry, state } = useNoteSaver(t.id, () => {})
   const [failed, setFailed] = useState(false)
-  const pick = (p: Partial<typeof picked>) => {
-    setPicked((old) => ({ ...old, ...p }))
-    save(p)
+  const question = useRef<HTMLHeadingElement>(null)
+  const step = steps[at]
+  const items = step === 'setup' ? setups.map((s) => [s, s] as const) : step === 'feeling' ? FEELINGS : RATINGS
+  const next = () => {
+    if (at === steps.length - 1 && !answered) leave()
+    else setAt(at + 1)
   }
-  const done = state === 'saved' && !!picked.feeling && !!picked.rating && (!!picked.setup || !setups.length)
+  const pick = (value: string) => {
+    save({ [step]: value })
+    if (step !== 'setup') setAnswered(true)
+    setAt(at + 1)
+  }
+  useEffect(() => { if (at) question.current?.focus() }, [at]) // the tapped answer is gone: a keyboard goes on from here
+  const done = !step && state === 'saved'
   useEffect(() => {
     if (!done) return
-    const t = setTimeout(close, 1_400)
+    const t = setTimeout(close, 1_800)
     return () => clearTimeout(t)
   }, [done])
 
-  const skip = () => {
-    if (!picked.feeling && !picked.rating) journal.note(t.id, { skipped: true }).catch(() => {}) // asked again next time at worst
+  const leave = () => {
+    if (!answered) journal.note(t.id, { skipped: true }).catch(() => {}) // asked again next time at worst
     close()
   }
   const never = async () => {
@@ -82,33 +101,27 @@ function Questions({ trade: t, setups, close }: { trade: JournalTrade; setups: s
           <h2 className="text-[15px] font-medium text-text">How was that {t.symbol} trade?</h2>
           <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[13px]"><AccountBadge account={t.account} venue={t.venue} /> <PriceChange value={t.pnl} kind="usd" /></p>
         </div>
-        <button type="button" aria-label="Not now" onClick={skip} className="-mt-1.5 -mr-1.5 grid size-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-text"><IconX size={18} /></button>
+        <button type="button" aria-label="Not now" onClick={leave} className="-mt-1.5 -mr-1.5 grid size-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-text"><IconX size={18} /></button>
       </div>
-      {done ? (
-        <p role="status" className="py-4 text-sm text-text">Saved in your journal.</p>
-      ) : (
-        <>
-          {setups.length > 0 && <Ask title="Why did you take it?"><Chips label="Setup" items={setups.map((s) => [s, s] as const)} value={picked.setup} onChange={(v) => pick({ setup: v as string })} /></Ask>}
-          <Ask title="How did you feel?"><Chips label="Feeling" items={FEELINGS} value={picked.feeling} onChange={(v) => pick({ feeling: v as string })} /></Ask>
-          <Ask title="Was it a good decision, whatever the result?"><Chips label="Rating of the decision" items={RATINGS} value={picked.rating} onChange={(v) => pick({ rating: v as Rating | '' })} /></Ask>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3">
-            <Link to={`/journal/trades/${encodeURIComponent(t.id)}`} onClick={close} className="inline-flex min-h-11 items-center text-[13px] font-medium text-accent-ink hover:underline">Write more</Link>
-            <Button variant="ghost" size="sm" className={TOUCH} onClick={never}>Don't ask again</Button>
-          </div>
-          {(state === 'failed' || failed) && (
-            <p role="alert" className="mt-1 text-[12.5px] text-down">
-              That could not be saved. {state === 'failed' && <button type="button" className="min-h-11 underline" onClick={() => void retry()}>Try again</button>}
-            </p>
-          )}
-        </>
+      <h3 ref={question} tabIndex={-1} aria-live="polite" className="mt-3.5 mb-2.5 flex items-baseline justify-between gap-3 text-[13.5px] text-text outline-none">
+        {step ? ASK[step].title : done ? 'Saved in your journal.' : state === 'failed' ? 'Not saved yet.' : 'Saving…'}
+        {step && <span className="shrink-0 text-[12px] text-muted">{at + 1} of {steps.length}</span>}
+      </h3>
+      {step && <Chips key={step} label={ASK[step].label} items={items} value="" onChange={(v) => pick(v as string)} />}
+      {(state === 'failed' || failed) && (
+        <p role="alert" className="mt-2 text-[12.5px] text-down">
+          That could not be saved. {state === 'failed' && <button type="button" className="min-h-11 px-1 underline" onClick={() => void retry()}>Try again</button>}
+        </p>
       )}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3">
+        <Link to={`/journal/trades/${encodeURIComponent(t.id)}`} onClick={close} className="inline-flex min-h-11 items-center text-[13px] font-medium text-accent-ink hover:underline">Write more</Link>
+        {step && (
+          <span className="flex">
+            <Button variant="ghost" size="sm" className={TOUCH} onClick={next}>Skip</Button>
+            <Button variant="ghost" size="sm" className={TOUCH} onClick={never}>Don't ask again</Button>
+          </span>
+        )}
+      </div>
     </aside>
   )
 }
-
-const Ask = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <div className="mt-3.5">
-    <h3 className="mb-2 text-[13px] text-muted">{title}</h3>
-    {children}
-  </div>
-)

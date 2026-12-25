@@ -113,7 +113,7 @@ function Excursion({ trade: t }: { trade: JournalTrade }) {
       </div>
       <p className="mt-2 text-[12.5px] leading-relaxed text-muted">
         How far the price went against you and for you from your average entry, before costs.
-        {end != null && ` It ended at ${fmtPct(end, { sign: true })} (the dark mark)${x.keptPct != null && x.keptPct > 0 ? `: ${fmtPct(Math.min(x.keptPct, 100), { decimals: 0 })} of the best move kept` : ''}.`}
+        {end != null && ` It ended at ${fmtPct(end, { sign: true })} (the tall mark)${x.keptPct != null && x.keptPct > 0 ? `: ${fmtPct(Math.min(x.keptPct, 100), { decimals: 0 })} of the best move kept` : ''}.`}
         {` Read from ${x.bar} candles, so a spike in the first or last minutes can be missing.`}
       </p>
     </div>

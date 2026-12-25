@@ -214,7 +214,34 @@ describe('JournalPrompt', () => {
     expect(await screen.findByRole('heading', { name: 'How was that ETH trade?' })).toBeVisible()
   })
 
-  it('saves each tap, and "Not now" is remembered', async () => {
+  it('asks one thing at a time and saves each tap', async () => {
+    stubSession()
+    vi.spyOn(journal, 'prompt').mockResolvedValue({ trade: journalTrade(), setups: SETUPS })
+    const { user } = renderPage(<JournalPrompt />)
+    await user.click(await screen.findByRole('button', { name: 'Breakout' }))
+    expect(screen.getByRole('heading', { name: /How did you feel/ })).toHaveFocus()
+    expect(screen.queryByRole('button', { name: 'Breakout' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    vi.mocked(journal.note).mockRejectedValueOnce(new ApiError(0, 'network', 'Cannot reach the server.'))
+    await user.click(screen.getByRole('button', { name: 'Good decision' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('That could not be saved')
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Saved in your journal.')).toBeVisible()
+    expect(vi.mocked(journal.note).mock.calls.map(([, p]) => p)).toEqual([{ setup: 'Breakout' }, { rating: 'good' }, { rating: 'good' }])
+  })
+
+  it('counts skipping every question as "not now"', async () => {
+    stubSession()
+    vi.spyOn(journal, 'prompt').mockResolvedValue({ trade: journalTrade({ note: note({ setup: 'Breakout' }) }), setups: SETUPS })
+    const { user } = renderPage(<JournalPrompt />)
+    expect(await screen.findByText('1 of 2')).toBeVisible() // the setup is known already
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    expect(vi.mocked(journal.note).mock.calls.map(([, p]) => p)).toEqual([{ skipped: true }])
+    expect(screen.queryByRole('complementary')).toBeNull()
+  })
+
+  it('remembers "Not now"', async () => {
     stubSession()
     vi.spyOn(journal, 'prompt').mockResolvedValue({ trade: journalTrade(), setups: SETUPS })
     const { user } = renderPage(<JournalPrompt />)
