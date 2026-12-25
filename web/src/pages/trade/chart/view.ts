@@ -3,7 +3,7 @@
 import { LineStyle, type IChartApi, type IPriceLine, type IPrimitivePaneRenderer, type ISeriesApi, type ISeriesPrimitive, type Logical, type MouseEventParams, type Time } from 'lightweight-charts'
 import type { Drawing, DrawingPoint } from '../../../lib/chartnotes'
 import type { Candle } from '../../../lib/types'
-import { fibLevels, indexOfTime, timeOfIndex, type Px, type Shape } from './geometry'
+import { FIB_ORDER, fibLevels, indexOfTime, roomFor, timeOfIndex, type Px, type Shape } from './geometry'
 
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0]
 
@@ -205,14 +205,17 @@ export class ChartView {
     c.setLineDash([3, 4])
     line(a.x, a.y, b.x, b.y)
     c.setLineDash([])
-    for (const { r, price } of fibLevels(d.points[0].price, d.points[1].price)) {
-      const y = this.y(price)
-      if (y == null) continue
+    const levels = fibLevels(d.points[0].price, d.points[1].price)
+    const rows = levels.map((l) => this.y(l.price) ?? Number.NaN)
+    const labelled = roomFor(rows, 14, FIB_ORDER)
+    for (const [i, { r, price }] of levels.entries()) {
+      const y = rows[i]
+      if (!Number.isFinite(y)) continue
       c.strokeStyle = color
       c.globalAlpha = r === 0 || r === 1 || r === 0.5 || r === 0.618 ? 1 : 0.6
       line(x, y, width, y)
       c.globalAlpha = 1
-      tag(`${+(r * 100).toFixed(1)}%  ${s.label(price)}`, Math.max(x, 0) + 2, y - 8)
+      if (labelled.has(i)) tag(`${+(r * 100).toFixed(1)}%  ${s.label(price)}`, Math.max(x, 0) + 2, y - 8)
     }
   }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Candle } from '../../../lib/types'
-import { distance, fibLevels, hit, indexOfTime, measure, placeChips, priceAtDrag, snapPrice, spanText, timeOfIndex, type Shape } from './geometry'
+import { distance, FIB_ORDER, fibLevels, hit, indexOfTime, measure, placeChips, priceAtDrag, roomFor, snapPrice, spanText, timeOfIndex, type Shape } from './geometry'
 
 const bar = (t: number, c = 100): Candle => ({ t, o: c, h: c + 2, l: c - 2, c, v: 1 })
 const HOUR = 3600
@@ -79,6 +79,12 @@ describe('drawings', () => {
     expect(up[0]).toEqual({ r: 0, price: 200 })
     expect(up.find((l) => l.r === 0.618)!.price).toBeCloseTo(138.2)
     expect(fibLevels(200, 100).find((l) => l.r === 0.382)!.price).toBeCloseTo(138.2)
+  })
+  it('labels only the levels with room, the ends first', () => {
+    expect([...roomFor([0, 24, 38, 50, 62, 79, 100], 12, FIB_ORDER)].sort()).toEqual([0, 1, 2, 3, 4, 5, 6])
+    expect([...roomFor([0, 5, 8, 10, 12, 16, 20], 14, FIB_ORDER)].sort()).toEqual([0, 6])
+    expect([...roomFor([0, 7, 11, 15, 19, 24, 30], 14, FIB_ORDER)].sort()).toEqual([0, 3, 6])
+    expect(roomFor([Number.NaN, 5], 14, [0, 1])).toEqual(new Set([1]))
   })
   it('measures a move and what it is of the margin', () => {
     const r = measure(100, 95.8, 12, 20, 'long')

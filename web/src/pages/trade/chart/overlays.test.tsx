@@ -60,6 +60,7 @@ it('compares with another symbol on a percentage axis, from its first bar on', a
   await user.selectOptions(screen.getByRole('combobox', { name: 'Compare NVDA with' }), 'BTC')
   await waitFor(() => expect(lines()).toHaveLength(3))
   expect(lines()[2].setData.mock.lastCall![0]).toHaveLength(30)
+  expect(vi.mocked(api.candles).mock.calls.filter(([s]) => s === 'BTC').map((c) => c[4])).not.toContain('original') // the API refuses it for anything but a listed stock
   const modes = charts.at(-1)!.priceScale.mock.results.flatMap((r) => r.value.applyOptions.mock.calls).map(([o]) => o.mode).filter((m) => m != null)
   expect(modes.at(-1)).toBe(PriceScaleMode.Percentage)
   await user.selectOptions(screen.getByRole('combobox', { name: 'Compare NVDA with' }), '')

@@ -76,6 +76,15 @@ export const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]
 /** Retracement levels of a move from `from` to `to`: 0% where it ended, 100% where it began. */
 export const fibLevels = (from: number, to: number) => FIB.map((r) => ({ r, price: to + (from - to) * r }))
 
+/** Which rows of a stack get a label when lines are `gap` px apart or less: the first in `order` win, so none covers another. */
+export function roomFor(rows: number[], gap: number, order: number[]): Set<number> {
+  const kept = new Set<number>()
+  for (const i of order) if (Number.isFinite(rows[i]) && [...kept].every((k) => Math.abs(rows[k] - rows[i]) >= gap)) kept.add(i)
+  return kept
+}
+/** The levels of FIB by how much they are watched: the ends, the half, 61.8%, then the rest. */
+export const FIB_ORDER = [0, 6, 3, 4, 2, 5, 1]
+
 export type Move = { change: number; pct: number; bars: number; marginPct: number }
 /** What a move from `a` to `b` is worth: in percent, and as a share of the margin of a `side` position at `leverage`. */
 export function measure(a: number, b: number, bars: number, leverage: number, side: Side): Move {
