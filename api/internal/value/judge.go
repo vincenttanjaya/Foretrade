@@ -886,7 +886,7 @@ func (j judge) measures() []Measure {
 		key, label string
 		c          *change
 	}{{"revenueGrowth", "Revenue growth", r.Revenue}, {"operatingGrowth", "Operating income growth", r.Operating}, {"epsGrowth", "Earnings per share growth", r.Earnings},
-		{"revenueQuarter", "Revenue growth, latest report", r.RevQuarter}, {"epsQuarter", "Earnings per share, latest report", r.EPSQuarter}} {
+		{"revenueQuarter", "Revenue growth, latest report", r.RevQuarter}, {"epsQuarter", "Earnings per share growth, latest report", r.EPSQuarter}} {
 		if g.c != nil && g.c.Pct != nil {
 			acct("growth", g.key, g.label, *g.c.Pct, "%", signed(*g.c.Pct), "From "+longDate(g.c.Now.From)+" to "+longDate(g.c.Now.To)+".", &g.c.Now)
 		}
@@ -934,7 +934,7 @@ func (j judge) measures() []Measure {
 		if r.Index6m != nil {
 			note = "S&P 500: " + signed(*r.Index6m) + "."
 		}
-		price("price", "ret6m", "Six months", *r.Ret6m, "%", signed(*r.Ret6m), note)
+		price("price", "ret6m", "Price change, six months", *r.Ret6m, "%", signed(*r.Ret6m), note)
 	}
 	if r.RSI != nil {
 		price("price", "rsi", "RSI, 14 days", *r.RSI, "", num(math.Round(*r.RSI)), "")
