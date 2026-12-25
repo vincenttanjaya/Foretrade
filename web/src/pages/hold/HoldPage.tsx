@@ -5,7 +5,7 @@ import { AssetIcon } from '../../components/ui/AssetIcon'
 import { Button, buttonClass } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { EmptyState } from '../../components/ui/EmptyState'
-import { IconAlert, IconHistory } from '../../components/ui/icons'
+import { IconAlert, IconTrade } from '../../components/ui/icons'
 import { Input, Select } from '../../components/ui/Input'
 import { Skeleton } from '../../components/ui/Spinner'
 import { cx } from '../../lib/cx'
@@ -84,8 +84,9 @@ export function HoldPage() {
   const loading = q.symbol !== '' && !error && plan?.key !== key
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pt-6 pb-12 md:px-8 md:pt-10">
-      <PageHeader title="Would you still be in it?" subtitle="What past holds came to at your leverage, and how to put the same idea on so that it lasts." />
+    <div className="mx-auto max-w-6xl px-4 pt-6 pb-12 md:px-8 md:pt-10 max-md:[&>header]:mb-4">
+      {/* On a phone the answer and its curve fit the first screen, so the subtitle waits for a wider one. */}
+      <PageHeader title="Would you still be in it?" subtitle={<span className="hidden md:inline">What past holds came to at your leverage, and how to put the same idea on so that it lasts.</span>} />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <SymbolField value={q.symbol} onChange={setSymbol} />
         <Choice
@@ -101,7 +102,7 @@ export function HoldPage() {
 
       {!q.symbol ? (
         <EmptyState
-          icon={<IconHistory size={20} />}
+          icon={<IconTrade size={20} />}
           title="Which stock do you want to hold?"
           description="Type a ticker, or look at one that has been under pressure before."
           action={
@@ -443,7 +444,7 @@ function TimeCost({ plan: p }: { plan: HoldPlan }) {
       <dl className="mt-3 space-y-1.5 text-[13px]">
         {!p.funding.assumed && <Row label="At the rate now">{money(c.now)}</Row>}
         <Row label={p.funding.assumed ? 'At the base rate' : 'At the 30-day average'}>{money(c.average)}</Row>
-        {!p.funding.assumed && <Row label="If it stays as dear as its dearest tenth">{money(c.high)}</Row>}
+        {!p.funding.assumed && <Row label="If it stays at its dearest (1 hour in 10)">{money(c.high)}</Row>}
         <Row label="Fees, in and out">{usd(c.fees)}</Row>
         <Row label={c.breakEvenPct < 0 ? 'Move against you it pays for' : 'Move you need to break even'}>{fmtPct(Math.abs(c.breakEvenPct), { decimals: 2 })}</Row>
       </dl>

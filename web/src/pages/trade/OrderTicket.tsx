@@ -367,7 +367,7 @@ export function OrderTicket({
           </Row>
         </dl>
 
-        {amount > 0 && !trims && (perp ? terms != null && perpLev > 1 : lev > 1) && <HoldCheck symbol={symbol} side={dir > 0 ? 'long' : 'short'} leverage={perp ? perpLev : lev} />}
+        {amount > 0 && !trims && (perp ? terms != null && perpLev > 1 : lev > 1) && <HoldCheck symbol={symbol} side={dir > 0 ? 'long' : 'short'} leverage={perp ? perpLev : lev} size={amount} />}
 
         {perp && rules && (terms ? <PerpNotes rules={rules} terms={terms} leverage={perpLev} /> : <NoPerp symbol={symbol} />)}
 
