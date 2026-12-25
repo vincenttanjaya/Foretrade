@@ -1,4 +1,4 @@
-import { Fragment, lazy, type ComponentType, type ReactNode } from 'react'
+import { Fragment, lazy, Suspense, type ComponentType, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router'
 import { AppShell } from './components/layout/AppShell'
 import { Button, buttonClass } from './components/ui/Button'
@@ -29,6 +29,10 @@ const StrategyDetailPage = page(() => import('./pages/strategies/StrategyDetailP
 const ArenaRunPage = page(() => import('./pages/arena/ArenaRunPage'), 'ArenaRunPage')
 const PortfoliosPage = page(() => import('./pages/portfolios/PortfoliosPage'), 'PortfoliosPage')
 const PortfolioDetailPage = page(() => import('./pages/portfolios/PortfolioDetailPage'), 'PortfolioDetailPage')
+const JournalPage = page(() => import('./pages/journal/JournalPage'), 'JournalPage')
+const JournalTradePage = page(() => import('./pages/journal/JournalTradePage'), 'JournalTradePage')
+// It sits outside the pages' error boundary, so a chunk that can't be fetched means no question, not a broken app.
+const JournalPrompt = page(() => import('./pages/journal/JournalPrompt').catch(() => ({ JournalPrompt: () => null })), 'JournalPrompt')
 const AutomationsPage = page(() => import('./pages/automations/AutomationsPage'), 'AutomationsPage')
 
 export function App() {
@@ -42,6 +46,7 @@ export function App() {
               <InstrumentsProvider>
                 <AssetsProvider>
                   <AppShell />
+                  <Suspense fallback={null}><JournalPrompt /></Suspense>
                 </AssetsProvider>
               </InstrumentsProvider>
             </PortfolioProvider>
@@ -64,6 +69,8 @@ export function App() {
         <Route path="strategies/:id" element={<StrategyDetailPage />} />
         <Route path="portfolios" element={<PortfoliosPage />} />
         <Route path="portfolios/:id" element={<PortfolioDetailPage />} />
+        <Route path="journal" element={<JournalPage />} />
+        <Route path="journal/trades/:id" element={<JournalTradePage />} />
         <Route path="automations" element={<AutomationsPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

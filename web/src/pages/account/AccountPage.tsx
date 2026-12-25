@@ -158,7 +158,7 @@ export function AccountPage() {
         </h2>
         <p id="reset-body" className="mt-2.5 text-sm leading-relaxed text-muted">
           This deletes {count === 0 ? '' : count === 1 ? 'your open position and ' : `all ${count} open positions and `}
-          your whole trade history, and restores the starting cash. It can't be undone.
+          your whole trade history, and restores the starting cash. It can't be undone. Your journal keeps its trades and notes.
         </p>
         <ModeChoice value={mode ?? current} onChange={setMode} disabled={resetting} />
         {resetError && <p role="alert" className="mt-3 text-[13px] text-down">{resetError}</p>}

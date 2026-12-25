@@ -8,6 +8,7 @@ import { isStockPerp, POPDEX_PERPS } from '../src/pages/strategies/strategy'
 import { initialMargin, liquidationPrice, maintenanceMargin as maintenanceOf } from '../src/lib/perpMargin'
 import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
+import { registerJournal } from './mock-journal'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
 import type {
   AIPortfolio,
@@ -1010,6 +1011,8 @@ const routes: Route[] = []
 /** Registers a handler; its return value is the JSON body (`undefined` for 204 or a stream it wrote itself). */
 const on = (method: string, path: string, handler: Route['handler'], status = 200) =>
   routes.push({ method, re: new RegExp(`^${path.replace(':id', '([^/]+)')}$`), status, handler })
+
+registerJournal(on, Fail)
 
 const sessions = new Map<string, State>()
 

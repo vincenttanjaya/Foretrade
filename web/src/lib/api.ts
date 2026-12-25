@@ -104,7 +104,7 @@ export function setUnauthorizedHandler(fn: () => void) {
 }
 
 /** fetch with cookies + JSON; throws ApiError for network failures and non-2xx responses. */
-async function send(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+export async function send(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   const unauthorized = onUnauthorized // A response belongs to the session that started it.
   const init: RequestInit = { method, credentials: 'include', signal }
   // The API's CSRF rule: every non-GET carries a JSON content type, even with an empty body.
@@ -129,7 +129,7 @@ async function send(method: string, path: string, body?: unknown, signal?: Abort
   throw new ApiError(res.status, err?.code ?? 'internal', err?.message ?? `Request failed (${res.status})`)
 }
 
-async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await send(method, path, body, signal)
   return (res.status === 204 ? undefined : await res.json()) as T
 }
@@ -138,7 +138,7 @@ const get = <T>(path: string, signal?: AbortSignal) => request<T>('GET', path, u
 const post = <T>(path: string, body: unknown = {}) => request<T>('POST', path, body)
 const del = (path: string) => request<void>('DELETE', path)
 
-const qs = (params: Record<string, string | number | undefined>) => {
+export const qs = (params: Record<string, string | number | undefined>) => {
   const q = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') q.set(k, String(v))
   const s = q.toString()
