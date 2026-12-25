@@ -157,7 +157,13 @@ export function AgentPage() {
     return () => ctrl.abort()
   }, [chatId, loadAttempt])
 
-  useEffect(() => () => { stream.current?.abort(); retryImages.current = null; keepUnsent(path.current, 'message', unstored.current) }, []) // leaving the page ends the stream
+  // Leaving the page ends the stream. A message the server never stored goes back to the composer if the session ended.
+  useEffect(() => () => {
+    stream.current?.abort()
+    keepUnsent(path.current, 'message', unstored.current)
+    if (unstored.current) keepUnsent(path.current, 'files', retryImages.current?.attachments)
+    retryImages.current = null
+  }, [])
 
   // The answer to a reopened chat is still being generated (its stream was left): re-read the chat until it is stored.
   usePoll(
