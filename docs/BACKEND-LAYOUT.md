@@ -161,7 +161,7 @@ internal/live/              My trades: /api/live*, the user's real positions, re
 internal/today/             The Today page: GET /api/today and /api/today/{section}. providers.go lists its sources, each one
                             line and one function that returns items (add a feature there); positions.go says what is
                             dangerous about a position or a limit; today.go reads the sources at once, skips what is
-                            slow or broken, and ranks (compare). No AI, no table of its own
+                            slow or broken, and ranks (compare). No AI. watch.go is the watchlists: /api/watchlists*
 internal/signals/           GET /api/signals: the shared momentum board, rebuilt every 4 h; one low-effort model call
                             writes the new picks' descriptions (at most 12 a UTC day); no user credits. Register + Run
 internal/value/             Conviction ideas: /api/value/*. facts.go and periods.go (accounts point in time), edgar.go (the

@@ -5705,6 +5705,42 @@ then what is closest to happening; then the newest.
 
 Sources are read at once with 4 seconds each. One that fails, panics or is slow is named in `skipped`; what it did find is shown.
 
+### Watchlists (auth required, 0 credits)
+The markets a user follows, in up to 10 named lists of up to 40, in their own order: any instrument Foretrade has a page
+for, listed Asian stocks included. The star on the trade page and the last card of Today.
+
+- `GET /api/watchlists` → `{ "lists": Watchlist[] }`, `[]` at first.
+- `POST /api/watchlists` `{ name }` → `201 { "list": Watchlist }`. A name has 1 to 40 characters and is the user's only one (case ignored), else `409`;
+  so is an eleventh list.
+- `PATCH /api/watchlists/{id}` `{ name?: string, order?: string[] }` → `{ "list" }`. `order` is every symbol of the list once, else `409 conflict` (it changed elsewhere).
+- `DELETE /api/watchlists/{id}` → 204.
+- `PUT /api/watchlists/{id}/items/{symbol}` `{ note?: string, target?: number | null }` → `{ "list" }`: adds the market at the end, or changes it there.
+  A field left out stays; `null` clears the target. `{id}` may be `default`, here and in the next: the first list, made ("Watchlist") when there is none.
+  A note has at most 200 characters. An unknown symbol → 400, a 41st → 409.
+- `DELETE /api/watchlists/{id}/items/{symbol}` → `{ "list" }`; one that is not on it changes nothing.
+- `GET /api/watchlists/{id}/rows` → `{ "rows": WatchRow[], "more": boolean }`, in the list's order.
+
+```ts
+type Watchlist = { id: string; name: string; items: WatchItem[] }
+type WatchItem = { symbol: string; name: string; note: string; target: number | null
+  currency: string }  // the target's: a quote-feed stock's own (JPY), else USD
+type WatchRow = WatchItem & {
+  known: boolean               // false: Foretrade no longer has this market
+  price: number | null         // in currency
+  freshness: '' | 'delayed' | 'old' // a quote feed's delayed price; one of a halted or silent market
+  change24hPct: number | null  // as in GET /api/market/assets: a quote feed's is against the previous close
+  change7dPct: number | null   // against the daily close 7 days ago (after a long holiday, up to 17)
+  fromHighPct: number | null   // ≤ 0, from the highest daily CLOSE of 52 weeks, today's price included
+  highSince: string | null     // "2026-06-01" when the history here is shorter than that
+  spark: number[]              // the last 30 daily closes, then the price; [] when unknown
+  targetPct: number | null     // the move from the price to the target
+}
+```
+
+A figure that is not known is null, never guessed; prices of two currencies are never compared. A perp's history is its own
+venue's, a quote feed's its listing's in its own currency. Daily closes are kept for 30 minutes in memory, and one call
+reads at most 12 it does not have: `more` says that the next call has the rest.
+
 ### Exits and staged entries (auth required, 0 credits)
 Position management in the paper account, in both account modes, long and short: partial closes, scale-out targets, a move
 of the stop to break-even, a trailing stop, limit orders that carry all of it and expire, one-cancels-other pairs, and a
@@ -6597,6 +6633,11 @@ alter table alerts add column exits jsonb, add column expires_at timestamptz, --
   add column group_step smallint, add column group_size smallint; -- all four or none; alerts.status gains 'expired'
 create index alerts_group on alerts (group_id) where group_id is not null;
 create index alerts_expiry on alerts (expires_at) where status = 'active' and expires_at is not null;
+-- 0051_today.sql: §3 "Watchlists"
+create table watchlists (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
+  name text not null, place int not null, created_at timestamptz not null default now()); -- unique (user_id, lower(name))
+create table watchlist_items (list_id uuid not null references watchlists on delete cascade, symbol text not null, place int not null,
+  note text not null default '', target double precision, added_at timestamptz not null default now(), primary key (list_id, symbol));
 ```
 
 ## 5. Configuration (env)

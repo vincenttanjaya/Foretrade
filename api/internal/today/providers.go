@@ -88,7 +88,7 @@ func bellItems(list []alerts.Notification, now time.Time, call bool) []Item {
 		if !call {
 			i.Level = Info
 		}
-		if bell.Paper(n.Kind) || level == Careful {
+		if bell.Paper(n.Kind) || level == Careful || n.Kind == "order_expired" {
 			i.Account = Paper // every order Foretrade fills is a paper one
 		}
 		if n.Symbol != nil {

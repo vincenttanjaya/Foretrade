@@ -321,6 +321,7 @@ func setup(t *testing.T) env {
 	e := apptest.New(t, func(mux *http.ServeMux, d *app.Deps) {
 		s = New(d)
 		s.register(mux)
+		s.registerWatch(mux)
 	}, apptest.Options{})
 	return env{e, s}
 }

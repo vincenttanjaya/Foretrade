@@ -16,6 +16,10 @@
 //	New(d *app.Deps) *Service                                  cheap: make one where it is needed
 //	(*Service).Section(ctx, userID, key string) (Section, error)
 //	(*Service).All(ctx, userID string) ([]Section, error)
+//	(*Service).Watchlists(ctx, userID string) ([]Watchlist, error)
+//	(*Service).WatchRows(ctx, userID, listID string) (rows []WatchRow, more bool, err error)
+//	(*Service).Watch(ctx, userID, listID, symbol string, note *string, target *float64) (Watchlist, error)
+//	(*Service).Unwatch(ctx, userID, listID, symbol string) (Watchlist, error)
 package today
 
 import (
@@ -127,6 +131,9 @@ type Service struct {
 	providers []Provider
 	timeout   time.Duration // for each provider
 	clock     func() time.Time
+
+	mu   sync.Mutex
+	past map[string]history // of watched markets, by symbol
 }
 
 // New is a service over the providers of providers.go.
@@ -238,7 +245,11 @@ func compare(a, b Item) int {
 }
 
 // Register mounts the page's reads behind the session check.
-func Register(mux *http.ServeMux, d *app.Deps) { New(d).register(mux) }
+func Register(mux *http.ServeMux, d *app.Deps) {
+	s := New(d)
+	s.register(mux)
+	s.registerWatch(mux)
+}
 
 func (s *Service) register(mux *http.ServeMux) {
 	mux.Handle("GET /api/today", s.d.Auth.Require(http.HandlerFunc(s.all)))
