@@ -5346,7 +5346,7 @@ type RuleSettings = {
 | `positionLeverage` | × (whole, 1–125) | the position's leverage would be higher (perp accounts; a standard account has none) |
 | `positions` | count (whole, 1–100) | it opens one more than that |
 | `correlated` | % of equity (1–12500) | the position plus those that move with it (correlation of daily returns ≥ 0.7 in the direction held; a long and a short of the same kind don't add up) would be worth more |
-| `earnings` | hours (whole, 1–336) | the company reports within that time. No calendar is connected yet, so the check says the date is unknown; coins, indices and ETFs never report |
+| `earnings` | hours (whole, 1–336) | the company reports within that time, by the event calendar ("Event calendar"). Where it knows no date, or only an estimate, the check says to look it up; coins, indices and ETFs never report |
 | `rewardRisk` | ratio (0.1–20) | target distance ÷ stop distance from the fill is lower, or either is missing |
 
 A loss at the stop counts the slippage and fee of the exit and the order's own fee. Where the estimated liquidation
@@ -5653,6 +5653,83 @@ column's name wins over `utcOffset` (default UTC). An ambiguous date or number i
 read is left out and listed by its number, without its text. A fill keeps its id in every file (the exchange's trade id,
 else the row's content), so importing again adds nothing twice and corrects what changed, for example the time zone.
 Coin-margined contracts are refused. A realized profit that does not fit the entry worked out from the file sets `partial`.
+
+### Event calendar (auth required, 0 credits)
+
+What is coming that can move a position: company results, central-bank decisions and economic releases, exchange holidays
+and early closes, US options expiry. Package `api/internal/calendar`; page `/calendar`. It never calls a model and a request
+reads the database only.
+
+- `GET /api/calendar?from&to&symbols&mine` → `Calendar`. `from` and `to` are dates (`YYYY-MM-DD`, both included; default today
+  UTC and 14 days on; at most 100 days). Earnings are those of `symbols` (up to 60, comma-separated; unknown ones are ignored;
+  empty = none), else with `mine=true` of what the user holds or watches, else of every company followed. A past `from`
+  lists past reports too. 400 on a bad date, range, `mine` or too many symbols.
+- `PUT /api/calendar/reminders` `{on: boolean}` → `{on}`. Off until the user turns it on.
+- `PUT /api/calendar/earnings/{symbol}` `{day, session: "" | "before" | "after"}` → `Report`. A date the user looked up; only they
+  see it, and it wins over every source until it has passed. Today to 370 days ahead, else 400; 404 for a symbol that is
+  not a company Foretrade follows.
+- `DELETE /api/calendar/earnings/{symbol}` → `Report`: what is known without it.
+
+```ts
+type Calendar = {
+  from: string; to: string; events: CalendarEvent[]  // soonest first
+  holding: string[]   // open on paper, entered by hand or in a connected account
+  watching: string[]  // an active alert, a running autopilot, a followed strategy or a saved idea; without what is held
+  reports: Report[]   // the next report of each of `symbols` (else of each held or watched one); coins, indices and funds are left out
+  missing: { title: string; who: string; source: string /* URL or "" */; last: string }[] // schedules that end before `to`
+  reminders: boolean }
+type CalendarEvent = {
+  id: string          // stable: "cpi:2027-01-13", "earnings:NVDA:2027-02-24", an estimate's "earnings:NVDA:~2026-02-25" (last year's day)
+  kind: "earnings" | "macro" | "holiday" | "halfDay" | "expiry"
+  key: string         // fomc fomcStrategy fomcMinutes cpi jobs ppi pce gdp ecb boj bok lpr; the symbol; opex
+  title: string; about: string; symbol: string; name: string
+  day: string         // the date where it happens
+  at: string          // UTC
+  when: "exact" | "before" | "after" | "day" // at `at`; some time before it (the open); after it (the close); only the date is known (`at`: its start there)
+  certainty: "published" | "ruled" | "listed" | "estimated" | "yours"
+  from: string; to: string // an estimate's window, else ""
+  major: boolean; mine: boolean; region: string
+  venues: { code: string; city: string; closes: string /* "13:00" there, "" closed all day */ }[]
+  source: string; sourceUrl: string
+  moves: Moves | null; liquidation: { held: "real" | "paper" | ""; side: "long" | "short"; leverage: number; pct: number } | null }
+type Moves = { of: string; n: number; medianPct: number; largestPct: number /* signed */; largestDay: string
+  over: 1 | 2; past: { day: string; pct: number }[] } // oldest first, at most 8
+type Report = { symbol: string; name: string; state: "yours" | "listed" | "estimated" | "unknown" | "none"; why: string; event: CalendarEvent | null }
+```
+
+**Macro dates** are a table in the binary (`macro.go`), read from each publisher's own pages: Fed decisions and minutes, CPI,
+PPI and jobs (BLS), PCE and GDP (BEA), the ECB, the Bank of Japan, the Bank of Korea and China's loan prime rate, for 2026 and
+2027. `ruled` dates follow from a rule the publisher states (the Fed's 2027 minutes, the 2027 LPR). The Bank of Korea's 2027
+dates could not be read and are absent. Times are the publisher's clock turned into UTC, daylight saving included. The boot
+log warns 30 days before a schedule runs out, and `missing` names those that end inside the range asked for.
+
+**Earnings dates.** A job (`EARNINGS_DATES`, on by default) reads every company with a perpetual or a place in the named
+universe, and listed ones somebody holds or watches: every 3 days, daily within 14 days of a report, 3 hours after a failure.
+Sources: Yahoo Finance's daily chart asked for its earnings events, through the app's paced client; and with `SEC_USER_AGENT`
+a US filer's own 8-K filings with item 2.02 for past reports. *Unverified:* neither was read live while this was written; if
+Yahoo sends no events, every date is `unknown` or the user's. The states, best first:
+
+- `yours`: the user entered it. `listed`: Yahoo lists a day from today on; the company may still move it.
+- `estimated`: 52 weeks after last year's report. `from`–`to` is as wide as that rule missed by for the company's earlier
+  reports, at least 3 days either side, and 10 where there is no earlier year. Needs a report in the last 230 days; a past
+  that missed by over 21 days gives none.
+- `unknown`: nobody Foretrade reads says; `why` says so. Never shown as "no earnings".
+
+**How it moved.** The median size and the largest of the last 8 moves (fewer when fewer are known, `n`). A company: its own
+listing's close to close on the report's day (before the open), the next one (after the close) or both days (`over: 2`, hour
+unknown). A macro event: the S&P 500 on the first New York session to close after it. `liquidation` (earnings only) is the
+closest of the user's own positions in it; with none, a new long at the most leverage PopDEX gives, on isolated margin.
+
+**Reminders.** With the switch on, once a minute: for the earnings of what the user holds, and for Fed decisions, CPI and the
+jobs report while they hold anything, one bell item in the last 24 hours before (`event_day`) and one in the last hour
+(`event_hour`; not where only the date is known). An estimate gets one, when its window opens. Topic positions, urgency normal.
+
+**The "nothing new before earnings" rule** ("My rules") asks this package. A `listed` date counts for its whole UTC day, or
+until the opening bell when it comes before it. An estimate is unknown to the rule, unless its window opens more than 15 days
+from now: then there is no report within any rule's reach. A user's own date is not used by the rule yet.
+
+Go: `calendar.Of(d)`; `Upcoming(ctx, symbols, from, to) ([]Event, error)` (nil symbols = every company), `For(ctx, userID, Query)
+(Calendar, error)`, `NextEarnings(ctx, symbol) (Report, error)`.
 
 ### Admin console (admin role required)
 Separate SPA in `admin/`, served on `ADMIN_PORT` (§3 "Serving"; Docker: `http://localhost:8081`, this machine only;
@@ -6444,6 +6521,14 @@ create table notification_prefs (user_id uuid references users on delete cascade
 create table notification_quiet (user_id uuid primary key references users on delete cascade, enabled boolean, from_minute int, to_minute int,
   time_zone text, urgent_through boolean, check (from_minute <> to_minute));
 -- notification_deliveries.channel also takes 'push' and 'telegram'
+-- 0047_calendar.sql: the event calendar
+create table earnings_dates (symbol text, source text check (source in ('sec','yahoo')), day date /* the exchange's */,
+  session text check (session in ('','before','after')), primary key (symbol, source, day));
+create table earnings_reads (symbol text primary key, tried_at timestamptz, read_at timestamptz, problem text);
+create table calendar_moves (key text primary key /* a symbol, or 'macro:cpi' */, moves jsonb, computed_at timestamptz);
+create table earnings_own (user_id uuid references users on delete cascade, symbol text, day date, session text, updated_at timestamptz,
+  primary key (user_id, symbol));
+create table calendar_reminders (user_id uuid primary key references users on delete cascade, since timestamptz); -- a row: on
 ```
 
 ## 5. Configuration (env)
@@ -6486,6 +6571,7 @@ create table notification_quiet (user_id uuid primary key references users on de
 | `YAHOO_BASE` | https://query1.finance.yahoo.com | keyless Yahoo Finance charts, quotes and FX (paced 2 req/s process-wide); blank uses the default, no key |
 | `SCREENER_MAX_TICKERS` | — (every constituent) | caps each weekday Asia screener run at the first N constituents (tests, ops); `0` or `off` stops the job and the screener's watch-tier quotes in this process |
 | `VALUE_COMPANIES` | — (every company) | caps the conviction ideas job at the first N companies, those with a perpetual first; `0` or `off` stops the job |
+| `EARNINGS_DATES` | on | `off` or `0` stops the event calendar's job, which reads when companies report from Yahoo Finance, and from the SEC with `SEC_USER_AGENT` |
 | `SEC_USER_AGENT` | — (off) | turns on reading company accounts from the SEC, e.g. `Your desk you@example.com`. The SEC asks automated readers to name a contact; a value without an email address is refused and the reader stays off |
 | `SEC_BASE` | — | tests only: replaces both SEC hosts |
 | `POLYMARKET_BASE` | https://gamma-api.polymarket.com | Polymarket's Gamma API (public, no key): the forecast desk's market odds and the prediction markets board |

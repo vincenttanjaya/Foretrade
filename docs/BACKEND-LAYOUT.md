@@ -163,6 +163,10 @@ internal/value/             Conviction ideas: /api/value/*. facts.go and periods
                             SEC reader, off without SEC_USER_AGENT), measure.go (numbers), judge.go (the three parts and
                             the trap check, applied on read), job.go (weekdays 22:30 UTC), note.go ("Why is it down?"),
                             value.go (Of, Ideas, Snapshot and the handlers)
+internal/calendar/          Event calendar: /api/calendar*. macro.go (published dates of central banks and US releases:
+                            add each year's), earnings.go (what is known of a company's next report), moves.go (how prices
+                            moved before), job.go (reads report dates), remind.go (bell reminders and the earnings rule),
+                            user.go (one user's calendar, the handlers). Register + Run + RunReminders
 internal/screener/          Asia screener: GET /api/screener/asia, /api/screener/asia/quotes. A weekday job screens
                             index constituents against their 200-week moving average, 14-week RSI and drawdown from
                             the all-time high; each request prices the rows at live quotes. Register + Run

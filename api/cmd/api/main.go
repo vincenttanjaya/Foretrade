@@ -31,6 +31,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/arena"
 	"github.com/vincenttanjaya/Foretrade/api/internal/auth"
 	"github.com/vincenttanjaya/Foretrade/api/internal/autopilot"
+	"github.com/vincenttanjaya/Foretrade/api/internal/calendar"
 	"github.com/vincenttanjaya/Foretrade/api/internal/chat"
 	"github.com/vincenttanjaya/Foretrade/api/internal/config"
 	"github.com/vincenttanjaya/Foretrade/api/internal/copilot"
@@ -160,6 +161,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	deps.ForecastMethods = cfg.ForecastMethods
 	deps.LiveArena = cfg.LiveArena
 	deps.ValueCompanies, deps.SECUserAgent, deps.SECBase = cfg.ValueCompanies, cfg.SECUserAgent, cfg.SECBase
+	deps.EarningsDates = cfg.EarningsDates
 	if cfg.NotifyEmailFrom != "" {
 		awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
 		if err != nil {
@@ -189,6 +191,8 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	if o.deps != nil {
 		o.deps(deps)
 	}
+	events := calendar.Of(deps)
+	deps.Plan.Events = calendar.Rule{Service: events} // the "nothing new before earnings" rule
 	launch := func(name string, work func()) {
 		tasks.Go(name, func(context.Context) {
 			if o.worker != nil {
@@ -212,6 +216,8 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	launch("live_accounts", func() { live.New(deps).Run(ctx) })
 	launch("screener", func() { screener.Run(ctx, deps, screener.Options{MaxTickers: cfg.ScreenerMaxTickers}) })
 	launch("value", func() { value.Of(deps).Run(ctx) })
+	launch("calendar", func() { events.Run(ctx) })
+	launch("calendar_reminders", func() { events.RunReminders(ctx) })
 	launch("quote_feeds", func() { mkt.RunFeeds(ctx) })
 	launch("realtime_quotes", func() { mkt.RunRealtime(ctx) })
 
@@ -249,6 +255,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 		shutdown <- err
 	}()
 	warnCalendarHorizons(time.Now())
+	calendar.WarnHorizons(time.Now())
 	slog.Info("listening", "addr", ln.Addr().String(), "ai", ai.Settings().Provider, "model", ai.Model(),
 		"search", intel.Enabled(), "liveArena", cfg.LiveArena)
 	adminErr := serveAdmin(srv, o.admin, tasks.Stop)
@@ -398,6 +405,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	alerts.Register(mux, d)
 	screener.Register(mux, d)
 	value.Register(mux, d)
+	calendar.Register(mux, d)
 	admin.Register(mux, d)
 	return httpx.Log(httpx.Recover(httpx.BodyDeadline(httpx.Gzip(httpx.CORS(allowedOrigins, public)))))
 }

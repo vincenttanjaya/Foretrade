@@ -96,6 +96,10 @@ type Config struct {
 	SECUserAgent string
 	SECBase      string
 
+	// EarningsDates turns on the event calendar's job, which reads when companies report
+	// (EARNINGS_DATES; "0" or "off" turns it off).
+	EarningsDates bool
+
 	// LiveArena runs the shared live paper desk (contract "Live arena") in this
 	// process. Opt-in (LIVE_ARENA=on): its model calls spend the operator's key.
 	LiveArena bool
@@ -211,7 +215,8 @@ func FromEnv() Config {
 		SECUserAgent:   strings.TrimSpace(os.Getenv("SEC_USER_AGENT")),
 		SECBase:        os.Getenv("SEC_BASE"),
 
-		LiveArena: strings.EqualFold(strings.TrimSpace(os.Getenv("LIVE_ARENA")), "on"),
+		EarningsDates: !offWord(os.Getenv("EARNINGS_DATES")),
+		LiveArena:     strings.EqualFold(strings.TrimSpace(os.Getenv("LIVE_ARENA")), "on"),
 
 		QuotesRealtimeTWSEYahoo: !offWord(os.Getenv("QUOTES_REALTIME_TWSE_YAHOO")),
 		QuotesRealtimeBase:      strings.TrimSpace(os.Getenv("QUOTES_REALTIME_BASE")),
