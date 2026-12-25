@@ -221,9 +221,9 @@ func (c *check) dayLoss() {
 		return
 	}
 	// Not a broken rule yet, but what a partner would point out.
-	if loss, bounded := c.st.atRisk(c.after, c.in.Price); bounded && loss+c.paid-c.st.Day.Change > limit && c.st.Day.Change < 0 {
+	if loss, bounded := c.st.atRisk(c.after, c.in.Price); bounded && loss+c.paid-c.st.Day.Change > limit {
 		c.lines = append(c.lines, Line{Key: "room", Level: Careful,
-			Text: fmt.Sprintf("If this stop is hit you would be down %s today, past your limit of %s.", money(loss+c.paid-c.st.Day.Change), money(limit))})
+			Text: fmt.Sprintf("If %s hits its %s you would be down %s today, past your limit of %s.", c.in.Symbol, ends(c.after), money(loss+c.paid-c.st.Day.Change), money(limit))})
 	}
 }
 
@@ -289,13 +289,26 @@ func (st AccountState) atRisk(p Position, from float64) (loss float64, bounded b
 	level := p.Stop
 	if liq := p.Liquidation; liq != nil && (*liq-p.Mark)*p.Qty >= 0 {
 		return math.Abs(p.Qty) * from, false // already past it
-	} else if liq != nil && (level == nil || (*liq-*level)*p.Qty > 0) {
-		level = liq
+	}
+	if ends(p) == "liquidation" {
+		level = p.Liquidation
 	}
 	if level == nil {
 		return math.Abs(p.Qty) * from, false
 	}
 	return max(lossAt(p.Qty, from, *level, st.FeeRate, st.Slippage), 0), true
+}
+
+// ends is what closes p first when the price goes against it: "stop",
+// "liquidation", or "" with neither.
+func ends(p Position) string {
+	switch {
+	case p.Liquidation != nil && (p.Stop == nil || (*p.Liquidation-*p.Stop)*p.Qty > 0):
+		return "liquidation"
+	case p.Stop != nil:
+		return "stop"
+	}
+	return ""
 }
 
 // lossAt is what a position of signed qty loses when it goes from one price to
@@ -315,7 +328,7 @@ func (c *check) riskPerTrade() {
 	case c.after.Stop == nil:
 		c.broke("With no stop this position can lose %s, %s of your equity. Your limit is %s.", money(loss), pct(share), pct(c.rule.Value))
 	default:
-		c.broke("This position loses %s at its stop, %s of your equity. Your limit is %s.", money(loss), pct(share), pct(c.rule.Value))
+		c.broke("This position loses %s at its %s, %s of your equity. Your limit is %s.", money(loss), ends(c.after), pct(share), pct(c.rule.Value))
 	}
 }
 
