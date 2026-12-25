@@ -36,7 +36,8 @@ const (
 	watchedSQL = `select user_id, symbol from alerts where status = 'active'
 		union select user_id, spec->>'symbol' from autopilots where status = 'running'
 		union select user_id, spec->>'symbol' from strategy_watches
-		union select user_id, symbol from value_saves`
+		union select user_id, symbol from value_saves
+		union select l.user_id, i.symbol from watchlists l join watchlist_items i on i.list_id = l.id`
 )
 
 // Run keeps the report dates and past moves fresh until ctx ends.

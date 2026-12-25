@@ -19,6 +19,8 @@ import { exitsView, mountExits, resolveExits, type MockExits } from './mock-exit
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
 import { valueRoutes } from './mock-value'
 import { registerLive } from './mock-live'
+import { registerToday } from './mock-today'
+import { registerWatch } from './mock-watch'
 import type {
   AIPortfolio,
   Alert,
@@ -2193,6 +2195,8 @@ on('POST', '/api/script-alerts/test', ({ s, body }): Res<'testScriptAlert'> => {
 }, 201)
 
 registerLive(on, Fail)
+registerToday(on, Fail)
+registerWatch(on, Fail)
 registerCalendar(on, (status, code, message) => new Fail(status, code, message))
 
 // Asia screener (contract "Asia screener"): the fixture rows filtered, sorted and paged as the API does. The

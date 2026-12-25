@@ -30,7 +30,7 @@ const misses = (page: Page) =>
 
 // ponytail: '/account' joins once its notification checkboxes are 44 px tall too.
 const PAGES = [
-  '/', `/chat/${SEED.chat}`, '/news', '/signals', '/signals?tab=alerts', '/screener', '/forecasts', '/forecasts?tab=markets',
+  '/today', '/', `/chat/${SEED.chat}`, '/news', '/signals', '/signals?tab=alerts', '/screener', '/forecasts', '/forecasts?tab=markets',
   '/forecasts/new', '/strategies', '/strategies?tab=top', '/strategies?tab=arena', `/strategies/${LEGACY_STRATEGY}`, '/portfolios',
   `/portfolios/${SEED.portfolio}`, '/automations',
 ]

@@ -161,6 +161,10 @@ internal/live/              My trades: /api/live*, the user's real positions, re
                             interface and PopDEX's (by public address); sync.go reads due accounts and their past;
                             manual.go positions by hand; importcsv.go files of fills; view.go the maths. Exports
                             Snapshot, Fills, Funding. Register + Run; never an order, and a private key is refused
+internal/today/             The Today page: GET /api/today and /api/today/{section}. providers.go lists its sources, each one
+                            line and one function that returns items (add a feature there); positions.go says what is
+                            dangerous about a position or a limit; today.go reads the sources at once, skips what is
+                            slow or broken, and ranks (compare). No AI. watch.go is the watchlists: /api/watchlists*
 internal/signals/           GET /api/signals: the shared momentum board, rebuilt every 4 h; one low-effort model call
                             writes the new picks' descriptions (at most 12 a UTC day); no user credits. Register + Run
 internal/venues/            keeps Binance's stock perps in force: the stored list at boot, a fresh one daily. Restore + Run

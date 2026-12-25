@@ -4,6 +4,7 @@ import { expect, expectAccessible, expectNoHorizontalScroll, test } from './fixt
 import { LEGACY_STRATEGY, SEED } from './mock-api'
 
 const PAGES: { path: string; h1: string | RegExp }[] = [
+  { path: '/today', h1: 'Today' },
   { path: '/', h1: 'Which market is on your mind?' },
   { path: `/chat/${SEED.chat}`, h1: 'Is BTC overbought right now?' },
   { path: '/trade/BTC', h1: 'Bitcoin' },
@@ -24,6 +25,10 @@ const PAGES: { path: string; h1: string | RegExp }[] = [
   { path: `/strategies/arena/${SEED.run}`, h1: /^Daily · Aug 3 → Oct 1, 2026$/ },
   { path: '/portfolios', h1: 'Describe a portfolio in one sentence.' },
   { path: `/portfolios/${SEED.portfolio}`, h1: 'Layer-1 core' },
+  { path: '/live', h1: 'My trades' },
+  { path: '/ideas', h1: /./ },
+  { path: '/hold', h1: 'Would you still be in it?' },
+  { path: '/account/rules', h1: /./ },
   { path: '/no-such-page', h1: 'Page not found' },
 ]
 
@@ -60,9 +65,43 @@ test('a short window scrolls the rail, not the whole app', async ({ page }) => {
 test('every tab label fits a 360 px phone', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 })
   await page.goto('/strategies')
-  const labels = page.getByRole('navigation', { name: 'Primary' }).locator('a > span:last-child')
-  await expect(labels).toHaveCount(8)
-  expect(await labels.evaluateAll((spans) => spans.filter((s) => s.scrollWidth > s.clientWidth).map((s) => s.textContent))).toEqual([])
+  const labels = page.getByRole('navigation', { name: 'Primary' }).locator(':is(a, button) > span:last-child')
+  await expect(labels).toHaveCount(5)
+  await page.getByRole('button', { name: 'More, now on Strategies' }).click()
+  const sheet = page.getByRole('dialog', { name: 'All pages' }).locator('a > span')
+  for (const spans of [labels, sheet])
+    expect(await spans.evaluateAll((all) => all.filter((s) => s.scrollWidth > s.clientWidth).map((s) => s.textContent))).toEqual([])
+})
+
+test('on a phone every page is at most two taps away', { tag: '@mobile' }, async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone layout')
+  await page.goto('/news')
+  const bar = page.getByRole('navigation', { name: 'Primary' }).last()
+  await bar.getByRole('link', { name: 'Ideas' }).tap()
+  await expect(page).toHaveTitle('Conviction ideas · Foretrade')
+  await expect(bar.getByRole('link', { name: 'Ideas' })).toHaveAttribute('aria-current', 'page')
+
+  const more = bar.getByRole('button', { name: 'More' })
+  await more.tap()
+  const sheet = page.getByRole('dialog', { name: 'All pages' })
+  const links = sheet.getByRole('link')
+  await expect(links).toHaveText(['Today', 'Agent', 'Trade', 'My trades', 'Hold', 'Ideas', 'Screener', 'News', 'Signals', 'Forecasts', 'Strategies', 'Automations', 'Portfolios', 'My rules', 'Account'])
+  for (const link of await links.all()) {
+    const box = (await link.boundingBox())!
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+  }
+  await expect(links.last()).toBeInViewport({ ratio: 1 })
+  await expectNoHorizontalScroll(page)
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  await expect(more).toBeFocused()
+  await more.tap()
+  await sheet.getByRole('link', { name: 'Automations' }).tap()
+  await expect(page).toHaveURL(/\/automations$/)
+  await expect(sheet).toBeHidden()
+
+  await page.getByRole('link', { name: 'Ask the agent' }).tap() // one tap from any page
+  await expect(page).toHaveURL(/\/$/)
 })
 
 test('the theme choice survives a reload', async ({ page }) => {

@@ -155,22 +155,13 @@ test('the row actions stay in view on a desktop screen narrower than the table',
   }
 })
 
-test('Screener sits right after Trade in the rail', async ({ page }) => {
+test('the rail and, on a phone, More open the screener', { tag: '@mobile' }, async ({ page, isMobile }) => {
   await page.goto('/news')
-  const rail = page.getByRole('navigation', { name: 'Primary' }).first()
-  await expect(rail.getByRole('link')).toHaveText(['Agent', 'Trade', 'Screener', 'News', 'Signals', 'Automations', 'Forecasts', 'Strategies', 'Portfolios', 'Account'])
-  await rail.getByRole('link', { name: 'Screener' }).click()
+  if (isMobile) await page.getByRole('button', { name: /^More/ }).click()
+  const nav = page.getByRole('navigation', { name: isMobile ? 'All pages' : 'Primary' }).first()
+  await nav.getByRole('group', { name: 'Research' }).getByRole('link', { name: 'Screener' }).click()
   await expect(page).toHaveURL(/\/screener$/)
-  await expect(rail.getByRole('link', { name: 'Screener' })).toHaveAttribute('aria-current', 'page')
-})
-
-test('on a phone the bottom bar carries Screener after Trade', { tag: '@mobile' }, async ({ page, isMobile }) => {
-  test.skip(!isMobile, 'phone layout')
-  await page.goto('/news')
-  const bar = page.getByRole('navigation', { name: 'Primary' }).last()
-  await expect(bar.getByRole('link')).toHaveCount(8)
-  await expect(bar.getByRole('link').nth(2)).toHaveAccessibleName('Screener')
-  await bar.getByRole('link', { name: 'Screener' }).click()
-  await expect(page).toHaveURL(/\/screener$/)
+  if (isMobile) await expect(page.getByRole('button', { name: 'More, now on Screener' })).toBeVisible()
+  else await expect(nav.getByRole('link', { name: 'Screener' })).toHaveAttribute('aria-current', 'page')
   await expectNoHorizontalScroll(page)
 })

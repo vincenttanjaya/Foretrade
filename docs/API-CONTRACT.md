@@ -5756,6 +5756,93 @@ read is left out and listed by its number, without its text. A fill keeps its id
 else the row's content), so importing again adds nothing twice and corrects what changed, for example the time zone.
 Coin-margined contracts are refused. A realized profit that does not fit the entry worked out from the file sets `partial`.
 
+### Today (auth required, 0 credits)
+The page a person opens in the morning and before bed. Everything on it is measured from what other features keep: no AI, no
+order. Real money and paper are never mixed: every item that is about an account says which.
+
+- `GET /api/today/{section}` → `{ "section": TodaySection }`; section `now` | `happened` | `coming` | `ideas`, else 404. The
+  page asks for each by itself, so a slow one holds nothing back.
+- `GET /api/today` → `{ "sections": TodaySection[] }`, all four in that order.
+
+```ts
+type TodaySection = {
+  key: 'now' | 'happened' | 'coming' | 'ideas'; at: string
+  items: TodayItem[]  // ranked; at most 8, 8, 6 and 3
+  more: number        // further ones left out
+  checked: string[]   // what was looked at ("2 real positions"), so that a quiet day can name it; empty sources are left out
+  skipped: string[]   // what could not be read just now ("your real positions"): the section is not complete
+  notes: { text: string; action: TodayAction | null }[] // now: no real account is followed, so only paper was checked
+  markets: { venue: string; open: boolean; dayOff: boolean; changesAt: string | null }[] // coming only
+}
+type TodayItem = {
+  key: string         // the same thing keeps its key between reads
+  kind: string        // liquidation | stop | margin | unknown | stale | rule | order_failed | result | brief | alert_near | schedule | earnings | macro | forecast | idea, or a Notification kind
+  level: 'danger' | 'careful' | 'info'
+  account: 'real' | 'paper' | ''; symbol: string // '' = none, or one without a page here
+  text: string; detail: string; value: string    // one sentence, the rest of it, the number behind it
+  at: string | null   // when it happened, or will
+  action: TodayAction | null
+}
+type TodayAction = { label: string; to: string } // a path of the web app
+```
+
+**The order** is the same in every section: `danger`, then `careful`, then `info`; within a level real money before paper;
+then what is closest to happening; then the newest.
+
+- `now`: **positions**, real (as last read, "My trades") and paper with leverage. Under 5% of price from the liquidation is
+  `danger`, under 12% `careful`; a stop that closes the whole position before that lowers the first to `careful` and silences the
+  second, and a stop beyond the liquidation is said as such. Leveraged positions without a stop share one line, as do
+  those whose distance cannot be told (no price, or a leverage nobody stated: `unknown`, `careful`); a whole
+  account's margin ratio is said from 50% (`danger` from 80%) when no single position tells of it. An account the exchange has
+  not answered for is `stale` (over 5 minutes with something open). **Rules**: the day's or week's loss limit once 70% is used
+  (`danger` when reached), and a running break. **Alerts** of the last 24 hours that ask for a decision (price, drawdown, odds,
+  script, followed strategy) and orders that were not filled; of one kind about one symbol only the newest, with how often it came.
+- `happened`, the last 24 hours: what the real positions stand at (left out when one of them has no price), the real trades, the
+  paper account since the user's day began, everything else the notifications bell got, and the newest market brief.
+- `coming`: the regular hours of New York, Tokyo, Seoul, Hong Kong and Taipei (`market` calendars; a day nobody verified is left
+  out), the calendar's next 7 days (reports of what the user holds or watches, and the major releases; `careful` when one of a
+  company's last reports moved it further than the user's position is from its liquidation), alerts less than 2% from their
+  level, schedules of the next 24 hours, forecasts decided within 7 days.
+- `ideas`: the first three conviction ideas that trade as a perpetual, else the first three.
+
+Sources are read at once with 4 seconds each. One that fails, panics or is slow is named in `skipped`; what it did find is shown.
+
+### Watchlists (auth required, 0 credits)
+The markets a user follows, in up to 10 named lists of up to 40, in their own order: any instrument Foretrade has a page
+for, listed Asian stocks included. The star on the trade page and the last card of Today.
+
+- `GET /api/watchlists` → `{ "lists": Watchlist[] }`, `[]` at first.
+- `POST /api/watchlists` `{ name }` → `201 { "list": Watchlist }`. A name has 1 to 40 characters and is the user's only one (case ignored), else `409`;
+  so is an eleventh list.
+- `PATCH /api/watchlists/{id}` `{ name?: string, order?: string[] }` → `{ "list" }`. `order` is every symbol of the list once, else `409 conflict` (it changed elsewhere).
+- `DELETE /api/watchlists/{id}` → 204.
+- `PUT /api/watchlists/{id}/items/{symbol}` `{ note?: string, target?: number | null }` → `{ "list" }`: adds the market at the end, or changes it there.
+  A field left out stays; `null` clears the target. `{id}` may be `default`, here and in the next: the first list, made ("Watchlist") when there is none.
+  A note has at most 200 characters. An unknown symbol → 400, a 41st → 409.
+- `DELETE /api/watchlists/{id}/items/{symbol}` → `{ "list" }`; one that is not on it changes nothing.
+- `GET /api/watchlists/{id}/rows` → `{ "rows": WatchRow[], "more": boolean }`, in the list's order.
+
+```ts
+type Watchlist = { id: string; name: string; items: WatchItem[] }
+type WatchItem = { symbol: string; name: string; note: string; target: number | null
+  currency: string }  // the target's: a quote-feed stock's own (JPY), else USD
+type WatchRow = WatchItem & {
+  known: boolean               // false: Foretrade no longer has this market
+  price: number | null         // in currency
+  freshness: '' | 'delayed' | 'old' // a quote feed's delayed price; one of a halted or silent market
+  change24hPct: number | null  // as in GET /api/market/assets: a quote feed's is against the previous close
+  change7dPct: number | null   // against the daily close 7 days ago (after a long holiday, up to 17)
+  fromHighPct: number | null   // ≤ 0, from the highest daily CLOSE of 52 weeks, today's price included
+  highSince: string | null     // "2026-06-01" when the history here is shorter than that
+  spark: number[]              // the last 30 daily closes, then the price; [] when unknown
+  targetPct: number | null     // the move from the price to the target
+}
+```
+
+A figure that is not known is null, never guessed; prices of two currencies are never compared. A perp's history is its own
+venue's, a quote feed's its listing's in its own currency. Daily closes are kept for 30 minutes in memory, and one call
+reads at most 12 it does not have: `more` says that the next call has the rest.
+
 ### Event calendar (auth required, 0 credits)
 
 What is coming that can move a position: company results, central-bank decisions and economic releases, exchange holidays
@@ -5776,7 +5863,7 @@ reads the database only.
 type Calendar = {
   from: string; to: string; events: CalendarEvent[]  // soonest first
   holding: string[]   // open on paper, entered by hand or in a connected account
-  watching: string[]  // an active alert, a running autopilot, a followed strategy or a saved idea; without what is held
+  watching: string[]  // an active alert, a running autopilot, a followed strategy, a saved idea or a watchlist; without what is held
   reports: Report[]   // the next report of each of `symbols` (else of each held or watched one); coins, indices and funds are left out
   missing: { title: string; who: string; source: string /* URL or "" */; last: string }[] // schedules that end before `to`
   reminders: boolean }
@@ -6894,6 +6981,11 @@ alter table alerts add column exits jsonb, add column expires_at timestamptz, --
   add column group_step smallint, add column group_size smallint; -- all four or none; alerts.status gains 'expired'
 create index alerts_group on alerts (group_id) where group_id is not null;
 create index alerts_expiry on alerts (expires_at) where status = 'active' and expires_at is not null;
+-- 0051_today.sql: §3 "Watchlists"
+create table watchlists (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
+  name text not null, place int not null, created_at timestamptz not null default now()); -- unique (user_id, lower(name))
+create table watchlist_items (list_id uuid not null references watchlists on delete cascade, symbol text not null, place int not null,
+  note text not null default '', target double precision, added_at timestamptz not null default now(), primary key (list_id, symbol));
 -- 0053_backtest.sql: §3 "Scan a strategy". rows and failed fill up while it runs; strategy_id has no foreign key, a built-in is not in strategies
 create table strategy_scans (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
   strategy_id uuid not null, name text not null, spec jsonb not null, market_group text not null check (market_group in ('us', 'asia', 'crypto', 'mine')),

@@ -148,12 +148,9 @@ test('the rail lists Signals on desktop', async ({ page }) => {
   await expect(page).toHaveTitle('Signals board (momentum screen) · Foretrade')
 })
 
-test('on a phone the bottom bar keeps eight tabs and News links to the board', { tag: '@mobile' }, async ({ page, isMobile }) => {
+test('on a phone News links to the board', { tag: '@mobile' }, async ({ page, isMobile }) => {
   test.skip(!isMobile, 'phone layout')
   await page.goto('/news')
-  const bar = page.getByRole('navigation', { name: 'Primary' }).last()
-  await expect(bar.getByRole('link')).toHaveCount(8)
-  await expect(bar.getByRole('link', { name: 'Signals' })).toHaveCount(0)
   await expectNoHorizontalScroll(page)
   await page.getByRole('link', { name: 'Signals board →' }).click()
   await expect(page).toHaveURL(/\/signals$/)

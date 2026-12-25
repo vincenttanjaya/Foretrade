@@ -50,7 +50,7 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 52 || !strings.HasSuffix(files[21], "0022_strategy_community.sql") {
+	if len(files) != 53 || !strings.HasSuffix(files[21], "0022_strategy_community.sql") {
 		t.Fatalf("immutable full-stem inventory %v", files)
 	}
 	if _, err := pool.Exec(ctx, "create table schema_migrations (version text primary key, applied_at timestamptz not null default now())"); err != nil {
@@ -155,7 +155,7 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 		}
 	}
 	after := ledger()
-	if len(after) != 52 {
+	if len(after) != 53 {
 		t.Fatalf("full final ledger %v", after)
 	}
 	for _, row := range before {

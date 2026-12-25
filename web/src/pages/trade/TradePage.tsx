@@ -30,6 +30,7 @@ import { AlertDialog } from './AlertDialog'
 import { NewsFeed } from './News'
 import { EventNotice } from '../calendar/UpcomingEvents'
 import { holdTicket } from '../hold/ticket'
+import { WatchProvider, WatchStar } from '../today/watching'
 import { blankTicket, OrderTicket, type Ticket } from './OrderTicket'
 import { PositionsTable, TradesTable, useClosePosition, useTrades } from './tables'
 import { marketSearchText, MAX_FILL, planAmount, roundPrice } from './util'
@@ -49,6 +50,14 @@ function foreignQuote(asset?: Asset) {
 
 /** /trade/:symbol — market list · chart + positions/history · Copilot / Manual ticket. */
 export function TradePage() {
+  return (
+    <WatchProvider>
+      <Trade />
+    </WatchProvider>
+  )
+}
+
+function Trade() {
   const { symbol: raw = 'BTC' } = useParams()
   const symbol = SYMBOL_ALIAS[raw.toUpperCase()] ?? raw.toUpperCase()
   const { assets, bySymbol, answeredWith } = useAssets()
@@ -301,7 +310,10 @@ function AssetHeader({ symbol, asset, row, price, waiting, assets, originalCurre
       </dl>
 
       {/* A price or drawdown alert, set in a dialog without leaving the page. */}
-      <AlertDialog symbol={symbol} asset={asset} />
+      <span className="flex items-center gap-1">
+        <AlertDialog symbol={symbol} asset={asset} />
+        <WatchStar symbol={symbol} />
+      </span>
 
       {perp && <p className="w-full text-[11.5px] text-muted">{unavailableRange ? '24h range unavailable' : asset.venue === 'binance-futures' ? '24h range from Binance' : 'Approx. 24h range · hourly candles'} · Paper perps trade 24/7, including outside the regular {session.venue ?? 'exchange'} session.</p>}
       {feed && <p className="w-full text-[11.5px] text-muted">{quoteFeedNote(listing)}{quoteFeedFx(listing) && ` ${quoteFeedFx(listing)}.`}</p>}
@@ -513,13 +525,13 @@ function MarketSearch({
           <ul id={`${id}${key}-rows`} aria-labelledby={`${id}${key}`}>{items.map((a) => {
           const on = a.symbol === active
           return (
-            <li key={a.symbol}>
+            <li key={a.symbol} className={cx('flex items-center transition-colors', on ? 'bg-accent-soft/70' : 'hover:bg-surface-2')}>
               <Link
                 to={`/trade/${a.symbol}`}
                 aria-current={on ? 'page' : undefined}
                 onClick={onPick}
                 title={a.quoteFeed ? feedPriceLine(a.quoteFeed) : undefined}
-                className={cx('relative flex items-center gap-2.5 px-3 py-2 transition-colors', on ? 'bg-accent-soft/70' : 'hover:bg-surface-2')}
+                className="relative flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2"
               >
                 {on && <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-accent" />}
                 <AssetIcon symbol={a.symbol} name={a.name} size={26} />
@@ -536,6 +548,7 @@ function MarketSearch({
                   <span className="text-right text-[11.5px] text-muted">No price yet</span>
                 )}
               </Link>
+              <WatchStar symbol={a.symbol} className="mr-1 -ml-2" />
             </li>
           )
         })}</ul>
