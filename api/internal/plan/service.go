@@ -500,7 +500,7 @@ func (s *Service) SizeOrder(ctx context.Context, userID string, req SizeRequest)
 		if err != nil {
 			return SizeAnswer{}, err
 		}
-		in.Equity, in.FeeRate, in.Book = p.Equity, p.FeeRate(), &p
+		in.Equity, in.FeeRate, in.Book = p.Equity, p.FeeRateOn(info.Symbol), &p
 	}
 	if req.Entry != nil {
 		in.Entry = *req.Entry

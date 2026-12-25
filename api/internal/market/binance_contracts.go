@@ -583,6 +583,16 @@ func (c *Client) futuresDerivatives(ctx context.Context, a AssetInfo) (*Derivati
 	return &d, nil
 }
 
+// FuturesClosed reports that Binance's contracts are off here, or that Binance
+// turns this server away: what is asked of it is not a matter of trying again soon.
+func (c *Client) FuturesClosed() bool {
+	if c.Futures == nil {
+		return true
+	}
+	state := c.Futures.Status().State
+	return state == FuturesRestricted || state == FuturesRefused
+}
+
 // futuresFunding is FundingHistory of a Binance contract: only the hours it
 // settled at, a dividend's special rate added to the regular one.
 func (c *Client) futuresFunding(ctx context.Context, a AssetInfo, from, to time.Time) (rates []FundingRate, listed bool, err error) {

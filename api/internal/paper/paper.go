@@ -100,6 +100,9 @@ type Portfolio struct {
 // FeeRate is what the account pays on every fill, as a share of notional.
 func (p Portfolio) FeeRate() float64 { return account{Mode: p.Mode}.feeRate() }
 
+// FeeRateOn is FeeRate for a fill of symbol: a perp account pays its venue's own.
+func (p Portfolio) FeeRateOn(symbol string) float64 { return account{Mode: p.Mode}.feeRateOn(symbol) }
+
 type ValidationError struct{ Msg string }
 
 func (e *ValidationError) Error() string { return e.Msg }
@@ -363,7 +366,7 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 			qty, signed = math.Abs(pos.Qty), -pos.Qty
 		}
 	}
-	f := BookAt(pos.Qty, pos.AvgPrice, signed, price, acct.feeRate())
+	f := BookAt(pos.Qty, pos.AvgPrice, signed, price, acct.feeRateOn(o.symbol))
 	if pos.Qty == 0 && f.Qty == 0 {
 		return Trade{}, invalid("qty is too small to trade")
 	}
