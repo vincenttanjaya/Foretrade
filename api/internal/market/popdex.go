@@ -331,6 +331,9 @@ func (c *Client) popdexRead(ctx context.Context, path string, q url.Values, out 
 	}
 	err = json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&answer)
 	if err == nil && answer.Code != "200" {
+		if strings.Contains(answer.Msg, "0x") {
+			answer.Msg = "" // it may repeat the address
+		}
 		err = &popdexError{status: http.StatusOK, code: answer.Code, msg: answer.Msg}
 	}
 	if err == nil {
