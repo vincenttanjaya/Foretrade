@@ -62,7 +62,7 @@ function Length({ label, value, onChange }: { label: string; value: number; onCh
           if (n != null) onChange(n)
         }}
         onBlur={() => setText(null)}
-        className="h-11 w-[4.5rem] px-2 font-mono text-[13px] tabular-nums sm:h-8"
+        className="h-11 w-[4.5rem]! px-2 font-mono text-[13px] tabular-nums sm:h-8"
       />
     </label>
   )
@@ -95,7 +95,7 @@ export function IndicatorPanel({ prefs, onChange, interval }: { prefs: Prefs; on
           const a = prefs.averages[i]
           return (
             <Row key={i} name={`Moving average ${i + 1}`} color={i ? COLORS.avg1 : COLORS.avg0} on={a.on} onToggle={(on) => average(i, { on })}>
-              <Select aria-label={`Moving average ${i + 1} type`} value={a.type} onChange={(e) => average(i, { type: e.target.value as 'SMA' | 'EMA' })} className="h-11 w-[5.5rem] text-[13px] sm:h-8">
+              <Select aria-label={`Moving average ${i + 1} type`} value={a.type} onChange={(e) => average(i, { type: e.target.value as 'SMA' | 'EMA' })} className="h-11 w-[5.5rem]! text-[13px] sm:h-8">
                 <option value="SMA">SMA</option>
                 <option value="EMA">EMA</option>
               </Select>
@@ -108,7 +108,7 @@ export function IndicatorPanel({ prefs, onChange, interval }: { prefs: Prefs; on
           <Length label="Bars" value={bollinger.length} onChange={(length) => onChange({ bollinger: { ...bollinger, length } })} />
           <label className="inline-flex items-center gap-1.5 text-[12px] text-muted">
             Width
-            <Select value={String(bollinger.width)} onChange={(e) => onChange({ bollinger: { ...bollinger, width: Number(e.target.value) } })} className="h-11 w-[5rem] text-[13px] sm:h-8">
+            <Select value={String(bollinger.width)} onChange={(e) => onChange({ bollinger: { ...bollinger, width: Number(e.target.value) } })} className="h-11 w-[5rem]! text-[13px] sm:h-8">
               {[...new Set([1, 1.5, 2, 2.5, 3, bollinger.width])].sort().map((w) => <option key={w} value={w}>{w}σ</option>)}
             </Select>
           </label>

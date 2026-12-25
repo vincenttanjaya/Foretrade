@@ -433,7 +433,13 @@ export function ChartLayer({
     const y = at == null ? null : view.y(at)
     const line = y == null ? null : Math.min(Math.max(y, 0), height)
     move(nodes.current.get('handle'), line == null ? null : { x: view.width() - HANDLE - 4, y: line })
-    move(nodes.current.get('bubble'), line == null ? null : { x: view.width() - HANDLE - 10, y: Math.min(Math.max(line, 14), height - 14) })
+    // Past the line in the direction of the drag, so it never covers the label at the old price.
+    const old = level && Number.isFinite(level.price) ? view.y(level.price * priceScale) : null
+    const past = line == null ? 0 : line + (old != null && line > old ? 26 : -26)
+    move(nodes.current.get('bubble'), line == null ? null : { x: view.width() - 6, y: past < 14 ? past + 52 : past > height - 14 ? past - 52 : past })
+    const sheet = nodes.current.get('menu')
+    if (menu && sheet)
+      move(sheet, { x: Math.max(4, Math.min(menu.x + 10, view.width() - sheet.offsetWidth - 4)), y: Math.max(4, Math.min(menu.y + 8, host.clientHeight - sheet.offsetHeight - 4)) })
     active?.points.forEach((q, i) => {
       const p = view.px(q)
       if (active.kind === 'hline') p.x = view.width() / 2
@@ -541,10 +547,10 @@ export function ChartLayer({
       ))}
       {menu && (
         <div
+          ref={node('menu')}
           role="group"
           aria-label={`At ${show(menu.price)}`}
           className="card pointer-events-auto absolute z-30 w-56 overflow-hidden py-1 shadow-[0_12px_32px_-12px_rgb(15_27_45/0.45)]"
-          style={{ left: Math.max(4, Math.min(menu.x + 10, view.width() - 230)), ...(menu.y > view.height() / 2 ? { bottom: Math.max(4, host.clientHeight - menu.y + 8) } : { top: menu.y + 8 }) }}
         >
           <div className="flex items-center justify-between gap-2 pl-3 font-mono text-[12px] text-text tabular-nums">
             <span>
@@ -608,6 +614,7 @@ export function ChartLayer({
           busy={busy}
           error={error}
           isTicket={isTicket}
+          dragging={dragging}
           onPrice={setAt}
           onNudge={nudge}
           onConfirm={confirm}
@@ -752,11 +759,19 @@ const move = (el: HTMLElement | undefined, p: Px | null) => {
   if (p) [el.style.left, el.style.top] = [`${p.x}px`, `${p.y}px`]
 }
 
-const Bar = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div role="group" aria-label={label} className="flex flex-wrap items-center gap-2 border-t border-border bg-surface px-3 py-2 sm:px-4">
-    {children}
-  </div>
-)
+/** What the selected thing is and what to do with it, under the chart. It scrolls into view, but never during a drag (`hold`). */
+function Bar({ label, hold, children }: { label: string; hold?: boolean; children: ReactNode }) {
+  const el = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!hold) el.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [hold])
+  return (
+    // The margin clears a phone's fixed Copilot / Trade bar and tab bar.
+    <div ref={el} role="group" aria-label={label} className="flex scroll-mb-32 flex-wrap items-center gap-2 border-t border-border bg-surface px-3 py-2 sm:px-4 md:scroll-mb-4">
+      {children}
+    </div>
+  )
+}
 
 /** A price field that keeps half-typed text to itself. */
 function PriceInput({ label, value, onChange, invalid }: { label: string; value: number; onChange: (n: number) => void; invalid?: boolean }) {
@@ -775,13 +790,13 @@ function PriceInput({ label, value, onChange, invalid }: { label: string; value:
         if (Number(e.target.value) > 0) onChange(Number(e.target.value))
       }}
       onBlur={() => setText(null)}
-      className="h-11 w-28 px-2 font-mono text-[16px] tabular-nums sm:h-8 sm:text-[13px]"
+      className="h-11 w-28! px-2 font-mono text-[16px] tabular-nums sm:h-8 sm:text-[13px]"
     />
   )
 }
 
 function LevelBar({
-  level, price, text, moved, removing, effect, busy, error, isTicket, onPrice, onNudge, onConfirm, onCancel, onHide, onRemove,
+  level, price, text, moved, removing, effect, busy, error, isTicket, dragging, onPrice, onNudge, onConfirm, onCancel, onHide, onRemove,
 }: {
   level: Level
   price: number
@@ -792,6 +807,7 @@ function LevelBar({
   busy: boolean
   error: string
   isTicket: boolean
+  dragging: boolean
   onPrice: (p: number) => void
   onNudge: (by: number) => void
   onConfirm: () => void
@@ -806,7 +822,7 @@ function LevelBar({
     : level.kind === 'target' ? `Remove the target at ${text}?` : `Cancel ${level.kind === 'order' ? `the limit ${level.alert?.action}` : 'the alert'} at ${text}?`
     : asks ? question(level, text, effect) : `${level.title} ${text}`
   return (
-    <Bar label={`${level.title} level`}>
+    <Bar label={`${level.title} level`} hold={dragging}>
       <div className="min-w-0 basis-full" aria-live="polite">
         <p className="text-[14px] font-medium text-text">{heading}</p>
         {!removing && (
@@ -887,7 +903,7 @@ function DrawingBar({ drawing: d, onChange, onColor, onDelete, onClose }: { draw
     <Bar label="Selected drawing">
       <span className="text-[13px] font-medium text-text">{nameOf(d.kind)}</span>
       {d.kind === 'text' ? (
-        <Input aria-label="Note" maxLength={MAX_NOTE} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => text.trim() && text.trim() !== d.text && onChange({ ...d, text: text.trim() })} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} className="h-11 min-w-0 flex-1 text-[16px] sm:h-8 sm:text-sm" />
+        <Input aria-label="Note" maxLength={MAX_NOTE} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => text.trim() && text.trim() !== d.text && onChange({ ...d, text: text.trim() })} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} className="h-11 min-w-0 basis-full text-[16px] sm:h-8 sm:flex-1 sm:basis-0 sm:text-sm" />
       ) : (
         d.points.map((p, i) => <PriceField key={i} label={d.points.length > 1 ? `Price ${i + 1}` : 'Price'} value={p.price} onChange={(price) => onChange({ ...d, points: d.points.map((q, j) => (j === i ? { ...q, price } : q)) })} />)
       )}
@@ -923,7 +939,7 @@ function PriceField({ label, value, onChange }: { label: string; value: number; 
         if (text != null && Number(text) > 0 && Number(text) !== value) onChange(Number(text))
         setText(null)
       }}
-      className="h-11 w-28 px-2 font-mono text-[16px] tabular-nums sm:h-8 sm:text-[13px]"
+      className="h-11 w-28! px-2 font-mono text-[16px] tabular-nums sm:h-8 sm:text-[13px]"
     />
   )
 }
@@ -936,8 +952,8 @@ function SetLevel({ currency, children }: { currency: string; children: (price: 
     <div className="flex flex-wrap items-center gap-2 pb-1">
       <label className="inline-flex items-center gap-2 text-[13px] text-text">
         <IconBell size={15} className="text-muted" />
-        At a price ({currency})
-        <Input type="number" inputMode="decimal" min={0} step="any" value={text} onChange={(e) => setText(e.target.value)} className="h-11 w-28 px-2 font-mono text-[16px] tabular-nums sm:h-8 sm:text-[13px]" />
+        <span className="whitespace-nowrap">At ({currency})</span>
+        <Input type="number" inputMode="decimal" min={0} step="any" value={text} onChange={(e) => setText(e.target.value)} className="h-11 w-28! px-2 font-mono text-[16px] tabular-nums sm:h-8 sm:text-[13px]" />
       </label>
       {price > 0 ? children(price) : <span className="text-[12px] text-muted">or tap the chart there</span>}
     </div>
