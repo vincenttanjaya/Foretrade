@@ -1,8 +1,8 @@
 import { expect, expectAccessible, expectNoHorizontalScroll, httpError, test } from './fixtures'
 
-// The example address of PopDEX's documentation, and one the mock knows no account for.
+// The example address of PopDEX's documentation, and nobody's: the mock has no account for it.
 const WALLET = '0x1234567890abcdef1234567890abcdef12345678'
-const NOBODY = '0x1234567890abcdef1234567890abcdef12340000'
+const NOBODY = `0x${'0'.repeat(40)}`
 
 test.describe('my trades', () => {
   test.use({ allowedErrors: [httpError(400)] })

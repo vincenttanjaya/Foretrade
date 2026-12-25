@@ -22,10 +22,10 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/store/storetest"
 )
 
-// The address PopDEX's own documentation uses as its example, and made-up ones.
+// The address PopDEX's own documentation uses as its example, and one of the exchange's own system accounts.
 const (
 	wallet  = "0x1234567890abcdef1234567890abcdef12345678"
-	wallet2 = "0x1234567890abcdef1234567890abcdef00000002"
+	wallet2 = "0xfffffffffffffffffffffffffffffffffffffffa"
 )
 
 // venue is a fake of PopDEX's account API: "data" by wallet and path.
@@ -334,15 +334,15 @@ func TestSecretsAreRefused(t *testing.T) {
 	e := newEnv(t)
 	logs := quietLog(t)
 	e.v.accounts[wallet] = map[string]any{"overview": overviewOf("1000", "0")}
-	key := "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318" // the example key of web3.js's documentation
-	phrase := "test test test test test test test test test test test junk"   // the example phrase of every Ethereum test node
+	key := strings.Repeat("4c0883a6", 8)
+	phrase := "test test test test test test test test test test test junk" // the example phrase of every Ethereum test node
 	manual := func(k, v string) map[string]any {
 		m := map[string]any{"symbol": "NVDA", "side": "long", "qty": 1, "entry": 100, "leverage": 5}
 		m[k] = v
 		return m
 	}
 	for _, secret := range []string{key, "0x" + key, " 0X" + strings.ToUpper(key) + " ", key[:60], phrase, strings.ReplaceAll(phrase, " ", ", "), strings.ToUpper(phrase),
-		"5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ", "的 一 是 在 不 了 有 和 人 这 中 大"} {
+		"5K" + strings.Repeat("jQ7", 17), "的 一 是 在 不 了 有 和 人 这 中 大"} {
 		for _, c := range []struct {
 			method, path string
 			body         any
