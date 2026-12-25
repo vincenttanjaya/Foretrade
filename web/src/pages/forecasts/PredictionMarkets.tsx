@@ -9,7 +9,7 @@ import { Tabs } from '../../components/ui/Tabs'
 import { api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { errorMessage } from '../../lib/errors'
-import { fmtCompact, fmtPrice } from '../../lib/format'
+import { fmtCompact, fmtDate, fmtPrice } from '../../lib/format'
 import type { PredictionBoard, PredictionCategory, PredictionEvent, PredictionMarket, PredictionSort } from '../../lib/types'
 import { CrowdOddsAlertForm } from './CrowdOddsAlertForm'
 import { ExternalLink } from './DeskVsMarket'
@@ -98,7 +98,7 @@ export function PredictionMarkets() {
       </div>
       {board && (
         <p role="status" className="mt-4 text-[13px] text-muted">
-          Read {board.asOf} · {board.events.length} events
+          Read {fmtDate(board.asOf, { time: true })} · {board.events.length} {board.events.length === 1 ? 'event' : 'events'}
           {board.stale && ' · Showing an older sample; quotes and proxies may be stale.'}
         </p>
       )}
@@ -131,7 +131,7 @@ function EventCard({ event, asOf, stale }: { event: PredictionEvent; asOf: strin
         <div className="min-w-0">
           <h2 className="font-display text-2xl [overflow-wrap:anywhere]">{event.title}</h2>
           <p className="mt-1 text-[12px] text-muted">
-            {event.category === 'crypto' ? 'Crypto' : 'Macro'} · ends {event.endDate} · {event.volume24hUsd == null ? 'Volume unknown' : `$${fmtCompact(event.volume24hUsd)} 24h volume`}
+            {event.category === 'crypto' ? 'Crypto' : 'Macro'} · ends {fmtDate(event.endDate, { time: true })} · {event.volume24hUsd == null ? 'Volume unknown' : `$${fmtCompact(event.volume24hUsd)} 24h volume`}
           </p>
         </div>
         {url && <ExternalLink href={url.href}>View on Polymarket</ExternalLink>}
@@ -159,7 +159,7 @@ function MarketRow({ market: m, event, asOf, stale, onAlert }: {
     <tr>
       <th scope="row" className="max-w-64 p-3 align-top font-normal">
         <span className="block font-medium">{m.question}</span>
-        <span className="mt-1 block text-[11px] text-muted">Ends {m.endDate}</span>
+        <span className="mt-1 block text-[11px] text-muted">Ends {fmtDate(m.endDate, { time: true })}</span>
         {m.thin && <Badge className="mt-2">Thin market</Badge>}
       </th>
       <td className="p-3 align-top">
@@ -196,8 +196,8 @@ function ProxyRead({ market: m, stale }: { market: PredictionMarket; stale: bool
       <details className="mt-2 text-[11px] text-muted">
         <summary className="tap cursor-pointer">Model inputs</summary>
         <p className="mt-1">
-          {e.method === 'lognormal' ? 'Lognormal' : 'Touch'} proxy. Spot {fmtPrice(e.spot)} at {e.spotAsOf}; annualized volatility {e.volAnnPct}%;
-          {' '}{e.days} days to end. {e.closes} closes, {e.windowStart} → {e.windowEnd}. Source: {e.source}. {e.assumptions}
+          {e.method === 'lognormal' ? 'Lognormal' : 'Touch'} proxy. Spot {fmtPrice(e.spot)} at {fmtDate(e.spotAsOf, { time: true })}; annualized volatility {e.volAnnPct}%;
+          {' '}{e.days} days to end. {e.closes} closes, {fmtDate(e.windowStart.slice(0, 10))} → {fmtDate(e.windowEnd.slice(0, 10))} (UTC days). Source: {e.source}. {e.assumptions}
         </p>
       </details>
     </>
