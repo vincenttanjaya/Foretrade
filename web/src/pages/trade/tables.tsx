@@ -1,5 +1,5 @@
 // Positions and trade-history tables plus their data hooks, shared by the Trade and Account pages.
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useToast } from '../../components/toast'
 import { AssetIcon } from '../../components/ui/AssetIcon'
@@ -238,8 +238,9 @@ function LevelEdit({ position: p, level, className }: { position: Position; leve
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const input = useRef<HTMLInputElement>(null)
-  // A refused save hands focus back to the field (the disabled ✓ dropped it), so the user can fix it or press Esc.
-  useEffect(() => {
+  // A refused save hands focus back to the field (the disabled ✓ dropped it), so the user can fix it or press Esc:
+  // before the message paints, or an Esc right after it would go nowhere.
+  useLayoutEffect(() => {
     if (error && !busy) input.current?.focus()
   }, [error, busy])
 
