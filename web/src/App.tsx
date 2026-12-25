@@ -21,6 +21,7 @@ const NewsPage = page(() => import('./pages/news/NewsPage'), 'NewsPage')
 const SignalsPage = page(() => import('./pages/signals/SignalsPage'), 'SignalsPage')
 const ScreenerPage = page(() => import('./pages/screener/ScreenerPage'), 'ScreenerPage')
 const AccountPage = page(() => import('./pages/account/AccountPage'), 'AccountPage')
+const RulesPage = page(() => import('./pages/plan/RulesPage'), 'RulesPage')
 const ForecastsPage = page(() => import('./pages/forecasts/ForecastsPage'), 'ForecastsPage')
 const NewForecastPage = page(() => import('./pages/forecasts/NewForecastPage'), 'NewForecastPage')
 const ForecastDetailPage = page(() => import('./pages/forecasts/ForecastDetailPage'), 'ForecastDetailPage')
@@ -56,6 +57,7 @@ export function App() {
         <Route path="signals" element={<SignalsPage />} />
         <Route path="screener" element={<ScreenerPage />} />
         <Route path="account" element={<AccountPage />} />
+        <Route path="account/rules" element={<RulesPage />} />
         <Route path="forecasts" element={<ForecastsPage />} />
         <Route path="forecasts/new" element={<NewForecastPage />} />
         <Route path="forecasts/:id" element={<ForecastDetailPage />} />
