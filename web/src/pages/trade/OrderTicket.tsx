@@ -426,7 +426,9 @@ export function OrderTicket({
         <div>
           <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!ready}>
             {limit
-              ? `Place ${second ? 'both' : `limit ${ticket.side}`}${amount > 0 && trig > 0 ? ` · ${fmtUsd(amount, { decimals: 0 })} at ${fmtPrice(trig)}${second ? ` or ${fmtPrice(second.price)}` : ''}` : ''}`
+              ? second
+                ? `Place both orders · ${fmtUsd(amount, { decimals: 0 })} each`
+                : `Place limit ${ticket.side}${amount > 0 && trig > 0 ? ` · ${fmtUsd(amount, { decimals: 0 })} at ${fmtPrice(trig)}` : ''}`
               : `Confirm ${ticket.side} (paper)`}
           </Button>
           <p className="mt-2 text-center text-[11.5px] leading-snug text-muted">

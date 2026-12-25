@@ -39,7 +39,7 @@ export function useExpiry() {
             aria-label="Expires at, your local time"
             value={at}
             onChange={(e) => setAt(e.target.value)}
-            aria-invalid={!!error || undefined}
+            aria-invalid={(!!error && at !== '') || undefined}
             aria-describedby={`${id}-hint`}
             className="h-11 sm:h-10"
           />

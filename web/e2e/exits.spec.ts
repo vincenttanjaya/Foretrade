@@ -130,7 +130,7 @@ test('two prices as one-cancels-other: both rest, and one button cancels the pai
   await page.getByLabel('Trigger', { exact: true }).fill('160')
   await page.getByLabel('Its stop').fill('152')
   await expectNoHorizontalScroll(page)
-  await page.getByRole('button', { name: 'Place both · $3,000 at $140.00 or $160.00' }).click()
+  await page.getByRole('button', { name: 'Place both orders · $3,000 each' }).click()
   const orders = page.getByRole('region', { name: 'Open orders' })
   await expect(orders.getByText('cancels its pair when it fills')).toHaveCount(2)
   await expectAccessible(page)

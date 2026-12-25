@@ -110,7 +110,7 @@ describe('a pair of limit orders', () => {
     await user.click(screen.getByRole('button', { name: 'R multiple' }))
     await user.type(screen.getByLabelText('Target 1 in R'), '2')
 
-    await user.click(screen.getByRole('button', { name: 'Place both · $1,000 at $148.50 or $160.00' }))
+    await user.click(screen.getByRole('button', { name: 'Place both orders · $1,000 each' }))
     const shared = { symbol: 'SOL', action: 'buy', notional: 1000, source: 'ticket', exits: { targets: [{ r: 2, sharePct: 50 }] } }
     expect(pair).toHaveBeenCalledWith([
       expect.objectContaining({ ...shared, op: 'below', price: 148.5, stopLoss: 140, proposalId: expect.any(String) }),
