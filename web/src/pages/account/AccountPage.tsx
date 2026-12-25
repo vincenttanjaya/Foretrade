@@ -111,6 +111,7 @@ export function AccountPage() {
           positions={portfolio?.positions ?? null}
           closing={closing}
           onClose={close}
+          onChanged={trades.reload}
           empty={
             <EmptyState
               icon={<IconAccount size={20} />}

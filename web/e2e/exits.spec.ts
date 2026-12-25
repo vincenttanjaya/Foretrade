@@ -1,0 +1,63 @@
+import { API_URL } from './mock-api'
+import { expect, expectAccessible, expectNoHorizontalScroll, test, type Page } from './fixtures'
+
+const post = async (page: Page, path: string, data: object) => expect((await page.request.post(API_URL + path, { data })).ok()).toBe(true)
+
+test('a position’s exits: set a ladder and a trail, watch target 1 move the stop, close part', { tag: '@mobile' }, async ({ page }) => {
+  await post(page, '/api/portfolio/reset', {})
+  await post(page, '/api/orders', { symbol: 'SOL', side: 'buy', qty: 20, stopLoss: 141 })
+  await page.goto('/account')
+  await page.getByRole('button', { name: 'Manage SOL position' }).click()
+  await page.getByRole('button', { name: 'Three equal steps' }).click()
+  await expect(page.getByLabel('Target 1 in R')).toHaveValue('1')
+  await page.getByRole('group', { name: 'Trail kind' }).getByRole('button', { name: 'Percent' }).click()
+  await page.getByLabel('Start at profit').fill('10')
+  await expect(page.getByText(/A real venue checks all the time/)).toBeVisible()
+  for (const name of ['Remove target 1', 'Add a target', 'Save exits', 'Manage SOL position']) {
+    const box = await page.getByRole('button', { name }).boundingBox()
+    if (page.viewportSize()!.width < 640) expect(box!.height, name).toBeGreaterThanOrEqual(43.9)
+  }
+  await expectNoHorizontalScroll(page)
+  await page.getByRole('button', { name: 'Save exits' }).click()
+  const ladder = page.getByRole('list', { name: 'SOL exits' })
+  await expect(ladder.getByRole('listitem')).toHaveCount(4)
+  await expect(ladder).toContainText('5% trail starts at $165.03')
+  await expect(ladder).toContainText('after target 1')
+
+  await post(page, '/__e2e/look', { symbol: 'SOL', price: 159.2 })
+  await page.reload()
+  await expect(ladder.getByRole('listitem').first()).toContainText('Break-even stop')
+  await expect(ladder).toContainText('filled · 6.66 SOL')
+  await expect(page.getByRole('main')).toContainText('Target 1 of 3') // the trade history says which exit it was
+
+  await page.getByRole('button', { name: 'Manage SOL position' }).click()
+  await page.getByRole('button', { name: '50%', exact: true }).click()
+  await page.getByRole('button', { name: 'Close 50% at market (paper)' }).click()
+  await expect(page.getByRole('status').filter({ hasText: /^Closed 6\.67 SOL at/ })).toBeVisible()
+  await expect(ladder).toContainText('closes 49.9% · 3.33 SOL') // the ladder is resized to what is left
+  await expectAccessible(page)
+  await expectNoHorizontalScroll(page)
+})
+
+test('the ticket sends exits with a market order, and closes part of what is held', { tag: '@mobile' }, async ({ page }) => {
+  await post(page, '/api/portfolio/reset', {})
+  await page.goto('/trade/SOL')
+  await page.getByRole('button', { name: 'Manual', exact: true }).click()
+  await page.getByLabel('Amount (USD)').fill('3000')
+  await page.getByLabel('Stop loss').fill('140')
+  await page.getByRole('button', { name: /^Exits/ }).click()
+  await page.getByRole('button', { name: 'Three equal steps' }).click()
+  await expect(page.getByText(/est\. \+\$/).first()).toBeVisible()
+  await expectNoHorizontalScroll(page)
+  await page.getByRole('button', { name: 'Confirm buy (paper)' }).click()
+  await expect(page.getByRole('list', { name: 'SOL exits' }).getByRole('listitem')).toHaveCount(4)
+
+  await page.getByRole('button', { name: /^Close part/ }).click()
+  const part = page.getByRole('region', { name: 'Close part of SOL' })
+  await part.getByLabel('Or an exact size').fill('1000')
+  await expect(part.getByText(/This only closes, it never flips/)).toBeVisible()
+  await part.getByLabel('Or an exact size').fill('5')
+  await part.getByRole('button', { name: 'Close 5 SOL at market (paper)' }).click()
+  await expect(page.getByRole('status').filter({ hasText: /^Closed 5 SOL at/ })).toBeVisible()
+  await expectAccessible(page)
+})

@@ -2,6 +2,8 @@
 // Timestamps are ISO strings except `t` fields (unix seconds). Percentages are already ×100,
 // probabilities are 0..1.
 
+import type { ExitPlan, OrderGroup, PositionExits } from './exits'
+
 // ── Auth & credits ──────────────────────────────────────────────────────────
 export type RiskProfile = 'conservative' | 'balanced' | 'aggressive'
 export type Memory = { id: string; text: string; at: string }
@@ -285,6 +287,7 @@ export type Position = {
   unrealizedPnlPct: number
   stopLoss: number | null
   takeProfit: number | null
+  exits?: PositionExits // targets, break-even move and trailing stop, when it has any
   perp?: PerpPosition // accounts on perp exchange rules only
 }
 
@@ -379,6 +382,7 @@ export type OrderRequest = {
   source?: Exclude<TradeSource, 'stop_loss' | 'take_profit' | 'liquidation'>
   note?: string
   leverage?: number // perp accounts only: 1..the symbol's cap, for the whole position
+  exits?: ExitPlan
   proposalId?: string // the agent card being confirmed, or a ticket's own id (lib/retryId.ts): a repeat is 409 conflict
 }
 
@@ -1771,7 +1775,7 @@ export type AlertAction = 'notify' | 'buy' | 'sell' | 'research'
 export type NotifyWhen = 'always' | 'changed' | 'invalidated'
 export type Thesis = { statement: string; invalidation: string }
 export type ResearchVerdict = 'holds' | 'weakened' | 'invalidated' | 'unknown'
-export type AlertStatus = 'active' | 'fired' | 'failed' | 'cancelled' | 'paused'
+export type AlertStatus = 'active' | 'fired' | 'failed' | 'cancelled' | 'paused' | 'expired'
 export type AlertTrigger = 'price' | 'schedule' | 'odds' | 'drawdown' // schedules; odds on a forecast's Polymarket market (notify only); all-time-high drawdowns
 export type AlertEvery = 'day' | 'weekdays' | 'week' // weekdays: Monday to Friday
 export type AlertRun = {
@@ -1817,6 +1821,9 @@ export type Alert = {
   drawdown?: Drawdown | null // drawdown triggers only; the API sends null otherwise
   currency?: string | null // price triggers: the level's currency when not USD (price and firedPrice in it); null is USD
   leverage?: number // a buy/sell of a perp account that set one
+  exits?: ExitPlan // price orders: set on the position once it fills
+  expiresAt?: string // price orders; absent = until cancelled
+  group?: OrderGroup // price orders placed together
 }
 
 /**
@@ -1872,6 +1879,8 @@ export type AlertRequest = {
   note?: string // ≤ 200 chars
   source?: Alert['source'] // default manual
   proposalId?: string
+  exits?: ExitPlan // a buy/sell at a price only, as expiresAt
+  expiresAt?: string
   forecastId?: string // odds only
   marketSlug?: string // direct odds: exactly one of marketSlug or forecastId
   marketId?: string // optional direct numeric-ID cross-check
@@ -1916,6 +1925,7 @@ export type NotificationKind =
   | 'alert'
   | 'alert_order'
   | 'alert_failed'
+  | 'order_expired'
   | 'odds_alert' // a fired prediction-market odds trigger, linking to its forecast
   | 'drawdown_alert' // a drawdown trigger fired (notify, or nothing to sell)
   | 'drawdown_order' // its sale of the paper long filled

@@ -15,8 +15,10 @@ import { usePortfolio } from '../../lib/portfolio'
 import { alreadySent, useRetryId } from '../../lib/retryId'
 import type { Side } from '../../lib/types'
 import { feedPriceState } from '../strategies/quoteFeeds'
+import { useTicketExits } from './ExitsFields'
 import { OpenOrders } from './OpenOrders'
 import { LeverageSlider, NoPerp, PerpNotes, PerpSummary } from './PerpTicket'
+import { ReducePosition } from './PositionExits'
 import { checkTicket, FEE_RATE, MAX_FILL, MIN_NOTIONAL, resultingQty, roundPrice } from './util'
 
 /**
@@ -129,7 +131,18 @@ export function OrderTicket({
   // On perp rules nothing is moved for the user: a stop the liquidation would beat is only pointed out.
   const perpLiq = preview && preview.qty * dir > 0 ? preview.liquidationPrice : null
   const stopTooFar = perpLiq != null && stop != null && !errors.stop && (dir > 0 ? stop <= perpLiq : stop >= perpLiq)
-  const ready = portfolio != null && (!perp || terms != null) && px > 0 && Object.keys(errors).length === 0 && !triggerError
+  // What the exits hang on: the position after the order at its new average. A resting order knows only its own price.
+  const after = resultingQty(posQty, ticket.side, amount > 0 ? amount : 0, fillPx)
+  const adds = !limit && held != null && posQty * dir > 0 && after !== 0
+  const exits = useTicketExits({
+    symbol,
+    side: ticket.side,
+    price: fillPx,
+    after,
+    entry: adds ? (posQty * held.avgPrice + (after - posQty) * fillPx) / after : !limit && held && after * posQty > 0 ? held.avgPrice : fillPx,
+    stop: (stopAtLiq ? liq : stop) ?? (limit || after * posQty <= 0 ? null : (held?.stopLoss ?? null)),
+  })
+  const ready = portfolio != null && (!perp || terms != null) && px > 0 && Object.keys(errors).length === 0 && !triggerError && !exits.error
   const amountError = ticket.amount !== '' ? errors.amount : undefined
   const qty = fillPx > 0 && amount > 0 ? amount / fillPx : NaN
 
@@ -143,6 +156,7 @@ export function OrderTicket({
     const proposalId = retry.next(`${mode} ${ticket.side} ${symbol}`)
     const done = () => {
       retry.answered()
+      exits.reset()
       onChange(limit ? blankTicket(ticket.side) : { ...blankTicket(ticket.side), leverage: ticket.leverage })
       if (!limit) return onFilled()
       setTrigger(null)
@@ -162,6 +176,7 @@ export function OrderTicket({
           leverage: perp ? perpLev : undefined,
           source: 'ticket',
           proposalId,
+          exits: exits.plan,
         })
         toast(`Limit ${ticket.side} placed`)
         done()
@@ -176,6 +191,7 @@ export function OrderTicket({
         source: ticket.source,
         proposalId,
         leverage: perp ? perpLev : undefined,
+        exits: exits.plan,
         note: ticket.note || (lev > 1 ? `${lev}× leverage (paper)` : undefined),
       })
       setPortfolio(next)
@@ -343,6 +359,8 @@ export function OrderTicket({
         )}
         {liq != null && <p className="-mt-2 text-[12px] text-muted">Empty or past liquidation → the stop is set at the est. liquidation (a tighter stop you already hold is kept).</p>}
 
+        {exits.field}
+
         <dl className="space-y-1.5 rounded-lg bg-surface-2 px-3 py-2.5 text-[12.5px]">
           {lev > 1 && <Row label="Position size">{margin > 0 ? `${usd(amount)} (margin ${usd(margin)} × ${lev}×)` : '—'}</Row>}
           {liq != null && (
@@ -379,6 +397,7 @@ export function OrderTicket({
           </p>
         </div>
       </form>
+      {held && <ReducePosition position={held} onClosed={onFilled} />}
       <OpenOrders symbol={symbol} version={placed} />
     </>
   )
