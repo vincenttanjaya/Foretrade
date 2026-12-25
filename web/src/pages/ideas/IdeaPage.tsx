@@ -192,7 +192,7 @@ function Holding({ leverage: l }: { leverage: NonNullable<IdeaStock['leverage']>
           <thead className="text-left text-[12px] text-muted">
             <tr>
               <th className="pr-3 pb-1.5 align-bottom font-normal">Fall</th>
-              <th className="pr-3 pb-1.5 align-bottom font-normal">Takes the margin at</th>
+              <th className="pr-3 pb-1.5 align-bottom font-normal">Takes it all at</th>
               <th className="pr-3 pb-1.5 text-right font-normal">Within a week</th>
               <th className="pb-1.5 text-right font-normal">Within a month</th>
             </tr>

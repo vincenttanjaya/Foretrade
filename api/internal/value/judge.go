@@ -829,7 +829,7 @@ func leverage(r record) *Leverage {
 	}
 	l := &Leverage{Days: r.DipDays, Dips: r.Dips, Worst: r.WorstDay}
 	five := r.Dips[0]
-	l.Text = fmt.Sprintf("At 20×, a 5%% fall takes the whole margin, however good the business is. Counting from each of the last %d trading days with a month after it, this stock fell 5%% or more within a week %s of the time, and within a month %s of the time.",
+	l.Text = fmt.Sprintf("At 20×, a 5%% fall takes the whole margin, however good the business is, and an exchange closes the position before that. Counting from each of the last %d trading days with a month after it, this stock fell 5%% or more within a week %s of the time, and within a month %s of the time.",
 		r.DipDays, pct(five.Week), pct(five.Month))
 	if five.Month == 0 {
 		l.Text += " That it did not in this window does not mean it cannot."
