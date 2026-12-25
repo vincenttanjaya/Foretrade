@@ -111,6 +111,7 @@ type options struct {
 	yahoo   func(*yahootest.Fake)               // Yahoo data served from boot: the screener's boot run reads the first 3 constituents
 	deep    bool                                // FORECAST_RESEARCH_MODE=deep; off pins quick, so forecasts keep the one-shot research plan
 	value   bool                                // VALUE_COMPANIES=1: the conviction ideas job reads its first company, NVDA, at boot
+	futures bool                                // Binance's stock perps, from the fake
 	methods bool                                // FORECAST_METHODS on; off pins the event-frame roles and prompts for every question
 	signals bool                                // the signals board's job runs: it analyses every instrument at boot, so only tests that read a computed board opt in
 	rt      *realtimeOpts                       // real-time sources (KRX's alone by default) against a fake host, on the market's own clock; nil: every source off
@@ -182,7 +183,8 @@ func boot(t *testing.T, o options) *server {
 		"BRAVE_API_KEY": "", "BRAVE_BASE": "", "BRAVE_DAILY_LIMIT": "", "CRAWL_BASE": "http://127.0.0.1:1", "CRAWL_TOKEN": "",
 		"LIVE_ARENA": "off", // the live desk would call the model at boot; TestIntegrationLiveArena turns it on
 		"YAHOO_BASE": s.yahoo.Serve(t), "SCREENER_MAX_TICKERS": "3",
-		"VALUE_COMPANIES": "off", "SEC_USER_AGENT": "", "SEC_BASE": "", // the conviction ideas job only where a test asks for it
+		"BINANCE_FUTURES_BASE": "off",                                       // Binance's stock perps only where a test asks for them
+		"VALUE_COMPANIES":      "off", "SEC_USER_AGENT": "", "SEC_BASE": "", // the conviction ideas job only where a test asks for it
 		"QUOTES_REALTIME": "", "QUOTES_REALTIME_BASE": "", // no real-time source reaches out; TestIntegrationRealtimeQuotes points one at a fake
 		"FORECAST_RESEARCH_MODE": "quick", "FORECAST_RESEARCH_SEARCHES": "", // deep research only where a test asks for it
 		"FORECAST_METHODS": "off", // the desk's per-frame methods only where a test asks for them
@@ -192,6 +194,10 @@ func boot(t *testing.T, o options) *server {
 	}
 	if o.methods {
 		env["FORECAST_METHODS"] = "on"
+	}
+	if o.futures {
+		env["BINANCE_FUTURES_BASE"] = s.binance.URL
+		t.Cleanup(func() { market.RestoreFutures(nil) })
 	}
 	if o.value {
 		env["VALUE_COMPANIES"] = "1"

@@ -441,7 +441,7 @@ func TestIntegrationLifecycleDrain(t *testing.T) {
 			_, ai := llmtest.New(t, func(r llmtest.Request) llmtest.Reply { return llmtest.Reply{Text: `{"picks":[]}`} })
 			isolateAWS(t, *ai.Config().BaseEndpoint)
 			market := markettest.New(t)
-			for k, v := range map[string]string{"DATABASE_URL": dsn, "BINANCE_BASE": market.URL, "HYPERLIQUID_BASE": market.URL, "POPDEX_BASE": market.URL,
+			for k, v := range map[string]string{"DATABASE_URL": dsn, "BINANCE_BASE": market.URL, "HYPERLIQUID_BASE": market.URL, "POPDEX_BASE": market.URL, "BINANCE_FUTURES_BASE": "off",
 				"YAHOO_BASE": yahootest.New().Serve(t), "SCREENER_MAX_TICKERS": "2", "VALUE_COMPANIES": "off", "AI_PROVIDER": "bedrock", "AI_MODEL": llmtest.Model, "BRAVE_API_KEY": "", "CRAWL_TOKEN": "", "LIVE_ARENA": "off", "QUOTES_REALTIME": "", "DEMO_EMAIL": "", "DEMO_PASSWORD": "", "ADMIN_EMAIL": "", "ADMIN_PASSWORD": ""} {
 				t.Setenv(k, v)
 			}

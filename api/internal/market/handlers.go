@@ -24,6 +24,7 @@ func (c *Client) Register(mux *http.ServeMux, require func(http.Handler) http.Ha
 	mux.Handle("GET /api/market/analysis", require(http.HandlerFunc(c.handleAnalysis)))
 	mux.Handle("GET /api/market/derivatives", require(http.HandlerFunc(c.handleDerivatives)))
 	mux.Handle("GET /api/market/quote-sources", require(http.HandlerFunc(c.handleQuoteSources)))
+	mux.Handle("GET /api/market/venues", require(http.HandlerFunc(c.handleVenues)))
 }
 
 // maxWith is how many listed symbols one assets read may add with with=.

@@ -324,3 +324,13 @@ func TestQuotesRealtimeSwitches(t *testing.T) {
 		t.Fatal("on")
 	}
 }
+
+// BINANCE_FUTURES_BASE: unset reads Binance itself, an address that one, an off word nothing.
+func TestBinanceFuturesBase(t *testing.T) {
+	for v, want := range map[string]string{"": "https://fapi.binance.com", " http://127.0.0.1:9 ": "http://127.0.0.1:9", "off": "", " Off ": "", "0": ""} {
+		t.Setenv("BINANCE_FUTURES_BASE", v)
+		if got := FromEnv().BinanceFuturesBase; got != want {
+			t.Fatalf("BINANCE_FUTURES_BASE=%q: %q, want %q", v, got, want)
+		}
+	}
+}

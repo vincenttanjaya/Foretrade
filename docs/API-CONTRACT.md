@@ -69,7 +69,8 @@ file is the HTTP contract between the Go API and the two React apps.
 and seven Asian), and the 32 only PopDEX lists on its public market data (`market.PopdexPerps`, 30 US and 2 Asian).
 `market.Universe` combines them with the 138 Yahoo quote-feed stocks (`market.QuoteFeeds`, below): 277 configured
 named instruments. The 604 listed instruments (`market.Listed`, "Listed instruments" below) are quote feeds too but
-sit outside `market.Universe`: 881 instruments in all (69 + 70 + 138 + 604, `market.Instruments()`). Unavailable
+sit outside `market.Universe`: 881 instruments in all (69 + 70 + 138 + 604, `market.Instruments()`), plus the stocks and
+funds only Binance's stock perps price, where it serves this server (§3 "Binance stock perps"). Unavailable
 instruments can make the live list smaller. Global lookup is tradable (a listed ticker included); forecast lookup and
 tools are explicitly crypto-only:
 
@@ -894,7 +895,8 @@ Responses of AI endpoints include the updated `credits: Credits` (SSE: in the `d
   exactly as before the listed instruments existed, so an old bundle sees no change.
 - `scope=named`: the same named rows; `&with=6501.T,BBNI.JK` (comma list, at most 20, else 400) appends the listed rows
   it names, in that order, after them. Each is Touched (read every minute for 10 minutes) and, when never read or read
-  over 2 minutes ago, read from Yahoo first (within 5 s). Unknown, research-only or named symbols in `with` are ignored.
+  over 2 minutes ago, read from Yahoo first (within 5 s). Unknown, research-only or named symbols in `with` are ignored. A Binance row
+  ("KO", "NVDA@BINANCE") can be named too; it is priced already.
 - `scope=listed`: the listed rows only (`market.Listed` order) that have a quote, for a 60 s poll.
 - Any other `scope` → 400 "scope must be named or listed."; `with` without `scope=named` → 400 "with needs scope=named.".
   Halted rows are left out in every case. A listed row's `Asset` has exactly the named quote feeds' shape.
@@ -902,11 +904,12 @@ Responses of AI endpoints include the updated `credits: Credits` (SSE: in the `d
 `GET /api/market/instruments` → `200 { "instruments": Instrument[] }`: every instrument, named (Universe order) then
 listed (listed.json order), priced or not, halted or not (881 today), for the pages that need one the assets list does
 not carry (unpriced at boot, halted, held). `Cache-Control: private, max-age=3600`; `ETag` is the body's SHA-256 prefix
-and the count (`"<16 hex>-881"`), and a matching `If-None-Match` answers `304` with no body.
+and the count (`"<16 hex>-881"`), and a matching `If-None-Match` answers `304` with no body. `max-age` is 300 while Binance's
+stock perps are on, since they join the list once Binance has answered.
 
 ```ts
 type Instrument = { symbol: string; pair: string; name: string;
-  class: "crypto" | "stock" | "index"; venue: "binance" | "hyperliquid" | "popdex" | "yahoo";
+  class: "crypto" | "stock" | "index"; venue: "binance" | "hyperliquid" | "popdex" | "yahoo" | "binance-futures";
   region: "us" | "asia" | null; sessionVenue: string | null;   // as Asset; null for crypto
   localCurrency: string | null; underlying: string | null;
   yahoo: string | null;      // the Yahoo listing ("005930.KS" for SMSN, the symbol itself for a listed row); null when none
@@ -917,7 +920,7 @@ type Instrument = { symbol: string; pair: string; name: string;
 ```ts
 type Asset = { symbol: string; pair: string; name: string; price: number; change24hPct: number;
                high24h: number; low24h: number; volume24hUsd: number;
-               class: "crypto" | "stock" | "index"; venue: "binance" | "hyperliquid" | "popdex" | "yahoo";
+               class: "crypto" | "stock" | "index"; venue: "binance" | "hyperliquid" | "popdex" | "yahoo" | "binance-futures";
                session: "open" | "closed" | null; sessionChangeAt: string | null;   // sessionVenue's regular session (§2)
                region: "us" | "asia" | null;                                       // null for crypto
                sessionVenue: "NYSE" | "KRX" | "TSE" | "HKEX" | "SSE" | "SGX" | "SET" | "TWSE" | "IDX" | "BURSA" | "HOSE" | null;
@@ -1014,13 +1017,15 @@ other stock/index and healthy Binance/Core quotes remain available and JSON-enco
 Crypto derivatives are informational context for spot-style paper accounting. Stock/index paper instruments use their perp mark and remain continuous; there is no real execution or funding accrual.
 
 ```ts
-type Derivatives = { symbol: string; venue: "Hyperliquid" | "PopDEX"; markPrice: number;
+type Derivatives = { symbol: string; venue: "Hyperliquid" | "PopDEX" | "Binance"; markPrice: number;
   fundingRatePct: number;       // hourly funding × 100
   fundingAnnualizedPct: number; // fundingRatePct × 24 × 365
   openInterestUsd: number;      // open interest (coins) × markPx
   premiumPct: number;           // mark premium over the oracle × 100
   volume24hUsd: number;         // dayNtlVlm
-  asOf: string }                // when the answer was fetched
+  asOf: string;                 // when the answer was fetched
+  fundingIntervalHours?: number; // Binance only: it settles every 4 or 8 hours; fundingRatePct is that rate spread over them
+  nextFundingAt?: string }       // Binance only
 ```
 
 Agent tool `get_derivatives(symbol)` returns the object, or the text "No perp data for X right now."; its chip summary
@@ -1209,7 +1214,9 @@ type PerpRules = { asOf: string;       // "YYYY-MM-DD", when the figures were co
                    estimates: string[] }  // plain sentences to show the user
 type PerpTerms = { maxLeverage: number;  // of the first tier
                    tiers: { upTo: number; maxLeverage: number; maintenanceRate: number }[]; // position value, ascending
-                   contract: string }    // PopDEX's, e.g. "NVDAUSDT"; "" = it lists none: its most cautious table stands in
+                   contract: string;     // PopDEX's, e.g. "NVDAUSDT"; "" = it lists none: its most cautious table stands in
+                   venue?: "Binance"; asOf?: string; feeRate?: number; estimated?: boolean; // §3 "Binance stock perps"
+                   wholeTier?: boolean; noClosingFee?: boolean }
 type PerpAccount = { feeRate: number;
                      marginEquity: number;       // cash + Σ qty × mark: equity without prediction stakes
                      marginUsed: number;         // Σ initial margin
@@ -5587,6 +5594,46 @@ read is left out and listed by its number, without its text. A fill keeps its id
 else the row's content), so importing again adds nothing twice and corrects what changed, for example the time zone.
 Coin-margined contracts are refused. A realized profit that does not fit the entry worked out from the file sets `partial`.
 
+### Binance stock perps (auth required, 0 credits)
+Binance's futures market lists perpetuals on stocks and ETFs (`contractType: "TRADIFI_PERPETUAL"`). They are a second venue
+for prices here: public market data only, no key, and nothing is ever sent there. They sit outside `market.Universe`, since
+Binance adds some every week, and come in two kinds, both with `venue: "binance-futures"`, `pair` "binance-futures:NVDAUSDT":
+
+| symbol | what it is |
+|---|---|
+| `NVDA@BINANCE` | Binance's contract on an instrument priced at another venue here. An instrument of its own: a position in it is marked, funded and margined by Binance until it is closed, so its price can't jump to another venue |
+| `KO` | a stock or fund only Binance prices here, under its own ticker |
+
+- **Where they are.** `GET /api/market/instruments` and `scope=listed` hold the second kind. `with=` on the assets list takes
+  both. Candles, analysis, derivatives, `POST /api/orders`, alerts and strategies take both like any symbol.
+- **Matching.** A contract stands for an instrument here only if `market/binance_contracts.go` says so by name, Binance gives
+  its underlying the expected type, and its mark is within 15% of the price here when it is first offered. A US-type contract
+  the tables don't know is offered as "<name> (unconfirmed)", with no company data. Commodities, currencies and pre-listing
+  contracts are left out, and so are GIGADEVUSDT (the Hong Kong share; GIGADEV here is Shanghai's) and TSMCUSDT (the Taipei share).
+- **Reading.** The list is read at boot and daily, and stored (`futures_contracts`) so what is held keeps its name and terms.
+  Marks are shared with the assets list's 10 s. This server spends at most 1,200 of Binance's 2,400 request weight a minute.
+- **When Binance doesn't answer** the other venues carry on. HTTP 451 (it doesn't serve this server's location) stops every
+  request for 6 hours, 403 for an hour, 429 and 418 for as long as `Retry-After` asks, and errors for 5 s doubling to 10 minutes.
+  The change of state is logged once. There is no other route to the data by design. A position held in such a contract has no
+  live mark meanwhile: its account's liquidation check waits, as for any position without one.
+- **On a perp account** these contracts follow Binance's terms, not PopDEX's (`PerpTerms.venue: "Binance"`): a 0.05% taker fee
+  (`feeRate`), `wholeTier: true` (initial margin = the whole value / min(leverage, `maxLeverage` of the tier the value falls
+  in)), `noClosingFee: true` (no fee on top of `maintenanceRate`). Funding is booked at the hours Binance settles, every 4 or 8,
+  special dividend rates included; the hours between cost nothing and aren't missed. Binance shows its brackets only to
+  signed-in customers: these were recorded by a public project on `asOf`. `estimated: true` marks a contract without a
+  recorded bracket, on the most cautious table. The liquidation fee isn't simulated.
+
+`GET /api/market/venues` → `200 { "venues": VenueStatus[] }`: the optional price venues, today one
+
+```ts
+type VenueStatus = { venue: "binance-futures"; name: string;
+  state: "unread" | "ok" | "restricted" | "refused" | "limited" | "down" | "off"; // restricted = 451, off = BINANCE_FUTURES_BASE
+  message: string;          // a sentence to show; "" when ok or unread: "Binance doesn't serve this server's location."
+  since: string | null; retryAt: string | null; // no request before retryAt
+  only: number;             // stocks and funds priced nowhere else here
+  also: { of: string; symbol: string; contract: string }[] } // {of: "NVDA", symbol: "NVDA@BINANCE", contract: "NVDAUSDT"}
+```
+
 ### Admin console (admin role required)
 Separate SPA in `admin/`, served on `ADMIN_PORT` (§3 "Serving"; Docker: `http://localhost:8081`, this machine only;
 Vite dev server `http://localhost:5174`); pages in
@@ -6362,6 +6409,8 @@ create table live_manual (id uuid primary key default gen_random_uuid(), account
   closed_qty double precision not null default 0, closes int not null default 0, entry double precision not null,
   leverage double precision not null, stop double precision, target double precision, fees double precision not null default 0,
   opened_at timestamptz not null, closed_at timestamptz, created_at timestamptz not null default now());
+-- 0056_binance.sql: the stock perps Binance lists that are offered here (§3 "Binance stock perps"), put in force at boot
+create table futures_contracts (contract text primary key, data jsonb not null, seen_at timestamptz not null default now());
 ```
 
 ## 5. Configuration (env)
@@ -6401,6 +6450,7 @@ create table live_manual (id uuid primary key default gen_random_uuid(), account
 | `BINANCE_BASE` | https://data-api.binance.vision | Binance's public market data for crypto spot; blank uses the default, no key |
 | `HYPERLIQUID_BASE` | https://api.hyperliquid.xyz | public crypto perp context plus xyz quotes/candles/derivatives; blank uses the default, no key |
 | `POPDEX_BASE` | https://api.popdex.xyz | PopDEX's public market data: marks, candles and derivatives of the perps only it lists, and the funding of perp accounts; blank uses the default, no key |
+| `BINANCE_FUTURES_BASE` | https://fapi.binance.com | Binance's public futures data, for the stock perps it lists (§3 "Binance stock perps"); no key. `off`, `0`, `false` or `no` never contacts it. Where Binance doesn't serve the server's location nothing has to be set: one request every 6 hours finds out |
 | `YAHOO_BASE` | https://query1.finance.yahoo.com | keyless Yahoo Finance charts, quotes and FX (paced 2 req/s process-wide); blank uses the default, no key |
 | `SCREENER_MAX_TICKERS` | — (every constituent) | caps each weekday Asia screener run at the first N constituents (tests, ops); `0` or `off` stops the job and the screener's watch-tier quotes in this process |
 | `VALUE_COMPANIES` | — (every company) | caps the conviction ideas job at the first N companies, those with a perpetual first; `0` or `off` stops the job |
