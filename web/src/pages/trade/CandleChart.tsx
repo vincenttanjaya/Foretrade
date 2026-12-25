@@ -698,7 +698,7 @@ function FeedBadge({ feed, venue, bars, currency }: { feed: Feed; venue: string;
       </span>
     )
   if (feed === 'polled' || feed === 'paused' || feed === 'stale')
-    return <span className="ml-auto font-mono text-[10.5px] tracking-[0.12em] text-muted uppercase" title={venue === 'yahoo' ? `Yahoo candles in ${currency}; the candle close can differ from the latest (delayed) quote` : `${venue === 'popdex' ? 'PopDEX' : 'Hyperliquid'} venue candles in ${currency}; the candle close is distinct from the live order mark`}>{feed === 'polled' ? 'Polled · 30s' : feed === 'paused' ? 'Paused' : 'Stale · retrying'}</span>
+    return <span className="ml-auto font-mono text-[10.5px] tracking-[0.12em] text-muted uppercase" title={venue === 'yahoo' ? `Yahoo candles in ${currency}; the candle close can differ from the latest (delayed) quote` : `${venue === 'popdex' ? 'PopDEX' : venue === 'binance-futures' ? 'Binance' : 'Hyperliquid'} venue candles in ${currency}; the candle close is distinct from the live order mark`}>{feed === 'polled' ? 'Polled · 30s' : feed === 'paused' ? 'Paused' : 'Stale · retrying'}</span>
   if (feed === 'live')
     return (
       <span className="ml-auto inline-flex items-center gap-1.5 font-mono text-[10.5px] tracking-[0.12em] text-muted uppercase">

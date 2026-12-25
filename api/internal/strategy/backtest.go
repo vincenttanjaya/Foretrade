@@ -43,7 +43,10 @@ type Trade struct {
 	Entry  float64 `json:"entry"`
 	Exit   float64 `json:"exit"`
 	PnlPct float64 `json:"pnlPct"` // net of both fees, relative to the position's entry notional
-	Reason string  `json:"reason"` // signal | stop_loss | trailing_stop | take_profit | end
+	Reason string  `json:"reason"` // signal | stop_loss | trailing_stop | take_profit | liquidation | end
+	// EquityPct is what the trade did to the whole account under perp rules,
+	// funding included; absent in a plain run.
+	EquityPct *float64 `json:"equityPct,omitempty"`
 }
 
 type Point struct {
@@ -57,6 +60,8 @@ type Result struct {
 	Equity    []Point `json:"equity"`
 	Benchmark []Point `json:"benchmark"`
 	Trades    []Trade `json:"trades"`
+	// Perp is the run under exchange rules; absent in a plain run and on every saved strategy.
+	Perp *PerpReport `json:"perp,omitempty"`
 }
 
 const (
@@ -84,67 +89,151 @@ func Backtest(s Spec, candles []market.Candle) (Result, error) { return backtest
 // candles[from]: the bars before it only warm the indicators up (the
 // live-forward run).
 func backtestFrom(s Spec, candles []market.Candle, from int) (Result, error) {
-	n := len(candles)
 	ev := newEvaluator(candles)
 	sig := ev.signals(s)
+	start, err := ev.start(s, from)
+	if err != nil {
+		return Result{}, err
+	}
+	return simulate(s, candles, sig, start, nil).result(s, candles[start:]), nil
+}
+
+// start is the first bar of a run: no earlier than from, and every compiled
+// indicator has a value there.
+func (ev *evaluator) start(s Spec, from int) (int, error) {
+	n := len(ev.candles)
 	start := max(ev.warmup, from)
 	if start > n-3 {
 		if ev.warmup >= n { // an indicator never got a value: warmup only says where the candles end
 			start = max(start, lookback(s))
 		}
-		return Result{}, fmt.Errorf("not enough history: the indicators need about %d bars and only %d are available", start+3, n)
+		return 0, fmt.Errorf("not enough history: the indicators need about %d bars and only %d are available", start+3, n)
 	}
+	return start, nil
+}
 
-	fee, size := s.FeePct/100, s.PositionPct/100
+// decider says what a run holds after bar i's close, from the side it is on:
+// a spec's compiled rules, or a schedule that stands in for them.
+type decider interface{ next(side, i int) int }
+
+// simulation is one run's raw outcome: curves by bar, and every trade.
+type simulation struct {
+	equity, bench       []float64 // start at 100
+	trades              []Trade
+	outcomes            []outcome // one per trade
+	held, wins          int
+	grossWin, grossLoss float64
+	fees, funding       float64 // in points of the starting 100; funding > 0 = received
+	liquidations        int
+	worstPct            float64 // the deepest fall from a closing high, the lows inside bars included
+}
+
+// outcome is what a trade did to the whole account, as fractions of the
+// equity it was opened on: what it left, and the lowest it got to (inside bars too).
+type outcome struct {
+	side, entry, bars int // entry: the bar it was filled on, from the window's start; bars it was held in
+	ret, low          float64
+}
+
+// simulate trades sig over candles[start:]. p is the exchange's rules; nil is
+// the plain engine: no leverage, the spec's own fee, no funding, no liquidation.
+func simulate(s Spec, candles []market.Candle, sig decider, start int, p *perp) simulation {
+	n := len(candles)
+	fee, size, slip := s.FeePct/100, s.PositionPct/100, paper.Slippage
+	if p != nil {
+		fee, size, slip = p.terms.FeeRate, p.share, p.slip
+	}
+	var r simulation
 	cash := 100.0 // equity while flat; collateral (equity minus open P&L) in a position
 	side, want := 0, 0
-	var units, entry, fees float64
-	var best float64 // best high (long) or low (short) since the entry bar; 0 until a bar has closed after it
+	var units, entry float64
+	var margin float64 // perp: the part of cash that stands behind the position
+	var best float64   // best high (long) or low (short) since the entry bar; 0 until a bar has closed after it
 	var entryT int64
 	entryAt := 0
-	var trades []Trade
-	var grossWin, grossLoss float64
-	wins := 0
+	opened, low := 0.0, 0.0   // equity before the open position's entry fee, and the least since
+	at := start               // the bar being traded
+	least := func() float64 { // what the account keeps whatever the position loses
+		if p == nil {
+			return 0
+		}
+		return max(cash-margin, 0)
+	}
 	closeAt := func(px float64, t int64, reason string) {
-		px *= 1 - float64(side)*paper.Slippage
+		px *= 1 - float64(side)*slip
 		pnl := float64(side) * units * (px - entry)
 		exitFee := units * px * fee
-		cash = max(cash+pnl-exitFee, 0) // a short that gapped past twice its entry loses the account, no more
-		fees += exitFee
+		if reason == "liquidation" {
+			exitFee += units * px * p.terms.LiquidationRate
+		}
+		cash = max(cash+pnl-exitFee, least()) // a short that gapped past twice its entry loses the account, no more
+		r.fees += exitFee
 		net := pnl - exitFee - units*entry*fee
+		if p != nil { // funding and a loss the margin could not cover are in it
+			net = cash - opened
+		}
 		if net > 0 {
-			wins++
-			grossWin += net
+			r.wins++
+			r.grossWin += net
 		} else {
-			grossLoss -= net
+			r.grossLoss -= net
 		}
 		t0 := Trade{Side: "long", EntryT: entryT, ExitT: t, Entry: entry, Exit: px, PnlPct: round2(net / (units * entry) * 100), Reason: reason}
 		if side < 0 {
 			t0.Side = "short"
 		}
-		trades = append(trades, t0)
+		if p != nil {
+			t0.EquityPct = num(round2(net / opened * 100))
+		}
+		r.trades = append(r.trades, t0)
+		bars := at - entryAt
+		if reason != "signal" { // which fills at the open: this bar was not held
+			bars++
+		}
+		r.outcomes = append(r.outcomes, outcome{side: side, entry: entryAt - start, bars: bars, ret: cash/opened - 1, low: min(low, cash)/opened - 1})
 		side = 0
 	}
 
 	m := n - start
-	equity, bench := make([]float64, m), make([]float64, m)
-	held := 0
+	r.equity, r.bench = make([]float64, m), make([]float64, m)
+	peak := 100.0
 	for i := start; i < n; i++ {
 		c := candles[i]
+		at = i
 		if want != side {
 			if side != 0 {
 				closeAt(c.O, c.T, "signal")
 			}
 			if want != 0 && cash > 0 {
-				side, entry, entryT = want, c.O*(1+float64(want)*paper.Slippage), c.T
-				entryAt, best = i, 0
-				units = cash * size / entry
-				cash -= units * entry * fee
-				fees += units * entry * fee
+				u, e := 0.0, c.O*(1+float64(want)*slip)
+				if p == nil {
+					u = cash * size / e
+				} else {
+					u, margin = p.open(cash, e)
+				}
+				if u > 0 {
+					side, entry, entryT, units = want, e, c.T, u
+					entryAt, best = i, 0
+					opened, low = cash, cash
+					cash -= units * entry * fee
+					r.fees += units * entry * fee
+				}
 			}
 		}
 		if side != 0 { // held during this bar, even if a stop closes it below
-			held++
+			r.held++
+		}
+		last := side // the position this bar began with
+		worst := c.L
+		if side < 0 {
+			worst = c.H
+		}
+		due := 0.0 // funding of the bar: < 0 is received, and counts only if the position lasts through it
+		if side != 0 && p != nil {
+			due = float64(side) * units * p.pays(i)
+			if due > 0 {
+				cash, margin, r.funding = cash-due, margin-due, r.funding-due
+			}
 		}
 		if side != 0 {
 			px, reason := 0.0, "stop_loss"
@@ -155,11 +244,25 @@ func backtestFrom(s Spec, candles []market.Candle, from int) (Result, error) {
 				(px == 0 || float64(side)*(trail-px) > 0) { // tighter: higher for a long, lower for a short
 				px, reason = trail, "trailing_stop"
 			}
-			if side > 0 && px > 0 && c.L <= px {
+			if q := p.liquidation(margin, float64(side)*units, entry); q > 0 && float64(side)*(worst-q) <= 0 &&
+				(px == 0 || float64(side)*(q-px) >= 0 || float64(side)*(c.O-q) <= 0) {
+				// Reached before the stop, or the bar opened beyond both.
+				if float64(side)*(c.O-q) < 0 {
+					q = c.O
+				}
+				closeAt(q, c.T, "liquidation")
+				r.liquidations++
+			} else if side > 0 && px > 0 && c.L <= px {
 				closeAt(min(c.O, px), c.T, reason)
 			} else if side < 0 && px > 0 && c.H >= px {
 				closeAt(max(c.O, px), c.T, reason)
 			}
+		}
+		stopped := last != 0 && side == 0 // the fill is the worst of the bar: the price went on without the position
+		inBar := cash
+		if !stopped && last != 0 {
+			inBar = max(cash+float64(side)*units*(worst-entry), least())
+			low = min(low, inBar)
 		}
 		if side != 0 && s.TakeProfitPct > 0 {
 			px := entry * (1 + float64(side)*s.TakeProfitPct/100)
@@ -169,8 +272,11 @@ func backtestFrom(s Spec, candles []market.Candle, from int) (Result, error) {
 				closeAt(min(c.O, px), c.T, "take_profit")
 			}
 		}
-		if side != 0 && cash+float64(side)*units*(c.C-entry) <= 0 {
-			// ponytail: liquidated at the close that wipes equity out, not intrabar.
+		if side != 0 && due < 0 {
+			cash, margin, r.funding = cash-due, margin-due, r.funding-due
+		}
+		if p == nil && side != 0 && cash+float64(side)*units*(c.C-entry) <= 0 {
+			// ponytail: liquidated at the close that wipes equity out, not intrabar; perp rules do it inside the bar.
 			closeAt(c.C, c.T, "stop_loss")
 			cash = 0
 		}
@@ -188,23 +294,31 @@ func backtestFrom(s Spec, candles []market.Candle, from int) (Result, error) {
 		}
 
 		k := i - start
-		equity[k] = cash
+		r.equity[k] = cash
 		if side != 0 {
-			equity[k] += float64(side) * units * (c.C - entry)
+			r.equity[k] += float64(side) * units * (c.C - entry)
 		}
-		bench[k] = 100
+		r.bench[k] = 100
 		if i > start {
-			bench[k] = 100 * c.C / candles[start+1].O
+			r.bench[k] = 100 * c.C / candles[start+1].O
 		}
+		r.worstPct = max(r.worstPct, (peak-min(inBar, r.equity[k]))/peak*100)
+		peak = max(peak, r.equity[k])
 
 		want = sig.next(side, i)
 	}
+	return r
+}
 
+// result sums a run up over its window c.
+func (r simulation) result(s Spec, c []market.Candle) Result {
+	m := len(c)
+	equity, bench, trades, fees, held := r.equity, r.bench, r.trades, r.fees, r.held
 	st, days := market.Stats(equity, s.Interval), windowDays(m, s.Interval)
 	var perYear *float64
 	if quoteFeed(s.Symbol) { // session bars: annualize over the run's own span, not 24/7 bars
-		perYear = num(market.SessionBarsPerYear(m, candles[start].T, candles[n-1].T))
-		st, days = market.StatsPerYear(equity, *perYear), spanDays(candles[start].T, candles[n-1].T)
+		perYear = num(market.SessionBarsPerYear(m, c[0].T, c[m-1].T))
+		st, days = market.StatsPerYear(equity, *perYear), spanDays(c[0].T, c[m-1].T)
 	}
 	met := Metrics{
 		TotalReturnPct:      equity[m-1] - 100,
@@ -217,16 +331,16 @@ func backtestFrom(s Spec, candles []market.Candle, from int) (Result, error) {
 		Trades:              len(trades),
 		ExposurePct:         float64(held) / float64(m) * 100,
 		FeesPct:             num(round2(fees)),
-		StartT:              candles[start].T,
-		EndT:                candles[n-1].T,
+		StartT:              c[0].T,
+		EndT:                c[m-1].T,
 		Bars:                m,
 		BarsPerYear:         perYear,
 	}
 	if len(trades) > 0 {
-		met.WinRatePct = num(round2(float64(wins) / float64(len(trades)) * 100))
+		met.WinRatePct = num(round2(float64(r.wins) / float64(len(trades)) * 100))
 		met.ProfitFactor = maxProfit
-		if grossLoss > 0 {
-			met.ProfitFactor = min(grossWin/grossLoss, maxProfit)
+		if r.grossLoss > 0 {
+			met.ProfitFactor = min(r.grossWin/r.grossLoss, maxProfit)
 		}
 	}
 	for _, p := range []*float64{&met.TotalReturnPct, &met.BuyHoldReturnPct, &met.Sharpe,
@@ -246,7 +360,7 @@ func backtestFrom(s Spec, candles []market.Candle, from int) (Result, error) {
 	if trades == nil {
 		trades = []Trade{}
 	}
-	return Result{Metrics: met, Equity: points(candles[start:], equity), Benchmark: points(candles[start:], bench), Trades: trades}, nil
+	return Result{Metrics: met, Equity: points(c, equity), Benchmark: points(c, bench), Trades: trades}
 }
 
 // Decide is the position Backtest moves to after the close of the last bar

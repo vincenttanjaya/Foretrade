@@ -76,12 +76,12 @@ func TestMigrateFreshSchema(t *testing.T) {
 	versions, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil || !slices.Equal(versions, []string{"0001_init", "0002_news", "0003_arena", "0004_admin", "0005_account_revision", "0006_trade_seq",
 		"0007_trade_proposals", "0008_forecast_track_record", "0009_autopilot", "0010_signals", "0011_trade_refs", "0012_forecast_context",
-		"0013_alerts", "0014_forecast_updates", "0015_forecast_archives", "0016_showcase_seed", "0017_workflows", "0018_market_positions", "0019_forecast_progress", "0020_weekday_schedules", "0021_odds_alerts", "0022_strategy_community", "0023_forecast_linked_market", "0023_live_arena", "0024_direct_market_alerts", "0024_live_arena_delivery", "0025_chat_images", "0026_user_profiles", "0027_scheduled_ai_research", "0030_news_regions", "0031_forecast_materials", "0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings", "0040_script_alerts", "0041_perp_accounts", "0042_strategy_import", "0043_strategy_watches", "0044_live", "0045_plan", "0048_push", "0049_orders", "0050_chart", "0054_value"}) {
+		"0013_alerts", "0014_forecast_updates", "0015_forecast_archives", "0016_showcase_seed", "0017_workflows", "0018_market_positions", "0019_forecast_progress", "0020_weekday_schedules", "0021_odds_alerts", "0022_strategy_community", "0023_forecast_linked_market", "0023_live_arena", "0024_direct_market_alerts", "0024_live_arena_delivery", "0025_chat_images", "0026_user_profiles", "0027_scheduled_ai_research", "0030_news_regions", "0031_forecast_materials", "0032_drawdown_alerts", "0033_asia_screener", "0034_signals_refresh", "0035_signal_picks", "0036_screener_run_calls", "0037_notification_channels", "0038_alert_currency", "0039_ai_settings", "0040_script_alerts", "0041_perp_accounts", "0042_strategy_import", "0043_strategy_watches", "0044_live", "0045_plan", "0046_journal", "0047_calendar", "0048_push", "0049_orders", "0050_chart", "0053_backtest", "0054_value", "0056_binance"}) {
 		t.Fatalf("versions %v %v", versions, err)
 	}
 	rows, _ = pool.Query(ctx, "select table_name from information_schema.tables where table_schema = $1 order by 1", schema)
 	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	want := []string{"accounts", "admin_audit", "ai_portfolios", "ai_settings", "ai_usage", "alert_runs", "alerts", "arena_runs", "arena_steps", "autopilots", "bell_items", "chart_drawings", "chat_messages", "chats", "copy_deliveries", "copy_plans", "forecasts", "live_accounts", "live_agents", "live_attempts", "live_bars", "live_desk", "live_fills", "live_funding", "live_manual", "live_steps", "market_briefs", "market_positions", "news_items", "notification_deliveries", "notification_prefs", "notification_quiet", "perp_cash", "plan_baselines", "plan_overrides", "plan_rules", "plan_settings", "positions", "profile_memory_receipts", "push_keys", "push_subscriptions", "research_worker_slots", "schema_migrations", "screener_rows", "screener_runs", "script_signals", "script_webhooks", "sessions", "signal_boards", "signal_ledger_sync", "signal_picks", "signals_refresh", "strategies", "strategy_flips", "strategy_stars", "strategy_watches", "telegram_links", "trades", "user_profiles", "users", "value_companies", "value_facts", "value_notes", "value_picks", "value_saves"}
+	want := []string{"accounts", "admin_audit", "ai_portfolios", "ai_settings", "ai_usage", "alert_runs", "alerts", "arena_runs", "arena_steps", "autopilots", "bell_items", "calendar_moves", "calendar_reminders", "chart_drawings", "chat_messages", "chats", "copy_deliveries", "copy_plans", "earnings_dates", "earnings_own", "earnings_reads", "forecasts", "futures_contracts", "journal_excursions", "journal_fills", "journal_funding", "journal_notes", "journal_reviews", "journal_settings", "live_accounts", "live_agents", "live_attempts", "live_bars", "live_desk", "live_fills", "live_funding", "live_manual", "live_steps", "market_briefs", "market_positions", "news_items", "notification_deliveries", "notification_prefs", "notification_quiet", "perp_cash", "plan_baselines", "plan_overrides", "plan_rules", "plan_settings", "position_levels", "positions", "profile_memory_receipts", "push_keys", "push_subscriptions", "research_worker_slots", "schema_migrations", "screener_rows", "screener_runs", "script_signals", "script_webhooks", "sessions", "signal_boards", "signal_ledger_sync", "signal_picks", "signals_refresh", "strategies", "strategy_flips", "strategy_scans", "strategy_stars", "strategy_watches", "telegram_links", "trades", "user_profiles", "users", "value_companies", "value_facts", "value_notes", "value_picks", "value_saves"}
 	if err != nil || !slices.Equal(tables, want) {
 		t.Fatalf("tables %v %v", tables, err)
 	}
@@ -172,7 +172,7 @@ func TestImageMetadataUpgrade(t *testing.T) {
 	if err := pool.QueryRow(ctx, "select count(*) from schema_migrations").Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if before != 48 {
+	if before != 52 {
 		t.Fatalf("prior full-stem inventory %d", before)
 	}
 	for i := 0; i < 2; i++ {
@@ -191,7 +191,7 @@ func TestImageMetadataUpgrade(t *testing.T) {
 	if err := pool.QueryRow(ctx, `select count(*),count(*) filter(where version in ('0023_forecast_linked_market','0023_live_arena','0024_direct_market_alerts','0024_live_arena_delivery','0025_chat_images')) from schema_migrations`).Scan(&after, &known); err != nil {
 		t.Fatal(err)
 	}
-	if after != 49 || known != 5 {
+	if after != 53 || known != 5 {
 		t.Fatalf("upgrade/rerun stems: %d %d", after, known)
 	}
 }

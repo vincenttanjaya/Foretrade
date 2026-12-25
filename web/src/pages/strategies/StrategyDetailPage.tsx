@@ -15,13 +15,15 @@ import { Skeleton } from '../../components/ui/Spinner'
 import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
-import { fmtDate, fmtPct, fmtPrice } from '../../lib/format'
-import type { Autopilot, BacktestResult, BacktestTrade, Metrics, OptimizeCell, Strategy, StrategySpec } from '../../lib/types'
+import { fmtDate, fmtPct } from '../../lib/format'
+import { optimizePerp, type PerpOptions } from '../../lib/perpBacktest'
+import type { Autopilot, BacktestResult, Metrics, OptimizeCell, Strategy, StrategySpec } from '../../lib/types'
 import { AutopilotCard, DeployButton } from './autopilot'
 import { byline, CopiedFrom, CopyButton, PublishControl, StarButton } from './Community'
 import { BackLink, LoadError, useLoad } from './parts'
 import { ForwardCard } from './forward'
 import { ImportCard, SignalLine } from './imported'
+import { LeverageCard } from './leverage'
 import {
   describeRules,
   fmtDD,
@@ -35,6 +37,8 @@ import {
   tuneText,
   type TuneInput,
 } from './strategy'
+import { ScanCard } from './scan'
+import { TradesCard } from './trades'
 
 /** /strategies/:id — metrics, equity vs buy & hold, readable rules, a free re-tune and the trade log. */
 export function StrategyDetailPage() {
@@ -81,6 +85,7 @@ function Loaded({ s: initial }: { s: Strategy }) {
   const [s, setS] = useState(initial) // a publish or unpublish replaces it
   const publicationVersion = useRef(0) // completed mutations invalidate older saved-state reads
   const [run, setRun] = useState<Run | null>(null) // an unsaved re-tune, shown in place of the saved backtest
+  const [perp, setPerp] = useState<PerpOptions | null>(null) // the exchange rules last tested with, which the optimizer follows
   const [optimizing, setOptimizing] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const saved: Run = { spec: s.spec, metrics: s.metrics, equity: s.equity ?? [], benchmark: s.benchmark ?? [], trades: s.trades ?? [] }
@@ -194,6 +199,10 @@ function Loaded({ s: initial }: { s: Strategy }) {
         )}
       </Card>
 
+      <LeverageCard spec={shown.spec} onRules={setPerp} />
+
+      <ScanCard s={s} onChange={setS} />
+
       <ForwardCard s={s} modified={!!run} onRefresh={refreshForward} refreshing={refreshing} />
 
       <div className={cx('mt-6 grid gap-6', !theirs && 'lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]')}>
@@ -212,8 +221,9 @@ function Loaded({ s: initial }: { s: Strategy }) {
 
       {optimizing && (
         <Optimize
-          key={shown.spec.positionPct} // the grid is backtested at the current position size
+          key={`${shown.spec.positionPct}/${JSON.stringify(perp)}`} // the grid is backtested at the current position size and leverage
           spec={shown.spec}
+          perp={perp}
           onApply={(c) =>
             backtest({
               ...s.spec,
@@ -478,8 +488,8 @@ function Tune({
 }
 
 /** "Optimize stops": Sharpe over the 5×5 stop × target grid, and the top 3 to apply. Loads once per mount. */
-function Optimize({ spec, onApply }: { spec: StrategySpec; onApply: (c: OptimizeCell) => Promise<void> }) {
-  const { data, error } = useLoad(() => api.optimize(spec))
+function Optimize({ spec, perp, onApply }: { spec: StrategySpec; perp: PerpOptions | null; onApply: (c: OptimizeCell) => Promise<void> }) {
+  const { data, error } = useLoad(() => (perp ? optimizePerp(spec, perp) : api.optimize(spec)))
   const [applying, setApplying] = useState<OptimizeCell | null>(null)
   const [applyError, setApplyError] = useState<string | null>(null)
   const grid = data?.grid ?? []
@@ -503,7 +513,7 @@ function Optimize({ spec, onApply }: { spec: StrategySpec; onApply: (c: Optimize
 
   return (
     <Card id="optimize-panel" className="mt-6">
-      <CardHeader label="Optimize stops · free" title="Sharpe by stop and target" />
+      <CardHeader label="Optimize stops · free" title={perp ? `Sharpe by stop and target at ${perp.leverage}×` : 'Sharpe by stop and target'} />
       <div className="px-5 pb-5">
         {error ? (
           <p role="alert" className="text-[13px] text-down">
@@ -561,6 +571,7 @@ function Optimize({ spec, onApply }: { spec: StrategySpec; onApply: (c: Optimize
                               className="pointer-events-none invisible absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 rounded-md bg-ink px-2 py-1 text-[11px] whitespace-nowrap text-ink-fg group-hover:visible group-focus:visible"
                             >
                               Return {fmtPct(c.totalReturnPct, { sign: true, decimals: 1 })} · Max DD {fmtDD(c.maxDrawdownPct)} · {c.trades} trades
+                              {!!c.liquidations && ` · ${c.liquidations} liquidated`}
                             </span>
                           </td>
                         )
@@ -606,77 +617,6 @@ function Optimize({ spec, onApply }: { spec: StrategySpec; onApply: (c: Optimize
           </>
         )}
       </div>
-    </Card>
-  )
-}
-
-const REASON: Record<BacktestTrade['reason'], string> = {
-  signal: 'Signal',
-  stop_loss: 'Stop loss',
-  trailing_stop: 'Trailing stop',
-  take_profit: 'Take profit',
-  end: 'End of test',
-}
-
-function TradesCard({ trades, daily, modified }: { trades: BacktestTrade[]; daily: boolean; modified: boolean }) {
-  const rows = [...trades].reverse() // newest first
-  const when = (t: number) => fmtDate(isoAt(t, daily), { time: !daily })
-  const th = 'label px-3 py-2.5 font-medium whitespace-nowrap first:pl-5 last:pr-5'
-  const td = 'px-3 py-3 whitespace-nowrap first:pl-5 last:pr-5'
-
-  return (
-    <Card className="mt-6 overflow-hidden">
-      <CardHeader
-        label={modified ? 'Trade log · modified backtest' : 'Trade log'}
-        title={trades.length ? `${trades.length === 100 ? 'Last 100' : trades.length} ${trades.length === 1 ? 'trade' : 'trades'}` : 'Trades'}
-      />
-      {rows.length ? (
-        <div className="relative max-h-[480px] overflow-auto border-t border-border">
-          <table className="w-full min-w-[720px] text-[13px]">
-            <thead className="sticky top-0 z-10 bg-surface-2">
-              <tr>
-                <th className={cx(th, 'text-left')}>Side</th>
-                <th className={cx(th, 'text-left')}>Entry</th>
-                <th className={cx(th, 'text-left')}>Exit</th>
-                <th className={cx(th, 'text-right')}>Entry price</th>
-                <th className={cx(th, 'text-right')}>Exit price</th>
-                <th className={cx(th, 'text-right')}>P&L</th>
-                <th className={cx(th, 'text-left')}>Reason</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rows.map((t, i) => (
-                <tr key={`${t.entryT}-${i}`}>
-                  <td className={td}>
-                    <span className="inline-flex items-center gap-1.5 font-medium text-text">
-                      <span aria-hidden="true" className={cx('text-[0.7em]', t.side === 'long' ? 'text-up' : 'text-down')}>
-                        {t.side === 'long' ? '▲' : '▼'}
-                      </span>
-                      {t.side === 'long' ? 'Long' : 'Short'}
-                    </span>
-                  </td>
-                  <td className={cx(td, 'text-muted')}>{when(t.entryT)}</td>
-                  <td className={cx(td, 'text-muted')}>{when(t.exitT)}</td>
-                  <td className={cx(td, 'text-right font-mono tabular-nums')}>{fmtPrice(t.entry)}</td>
-                  <td className={cx(td, 'text-right font-mono tabular-nums')}>{fmtPrice(t.exit)}</td>
-                  <td className={cx(td, 'text-right')}>
-                    <PriceChange value={t.pnlPct} />
-                  </td>
-                  <td className={td}>
-                    <Badge tone={t.reason === 'stop_loss' || t.reason === 'trailing_stop' ? 'down' : t.reason === 'take_profit' ? 'up' : 'neutral'}>
-                      {REASON[t.reason] ?? t.reason}
-                    </Badge>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="border-t border-border px-5 py-10 text-center text-sm text-muted">
-          No trades: the entry rules never fired in this window. Loosen a threshold or try a longer interval.
-        </p>
-      )}
     </Card>
   )
 }

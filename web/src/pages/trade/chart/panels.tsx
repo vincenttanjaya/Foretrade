@@ -3,6 +3,7 @@ import { useId, useMemo, useState, type ComponentProps, type ReactNode } from 'r
 import { Input, Select } from '../../../components/ui/Input'
 import { cx } from '../../../lib/cx'
 import type { ChartInterval } from '../../../lib/types'
+import { instrumentOf } from '../../../lib/binance'
 import { SYMBOLS } from '../../strategies/strategy'
 import { hasSessions } from './indicators'
 import { COLORS } from './overlays'
@@ -138,7 +139,7 @@ export function ComparePanel({ symbol, value, onChange, error }: { symbol: strin
   return (
     <Panel label="Compare">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-1">
-        <label htmlFor={id} className="text-[13px] text-text">Compare {symbol} with</label>
+        <label htmlFor={id} className="text-[13px] text-text">Compare {instrumentOf(symbol)} with</label>
         <Select id={id} value={value} onChange={(e) => onChange(e.target.value)} className="h-11 w-full text-[13px] sm:h-8 sm:w-64">
           <option value="">Nothing</option>
           {indices.length > 0 && <optgroup label="Indices">{indices.map(([s, name]) => <option key={s} value={s}>{name}</option>)}</optgroup>}

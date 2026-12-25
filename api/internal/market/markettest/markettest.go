@@ -4,7 +4,7 @@
 // POST /info metaAndAssetCtxs (point Client.HyperliquidBase at URL): BTC
 // funding 0.00125 %/h and OI $1.2B, SOL negative funding, TON delisted, PAXG
 // unlisted; and PopDEX's tickers, candles and funding (Client.PopdexBase),
-// whose pairs are "popdex:" and the contract. It does not import market, so market's own tests use it.
+// whose pairs are "popdex:" and the contract; and Binance's futures (binance_futures.go). It does not import market, so market's own tests use it.
 package markettest
 
 import (
@@ -82,6 +82,9 @@ type Binance struct {
 	retention map[string]int
 	rows      map[string][]map[string]any
 	funding   map[string]func(time.Time) (float64, bool)
+
+	futuresCode  int // FuturesAnswer
+	futuresRetry string
 }
 
 func New(t testing.TB) *Binance {
@@ -387,6 +390,10 @@ func (b *Binance) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(answer)
 	default:
+		if strings.HasPrefix(r.URL.Path, "/fapi/v1/") {
+			b.serveFutures(w, r)
+			return
+		}
 		http.NotFound(w, r)
 	}
 }

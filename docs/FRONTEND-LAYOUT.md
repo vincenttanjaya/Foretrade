@@ -141,15 +141,21 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 | `/strategies`, `/strategies/:id` | `StrategiesPage`, `StrategyDetailPage` (`src/pages/strategies/*.tsx`) |
 | `/portfolios`, `/portfolios/:id` | `PortfoliosPage`, `PortfolioDetailPage` (`src/pages/portfolios/*.tsx`) |
 | `/automations` (`?symbol=SOL` preselects; `?create=drawdown&symbol=SOL` opens the Drawdown form) | `AutomationsPage` (`src/pages/automations/AutomationsPage.tsx`) |
+| `/journal` (`?tab=patterns` or `reviews`, `?account=real`), `/journal/trades/:id` | `JournalPage`, `JournalTradePage` (`src/pages/journal/*.tsx`) |
 | `/live` ("My trades": real positions, the closest to liquidation first; its client and types are `src/lib/live.ts`, its mock `e2e/mock-live.ts`) | `LivePage` (`src/pages/live/LivePage.tsx`) |
 | `/screener` (`?filter=&market=&q=&sort=`) | `ScreenerPage` (`src/pages/screener/ScreenerPage.tsx`) |
 | `/ideas` (`?show=&region=&sector=&q=&sort=&perp=`), `/ideas/:symbol` (conviction ideas: the ranked list, one company in full) | `IdeasPage`, `IdeaPage` (`src/pages/ideas/*.tsx`) |
 | `/news` (the market wire and brief, by region) | `NewsPage` (`src/pages/news/NewsPage.tsx`) |
 | `/signals` (the shared signals board, a momentum screen: its exits and track record; `?tab=alerts` shows the user's script alerts, `ScriptAlerts.tsx`) | `SignalsPage` (`src/pages/signals/SignalsPage.tsx`) |
+| `/calendar` (`?show=mine\|earnings\|macro\|holidays&from=`, defaults left out) | `CalendarPage` (`src/pages/calendar/CalendarPage.tsx`) |
 | `/hold` (`?symbol=&side=&days=&money=&lev=&times=&mode=&target=&wrong=&steps=&down=`, defaults left out) | `HoldPage` (`src/pages/hold/HoldPage.tsx`) |
 | `/strategies/arena/:id` (one AI backtest arena run) | `ArenaRunPage` (`src/pages/arena/ArenaRunPage.tsx`) |
 
 Each area keeps its files in its own `src/pages/<area>/` folder and imports the shared code above.
+
+The journal's client, types and words are in `src/lib/journal.ts`, its test data (used by the unit tests and the mock)
+in `src/test/journal.ts`. `JournalPrompt` is mounted next to the shell in `App.tsx`: it asks three questions after a
+trade closes, on whatever page the user is, and shows nothing when the journal can't be reached.
 After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfolio().refresh()`.
 
 ## Page specs (summary)
@@ -179,6 +185,9 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   finger taps it, then uses a 44 px handle; the level moves after one question. The ticket's levels change at once. A tap on
   the chart offers what can go at that price; the Levels panel does the same for a typed one. Drawings are kept by the API
   per symbol. Indicators (`indicators.ts`, the Go formulas) and hidden levels are kept on the device per account (`prefs.ts`).
+  Where Binance's stock perps are on (`GET /api/market/venues`), a stock two exchanges price gets a switch between them in
+  the header (`VenueSwitch.tsx`, helpers in `src/lib/binance.ts`): `/trade/NVDA` and `/trade/NVDA@BINANCE` are two
+  instruments with their own position. Where Binance turns the server away the header says so in one line.
 - **Automations** — create form (asset, rises above / falls below, price with its % from live, Notify me / Buy /
   Sell with amount and optional SL/TP, note), Active / History tabs, each alert a node graph Trigger → Action → status
   chip (Active / Fired … → Filled / Failed: … / Cancelled), Cancel on active ones; empty state chips prefill the form
@@ -194,6 +203,16 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   change), the same idea put on in five or six ways, what it took to last and what the time costs. "Use this plan on
   paper" opens the ticket filled in (`ticket.ts`). `HoldCheck.tsx` (`<HoldCheck symbol side leverage days size>`) is the
   one-line version, in the trade ticket once a leveraged order has a size and for any other page to mount.
+- **Event calendar** (contract "Event calendar"; types, client, days and wording in `src/lib/calendar.ts`; mock
+  `e2e/mock-calendar.ts`, whose recorded events start on 2027-01-04, so a test sets the clock) — two weeks at a time from a
+  Monday: an agenda by the reader's own day below 1024 px (`EventRow.tsx`), a Monday-to-Sunday grid from there
+  (`WeekGrid.tsx`). A report nobody has a date for is named above it, with "Add date" (`DateDialog.tsx`); an estimate always
+  shows its window and stands on the day of it closest to the likeliest one. An event opens into `EventDetails.tsx`: past
+  moves with their number, how far away the liquidation is, the source. One switch turns reminders on. Schedules that end
+  are named at the foot. The page is not in the navigation of `AppShell.tsx` yet. `UpcomingEvents.tsx` has two parts for
+  other pages: `<UpcomingEvents symbols? days? limit?>`, a short list (without `symbols`: what the user holds or watches) and
+  `<EventNotice symbol>`, one line on the trade page when a report or a major release is within 7 days, or when the
+  user holds the symbol and its date is unknown.
 - **Asia screener** — `GET /api/screener/asia` as a mungbeans.io-style table: filter tabs All / Below / Deep value /
   Distressed / Approaching / Oversold with counts, a market select, debounced search and sortable column headers, all in
   the URL; columns stock, market · index, local price + USD (FX pair in the tooltip), % vs 200WMA, direction ↓/↑, RSI 14w,

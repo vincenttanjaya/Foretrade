@@ -102,6 +102,9 @@ type Portfolio struct {
 // FeeRate is what the account pays on every fill, as a share of notional.
 func (p Portfolio) FeeRate() float64 { return account{Mode: p.Mode}.feeRate() }
 
+// FeeRateOn is FeeRate for a fill of symbol: a perp account pays its venue's own.
+func (p Portfolio) FeeRateOn(symbol string) float64 { return account{Mode: p.Mode}.feeRateOn(symbol) }
+
 type ValidationError struct{ Msg string }
 
 func (e *ValidationError) Error() string { return e.Msg }
@@ -400,7 +403,7 @@ func decide(o order, acct account, positions map[string]position, marks map[stri
 			qty, signed = math.Abs(pos.Qty), -pos.Qty
 		}
 	}
-	f := BookAt(pos.Qty, pos.AvgPrice, signed, price, acct.feeRate())
+	f := BookAt(pos.Qty, pos.AvgPrice, signed, price, acct.feeRateOn(o.symbol))
 	if pos.Qty == 0 && f.Qty == 0 {
 		return leg{}, invalid("qty is too small to trade")
 	}
@@ -460,7 +463,7 @@ func decide(o order, acct account, positions map[string]position, marks map[stri
 		next.Exits.Targets[o.target-1].Fill = &targetFill{At: time.Now().UTC(), Qty: qty, Price: price, Realized: f.Realized}
 	}
 	if !halted[o.symbol] { // a frozen price moves no stop
-		next.advance(mark, acct.feeRate())
+		next.advance(mark, acct.feeRateOn(o.symbol))
 	}
 
 	// Risk: trades that grow exposure must leave gross ≤ 2 × equity and
@@ -532,9 +535,11 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 	// Stamped now, under the account lock: now() is when the transaction began,
 	// which can predate a request that took the lock first. seq breaks ties.
 	if err := tx.QueryRow(ctx, `
-		insert into trades (user_id, symbol, side, qty, price, notional, fee, realized_pnl, source, note, proposal_id, ref_id, created_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, clock_timestamp()) returning id, created_at`,
+		insert into trades (user_id, symbol, side, qty, price, notional, fee, realized_pnl, source, note, proposal_id, ref_id, created_at,
+			stop_loss, take_profit, leverage, levels_recorded, stop_auto)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, clock_timestamp(), $13, $14, nullif($15::int, 0), true, $16) returning id, created_at`,
 		userID, t.Symbol, t.Side, t.Qty, t.Price, t.Notional, t.Fee, t.RealizedPnl, t.Source, t.Note, o.proposalID, o.refID,
+		next.StopLoss, next.planTarget(), next.Leverage, next.Exits != nil && next.stopKind() != "" && next.stopKind() != "fixed",
 	).Scan(&t.ID, &t.CreatedAt); err != nil {
 		if pg := (*pgconn.PgError)(nil); errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == "trades_proposal" {
 			return Trade{}, ErrProposalFilled
@@ -667,7 +672,8 @@ func (e *Engine) TradesFiltered(ctx context.Context, userID string, filter Trade
 
 // Reset restores the starting balance and deletes positions, trades and
 // prediction-market positions. It needs no prices: with no positions left,
-// equity is the cash. The account keeps its mode.
+// equity is the cash. The account keeps its mode. The trading journal keeps a
+// copy of the fills (journal_fills), so its round trips and notes outlive it.
 func (e *Engine) Reset(ctx context.Context, userID string) (Portfolio, error) {
 	return e.ResetTo(ctx, userID, "")
 }
@@ -706,7 +712,13 @@ func resetTo(ctx context.Context, tx pgx.Tx, userID, mode string) (account, erro
 	if _, _, err := load(ctx, tx, userID, true); err != nil {
 		return a, err
 	}
-	for _, sql := range []string{"delete from positions where user_id = $1", "delete from trades where user_id = $1",
+	for _, sql := range []string{
+		`with reset as materialized (select clock_timestamp() as t), fills as (
+			insert into journal_fills (id, user_id, reset_at, symbol, side, qty, price, fee, source, note, stop_loss, take_profit, leverage, levels_recorded, stop_auto, created_at, seq)
+			select id, user_id, reset.t, symbol, side, qty, price, fee, source, note, stop_loss, take_profit, leverage, levels_recorded, stop_auto, created_at, seq from trades, reset where user_id = $1)
+		insert into journal_funding (user_id, reset_at, symbol, at, amount)
+			select user_id, reset.t, symbol, at, amount from perp_cash, reset where user_id = $1 and kind = 'funding'`,
+		"delete from positions where user_id = $1", "delete from trades where user_id = $1",
 		"delete from market_positions where user_id = $1", "delete from perp_cash where user_id = $1"} {
 		if _, err := tx.Exec(ctx, sql, userID); err != nil {
 			return a, err

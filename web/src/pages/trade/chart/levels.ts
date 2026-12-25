@@ -32,7 +32,7 @@ export type TicketDraft = {
 }
 
 export type Holdings = {
-  symbol: string
+  symbol: string // as the texts name it
   price: number | undefined // the live price
   position?: Position
   leverage: number // of the position when there is one, else the ticket's

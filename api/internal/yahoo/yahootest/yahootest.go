@@ -32,6 +32,7 @@ type Fake struct {
 	unbatched bool
 	accounts  map[string][]yahoo.FundamentalPoint // fundamentals.go
 	splits    map[string][]yahoo.Split
+	reports   map[string][]yahoo.Report // earnings.go
 }
 
 var (
@@ -263,8 +264,11 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res := result(c)
-		if r.URL.Query().Get("events") == "split" {
+		switch r.URL.Query().Get("events") {
+		case "split":
 			res["events"] = f.splitEvents(c.Meta.Symbol)
+		case "earn":
+			res["events"] = f.earningsEvents(c.Meta.Symbol)
 		}
 		json.NewEncoder(w).Encode(map[string]any{"chart": map[string]any{"result": []any{res}, "error": nil}})
 	case strings.HasPrefix(r.URL.Path, "/ws/fundamentals-timeseries/v1/finance/timeseries/"):

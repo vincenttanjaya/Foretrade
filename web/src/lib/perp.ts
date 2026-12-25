@@ -11,6 +11,7 @@ export type PerpPreview = {
   qty: number // the signed position after the order
   margin: number // initial margin the order adds; ≤ 0 when it frees some
   fee: number
+  feeRate: number // of the contract's venue
   ratioPct: number | null // the account's margin ratio after it; liquidated at 100, null with nothing open
   liquidationPrice: number | null // of this symbol, every other mark unchanged; null = no price of it alone
   fits: boolean // false: not enough margin
@@ -23,7 +24,8 @@ export function previewOrder(p: Portfolio, rules: PerpRules, o: PerpOrder): Perp
   const signed = (b.dir * o.notional) / b.fill
   const qty = Math.abs(b.held + signed) * o.price < 0.01 ? 0 : b.held + signed
   const grows = Math.abs(qty) > Math.abs(b.held)
-  const fee = o.notional * rules.feeRate
+  const feeRate = b.terms.feeRate ?? rules.feeRate
+  const fee = o.notional * feeRate
   const equity = b.equity + signed * (o.price - b.fill) - fee
   const value = Math.abs(qty) * o.price
   const own = initialMargin(b.terms, value, grows ? o.leverage : b.leverage) // an order that only reduces keeps the position's leverage
@@ -32,6 +34,7 @@ export function previewOrder(p: Portfolio, rules: PerpRules, o: PerpOrder): Perp
     qty,
     margin: own - b.ownUsed,
     fee,
+    feeRate,
     ratioPct: maintenance > 0 ? (equity > 0 ? Math.min(1000, (maintenance / equity) * 100) : 1000) : null,
     liquidationPrice: liquidationPrice(b.terms, rules.feeRate, qty, o.price, equity, b.otherMaintenance),
     fits: !grows || (equity > 0 && equity >= b.otherUsed + own),
@@ -85,8 +88,9 @@ export function usePerpRules(on: boolean) {
   return rules
 }
 
-/** The taker fee an account pays, for copy: "0.1%" or "0.032%". */
-export const feeText = (p: Portfolio | null | undefined) => `${Number(((p?.perp?.feeRate ?? 0.001) * 100).toFixed(4))}%`
+/** The taker fee an account pays, for copy: "0.1%" or "0.032%"; `venueFee` is the contract's own (PerpTerms.feeRate). */
+export const feeText = (p: Portfolio | null | undefined, venueFee?: number) =>
+  `${Number((((p?.perp ? (venueFee ?? p.perp.feeRate) : null) ?? 0.001) * 100).toFixed(4))}%`
 
 /**
  * What a perp account pays funding on: PopDEX's own contract, or the venue behind the estimate where PopDEX lists none or

@@ -38,11 +38,12 @@ type Strategy struct {
 	Explanation string         `json:"explanation"`
 	ShortSample bool           `json:"shortSample"` // see shortSample
 	CreatedAt   time.Time      `json:"createdAt"`
-	Community   *CommunityInfo `json:"community"` // nil for built-in Labs
-	Forward     *Forward       `json:"forward"`   // the saved rules' forward result or explicit availability state
-	Imported    *Imported      `json:"imported"`  // read from a pasted script; nil otherwise and for other users
-	Signal      *Signal        `json:"signal"`    // where the rules stand now; nil in lists and while market data is unavailable
-	Watching    bool           `json:"watching"`  // the user hears when Signal changes (watch.go); false in lists
+	Community   *CommunityInfo `json:"community"`         // nil for built-in Labs
+	Forward     *Forward       `json:"forward"`           // the saved rules' forward result or explicit availability state
+	Imported    *Imported      `json:"imported"`          // read from a pasted script; nil otherwise and for other users
+	Signal      *Signal        `json:"signal"`            // where the rules stand now; nil in lists and while market data is unavailable
+	Watching    bool           `json:"watching"`          // the user hears when Signal changes (watch.go); false in lists
+	Follows     []string       `json:"follows,omitempty"` // the other markets they follow these rules on; absent in lists
 }
 
 type Summary struct {
@@ -92,14 +93,18 @@ func summarize(s Strategy) Summary {
 }
 
 type handler struct {
-	d    *app.Deps
-	labs labsCache
-	fwd  forwardCache
+	d       *app.Deps
+	labs    labsCache
+	fwd     forwardCache
+	funding fundingCache
+	scans   scanner
 }
 
-// Register mounts /api/strategies* behind the session check.
-func Register(mux *http.ServeMux, d *app.Deps) {
-	h := &handler{d: d}
+// Register mounts /api/strategies* and /api/strategy-scans* behind the session check.
+func Register(mux *http.ServeMux, d *app.Deps) { register(mux, &handler{d: d}) }
+
+func register(mux *http.ServeMux, h *handler) {
+	d := h.d
 	auth := func(f http.HandlerFunc) http.Handler { return d.Auth.Require(f) }
 	mux.Handle("POST /api/strategies/generate", auth(h.generate))
 	mux.Handle("POST /api/strategies/backtest", auth(h.backtest))
@@ -112,6 +117,10 @@ func Register(mux *http.ServeMux, d *app.Deps) {
 	mux.Handle("POST /api/strategies/{id}/copy", auth(h.copy))
 	mux.Handle("PUT /api/strategies/{id}/watch", auth(h.watch))
 	mux.Handle("DELETE /api/strategies/{id}/watch", auth(h.unwatch))
+	mux.Handle("POST /api/strategy-scans", auth(h.startScan))
+	mux.Handle("GET /api/strategy-scans", auth(h.latestScan))
+	mux.Handle("GET /api/strategy-scans/{id}", auth(h.getScan))
+	mux.Handle("DELETE /api/strategy-scans/{id}", auth(h.stopScan))
 }
 
 // closed fetches the spec's last Bars closed candles: signals never read the
@@ -129,13 +138,19 @@ func (h *handler) closed(ctx context.Context, s Spec) ([]market.Candle, error) {
 	return candles[max(0, len(candles)-s.Bars):], nil
 }
 
-// run fetches the spec's closed candles and backtests them.
-func (h *handler) run(ctx context.Context, s Spec) (Result, error) {
+// run fetches the spec's closed candles and backtests them; perp is nil for the plain engine.
+func (h *handler) run(ctx context.Context, s Spec, perp *PerpOptions) (Result, error) {
 	candles, err := h.closed(ctx, s)
 	if err != nil {
 		return Result{}, err
 	}
-	res, err := Backtest(s, candles)
+	engine := func(s Spec, _ []int) (Result, error) { return Backtest(s, candles) }
+	if perp != nil {
+		if engine, err = h.perpEngine(ctx, s.Symbol, s.Interval, candles, *perp); err != nil {
+			return Result{}, err
+		}
+	}
+	res, err := engine(s, leverageLevels)
 	if err != nil {
 		return Result{}, &app.BadRequest{Msg: err.Error()}
 	}
@@ -162,11 +177,12 @@ func (h *handler) runBefore(ctx context.Context, s Spec, end time.Time) (Result,
 	return res, nil
 }
 
-// specOf reads and validates the {spec} body of /backtest and /optimize; on
-// false it has written the 400.
-func specOf(w http.ResponseWriter, r *http.Request) (Spec, bool) {
+// specOf reads the {spec, perp?} body of /backtest and /optimize and
+// validates both; on false it has written the 400.
+func specOf(w http.ResponseWriter, r *http.Request) (Spec, *PerpOptions, bool) {
 	var req struct {
-		Spec *Spec `json:"spec"`
+		Spec *Spec        `json:"spec"`
+		Perp *PerpOptions `json:"perp"`
 	}
 	err := httpx.Decode(w, r, &req)
 	if err == nil && req.Spec == nil {
@@ -175,19 +191,22 @@ func specOf(w http.ResponseWriter, r *http.Request) (Spec, bool) {
 	if err == nil {
 		err = req.Spec.Validate()
 	}
+	if err == nil && req.Perp != nil {
+		err = req.Perp.on(req.Spec.Symbol)
+	}
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
-		return Spec{}, false
+		return Spec{}, nil, false
 	}
-	return *req.Spec, true
+	return *req.Spec, req.Perp, true
 }
 
 func (h *handler) backtest(w http.ResponseWriter, r *http.Request) {
-	s, ok := specOf(w, r)
+	s, perp, ok := specOf(w, r)
 	if !ok {
 		return
 	}
-	res, err := h.run(r.Context(), s)
+	res, err := h.run(r.Context(), s, perp)
 	if err != nil {
 		app.WriteError(w, err)
 		return
@@ -203,6 +222,7 @@ type OptimizeCell struct {
 	TotalReturnPct float64  `json:"totalReturnPct"`
 	MaxDrawdownPct float64  `json:"maxDrawdownPct"`
 	Trades         int      `json:"trades"`
+	Liquidations   int      `json:"liquidations,omitempty"` // under perp rules
 }
 
 var (
@@ -216,21 +236,28 @@ const (
 )
 
 // optimize backtests the spec as sent and over the 5×5 stop × target grid,
-// all on one candle fetch: free, not saved.
+// all on one candle fetch and under perp's rules when it names some: free, not saved.
 func (h *handler) optimize(w http.ResponseWriter, r *http.Request) {
-	s, ok := specOf(w, r)
+	s, perp, ok := specOf(w, r)
 	if !ok {
 		return
 	}
 	candles, err := h.closed(r.Context(), s)
+	engine := func(s Spec, _ []int) (Result, error) { return Backtest(s, candles) }
+	if err == nil && perp != nil {
+		engine, err = h.perpEngine(r.Context(), s.Symbol, s.Interval, candles, *perp)
+	}
 	if err != nil {
 		app.WriteError(w, err)
 		return
 	}
 	cell := func(s Spec) (OptimizeCell, error) {
-		res, err := Backtest(s, candles)
+		res, err := engine(s, nil)
 		m := res.Metrics
 		c := OptimizeCell{Sharpe: m.Sharpe, TotalReturnPct: m.TotalReturnPct, MaxDrawdownPct: m.MaxDrawdownPct, Trades: m.Trades}
+		if res.Perp != nil {
+			c.MaxDrawdownPct, c.Liquidations = res.Perp.WorstDrawdownPct, res.Perp.Liquidations
+		}
 		if s.StopLossPct > 0 {
 			c.StopLossPct = num(s.StopLossPct)
 		}
@@ -410,7 +437,7 @@ func (h *handler) check(ctx context.Context, g *generated, symbol, interval, scr
 	if err != nil {
 		return Result{}, &app.BadRequest{Msg: err.Error()}
 	}
-	res, err := h.run(ctx, g.Spec)
+	res, err := h.run(ctx, g.Spec, nil)
 	var short *app.BadRequest
 	if script != "" && errors.As(err, &short) {
 		// A valid spec the market is too young for. Asking the model again

@@ -82,6 +82,7 @@ import type {
   ConfirmMemoryRequest,
   Memory,
 } from './types'
+import type { VenueStatus } from './binance'
 
 export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/+$/, '')
 
@@ -104,7 +105,7 @@ export function setUnauthorizedHandler(fn: () => void) {
 }
 
 /** fetch with cookies + JSON; throws ApiError for network failures and non-2xx responses. */
-async function send(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+export async function send(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   const unauthorized = onUnauthorized // A response belongs to the session that started it.
   const init: RequestInit = { method, credentials: 'include', signal }
   // The API's CSRF rule: every non-GET carries a JSON content type, even with an empty body.
@@ -199,6 +200,8 @@ export const api = {
   /** `venue: 'popdex'`: PopDEX's own contract, null when it lists none for the symbol. */
   derivatives: (symbol: string, venue?: 'popdex', signal?: AbortSignal) =>
     get<{ derivatives: Derivatives | null }>(`/api/market/derivatives${qs({ symbol, venue })}`, signal),
+  /** How the optional price venues are doing (contract "Binance stock perps"). */
+  priceVenues: (signal?: AbortSignal) => get<{ venues: VenueStatus[] }>('/api/market/venues', signal),
 
   // Paper trading
   portfolio: (signal?: AbortSignal) => get<{ portfolio: Portfolio }>('/api/portfolio', signal),
