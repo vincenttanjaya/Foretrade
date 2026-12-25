@@ -351,6 +351,8 @@ type Client struct {
 	popdex cached[popdexBook]          // PopDEX's contracts, shared by Assets, Derivatives and PopdexFunding
 	ranges cached[map[string]dayRange] // their 24h high and low
 
+	popdexAccounts popdexBudget // what PopdexAccount has spent
+
 	mu           sync.Mutex
 	candles      map[string]*cached[[]Candle]
 	splitBars    map[string]Candle // closed bars rebuilt across a split (perps.go), by pair/interval/open

@@ -166,6 +166,16 @@ func onPerpVenue(base string) (string, match, string) {
 	return "", outside, ""
 }
 
+// PerpSymbol is Foretrade's symbol for a contract as a perpetual exchange
+// names it ("NVDAUSDT", "SAMSUNG"), "" when it has none.
+func PerpSymbol(contract string) string {
+	symbol, m, _ := resolve("CRYPTO", contract)
+	if m != matched {
+		return ""
+	}
+	return symbol
+}
+
 // ownName reports whether a is one of the instruments Foretrade gives a name of its own.
 func ownName(a market.AssetInfo) bool {
 	return slices.ContainsFunc(market.Universe, func(u market.AssetInfo) bool { return u.Symbol == a.Symbol })
