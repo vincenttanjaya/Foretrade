@@ -194,7 +194,7 @@ function ProxyRead({ market: m, stale }: { market: PredictionMarket; stale: bool
       <span className="mt-1 block text-[11px] text-muted">{stale || m.thin || e.signal === 'wait' ? 'Wait' : `Proxy lean ${e.signal}`}</span>
       {!stale && !m.thin && e.evPer100 != null && <span className="mt-1 block text-[11px]">EV per $100: {fmtPrice(e.evPer100)}</span>}
       <details className="mt-2 text-[11px] text-muted">
-        <summary className="cursor-pointer">Model inputs</summary>
+        <summary className="tap cursor-pointer">Model inputs</summary>
         <p className="mt-1">
           {e.method === 'lognormal' ? 'Lognormal' : 'Touch'} proxy. Spot {fmtPrice(e.spot)} at {e.spotAsOf}; annualized volatility {e.volAnnPct}%;
           {' '}{e.days} days to end. {e.closes} closes, {e.windowStart} → {e.windowEnd}. Source: {e.source}. {e.assumptions}

@@ -495,7 +495,7 @@ function TopStrategies() {
       <button
         type="button"
         onClick={() => toggle(key)}
-        className={cx('label inline-flex items-center gap-1 rounded transition-colors hover:text-text', order === 'default' && sort.key === key && 'text-text', num && 'flex-row-reverse')}
+        className={cx('label inline-flex items-center gap-1 rounded pointer-coarse:-my-2.5 pointer-coarse:h-11 pointer-coarse:min-w-11 transition-colors hover:text-text', order === 'default' && sort.key === key && 'text-text', num && 'flex-row-reverse')}
       >
         {label}
         <span aria-hidden="true" className={cx('text-[9px]', (order === 'forward' || sort.key !== key) && 'opacity-0')}>
@@ -599,7 +599,7 @@ function TopStrategies() {
                             <Link
                               to={`/strategies/${r.id}`}
                               onClick={(e) => e.stopPropagation()}
-                              className="truncate font-medium text-text group-hover:text-accent-ink"
+                              className="truncate font-medium text-text group-hover:text-accent-ink pointer-coarse:py-3"
                             >
                               {r.name}
                             </Link>

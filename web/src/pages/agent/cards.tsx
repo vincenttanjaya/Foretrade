@@ -838,7 +838,7 @@ function FoldButton({ open, onClick, children }: { open: boolean; onClick: () =>
       type="button"
       onClick={onClick}
       aria-expanded={open}
-      className="w-full border-t border-border px-4 py-2 text-[12.5px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text"
+      className="w-full border-t border-border px-4 py-2 pointer-coarse:min-h-11 text-[12.5px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text"
     >
       {children}
     </button>
@@ -862,7 +862,7 @@ function SourceList({ label, items, className }: { label: string; items: SourceR
               href={s.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="line-clamp-2 text-[13.5px] leading-snug font-medium text-text decoration-accent/50 underline-offset-2 hover:text-accent-ink hover:underline"
+              className="line-clamp-2 pointer-coarse:-my-1 pointer-coarse:py-1 text-[13.5px] leading-snug font-medium text-text decoration-accent/50 underline-offset-2 hover:text-accent-ink hover:underline"
             >
               {s.title}
               <IconExternal size={12} className="ml-1 inline-block align-[-1px] text-muted" />

@@ -8,7 +8,7 @@ import { FileGlyph } from '../../pages/agent/FileGlyph'
 import type { Selection } from './useAttachmentQueue'
 
 const CHIP = 'flex max-w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-surface-2 p-1.5 text-[12px]'
-const REMOVE = 'grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-surface hover:text-text disabled:opacity-45'
+const REMOVE = 'grid size-8 pointer-coarse:size-11 shrink-0 place-items-center rounded-full text-muted hover:bg-surface hover:text-text disabled:opacity-45'
 
 /** One chip: `tile` is the preview, the type glyph or the "Preparing…" status; `meta` the line under the name. */
 export function AttachmentChip({ name, tile, meta, disabled, onRemove }: { name: string; tile: ReactNode; meta?: ReactNode; disabled?: boolean; onRemove: () => void }) {

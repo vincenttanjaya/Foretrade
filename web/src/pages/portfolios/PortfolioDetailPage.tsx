@@ -426,7 +426,7 @@ function Invest({ p, onInvested }: { p: AIPortfolio; onInvested: () => void }) {
               onClick={() => setText(String(v))}
               aria-pressed={amount === v}
               className={cx(
-                'h-7 rounded-md border px-2.5 font-mono text-[12px] transition-colors disabled:opacity-55',
+                'h-7 rounded-md border px-2.5 pointer-coarse:h-11 pointer-coarse:flex-1 font-mono text-[12px] transition-colors disabled:opacity-55',
                 amount === v ? 'border-ink bg-ink text-ink-fg' : 'border-border bg-surface text-text hover:bg-surface-2',
               )}
             >

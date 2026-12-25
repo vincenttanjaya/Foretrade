@@ -87,7 +87,7 @@ function Chip({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
       aria-pressed={pressed}
       onClick={onClick}
       className={cx(
-        'h-9 rounded-full border px-3.5 font-mono text-[13px] tabular-nums transition-colors',
+        'h-9 pointer-coarse:h-11 rounded-full border px-3.5 font-mono text-[13px] tabular-nums transition-colors',
         pressed ? 'border-accent bg-accent-soft text-text' : 'border-border bg-surface text-text hover:border-accent/50',
       )}
     >

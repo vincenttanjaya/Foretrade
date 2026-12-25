@@ -597,7 +597,7 @@ function Review({
                       title="Remove automatic resolution"
                       disabled={running}
                       onClick={() => update({ priceRule: null })}
-                      className="grid size-6 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text"
+                      className="tap grid size-6 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text"
                     >
                       <IconX size={12} />
                     </button>
@@ -1017,7 +1017,7 @@ function IconButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-text disabled:pointer-events-none disabled:opacity-30"
+      className="grid size-8 pointer-coarse:size-11 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-text disabled:pointer-events-none disabled:opacity-30"
     >
       {children}
     </button>

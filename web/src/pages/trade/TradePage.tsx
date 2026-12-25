@@ -152,7 +152,7 @@ export function TradePage() {
                 { value: 'news', label: 'News' },
               ]}
             />
-            <Link to="/account" className="text-[12.5px] text-muted hover:text-accent-ink">
+            <Link to="/account" className="tap text-[12.5px] text-muted hover:text-accent-ink">
               Account →
             </Link>
           </div>
@@ -365,7 +365,7 @@ function MarketPicker({ symbol, name, assets, originalCurrency }: { symbol: stri
         aria-expanded={open}
         aria-controls={open ? panel : undefined}
         onClick={() => setOpen(!open)}
-        className="flex h-10 w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 text-left text-sm text-text transition-[border-color,box-shadow] duration-150 hover:border-muted/45 focus-visible:border-accent focus-visible:ring-[3px] focus-visible:ring-accent/20 focus-visible:outline-none"
+        className="flex h-10 pointer-coarse:h-11 w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 text-left text-sm text-text transition-[border-color,box-shadow] duration-150 hover:border-muted/45 focus-visible:border-accent focus-visible:ring-[3px] focus-visible:ring-accent/20 focus-visible:outline-none"
       >
         {/* The spaces keep the accessible name "Switch market: BTC Bitcoin"; flex layout ignores them. */}
         <span className="sr-only">Switch market:</span>{' '}
@@ -529,7 +529,7 @@ function MarketSearch({
               aria-expanded={expanded}
               aria-controls={`${id}${key}-rows`}
               onClick={() => setOpen((o) => ({ ...o, [key]: !expanded }))}
-              className="mx-3 mt-0.5 mb-1.5 rounded-md px-0 py-1 text-[12px] font-medium text-accent-ink hover:underline focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
+              className="tap mx-3 mt-0.5 mb-1.5 rounded-md px-0 py-1 text-[12px] font-medium text-accent-ink hover:underline focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
             >
               {expanded ? 'Show fewer' : `Show all ${total}`}
             </button>
@@ -626,7 +626,7 @@ function TradePanel({
       {tab === 'copilot' && (
         <div className="border-t border-border px-4 py-3 text-center text-[12.5px] text-muted">
           Know what you want?{' '}
-          <button type="button" onClick={() => setTab('manual')} className="font-medium text-accent-ink hover:underline">
+          <button type="button" onClick={() => setTab('manual')} className="tap font-medium text-accent-ink hover:underline">
             Open the manual ticket
           </button>
         </div>
