@@ -15,6 +15,8 @@ import { usePortfolio } from '../../lib/portfolio'
 import { alreadySent, useRetryId } from '../../lib/retryId'
 import type { Side } from '../../lib/types'
 import { feedPriceState } from '../strategies/quoteFeeds'
+import { HoldCheck } from '../hold/HoldCheck'
+import { HoldNote } from '../hold/HoldNote'
 import { OpenOrders } from './OpenOrders'
 import { LeverageSlider, NoPerp, PerpNotes, PerpSummary } from './PerpTicket'
 import { checkTicket, FEE_RATE, MAX_FILL, MIN_NOTIONAL, resultingQty, roundPrice } from './util'
@@ -29,10 +31,11 @@ export type Ticket = {
   amount: string
   stop: string
   take: string
-  source: 'manual' | 'copilot'
+  source: 'manual' | 'copilot' | 'hold' // hold: a holding plan's link (lib/hold.ts)
   note: string
   limit: string
   leverage: number
+  perpLeverage?: number // perp rules: the leverage a holding plan asks for, until the user picks one
 }
 export const blankTicket = (side: Side = 'buy'): Ticket => ({ side, amount: '', stop: '', take: '', source: 'manual', note: '', limit: '', leverage: 1 })
 
@@ -85,7 +88,7 @@ export function OrderTicket({
   const [placed, setPlaced] = useState(0) // bumps OpenOrders after a limit order
   const set = (patch: Partial<Ticket>) => onChange({ ...ticket, ...patch })
   useEffect(() => {
-    if (ticket.source !== 'copilot') return
+    if (ticket.source === 'manual') return
     // "Use this plan" is a market order; "Place limit at …" a limit order at the plan's entry.
     setMode(ticket.limit ? 'limit' : 'market')
     if (ticket.limit) setTrigger(ticket.limit)
@@ -104,7 +107,7 @@ export function OrderTicket({
   const perp = portfolio?.mode === 'perp'
   const rules = usePerpRules(perp)
   const terms = rules?.symbols[symbol]
-  const perpLev = Math.min(picked ?? held?.perp?.leverage ?? DEFAULT_PERP_LEVERAGE, terms?.maxLeverage ?? DEFAULT_PERP_LEVERAGE)
+  const perpLev = Math.min(picked ?? ticket.perpLeverage ?? held?.perp?.leverage ?? DEFAULT_PERP_LEVERAGE, terms?.maxLeverage ?? DEFAULT_PERP_LEVERAGE)
   const lev = limit || perp ? 1 : ticket.leverage // limit orders stay 1×
   const margin = parseFloat(ticket.amount)
   const amount = lev > 1 ? round2(margin * lev) : margin // the order's notional
@@ -173,7 +176,7 @@ export function OrderTicket({
         notional: round2(amount),
         stopLoss: (stopAtLiq ? liq : stop) ?? undefined,
         takeProfit: take ?? undefined,
-        source: ticket.source,
+        source: ticket.source === 'copilot' ? 'copilot' : 'manual',
         proposalId,
         leverage: perp ? perpLev : undefined,
         note: ticket.note || (lev > 1 ? `${lev}× leverage (paper)` : undefined),
@@ -214,6 +217,8 @@ export function OrderTicket({
             </button>
           </div>
         )}
+
+        {ticket.source === 'hold' && <HoldNote stop={ticket.stop !== ''} onClose={() => set({ source: 'manual', note: '' })} />}
 
         <Tabs
           aria-label="Order type"
@@ -361,6 +366,8 @@ export function OrderTicket({
             {amount > 0 && fillPx > 0 ? positionText(resultingQty(posQty, ticket.side, amount, fillPx), symbol) : '—'}
           </Row>
         </dl>
+
+        {amount > 0 && !trims && (perp ? terms != null && perpLev > 1 : lev > 1) && <HoldCheck symbol={symbol} side={dir > 0 ? 'long' : 'short'} leverage={perp ? perpLev : lev} size={amount} />}
 
         {perp && rules && (terms ? <PerpNotes rules={rules} terms={terms} leverage={perpLev} /> : <NoPerp symbol={symbol} />)}
 

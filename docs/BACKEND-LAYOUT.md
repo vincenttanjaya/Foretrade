@@ -120,6 +120,10 @@ internal/chat/              agent chat: POST /api/chat/stream, /api/chats*. Rese
                             the user confirms; it never places orders itself. Also the scheduled-research runner
 internal/copilot/           trade plan: POST /api/copilot/plan, GET /api/copilot/desk. Go computes the analysis and
                             outlook; one low-effort model call picks direction, levels and wording; Go checks the levels
+internal/hold/              holding planner: GET /api/hold/survival, /api/hold/plan. Plays every past start day of a
+                            holding time over the listing's own daily history under a venue's margin terms
+                            (paper.PerpMargin): who was liquidated, what it took to survive, what funding costs, and the
+                            same thesis put on in other ways. No model, no table. Exports New, Survival, Plan
 internal/forecast/          forecast desk: /api/forecasts*, /api/predictions/markets, /api/market-positions. A rough
                             idea becomes a resolvable question; three specialist agents and an aggregator turn it into
                             a probability estimate with an audit trail. Register + Recover

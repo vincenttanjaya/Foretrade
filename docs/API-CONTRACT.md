@@ -5159,6 +5159,92 @@ fetched at most once an hour (in-memory cache, 5 s timeout); a failed refresh ke
 fetch has succeeded. The web shows "Fear & Greed 71 · Greed" with a 0–100 meter in neutral tones (agent home "Market now",
 News header) and hides it on `null` or an error. ETF flows and trending tokens: deferred.
 
+### Holding planner (auth required, 0 credits)
+What past holds of the same length came to at each leverage, what it would have taken to outlast them, what the time
+costs, and the same thesis put on in other ways. Arithmetic on the instrument's own daily history: no model, no row
+stored, no order. Package `internal/hold`; the page is `/hold`, the small form `HoldCheck`.
+
+`GET /api/hold/survival?symbol=&side=&days=&down=` → `200 Survival`
+`GET /api/hold/plan?symbol=&side=&days=&money=&exposure=&leverage=&mode=&target=&wrong=&steps=&down=` → `200 HoldPlan`
+(`Survival`'s fields plus the ones below)
+
+| Parameter | Default | |
+|---|---|---|
+| `symbol` | required | an instrument, or a US stock ticker Yahoo serves as an EQUITY or ETF (`ADBE`): it may trade on another venue. At most 200 reads an hour of such tickers per process, then `502 upstream` |
+| `side` | `long` | `long` or `short` |
+| `days` | 60 | 1..365 calendar days |
+| `down` | from today's distance to the 52-week high, rounded down to a ten, 10..50; 20 when it is under 10 | 5..90, the condition of `down` |
+| `money` | 1000 | what may be lost on the idea, USD, 10..10,000,000 |
+| `leverage` | 20, or the cap | the setting; one above the contract's cap is lowered to it |
+| `exposure` | all `money` carries at `leverage` | USD; `400` when its margin at `leverage` is more than `money` |
+| `mode` | `isolated` | `isolated`: the initial margin stands behind the position. `cross`: all of `money` does |
+| `target`, `wrong` | none | USD prices on the right side of today's, else `400` |
+| `steps` | 4 | 2..10 purchases of the staged plan |
+
+```ts
+type Survival = {
+  symbol: string; name: string; side: "long" | "short"; days: number
+  tradable: boolean                 // an instrument with a perpetual here
+  price: number; priceLive: boolean // USD; the last daily close when there is no live quote
+  downNowPct: number; downPct: number
+  all: HoldGroup; down: HoldGroup   // every start; the starts at least downPct below their 52-week high
+  basis: "all" | "down"             // the set the plan reads: down when the stock is that far below now and the set has 10 separate holds
+  history: { source: string; currency: string; from: string; to: string; sessions: number; nights: boolean; high52w: number }
+  terms: { venue: string; contract: string; asOf: string; maxLeverage: number; feeRate: number; liquidationRate: number
+    tiers: { upTo: number; maxLeverage: number; maintenanceRate: number }[]; baseFunding: number; fundingCap: number }
+  termsListed: boolean              // false: the venue has no such contract, its terms for large US stocks (20x, 3%) stand in
+  funding: { source: string; nowPct: number; avgPct: number; highPct: number; hours: number; assumed: boolean } // hourly, % of the value
+  notes: string[]                   // what the figures rest on, to show as they are
+}
+type HoldGroup = {
+  n: number; separate: number; thin: boolean   // separate: starts at least `days` apart; thin: under 10 of them
+  rungs: HoldRung[]                            // by effective leverage, 1 to the cap
+  needs: { survivedPct: 90 | 95 | 99 | 100; collateralPct: number; leverage: number }[] // of the position's value; 100 = the worst start
+  worst: string                                // its date, "" without a start
+}
+type HoldRung = { leverage: number; liquidatedPct: number; lowPct: number; highPct: number // 95% Wilson range for `separate` trials
+  wonLaterPct: number | null }                 // of the liquidated, the share that would have ended in profit; null when none was
+type HoldPlan = Survival & {
+  answer: string[]                  // one to three sentences
+  setup: { exposure: number; leverage: number; mode: "isolated" | "cross"; money: number; behind: number; effective: number; spare: number
+    now: HoldRung; more: { extra: number; effective: number; rung: HoldRung } | null } // more: spare money added, else what 95% needed
+  collateral: { survivedPct: number; collateralPct: number; leverage: number; usd: number }[] // behind setup.exposure
+  cost: { now: number; average: number; high: number; fees: number; breakEvenPct: number   // USD over `days` on setup.exposure; < 0 = received
+    ofMargin: { leverage: number; nowPct: number; averagePct: number; highPct: number }[] } // fees included, % of the money behind it
+  target: number | null; wrong: number; wrongAssumed: boolean // assumed: the price 80% of the past holds never reached
+  options: HoldOption[]             // all_in, yours (when it differs), lower, staged, stop, one; [] without a past start
+}
+type HoldOption = {
+  key: "all_in" | "yours" | "lower" | "staged" | "stop" | "one"
+  notional: number; money: number; effective: number; leverage: number // leverage: the lowest setting that carries it on `money`
+  liquidation: number | null; liquidatedEnd: number | null // today; after `days` of average funding where that is a cost. Staged: with every step filled
+  stop: number | null; stopLossUsd: number | null; levels: { price: number; usd: number }[]
+  costUsd: number; costPct: number
+  atTarget: number | null; twiceAsLong: number | null         // profit when target is reached after `days`, after twice that
+  atTargetFull: number | null; twiceAsLongFull: number | null // staged: with every step filled, not only the first
+  past: HoldOutcome; pastTwice: HoldOutcome | null            // held `days`, and twice that
+}
+type HoldOutcome = { days: number; n: number; separate: number; survivedPct: number; lowPct: number; highPct: number // survived: not liquidated
+  stoppedPct: number; wonPct: number; medianUsd: number; worstUsd: number; medianLossUsd: number } // medianLoss: of the liquidated
+```
+
+- **History.** The listing's whole Yahoo daily history (split-adjusted, highs and lows, in USD at Yahoo's daily FX), as
+  the long outlook reads it; the venue's own bars for a coin or a perp without a listing. Entry is at a day's close,
+  the hold ends at the last close on or before `days` later, and only starts whose whole time has passed count.
+- **Liquidated.** With notional N at the start, the money needed behind it is the largest over the days of
+  `fee + funding so far + the loss at the day's worst price + the maintenance margin there`. It is liquidated at
+  effective leverage λ when that is at least N/λ. A day's worst price is its low (a short's: its high) or the close
+  before, whichever is worse, pushed 0.1 daily standard deviations further where the history has exchange sessions
+  only: perps trade nights and weekends. ESTIMATE, measured on 29 PopDEX stock perps over six weeks (`nightShare`).
+- **Loss.** A liquidation closes at its price, or at the open of a day that gapped past it; what is left comes back,
+  less the fee, and the loss never passes the money behind the position. PopDEX does that with a small isolated position; in cross margin
+  it closes a part first, which counts as liquidated here.
+- **Funding.** PopDEX's settled hourly rates of the last 30 days, else Hyperliquid's, else the venue's base rate
+  (`assumed`). `highPct` is the rate one hour in ten was dearer than for that side. Past holds are charged the average
+  when it is a cost, and never credited when it is an income.
+- **Terms** are a parameter (`paper.PerpMargin`): PopDEX's today. `400 bad_request` names the parameter that is wrong;
+  `502 upstream` when the history can't be read. A history too short for `days` is `200` with `all.n` 0.
+
 ### Admin console (admin role required)
 Separate SPA in `admin/`, served on `ADMIN_PORT` (§3 "Serving"; Docker: `http://localhost:8081`, this machine only;
 Vite dev server `http://localhost:5174`); pages in

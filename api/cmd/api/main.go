@@ -35,6 +35,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/config"
 	"github.com/vincenttanjaya/Foretrade/api/internal/copilot"
 	"github.com/vincenttanjaya/Foretrade/api/internal/forecast"
+	"github.com/vincenttanjaya/Foretrade/api/internal/hold"
 	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
@@ -369,6 +370,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	d.Paper.RegisterHistory(mux, d.Auth.Require)
 	chat.Register(mux, d)
 	copilot.Register(mux, d)
+	hold.Register(mux, d, hold.New(d))
 	forecast.Register(mux, d)
 	strategy.Register(mux, d)
 	aipf.Register(mux, d)

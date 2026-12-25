@@ -8,6 +8,7 @@ import { isStockPerp, POPDEX_PERPS } from '../src/pages/strategies/strategy'
 import { initialMargin, liquidationPrice, maintenanceMargin as maintenanceOf } from '../src/lib/perpMargin'
 import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
+import { registerHold } from './mock-hold'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
 import type {
   AIPortfolio,
@@ -1012,6 +1013,7 @@ const on = (method: string, path: string, handler: Route['handler'], status = 20
   routes.push({ method, re: new RegExp(`^${path.replace(':id', '([^/]+)')}$`), status, handler })
 
 const sessions = new Map<string, State>()
+registerHold(on, tradable, (status, code, message) => new Fail(status, code, message))
 
 const find = <T>(m: Map<string, T>, id: string, what: string) => {
   const v = m.get(id)
