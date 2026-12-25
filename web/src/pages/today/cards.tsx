@@ -5,7 +5,7 @@ import { AssetIcon } from '../../components/ui/AssetIcon'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
-import { IconAlert, IconArrowRight, IconBell, IconBolt, IconCheck, IconForecast, IconHistory, IconNews, IconRules, IconSignal, IconTrade } from '../../components/ui/icons'
+import { IconAlert, IconArrowRight, IconBell, IconBolt, IconCalendar, IconCheck, IconForecast, IconHistory, IconNews, IconRules, IconSignal, IconTrade } from '../../components/ui/icons'
 import { Skeleton } from '../../components/ui/Spinner'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
@@ -85,7 +85,7 @@ export function HappenedCard() {
 export function ComingCard() {
   const read = useSection('coming', MINUTE)
   return (
-    <Frame read={read} id="coming" title="Coming up">
+    <Frame read={read} id="coming" title="Coming up" link={{ label: 'Calendar', to: '/calendar' }}>
       {(s) =>
         (s.items.length > 0 || s.markets.length > 0) && (
           <>
@@ -194,7 +194,7 @@ function Items({ section }: { section: TodaySection }) {
 
 const ICONS: Record<string, typeof IconBell> = {
   rule: IconRules, margin: IconAlert, unknown: IconAlert, stale: IconAlert, order_failed: IconAlert, forecast: IconForecast, forecast_completed: IconForecast, forecast_failed: IconForecast,
-  forecast_resolved: IconForecast, brief: IconNews, schedule: IconBolt, workflow: IconBolt, workflow_research: IconBolt, result: IconTrade, script_alert: IconSignal, odds_alert: IconSignal,
+  forecast_resolved: IconForecast, brief: IconNews, schedule: IconBolt, workflow: IconBolt, workflow_research: IconBolt, result: IconTrade, macro: IconCalendar, script_alert: IconSignal, odds_alert: IconSignal,
 }
 
 /** One item. The whole row leads to its action. */

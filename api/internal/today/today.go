@@ -72,7 +72,7 @@ const (
 // to do something about it.
 type Item struct {
 	Key     string     `json:"key"`  // the same thing keeps its key between reads
-	Kind    string     `json:"kind"` // liquidation | stop | margin | unknown | stale | rule | alert | alert_near | order_failed | schedule | forecast | brief | result | idea, or a bell item's kind
+	Kind    string     `json:"kind"` // liquidation | stop | margin | unknown | stale | rule | alert | alert_near | order_failed | schedule | earnings | macro | forecast | brief | result | idea, or a bell item's kind
 	Level   string     `json:"level"`
 	Account string     `json:"account"` // real | paper, "" when it is about neither
 	Symbol  string     `json:"symbol"`  // "" when it is about none, or about one Foretrade has no page for

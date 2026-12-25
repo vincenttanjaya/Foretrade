@@ -14,17 +14,14 @@ import (
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/alerts"
 	"github.com/vincenttanjaya/Foretrade/api/internal/bell"
+	"github.com/vincenttanjaya/Foretrade/api/internal/calendar"
 	"github.com/vincenttanjaya/Foretrade/api/internal/live"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/value"
 )
 
 // sources is every source of the page. A new one is one line here and one
-// function that returns Found, e.g. for the event calendar:
-//
-//	{Coming, "the calendar", s.events},
-//
-// and its Items need a stable Key, a Level, one sentence in Text, an Action,
+// function that returns Found; its Items need a stable Key, a Level, one sentence in Text, an Action,
 // and a Rank or an At (see compare; in Coming, use soon for the Rank).
 func (s *Service) sources() []Provider {
 	return []Provider{
@@ -39,6 +36,7 @@ func (s *Service) sources() []Provider {
 		{Happened, "the market brief", s.brief},
 
 		{Coming, "market hours", s.hours},
+		{Coming, "the calendar", s.events},
 		{Coming, "your alerts", s.planned},
 		{Coming, "your forecasts", s.due},
 
@@ -215,6 +213,75 @@ func (s *Service) hours(_ context.Context, _ string, now time.Time) (Found, erro
 		}
 	}
 	return out, nil
+}
+
+// events is the week's reports of what the user holds or watches, and the releases that move every market.
+func (s *Service) events(ctx context.Context, userID string, now time.Time) (Found, error) {
+	c, err := calendar.Of(s.d).For(ctx, userID, calendar.Query{Mine: true,
+		From: now.UTC().AddDate(0, 0, -1).Format(time.DateOnly), To: now.UTC().AddDate(0, 0, 7).Format(time.DateOnly)})
+	if err != nil {
+		return Found{}, err
+	}
+	var out Found
+	for _, e := range c.Events {
+		if i, ok := eventItem(e, now); ok {
+			out.Items = append(out.Items, i)
+		}
+	}
+	return out, nil
+}
+
+// late is how long after the close a report may still come.
+const late = 6 * time.Hour
+
+func eventItem(e calendar.Event, now time.Time) (Item, bool) {
+	i := Item{Key: "event:" + e.ID, Kind: e.Kind, Level: Info, Rank: soon(now, e.At), Text: e.Title, Action: &Action{"Open the calendar", "/calendar"}}
+	if e.At.After(now) && e.When != calendar.AllDay {
+		i.At = &e.At
+	}
+	on := func(date string) string {
+		d, _ := time.Parse(time.DateOnly, date)
+		return d.Format("Mon, Jan 2")
+	}
+	switch {
+	case e.Kind == calendar.Macro:
+		return i, e.Major && i.At != nil // the big ones all have an hour
+	case e.Kind != calendar.Earnings:
+		return Item{}, false // holidays are in the exchanges' hours
+	}
+	i.Symbol = e.Symbol
+	name := e.Name
+	if !strings.Contains(name, "(") {
+		name += " (" + e.Symbol + ")"
+	}
+	var say []string
+	var over time.Time
+	switch {
+	case e.Certainty == calendar.Estimated:
+		from, _ := time.Parse(time.DateOnly, e.From)
+		to, _ := time.Parse(time.DateOnly, e.To)
+		over, i.At, i.Rank = to.Add(day), nil, soon(now, from)
+		i.Text = fmt.Sprintf("%s may report between %s and %s", name, on(e.From), on(e.To))
+		say = append(say, "An estimate from last year's dates: check the company's own page.")
+	case e.When == calendar.AllDay:
+		over = e.At.Add(day)
+		i.Text = name + " reports on " + on(e.Day)
+		say = append(say, "The hour isn't known.")
+	case e.When == calendar.Before:
+		over = e.At
+		i.Text = name + " reports before the market opens"
+	default:
+		over = e.At.Add(late)
+		i.Text = name + " reports after the market closes"
+	}
+	if m, l := e.Moves, e.Liquidation; m != nil && l != nil && l.Held != "" && math.Abs(m.LargestPct) >= l.Pct {
+		i.Level = Careful
+		say = append(say, fmt.Sprintf("One of its last %d reports moved it by %.1f%%. Your %s %s is liquidated %.1f%% away.", m.N, math.Abs(m.LargestPct), l.Held, l.Side, l.Pct))
+	} else if m != nil {
+		say = append(say, fmt.Sprintf("Its last %d reports moved it by %.1f%% on the median.", m.N, m.MedianPct))
+	}
+	i.Detail = strings.Join(say, " ")
+	return i, over.After(now)
 }
 
 // soon is the Rank of something that happens at at.

@@ -13,6 +13,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/alerts"
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/app/apptest"
+	"github.com/vincenttanjaya/Foretrade/api/internal/calendar"
 	"github.com/vincenttanjaya/Foretrade/api/internal/live"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
@@ -376,6 +377,78 @@ func TestQuietDay(t *testing.T) {
 	}
 }
 
+// theirOwn leaves out what is everyone's: the releases that move every market.
+func theirOwn(items []Item) []Item {
+	return slices.DeleteFunc(slices.Clone(items), func(i Item) bool { return i.Kind == calendar.Macro })
+}
+
+// The calendar's week: what the user holds or watches, with what a report has done before against how far the liquidation is.
+func TestEventItem(t *testing.T) {
+	report := func(f func(*calendar.Event)) calendar.Event {
+		e := calendar.Event{ID: "x", Kind: calendar.Earnings, Symbol: "NVDA", Name: "Nvidia", Day: "2026-12-24", When: calendar.After, Certainty: calendar.Listed, At: at.Add(30 * time.Hour),
+			Moves: &calendar.Moves{N: 8, MedianPct: 6.1, LargestPct: -17.2}, Liquidation: &calendar.Liquidation{Side: "long", Leverage: 20, Pct: 4}}
+		f(&e)
+		return e
+	}
+	held := func(pct float64) func(*calendar.Event) {
+		return func(e *calendar.Event) {
+			e.Liquidation = &calendar.Liquidation{Held: "real", Side: "long", Leverage: 5, Pct: pct}
+		}
+	}
+	for name, c := range map[string]struct {
+		event  calendar.Event
+		level  string // "" when it is not shown
+		text   string
+		detail string
+		at     bool
+	}{
+		"watched, not held":        {report(func(*calendar.Event) {}), Info, "Nvidia (NVDA) reports after the market closes", "Its last 8 reports moved it by 6.1% on the median.", true},
+		"held, within a past move": {report(held(12)), Careful, "Nvidia (NVDA) reports after the market closes", "One of its last 8 reports moved it by 17.2%. Your real long is liquidated 12.0% away.", true},
+		"held, further than that":  {report(held(40)), Info, "Nvidia (NVDA) reports after the market closes", "Its last 8 reports moved it by 6.1% on the median.", true},
+		"no past moves":            {report(func(e *calendar.Event) { e.Moves = nil; e.When = calendar.Before }), Info, "Nvidia (NVDA) reports before the market opens", "", true},
+		"only the day":             {report(func(e *calendar.Event) { e.When, e.Moves = calendar.AllDay, nil }), Info, "Nvidia (NVDA) reports on Thu, Dec 24", "The hour isn't known.", false},
+		"an estimate": {report(func(e *calendar.Event) {
+			e.Certainty, e.From, e.To, e.Moves = calendar.Estimated, "2026-12-22", "2027-01-05", nil
+		}), Info, "Nvidia (NVDA) may report between Tue, Dec 22 and Tue, Jan 5", "An estimate from last year's dates: check the company's own page.", false},
+		"an estimate that is over":     {report(func(e *calendar.Event) { e.Certainty, e.From, e.To = calendar.Estimated, "2026-12-01", "2026-12-20" }), "", "", "", false},
+		"closed an hour ago":           {report(func(e *calendar.Event) { e.At, e.Moves = at.Add(-time.Hour), nil }), Info, "Nvidia (NVDA) reports after the market closes", "", false},
+		"yesterday's":                  {report(func(e *calendar.Event) { e.At = at.Add(-18 * time.Hour) }), "", "", "", false},
+		"before today's opening":       {report(func(e *calendar.Event) { e.At, e.When = at.Add(-time.Hour), calendar.Before }), "", "", "", false},
+		"a big release":                {calendar.Event{ID: "cpi", Kind: calendar.Macro, Major: true, Title: "US inflation (CPI)", When: calendar.Exact, At: at.Add(time.Hour)}, Info, "US inflation (CPI)", "", true},
+		"a big release that is out":    {calendar.Event{ID: "cpi", Kind: calendar.Macro, Major: true, When: calendar.Exact, At: at.Add(-time.Hour)}, "", "", "", false},
+		"a small release":              {calendar.Event{ID: "x", Kind: calendar.Macro, When: calendar.Exact, At: at.Add(time.Hour)}, "", "", "", false},
+		"a holiday, told by the hours": {calendar.Event{ID: "x", Kind: "holiday", Major: true, When: calendar.AllDay, At: at.Add(time.Hour)}, "", "", "", false},
+	} {
+		got, shown := eventItem(c.event, at)
+		if shown != (c.level != "") {
+			t.Errorf("%s: shown %v", name, shown)
+		} else if shown && (got.Level != c.level || got.Text != c.text || got.Detail != c.detail || (got.At != nil) != c.at || got.Action == nil) {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// A star is enough for a company's report to be on Today and in the calendar, for that user only.
+func TestWatchedReport(t *testing.T) {
+	e := setup(t)
+	other := storetest.User(t, e.DB)
+	if _, err := e.DB.Exec(t.Context(), "insert into earnings_own (user_id, symbol, day, session) select u, 'NVDA', now()::date + 3, 'after' from unnest($1::uuid[]) u", []string{e.User, other}); err != nil {
+		t.Fatal(err)
+	}
+	if got := theirOwn(e.section(t, e.Cookie, Coming).Items); len(got) != 0 {
+		t.Fatalf("before it is watched: %+v", got)
+	}
+	if _, err := e.s.Watch(t.Context(), e.User, firstList, "NVDA", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := theirOwn(e.section(t, e.Cookie, Coming).Items); len(got) != 1 || got[0].Kind != calendar.Earnings || got[0].Symbol != "NVDA" || !strings.Contains(got[0].Text, "reports") {
+		t.Errorf("watched: %+v", got)
+	}
+	if got := theirOwn(e.section(t, e.Session(other), Coming).Items); len(got) != 0 {
+		t.Errorf("on another user's page: %+v", got)
+	}
+}
+
 // One user's positions, alerts and forecasts are never on another's page.
 func TestOwnership(t *testing.T) {
 	e := setup(t)
@@ -393,11 +466,11 @@ func TestOwnership(t *testing.T) {
 	if got := e.section(t, theirs, Now); len(got.Items) != 2 || got.Items[0].Account != Real || got.Items[0].Symbol != "BTC" || got.Items[1].Kind != "alert" || len(got.Notes) != 0 {
 		t.Errorf("their own page: %+v", got)
 	}
-	if got := e.section(t, theirs, Coming); len(got.Items) != 1 || !strings.Contains(got.Items[0].Text, "secret question?") {
+	if got := e.section(t, theirs, Coming); len(theirOwn(got.Items)) != 1 || !strings.Contains(theirOwn(got.Items)[0].Text, "secret question?") {
 		t.Errorf("their own forecast: %+v", got.Items)
 	}
 	for _, key := range Keys {
-		if got := e.section(t, e.Cookie, key); len(got.Items) != 0 {
+		if got := e.section(t, e.Cookie, key); len(theirOwn(got.Items)) != 0 {
 			t.Errorf("%s shows another user's: %+v", key, got.Items)
 		}
 	}

@@ -5684,7 +5684,7 @@ type TodaySection = {
 }
 type TodayItem = {
   key: string         // the same thing keeps its key between reads
-  kind: string        // liquidation | stop | margin | unknown | stale | rule | order_failed | result | brief | alert_near | schedule | forecast | idea, or a Notification kind
+  kind: string        // liquidation | stop | margin | unknown | stale | rule | order_failed | result | brief | alert_near | schedule | earnings | macro | forecast | idea, or a Notification kind
   level: 'danger' | 'careful' | 'info'
   account: 'real' | 'paper' | ''; symbol: string // '' = none, or one without a page here
   text: string; detail: string; value: string    // one sentence, the rest of it, the number behind it
@@ -5708,7 +5708,9 @@ then what is closest to happening; then the newest.
 - `happened`, the last 24 hours: what the real positions stand at (left out when one of them has no price), the real trades, the
   paper account since the user's day began, everything else the notifications bell got, and the newest market brief.
 - `coming`: the regular hours of New York, Tokyo, Seoul, Hong Kong and Taipei (`market` calendars; a day nobody verified is left
-  out), alerts less than 2% from their level, schedules of the next 24 hours, forecasts decided within 7 days.
+  out), the calendar's next 7 days (reports of what the user holds or watches, and the major releases; `careful` when one of a
+  company's last reports moved it further than the user's position is from its liquidation), alerts less than 2% from their
+  level, schedules of the next 24 hours, forecasts decided within 7 days.
 - `ideas`: the first three conviction ideas that trade as a perpetual, else the first three.
 
 Sources are read at once with 4 seconds each. One that fails, panics or is slow is named in `skipped`; what it did find is shown.
@@ -5769,7 +5771,7 @@ reads the database only.
 type Calendar = {
   from: string; to: string; events: CalendarEvent[]  // soonest first
   holding: string[]   // open on paper, entered by hand or in a connected account
-  watching: string[]  // an active alert, a running autopilot, a followed strategy or a saved idea; without what is held
+  watching: string[]  // an active alert, a running autopilot, a followed strategy, a saved idea or a watchlist; without what is held
   reports: Report[]   // the next report of each of `symbols` (else of each held or watched one); coins, indices and funds are left out
   missing: { title: string; who: string; source: string /* URL or "" */; last: string }[] // schedules that end before `to`
   reminders: boolean }

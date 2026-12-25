@@ -35,6 +35,8 @@ export function todaySections(now = Date.now()): Record<TodayKey, TodaySection> 
     coming: section(
       'coming',
       [
+        { kind: 'earnings', symbol: 'NVDA', level: 'careful', text: 'Nvidia (NVDA) reports after the market closes', detail: 'One of its last 8 reports moved it by 16.4%. Your real long is liquidated 12.0% away.', at: at(38), action: { label: 'Open the calendar', to: '/calendar' } },
+        { kind: 'macro', text: 'US jobs report', at: at(30), action: { label: 'Open the calendar', to: '/calendar' } },
         { kind: 'alert_near', symbol: 'TSM', text: 'TSM is 1.4% from your alert at $240.00.', value: '1.4%', action: { label: 'Look at TSM', to: '/trade/TSM' } },
         { kind: 'schedule', symbol: 'BTC', text: 'Your scheduled brief on BTC arrives.', at: at(9), action: { label: 'Open Automations', to: '/automations' } },
         { kind: 'forecast', text: 'Your forecast is decided: Will Samsung Electronics report over ₩20tn of operating profit?', at: at(60), action: { label: 'Open the forecast', to: '/forecasts' } },
