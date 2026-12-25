@@ -163,7 +163,9 @@ func TestCloseTwiceAtOnce(t *testing.T) {
 	codes := make([]int, 6)
 	var wg sync.WaitGroup
 	for i := range codes {
-		wg.Go(func() { codes[i] = e.Do("POST", "/api/live/positions/"+p.ID+"/close", map[string]any{"price": 90}).Code })
+		wg.Go(func() {
+			codes[i] = e.Do("POST", "/api/live/positions/"+p.ID+"/close", map[string]any{"price": 90}).Code
+		})
 	}
 	wg.Wait()
 	done := 0

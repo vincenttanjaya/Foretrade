@@ -255,7 +255,7 @@ func (s *Service) handleClose(w http.ResponseWriter, r *http.Request) {
 			if m.side == Short {
 				realized, side = -realized, "buy"
 			}
-			if _, err := tx.Exec(ctx, `update live_manual set qty = $2, closed_qty = closed_qty + $3, closes = closes + 1, closed_at = case when $2 = 0 then $4::timestamptz end where id = $1`,
+			if _, err := tx.Exec(ctx, `update live_manual set qty = $2::float8, closed_qty = closed_qty + $3, closes = closes + 1, closed_at = case when $2::float8 = 0 then $4::timestamptz end where id = $1`,
 				id, left, qty, *in.At); err != nil {
 				return err
 			}

@@ -236,7 +236,11 @@ type lockedWriter struct {
 	w  *bytes.Buffer
 }
 
-func (l *lockedWriter) Write(p []byte) (int, error) { l.mu.Lock(); defer l.mu.Unlock(); return l.w.Write(p) }
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
 
 func TestFollowPopdex(t *testing.T) {
 	e := newEnv(t)
@@ -331,7 +335,7 @@ func TestSecretsAreRefused(t *testing.T) {
 	logs := quietLog(t)
 	e.v.accounts[wallet] = map[string]any{"overview": overviewOf("1000", "0")}
 	key := "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318" // the example key of web3.js's documentation
-	phrase := "test test test test test test test test test test test junk"      // the example phrase of every Ethereum test node
+	phrase := "test test test test test test test test test test test junk"   // the example phrase of every Ethereum test node
 	manual := func(k, v string) map[string]any {
 		m := map[string]any{"symbol": "NVDA", "side": "long", "qty": 1, "entry": 100, "leverage": 5}
 		m[k] = v
