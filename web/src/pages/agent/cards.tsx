@@ -127,7 +127,7 @@ function TradeProposalCard({ data }: { data: TradeProposal }) {
   const [amount, setAmount] = useState(() => (Number.isFinite(data.notional) ? String(Math.round(data.notional * 100) / 100) : ''))
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [ruled, setRuled] = useState(false) // one of the user's own rules refused it: show the check, with its ticks
+  const [refusals, setRefusals] = useState(0) // by one of the user's own rules: from the first on, the card shows the check with its ticks
   const [gate, setGate] = useState(openGate)
   const filled = data.status === 'filled'
   const [fill, setFill] = useState<Trade | null>(filled ? (data.trade ?? null) : null)
@@ -160,7 +160,10 @@ function TradeProposalCard({ data }: { data: TradeProposal }) {
       toast(`Filled ${fmtQty(res.trade.qty)} ${symbol} @ ${fmtPrice(res.trade.price)} (paper)`, 'success')
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && err.message === 'This proposal was already filled.') setAlready(true)
-      if (err instanceof ApiError && (err.code === 'rule_reminder' || err.code === 'rule_blocked')) return setRuled(true)
+      if (err instanceof ApiError && (err.code === 'rule_reminder' || err.code === 'rule_blocked')) {
+        setRefusals((n) => n + 1) // checks again, and asks again
+        if (refusals === 0) return // the check says why
+      }
       setError(err instanceof ApiError ? err.message : 'The order could not be placed. Please try again.') // shown inline, next to the button
     } finally {
       setPending(false)
@@ -289,15 +292,16 @@ function TradeProposalCard({ data }: { data: TradeProposal }) {
               {valid ? `≈ ${fmtQty(notional / live)} ${symbol}` : 'Minimum $10'}
             </p>
           </div>
-          {ruled && (
+          {refusals > 0 && (
             <div className="order-1 w-full sm:order-2">
               <RuleCheck
+                key={refusals}
                 order={valid ? { symbol, side: buy ? 'buy' : 'sell', notional, stopLoss: stop ?? undefined, takeProfit: take ?? undefined } : null}
                 onGate={setGate}
               />
             </div>
           )}
-          <div className={cx('flex flex-1 flex-wrap items-center justify-end gap-2 sm:pt-[22px]', ruled && 'order-2 sm:order-1')}>
+          <div className={cx('flex flex-1 flex-wrap items-center justify-end gap-2 sm:pt-[22px]', refusals > 0 && 'order-2 sm:order-1')}>
             <Button type="button" variant="ghost" onClick={() => setDismissed(true)} disabled={pending}>
               Dismiss
             </Button>

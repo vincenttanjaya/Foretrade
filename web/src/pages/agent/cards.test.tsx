@@ -70,6 +70,20 @@ describe('TradeProposalCard', () => {
     expect(await screen.findByText('Filled 0.005937 BTC @ $84,213.20')).toBeInTheDocument()
   })
 
+  it('says why when a rule refuses it again after the tick, and checks again', async () => {
+    const day = 'You are down $312 today and your limit is 3% ($300), so nothing new until tomorrow. Closing or reducing still works.'
+    vi.spyOn(api, 'placeOrder').mockRejectedValueOnce(new ApiError(409, 'rule_reminder', 'No stop.')).mockRejectedValueOnce(new ApiError(409, 'rule_blocked', day))
+    const check = vi.spyOn(plan, 'check').mockResolvedValue({ level: 'careful', rules: 2, fits: true, price: 84000, lines: [{ key: 'stopRequired', level: 'careful', tick: true, text: 'No stop.' }] })
+    const { user } = proposal()
+    await user.click(screen.getByRole('button', { name: 'Confirm buy (paper)' }))
+    await user.click(await screen.findByRole('checkbox', { name: 'No stop.' }))
+    check.mockResolvedValue({ level: 'blocked', rules: 2, fits: true, price: 84000, lines: [{ key: 'dayLoss', level: 'blocked', tick: false, text: day }] })
+    await user.click(screen.getByRole('button', { name: 'Confirm buy (paper)' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(day)
+    expect(await screen.findByText('Blocked')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm buy (paper)' })).toBeDisabled())
+  })
+
   it('sends the proposalId, and a forecast note when a forecast informed it', async () => {
     const order = vi.spyOn(api, 'placeOrder').mockResolvedValue({ trade: fill, portfolio: fx.portfolio })
     const question = `Will BTC close above $120k on Dec 31? ${'x'.repeat(120)}`
