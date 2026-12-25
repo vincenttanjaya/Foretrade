@@ -31,6 +31,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/arena"
 	"github.com/vincenttanjaya/Foretrade/api/internal/auth"
 	"github.com/vincenttanjaya/Foretrade/api/internal/autopilot"
+	"github.com/vincenttanjaya/Foretrade/api/internal/chartnotes"
 	"github.com/vincenttanjaya/Foretrade/api/internal/chat"
 	"github.com/vincenttanjaya/Foretrade/api/internal/config"
 	"github.com/vincenttanjaya/Foretrade/api/internal/copilot"
@@ -375,6 +376,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	arena.Register(mux, d)
 	autopilot.Register(mux, d)
 	alerts.Register(mux, d)
+	chartnotes.Register(mux, d)
 	screener.Register(mux, d)
 	admin.Register(mux, d)
 	return httpx.Log(httpx.Recover(httpx.BodyDeadline(httpx.Gzip(httpx.CORS(allowedOrigins, public)))))
