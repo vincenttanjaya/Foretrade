@@ -67,8 +67,9 @@ text-accent bg-accent-soft text-up text-down`. Fonts (self-hosted: `src/fonts.cs
   more than two taps away; its tab is highlighted while a page that has no tab of its own is open. The bar is 56 px + 1 px
   border: the trade page's order bar and the toasts stand on that height. The agent chat is one tap away on every page, at
   the left of the top bar.
-- **Home is Today.** Signing in without a page in mind leads to `/today`, and so do the logo and the app on a phone's home
-  screen (`start_url`). `/` stays the agent chat: links, bookmarks and "Ask the agent" everywhere open it.
+- **Home is Today.** Opening the bare address signed out leads to `/today` after signing in, and so do the logo and the
+  app on a phone's home screen (`start_url`). `/` stays the agent chat: links, bookmarks and "Ask the agent" everywhere
+  open it, and a session that ends there comes back to it, with the text that was being written.
 - A page about real money (`money: 'real'`: `/live`) shows `REAL` in the top bar and neither the paper badge nor the paper
   balance; one about both (`money: 'both'`: `/today`) shows none of them and labels every figure itself.
 - Top bar (56 px): page title slot (left), then right side: `PAPER TRADING` badge, paper equity pill

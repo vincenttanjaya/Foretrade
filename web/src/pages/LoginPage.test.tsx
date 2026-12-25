@@ -88,10 +88,13 @@ describe('LoginPage', () => {
     expect(screen.getByText('app')).toBeInTheDocument()
   })
 
-  it.each([undefined, { from: '/' }])('sends a signed-in visitor to Today when no page was asked for', async (state) => {
+  it.each([
+    [undefined, '/today'],
+    [{ from: '/' }, '/'],
+  ])('sends a signed-in visitor to the page asked for, else to Today', async (state, page) => {
     vi.spyOn(api, 'me').mockResolvedValue({ user: fx.user, credits: fx.credits })
     open(state)
-    await waitFor(() => expect(currentPath()).toBe('/today'))
+    await waitFor(() => expect(currentPath()).toBe(page))
   })
 
   it('shows and hides the password', async () => {

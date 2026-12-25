@@ -1,4 +1,4 @@
-import { Fragment, lazy, type ComponentType, type ReactNode } from 'react'
+import { Fragment, lazy, useRef, type ComponentType, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router'
 import { AppShell } from './components/layout/AppShell'
 import { Button, buttonClass } from './components/ui/Button'
@@ -95,9 +95,15 @@ export function App() {
   )
 }
 
-/** Signed-out visitors go to /login and come back to where they were after signing in. */
+/**
+ * Signed-out visitors go to /login and come back to where they were after signing in. The site's bare address, opened
+ * signed out, is nowhere in particular: that sign-in starts the day on Today. A session that ends on "/" does come back
+ * to the agent, where a half-written message waits (lib/unsent.ts).
+ */
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading, unreachable, recheck } = useAuth()
+  const wasIn = useRef(false)
+  if (user) wasIn.current = true
   const location = useLocation()
   if (loading) return <FullPageLoader />
   if (!user && unreachable)
@@ -110,7 +116,10 @@ function RequireAuth({ children }: { children: ReactNode }) {
         />
       </main>
     )
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
+  if (!user) {
+    const here = location.pathname + location.search
+    return <Navigate to="/login" replace state={{ from: here === '/' && !wasIn.current ? '/today' : here }} />
+  }
   // A session that switches user (another tab signed in as someone else) starts the shell over: the
   // portfolio's applied revision and every page's state belong to the previous account.
   return <Fragment key={user.id}>{children}</Fragment>
