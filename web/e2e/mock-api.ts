@@ -11,6 +11,7 @@ import { linkedMarket, predictionMarket } from '../src/test/predictions'
 import { registerHold } from './mock-hold'
 import { mockPlan } from './mock-plan'
 import { registerPush } from './mock-push'
+import { exitsView, mountExits, resolveExits, type MockExits } from './mock-exits'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
 import { valueRoutes } from './mock-value'
 import { registerLive } from './mock-live'
@@ -113,7 +114,7 @@ const mark = (symbol: string) => {
 // ponytail: every login gets a fresh state, so parallel tests never share a book. The real API keys state by user;
 // the demo has one shared login, which would make parallel tests race.
 
-type Lot = { qty: number; avgPrice: number; stopLoss: number | null; takeProfit: number | null }
+type Lot = { qty: number; avgPrice: number; stopLoss: number | null; takeProfit: number | null; exits?: MockExits }
 
 export type State = {
   ownerId: string
@@ -190,6 +191,7 @@ export function portfolioOf(s: State): Portfolio {
       unrealizedPnlPct: (unrealizedPnl / (Math.abs(l.qty) * l.avgPrice)) * 100,
       stopLoss: l.stopLoss,
       takeProfit: l.takeProfit,
+      ...exitsView(l, perpOf.has(s) ? PERP_FEE : FEE),
     }
   })
   const equity = s.cash + positions.reduce((a, p) => a + p.marketValue, 0)
@@ -300,7 +302,7 @@ export function placeOrder(s: State, o: OrderRequest): Trade {
   const px = price * (o.side === 'buy' ? 1 + SLIPPAGE : 1 - SLIPPAGE)
   const qty = o.qty ?? o.notional! / px
   const dq = o.side === 'buy' ? qty : -qty
-  const lot = s.positions.get(o.symbol) ?? { qty: 0, avgPrice: 0, stopLoss: null, takeProfit: null }
+  const lot: Lot = s.positions.get(o.symbol) ?? { qty: 0, avgPrice: 0, stopLoss: null, takeProfit: null }
   const after = lot.qty + dq
   const long = after > 0
   const below = (v: number) => (long ? v < px : v > px)
@@ -317,7 +319,9 @@ export function placeOrder(s: State, o: OrderRequest): Trade {
     avgPrice: !reducing ? (Math.abs(lot.qty) * lot.avgPrice + qty * px) / Math.abs(after) : Math.sign(after) === Math.sign(lot.qty) ? lot.avgPrice : px,
     stopLoss: o.stopLoss ?? lot.stopLoss,
     takeProfit: o.takeProfit ?? lot.takeProfit,
+    exits: after * lot.qty > 0 ? lot.exits : undefined, // a flip or a new position starts without
   }
+  if (o.exits) next.exits = resolveExits(o.exits, next, price, perp ? PERP_FEE : FEE, (msg) => { throw new Fail(400, 'bad_request', msg) })
 
   const before = { cash: s.cash, realized: s.realized, lot: s.positions.get(o.symbol) }
   s.cash -= dq * px + fee
@@ -1197,11 +1201,6 @@ on('POST', '/api/orders', ({ s, body }): Res<'placeOrder'> => {
   keep(trade.id)
   if (o.proposalId) s.fills.set(o.proposalId, trade.id)
   if (o.proposalId) trade.ref = chatRef(s, o.proposalId)
-  return { trade, portfolio: portfolioOf(s) }
-})
-on('POST', '/api/portfolio/close', ({ s, body }): Res<'closePosition'> => {
-  const lot = find(s.positions, body.symbol, 'position')
-  const trade = placeOrder(s, { symbol: body.symbol, side: lot.qty > 0 ? 'sell' : 'buy', qty: Math.abs(lot.qty), source: 'manual' })
   return { trade, portfolio: portfolioOf(s) }
 })
 // ── Trade desk: protection edits, perps context, trade refs, invested state ── begin
@@ -2404,6 +2403,31 @@ on(
   },
   201,
 )
+mountExits<State>({
+  on,
+  fail: (status, code, message) => { throw new Fail(status, code, message) },
+  mark,
+  at: (symbol, price, fn) => { // synchronous, so no other session sees it
+    const was = prices[symbol]
+    prices[symbol] = price
+    try { return fn() } finally { prices[symbol] = was }
+  },
+  lots: (s) => s.positions,
+  feeRate: (s) => (perpOf.has(s) ? PERP_FEE : FEE),
+  placeOrder,
+  portfolioOf,
+  clone: (s) => {
+    const copy = { ...s, positions: new Map([...s.positions].map(([k, l]) => [k, { ...l }])), trades: [] }
+    const perp = perpOf.get(s)
+    if (perp) perpOf.set(copy, { leverage: new Map(perp.leverage), funding: new Map(perp.funding), entries: perp.entries })
+    return copy
+  },
+  filled: (s, proposalId) => !!filledBy(s, proposalId),
+  book: (s, proposalId, trade) => void s.fills.set(proposalId, trade.id),
+  alerts: myAlerts,
+  alertRoute: routes.find((r) => r.method === 'POST' && r.re.test('/api/alerts'))!,
+  revise: (s) => void s.revision++,
+})
 on('DELETE', '/api/alerts/:id', ({ s, id }) => {
   const a = find(new Map(myAlerts(s).map((x) => [x.id, x])), id, 'alert')
   if (a.status !== 'active' && a.status !== 'paused') throw new Fail(409, 'conflict', 'This alert already fired.')

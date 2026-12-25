@@ -104,6 +104,10 @@ src/lib/api.ts                       ApiError {status, code, message}; one typed
                                      ReadableStream SSE parser (handles chunk boundaries); ChatStreamEvent is a
                                      discriminated union {event:'chat'|'tool_call'|'tool_result'|'delta'|'card'|'done'|'error', data}
                                      401 anywhere → AuthProvider sends the user to /login.
+src/lib/exits.ts                     position exits and grouped orders: exitsApi (partial close, exits, pairs, staged entries), the
+                                     exits form's reading of what is typed (readExits), a position's ladder (rungsOf). Shown by
+                                     pages/trade/: PositionExits (row, partial close), ExitsFields (the form, useTicketExits),
+                                     LimitTerms (expiry, second price), StagedEntry (the ticket's "Steps")
 src/lib/format.ts                    fmtUsd(n, opts?), fmtPrice(n) (precision by magnitude: ≥1000 → 2dp with commas, ≥1 → 2–4dp,
                                      <1 → 4–6 significant), fmtPct(n, {sign}), fmtCompact(n), fmtProb(p) ("62%"), timeAgo(iso),
                                      fmtDate(iso)

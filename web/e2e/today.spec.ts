@@ -16,8 +16,9 @@ test('a busy day: the worst first, one tap from doing something about it', { tag
   await expectAccessible(page)
   await expectNoHorizontalScroll(page)
 
-  const tap = (target: ReturnType<Page['getByText']>) => (isMobile ? target.tap() : target.click())
-  await tap(rows.nth(3).getByText('NVDA fell below $175.00')) // the whole row is the link
+  await expect(rows.nth(3)).toContainText('NVDA fell below $175.00')
+  const words = { position: { x: 120, y: 20 } } // the whole row is the link
+  await (isMobile ? rows.nth(3).tap(words) : rows.nth(3).click(words))
   await expect(page).toHaveURL(/\/trade\/NVDA$/)
   await page.goBack()
   await page.getByRole('link', { name: 'All notifications' }).click()

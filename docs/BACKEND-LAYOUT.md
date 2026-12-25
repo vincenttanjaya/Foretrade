@@ -112,7 +112,8 @@ internal/market/rtquote/    one adapter per real-time source, no I/O of its own:
 internal/yahoo/             keyless Yahoo Finance client (charts, quotes, FX) behind one shared rate gate, plus pure
                             helpers over daily bars; yahootest fakes it
 internal/paper/             the simulated ledger: market orders at the latest mark ± 2 bps with a 0.1% fee, signed
-                            average-cost positions in Postgres, the TP/SL watcher, history and P&L by source,
+                            average-cost positions in Postgres, exits and the watcher that works them (exits.go),
+                            staged-entry previews (staged.go), history and P&L by source,
                             prediction stakes, portfolio review, overlap. Nothing reaches a real venue.
                             guard.go asks the user's rules before a fill adds risk; preview.go works an order out
                             without booking it
@@ -147,9 +148,9 @@ internal/arena/             AI backtest arena: /api/arena/*. Persona agents trad
 internal/autopilot/         /api/autopilots*: runs a saved or built-in strategy on the paper engine each closed bar
                             with strategy.Decide; Go rules only, no model call, no credits
 internal/alerts/            Automations: /api/alerts*, /api/notifications*. Price, schedule, odds and drawdown triggers
-                            checked every 15 s (no model call, no credits), the notifications bell's feed, delivery
-                            channels (deliver.go; prefs.go: topics, digests, quiet hours; push.go, telegram.go), and
-                            scheduled research
+                            checked every 15 s (no model call, no credits), orders that expire, pair up or build a
+                            position in steps (entries.go), the notifications bell's feed, delivery channels (deliver.go;
+                            prefs.go: topics, digests, quiet hours; push.go, telegram.go), and scheduled research
 internal/scriptalerts/      Script alerts: the public POST /api/hooks/alerts/{token} and /api/script-alerts*. Reads a
                             message from OpenMarket or TradingView into a buy/sell/close signal (parse.go), maps its
                             symbol (symbols.go) and feeds the bell (bell.go); no model or market call, never an order
