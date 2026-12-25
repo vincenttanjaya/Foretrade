@@ -59,8 +59,8 @@ type exit struct {
 	Target       bool    `json:"target"`
 	OrderSide    string  `json:"orderSide"`    // buy | sell: a sell closes a long
 	PositionSide string  `json:"positionSide"` // the position it is for, "" when not stated
-	Price        float64 `json:"price"`
-	Qty          float64 `json:"qty"` // 0 = the whole position
+	Price        float64 `json:"price"`        // 0 = the venue has an order here that could not be interpreted
+	Qty          float64 `json:"qty"`          // 0 = the whole position
 }
 
 func (h held) sign() float64 {
@@ -169,6 +169,9 @@ func (a *Account) fromVenue(s state) {
 		p := h.position(a.ID, a.Equity)
 		p.MarkSource = venueNames[a.Venue]
 		p.Stops = "none"
+		if slices.ContainsFunc(s.Stops, func(x exit) bool { return x.Price <= 0 && x.VenueSymbol == h.VenueSymbol }) {
+			p.Stops = "unknown" // it may be one: never say that there is none
+		}
 		cross = cross || h.MarginMode != "isolated"
 		p.setStop(p.exit(h, s.Stops, false))
 		p.Target = p.exit(h, s.Stops, true)
@@ -183,7 +186,7 @@ func (a *Account) fromVenue(s state) {
 func (p Position) exit(h held, orders []exit, target bool) *Exit {
 	var levels []level
 	for _, x := range orders {
-		if x.Target != target || !h.closedBy(x) {
+		if x.Price <= 0 || x.Target != target || !h.closedBy(x) {
 			continue
 		}
 		if x.Qty <= 0 {

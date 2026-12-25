@@ -168,7 +168,7 @@ func (p popdex) Stops(ctx context.Context) ([]exit, error) {
 	}
 	out := []exit{}
 	for _, r := range rows {
-		if r.Category != "Futures" || r.Status != "" && r.Status != "WaitToTrigger" {
+		if r.Category != "" && r.Category != "Futures" {
 			continue
 		}
 		n := numbers{true}
@@ -176,22 +176,32 @@ func (p popdex) Stops(ctx context.Context) ([]exit, error) {
 		if side := strings.ToLower(r.PositionSide); side == Long || side == Short {
 			x.PositionSide = side
 		}
+		understood := false
 		add := func(price float64, target bool) {
 			if price > 0 {
-				x.Price, x.Target = price, target
+				x.Price, x.Target, understood = price, target, true
 				out = append(out, x)
 			}
 		}
-		if t := r.Tpsl; t != nil {
+		waiting := (r.Status == "" || r.Status == "WaitToTrigger") && (x.OrderSide == "buy" || x.OrderSide == "sell")
+		if t := r.Tpsl; t != nil && waiting {
 			if t.IsFullPositionTpsl {
 				x.Qty = 0
 			}
 			add(n.of(t.StopLossPrice), false)
 			add(n.of(t.TakeProfitPrice), true)
 		}
-		if t := r.Plan; t != nil && r.OrderType != "Tpsl" && r.IsReduceOnly {
-			// A sell below the market or a buy above it cuts a loss; the other way round it takes a profit.
-			add(n.of(t.TriggerPrice), (x.OrderSide == "sell") == (t.TriggerCondition == "GreaterEqual"))
+		if t := r.Plan; t != nil && waiting && r.OrderType != "Tpsl" {
+			switch above := t.TriggerCondition == "GreaterEqual"; {
+			case !r.IsReduceOnly:
+				understood = true // it opens or adds
+			case above || t.TriggerCondition == "LessEqual":
+				// A sell below the market or a buy above it cuts a loss; the other way round it takes a profit.
+				add(n.of(t.TriggerPrice), (x.OrderSide == "sell") == above)
+			}
+		}
+		if !understood { // the documentation, or this reading of it, may be wrong
+			out = append(out, exit{VenueSymbol: r.Symbol})
 		}
 		if !n.ok {
 			return nil, malformed("stop order")

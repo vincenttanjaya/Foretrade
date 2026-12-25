@@ -86,7 +86,7 @@ export function PositionCard({ p, account, showAccount, stale, onEdit, onClose, 
               {p.stop.pastLiquidation && <span className="mt-0.5 block text-down">Liquidation comes before this stop, so it would not protect you.</span>}
             </>
           ) : p.stops === 'unknown' ? (
-            <span className="text-muted">Unknown: a file of trades does not tell.</span>
+            <span className="text-muted">{account.venue === 'import' ? 'Unknown: a file of trades does not tell.' : 'Unknown: there is an order here that Foretrade could not read. Check your stop on the exchange.'}</span>
           ) : (
             <>
               <span className="font-medium">No stop set.</span> <span className="text-muted">Only you, or the liquidation, would close this.</span>

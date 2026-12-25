@@ -5242,7 +5242,8 @@ server at a time reads an account (a claim in the database, 2 minutes long). A f
 market data keeps its share, and stop for a minute when told to. Fills and funding go back 89 days (PopDEX serves 90), in
 pages, a few with each read; then fills are read when a position changed or 10 minutes passed, funding once an hour. An
 account with 100,000 fills is no longer read for more (`limited`). *Unverified:* the shape of a resting stop order, isolated
-positions and hedge mode follow PopDEX's documentation and were not seen on a live account.
+positions and hedge mode follow PopDEX's documentation and were not seen on a live account. A resting order that does not
+read as documented makes `stops` "unknown", never "none".
 
 **Estimates.** For `manual` and `import`, the price is Foretrade's own mark for the symbol (`markSource`), else PopDEX's
 contract of that name; margin and liquidation use PopDEX's published tiers, or a flat 60% of the initial margin where the

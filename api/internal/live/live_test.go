@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -318,6 +319,45 @@ func TestFollowPopdex(t *testing.T) {
 	var snap Snapshot
 	if err := json.Unmarshal(e.Do("GET", "/api/live", nil).Body.Bytes(), &snap); err != nil || len(snap.Accounts) != 1 || len(snap.Accounts[0].Positions) != 3 {
 		t.Fatalf("snapshot %+v %v", snap, err)
+	}
+}
+
+// The shape of a stop order is known from the documentation only. One that reads differently must not become "no stop set".
+func TestUnreadableOrderMakesTheStopUnknown(t *testing.T) {
+	stop := map[string]any{"category": "Futures", "symbol": "NVDAUSDT", "side": "Sell", "positionSide": "Long", "orderType": "Tpsl", "status": "WaitToTrigger", "qty": "5",
+		"tpsl": map[string]any{"stopLossPrice": "190"}}
+	plan := map[string]any{"category": "Futures", "symbol": "NVDAUSDT", "side": "Sell", "positionSide": "Long", "orderType": "Plan", "isReduceOnly": true, "qty": "5",
+		"plan": map[string]any{"triggerPrice": "190", "triggerCondition": "LessEqual"}}
+	with := func(order map[string]any, change map[string]any) map[string]any {
+		out := maps.Clone(order)
+		maps.Copy(out, change)
+		return out
+	}
+	for name, c := range map[string]struct {
+		orders []any
+		want   string
+	}{
+		"no order":                 {nil, "none"},
+		"a stop":                   {[]any{stop}, "set"},
+		"a trigger order":          {[]any{plan}, "set"},
+		"only a target":            {[]any{with(stop, map[string]any{"tpsl": map[string]any{"takeProfitPrice": "250"}})}, "none"},
+		"an order that adds":       {[]any{with(plan, map[string]any{"isReduceOnly": false})}, "none"},
+		"another symbol":           {[]any{with(stop, map[string]any{"symbol": "TSLAUSDT", "tpsl": nil})}, "none"},
+		"another category":         {[]any{with(stop, map[string]any{"category": "Spot", "tpsl": nil})}, "none"},
+		"no price":                 {[]any{with(stop, map[string]any{"tpsl": map[string]any{"sl": "190"}})}, "unknown"},
+		"another status":           {[]any{with(stop, map[string]any{"status": "Resting"})}, "unknown"},
+		"another side":             {[]any{with(stop, map[string]any{"side": "Close"})}, "unknown"},
+		"another condition":        {[]any{with(plan, map[string]any{"plan": map[string]any{"triggerPrice": "190", "triggerCondition": "Below"}})}, "unknown"},
+		"a stop and an unreadable": {[]any{with(stop, map[string]any{"tpsl": nil}), stop}, "set"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.v.accounts[wallet] = map[string]any{"overview": overviewOf("1000", "0"), "positions": []any{positionOf("NVDAUSDT", "Long", "5", "200", "200", "180")}, "plan-orders": c.orders}
+			p := e.follow(t, wallet).Positions[0]
+			if p.Stops != c.want || (p.Stop != nil) != (c.want == "set") {
+				t.Errorf("stops %q %+v, want %q", p.Stops, p.Stop, c.want)
+			}
+		})
 	}
 }
 
