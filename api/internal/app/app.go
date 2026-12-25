@@ -62,6 +62,8 @@ type Deps struct {
 	SECUserAgent   string // SEC_USER_AGENT: names a contact, as the SEC asks of automated readers; "" → its reader is off
 	SECBase        string // SEC_BASE: replaces the SEC's hosts (tests)
 
+	EarningsDates bool // EARNINGS_DATES != off: the event calendar's job reads when companies report
+
 	LiveArena bool // LIVE_ARENA: the shared live paper desk runs in this process (off = the board reads paused)
 
 	// Notification channels (contract "Notification channels"): bell items also

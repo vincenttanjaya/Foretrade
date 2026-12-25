@@ -8,6 +8,7 @@ import { isStockPerp, POPDEX_PERPS } from '../src/pages/strategies/strategy'
 import { initialMargin, liquidationPrice, maintenanceMargin as maintenanceOf } from '../src/lib/perpMargin'
 import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
+import { registerCalendar } from './mock-calendar'
 import { registerHold } from './mock-hold'
 import { mockPlan } from './mock-plan'
 import { registerPush } from './mock-push'
@@ -2179,6 +2180,7 @@ on('POST', '/api/script-alerts/test', ({ s, body }): Res<'testScriptAlert'> => {
 }, 201)
 
 registerLive(on, Fail)
+registerCalendar(on, (status, code, message) => new Fail(status, code, message))
 
 // Asia screener (contract "Asia screener"): the fixture rows filtered, sorted and paged as the API does. The
 // cursor is an offset here; the client treats it as opaque either way.
