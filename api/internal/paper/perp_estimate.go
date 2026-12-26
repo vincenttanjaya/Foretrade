@@ -19,16 +19,21 @@ type PerpHolding struct {
 // maximum leverage: 60% in PopDEX's stock tables (3% at 20x, 12% at 5x).
 const maintenanceShare = 0.6
 
+// contract is PopDEX's name for what h holds, however the exchange writes it.
+func (h PerpHolding) contract() string {
+	if info, ok := market.Lookup(h.Symbol); ok {
+		return market.PopdexName(info.Symbol)
+	}
+	name, _ := strings.CutSuffix(strings.ToUpper(h.Symbol), "USDT")
+	return name
+}
+
 // terms are PopDEX's published margin tiers where they can apply to h. The
 // position may be at another exchange, and at more leverage than PopDEX allows
 // on the contract; then a flat maintenance rate stands in, taken from the
 // leverage, or its 20x stocks' when that is unknown too. ESTIMATE either way.
 func (h PerpHolding) terms() perpTerms {
-	name, _ := strings.CutSuffix(strings.ToUpper(h.Symbol), "USDT")
-	if info, ok := market.Lookup(h.Symbol); ok {
-		name = market.PopdexName(info.Symbol)
-	}
-	if t, ok := perpContracts[name]; ok && h.Leverage <= float64(t.MaxLeverage) {
+	if t, ok := perpContracts[h.contract()]; ok && h.Leverage <= float64(t.MaxLeverage) {
 		return t
 	}
 	rate := 0.03
@@ -39,17 +44,75 @@ func (h PerpHolding) terms() perpTerms {
 }
 
 // EstimateMargin is the maintenance margin of holdings that share equity, and
-// the mark at which each alone would have the account liquidated, the others'
-// unchanged (nil: no price does). For isolated margin, pass one holding and
+// the mark at which each would have the account liquidated, other symbols
+// unchanged (nil: no price does). Holdings of one symbol move together: those
+// on one side are one position, as at the exchange, and a long and a short of
+// it (hedge mode) pay for each other. For isolated margin, pass one holding and
 // the position's own margin plus its open profit. On PopDEX's tables: an
 // estimate for a position anywhere else.
 func EstimateMargin(equity float64, holdings []PerpHolding) (maintenance float64, liquidation []*float64) {
+	type side struct {
+		contract string
+		long     bool
+	}
+	sides := map[side]PerpHolding{}
+	var order []side
 	for _, h := range holdings {
+		k := side{h.contract(), h.Qty > 0}
+		if one, ok := sides[k]; ok {
+			h.Qty, h.Leverage = h.Qty+one.Qty, max(h.Leverage, one.Leverage)
+		} else {
+			order = append(order, k)
+		}
+		sides[k] = h
+	}
+	for _, k := range order {
+		h := sides[k]
 		maintenance += h.terms().maintenance(math.Abs(h.Qty) * h.Mark)
 	}
 	liquidation = make([]*float64, len(holdings))
 	for i, h := range holdings {
-		liquidation[i] = liquidationPrice(equity, maintenance, h.Qty, h.Mark, h.terms())
+		k := side{h.contract(), h.Qty > 0}
+		own := sides[k]
+		if other, hedged := sides[side{k.contract, !k.long}]; hedged {
+			liquidation[i] = hedgedLiquidation(equity, maintenance, own, other)
+		} else {
+			liquidation[i] = liquidationPrice(equity, maintenance, own.Qty, own.Mark, own.terms())
+		}
 	}
 	return maintenance, liquidation
+}
+
+// hedgedLiquidation is the price on own's losing side at which an account that
+// also holds other, the opposite side of the same symbol, is liquidated; nil
+// when none is. What is left over the maintenance margin bends one way only, so
+// there is one such price at most.
+func hedgedLiquidation(equity, maintenance float64, own, other PerpHolding) *float64 {
+	a, b := own.terms(), other.terms()
+	needs := func(x float64) float64 {
+		return a.maintenance(math.Abs(own.Qty)*x) + b.maintenance(math.Abs(other.Qty)*x)
+	}
+	others := maintenance - needs(own.Mark)
+	safe := func(x float64) bool { return equity+(own.Qty+other.Qty)*(x-own.Mark)-others > needs(x) }
+	good, bad := own.Mark, 0.0
+	if !safe(good) {
+		return &good // it is due already
+	}
+	if own.Qty < 0 {
+		for bad = 2 * good; safe(bad); bad *= 2 {
+			if bad > 1e6*own.Mark {
+				return nil
+			}
+		}
+	} else if safe(bad) {
+		return nil
+	}
+	for range 100 {
+		if x := (good + bad) / 2; safe(x) {
+			good = x
+		} else {
+			bad = x
+		}
+	}
+	return &bad
 }

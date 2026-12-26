@@ -5749,7 +5749,9 @@ read as documented makes `stops` "unknown", never "none".
 **Estimates.** For `manual` and `import`, the price is Foretrade's own mark for the symbol (`markSource`), else PopDEX's
 contract of that name; margin and liquidation use PopDEX's published tiers, or a flat 60% of the initial margin where the
 leverage or contract is not PopDEX's. With a `balance` (stated by the user without open profit; what is realized
-afterwards, less fees in dollars, is added) all positions share it as cross margin. Without one, each stands on the margin
+afterwards, less fees in dollars, is added) all positions share it as cross margin; positions in one symbol move together
+there, a long and a short of it included. An imported file without a realized profit column has its results worked out from
+its fills. Without a balance, each stands on the margin
 its leverage implies. An imported account has no leverage, so its liquidation is unknown until a balance is stated.
 
 **Files.** CSV split by commas, semicolons or tabs, at most 20,000 rows, with the column names in one of the first 20 lines:

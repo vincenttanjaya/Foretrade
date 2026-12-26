@@ -199,7 +199,8 @@ func FuzzParseCSV(f *testing.F) {
 				t.Errorf("%+v", x)
 			}
 		}
-		for _, h := range replay(got.fills) {
+		held, _ := replay(got.fills, nil)
+		for _, h := range held {
 			if !(h.Qty > 0) || !(h.Entry > 0) {
 				t.Errorf("%+v", h)
 			}

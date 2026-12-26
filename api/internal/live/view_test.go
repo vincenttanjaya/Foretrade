@@ -125,7 +125,7 @@ func TestReplay(t *testing.T) {
 			[]held{{Side: Long, Qty: 1, Entry: 100, Fees: new(2.0), OpenedAt: new(at.Add(time.Minute))}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got := replay(c.fills)
+			got, _ := replay(c.fills, nil)
 			if len(got) != len(c.want) {
 				t.Fatalf("got %+v", got)
 			}
@@ -141,7 +141,7 @@ func TestReplay(t *testing.T) {
 	}
 	odd := fill(0, "buy", 1, 100)
 	odd.FeeAsset = "BNB"
-	if got := replay([]Fill{odd}); got[0].Fees != nil {
+	if got, _ := replay([]Fill{odd}, nil); got[0].Fees != nil {
 		t.Errorf("a fee in BNB is no dollar: %v", *got[0].Fees)
 	}
 }
