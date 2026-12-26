@@ -19,11 +19,12 @@ export function RealBadge() {
 
 const FLAGS = { past: 'Past liquidation', close: 'Very close', near: 'Close', far: '', unknown: '' }
 
-export function PositionCard({ p, account, showAccount, stale, onEdit, onClose, onDelete }: {
+export function PositionCard({ p, account, showAccount, stale, watch, onEdit, onClose, onDelete }: {
   p: LivePosition
   account: LiveAccount
   showAccount: boolean
   stale: boolean
+  watch?: ReactNode // how the position watch sees it
   onEdit: () => void
   onClose: () => void
   onDelete: () => void
@@ -100,6 +101,8 @@ export function PositionCard({ p, account, showAccount, stale, onEdit, onClose, 
           </Line>
         )}
       </dl>
+
+      {watch}
 
       <button
         type="button"

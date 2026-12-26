@@ -80,7 +80,8 @@ function byHand(accountId: string, id: string, b: any): LivePosition {
   })
 }
 
-export function registerLive(on: On, Fail: Failure) {
+/** Returns the accounts of a session, for the mocks that look at them. */
+export function registerLive(on: On, Fail: Failure): (s: object) => LiveAccount[] {
   const books = new WeakMap<object, { accounts: LiveAccount[]; fills: LiveFill[] }>()
   const of = (s: object) => books.get(s) ?? books.set(s, { accounts: [], fills: [] }).get(s)!
   const bad = (msg: string) => new Fail(400, 'bad_request', msg)
@@ -206,4 +207,5 @@ export function registerLive(on: On, Fail: Failure) {
     a.positions = open(a.id)
     return { account: total(a), added: fresh.length, known: fills.length - fresh.length, skipped: errors.length }
   })
+  return (s) => of(s).accounts
 }

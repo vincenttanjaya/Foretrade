@@ -6,7 +6,7 @@ import type { NotificationChannel, NotificationChannels, NotificationTopic, Upda
 type Update = (body: UpdateNotificationChannels, what: string, done: string) => void
 
 const TOPICS: [NotificationTopic, string, string][] = [
-  ['positions', 'My positions and stops', 'stop and target hits, liquidations, autopilot and copied fills (paper account)'],
+  ['positions', 'My positions and stops', 'stop and target hits, liquidations, autopilot and copied fills (paper account), and the position watch (real and paper)'],
   ['alerts', 'Alerts I set', 'price, odds and drawdown alerts, scheduled orders'],
   ['signals', 'Signals', 'strategies you follow, chart script alerts'],
   ['reviews', 'Reviews and briefs', 'scheduled briefs, research, forecast results'],
@@ -136,7 +136,7 @@ export function QuietHours({ channels, update, disabled }: { channels: Notificat
             checked={quiet.urgentThrough}
             disabled={disabled}
             label="Urgent gets through"
-            hint="a stop loss hit or a liquidation (paper account)"
+            hint="a stop loss hit or a liquidation (paper account), or a position close to its liquidation (real and paper)"
             onChange={(on) => update({ quiet: { urgentThrough: on } }, 'quiet', on ? 'Urgent notifications get through quiet hours.' : 'Nothing gets through quiet hours.')}
           />
           {here !== quiet.timeZone && (

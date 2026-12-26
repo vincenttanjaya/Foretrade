@@ -12,6 +12,9 @@ import { errorMessage } from '../../lib/errors'
 import { fmtPct, fmtUsd } from '../../lib/format'
 import { live, SECRET_REFUSAL, secretLike, type LiveAccount, type LivePosition, type LiveSnapshot } from '../../lib/live'
 import { usePoll } from '../../lib/usePoll'
+import { watchedReal } from '../../lib/positionWatch'
+import { usePositionWatch } from '../watch/usePositionWatch'
+import { WatchChip } from '../watch/WatchChip'
 import { AccountCard } from './AccountCard'
 import { AddressForm } from './AddressForm'
 import { Confirm, Dialog, Problem } from './Dialog'
@@ -35,6 +38,7 @@ export function LivePage() {
   const [error, setError] = useState('')
   const [modal, setModal] = useState<Modal | null>(null)
   const [now, setNow] = useState(Date.now)
+  const watch = usePositionWatch()
   const sent = useRef(0) // a slow read answered after a newer one is dropped
 
   async function load() {
@@ -128,6 +132,7 @@ export function LivePage() {
                     account={account}
                     showAccount={accounts.length > 1}
                     stale={!!fresh.get(account.id)?.stale}
+                    watch={watch.list && <WatchChip w={watchedReal(watch.list, p)} onChange={watch.replace} className="mt-4" />}
                     onEdit={() => setModal({ kind: 'edit', p })}
                     onClose={() => setModal({ kind: 'close', p })}
                     onDelete={() => setModal({ kind: 'delete', p })}

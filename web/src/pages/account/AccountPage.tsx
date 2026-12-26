@@ -25,6 +25,10 @@ import { MarginRatio, ModeChoice, PerpAccountCard } from './PerpAccountCard'
 import { Personalization } from './Personalization'
 import { NotificationSettings } from './NotificationSettings'
 import { Security } from './Security'
+import { watchedPaper } from '../../lib/positionWatch'
+import { usePositionWatch } from '../watch/usePositionWatch'
+import { WatchCard } from '../watch/WatchCard'
+import { WatchChip } from '../watch/WatchChip'
 import { cents, PositionChip } from '../forecasts/DeskVsMarket'
 
 // On the ink hero the regular --up/--down lack contrast, so it borrows the other theme's values
@@ -46,6 +50,7 @@ export function AccountPage() {
     previousRevision.current = revision
   }, [revision, trades.reload])
   const { closing, close } = useClosePosition()
+  const watch = usePositionWatch()
   const dialog = useRef<HTMLDialogElement>(null)
   const [resetting, setResetting] = useState(false)
   const [resetError, setResetError] = useState('') // shown in the dialog: a toast would sit behind its backdrop
@@ -110,6 +115,7 @@ export function AccountPage() {
           closing={closing}
           onClose={close}
           onChanged={trades.reload}
+          under={watch.list ? (p) => <WatchChip w={watchedPaper(watch.list!, p)} onChange={watch.replace} /> : undefined}
           empty={
             <EmptyState
               icon={<IconAccount size={20} />}
@@ -153,6 +159,7 @@ export function AccountPage() {
       <section id="settings" aria-label="Settings" className="scroll-mt-4">
         <RulesCard />
         <Personalization />
+        <WatchCard />
         <NotificationSettings />
         <Security />
       </section>
