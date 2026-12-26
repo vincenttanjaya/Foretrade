@@ -36,6 +36,7 @@ cmd/forecast-replay/        one-off tool: re-runs the forecast panel as of past 
 cmd/genlisted/              writes internal/market/listed.json: build (offline; TestListedUpToDate pins it) and
                             measure (hand-run, networked, never in CI)
 ci/check_go_results.py      fails CI's integration job on a failed, skipped or missing required test
+ci/no_network.py           `go test -exec` wrapper of CI's unit job: fails a package whose tests call the internet
 
 internal/config/            Load() reads the environment (its only source): AI_* (env mode for the AI settings),
                             SECRET_KEY, PORT / ADMIN_PORT, WEB_DIR / ADMIN_DIR, origins, feature switches.
