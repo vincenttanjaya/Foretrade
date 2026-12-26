@@ -72,6 +72,12 @@ func (e env) followed(x exchange, body obj) live.Account {
 		e.t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	e.exec(`update live_accounts set next_sync_at = now(), history = jsonb_build_object('fills', jsonb_build_object('to', now() - interval '2 days'), 'funding', jsonb_build_object('to', now() - interval '2 days'))`)
+	return e.synced(svc, 1)
+}
+
+// synced has svc read the user's account until it has fills of them.
+func (e env) synced(svc *live.Service, fills int) live.Account {
+	e.t.Helper()
 	ctx, stop := context.WithCancel(e.t.Context())
 	defer stop()
 	go svc.Run(ctx)
@@ -80,7 +86,7 @@ func (e env) followed(x exchange, body obj) live.Account {
 		if err != nil {
 			e.t.Fatal(err)
 		}
-		if a := snap.Accounts[0]; a.History.Complete && a.History.Fills > 0 {
+		if a := snap.Accounts[0]; a.History.Complete && a.History.Fills >= fills {
 			return a
 		}
 		if time.Now().After(deadline) {
@@ -216,12 +222,21 @@ func TestBitgetFillsBecomeTradesAndResults(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 
+	// Won back: a limit that was reached stays reached.
+	fills = append([]obj{fill("1111468664328269808", "buy", "close", "1", "3300", "300", 2*time.Second), fill("1111468664328269807", "buy", "open", "1", "3000", "0", 4*time.Second)}, fills...)
+	e.exec("update live_accounts set next_sync_at = now(), history = jsonb_set(history, '{fills,to}', to_jsonb(now() - interval '11 minutes'))")
+	e.synced(live.New(e.Deps), 7)
+	r = e.report(e.Cookie).Accounts[0]
+	if f := find(t, r, plan.WeekLoss); r.Week.Pnl == nil || !close1(*r.Week.Pnl, -94.6+298) || f.Level != plan.Broken || !strings.Contains(f.Text, "earlier this week") {
+		t.Errorf("won back: %+v", r)
+	}
+
 	// Removed and added back: the same names, so the notes on them stay.
 	if w := e.Do("DELETE", "/api/live/accounts/"+a.ID, nil); w.Code != 204 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	b := e.followed(x, key)
-	if again := e.trades(b.ID); b.ID == a.ID || len(again) != 2 || again[0].ID != short.ID || again[1].ID != long.ID {
+	if again := e.trades(b.ID); b.ID == a.ID || len(again) != 3 || again[1].ID != short.ID || again[2].ID != long.ID {
 		t.Errorf("added back: %+v", again)
 	}
 }

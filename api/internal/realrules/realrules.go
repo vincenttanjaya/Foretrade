@@ -165,7 +165,7 @@ func (s *Service) results(ctx context.Context, a live.Account, f plan.Frame, h h
 // reach has a's loss limits stay reached (plan.Reach). Only an account that is read from an exchange: what was entered by
 // hand can be a slip of the finger, corrected a minute later.
 func (s *Service) reach(ctx context.Context, userID string, a live.Account, f plan.Frame, h history, st *plan.RealState) error {
-	if a.Venue == live.VenueManual || a.Venue == live.VenueImport {
+	if !a.Synced() {
 		return nil
 	}
 	return s.d.Plan.Reach(ctx, userID, a.ID, f, st, func() bool { return h.explains(a) })
