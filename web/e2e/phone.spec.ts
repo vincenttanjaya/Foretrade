@@ -2,6 +2,7 @@
 // measured without a line here; a new route with a parameter needs an example address below, and says so when it has none.
 import { readFileSync } from 'node:fs'
 import { NAV } from '../src/components/layout/nav'
+import { JOURNAL_NOW } from '../src/test/journal'
 import { expect, httpError, test, type Page } from './fixtures'
 import { API_URL, LEGACY_STRATEGY, SEED } from './mock-api'
 import { phoneProblems } from './phone-measures'
@@ -15,6 +16,8 @@ const EXAMPLES: Record<string, string[]> = {
   '/portfolios/:id': [`/portfolios/${SEED.portfolio}`],
   '/journal/trades/:id': [], // its id is made with the trade: the journal's test below opens one
   '/ideas/:symbol': ['/ideas/META'],
+  '/ideas/reasons/:id': [], // the test of the reasons below opens one
+  '/practice/:id?': ['/practice'], // a round has a test below
 }
 const TABS = ['/signals?tab=alerts', '/forecasts?tab=markets', '/strategies?tab=top', '/strategies?tab=arena']
 const SIGNED_OUT = ['/login']
@@ -82,6 +85,37 @@ test('a filled journal and one of its trades work on a phone', { tag: '@mobile' 
   await expect(page).toHaveURL(/\/journal\/trades\//)
   await measured(page)
 })
+
+test('the review of an exit works on a phone', { tag: '@mobile' }, async ({ page }) => {
+  await page.clock.install({ time: new Date(JOURNAL_NOW) })
+  await post(page, '/__e2e/exit-fixture')
+  await page.goto('/journal/trades/p_33333333-0000-4000-8000-000000000001')
+  await page.getByText('What this rests on').click()
+  await measured(page)
+})
+
+test('the reasons and one of them work on a phone', { tag: '@mobile' }, async ({ page }) => {
+  const { ids } = (await (await page.request.post(`${API_URL}/__e2e/reasons`, { data: {} })).json()) as { ids: Record<string, string> }
+  await page.goto('/ideas/reasons')
+  await measured(page)
+  await page.goto(`/ideas/reasons/${Object.values(ids)[0]}`)
+  await measured(page)
+})
+
+test('a round of practice works on a phone', { tag: '@mobile' }, async ({ page }) => {
+  await page.goto('/practice')
+  await page.getByRole('button', { name: 'Start a round' }).click()
+  await expect(page.getByText('Bar 0 of ')).toBeVisible()
+  await measured(page)
+})
+
+for (const exchange of ['Binance', 'Bitget'])
+  test(`the key of a ${exchange} account works on a phone`, { tag: '@mobile' }, async ({ page }) => {
+    await page.goto('/live')
+    await page.getByRole('button', { name: exchange, exact: true }).click()
+    await expect(page.getByLabel('Secret key')).toBeVisible()
+    await measured(page)
+  })
 
 test('followed real trades work on a phone', { tag: '@mobile' }, async ({ page }) => {
   await page.goto('/live')
