@@ -102,7 +102,8 @@ internal/market/            the fixed universe and its market data: crypto from 
                             cites comes from here. universe_quotefeed.go (138 named quote feeds), universe_listed.go
                             + listed.json (604 listed Asian instruments), quotefeed.go (the quote-feed poller),
                             listingquote.go (the screener's watch tier), session.go (venue calendars), perps.go,
-                            popdex.go (the perps only PopDEX lists, and its funding), binance_futures.go (Binance's futures
+                            popdex.go (the perps only PopDEX lists, and its funding), popdex_terms.go (the margin
+                            steps it publishes), binance_futures.go (Binance's futures
                             data), binance_contracts.go (which of its stock perps are what here),
                             perf.go and returns.go (equity-curve and return statistics), derivatives.go (Hyperliquid
                             perp context), realtime*.go (the optional real-time sources); markettest fakes Binance,
@@ -116,6 +117,8 @@ internal/paper/             the simulated ledger: market orders at the latest ma
                             average-cost positions in Postgres, exits and the watcher that works them (exits.go),
                             staged-entry previews (staged.go), history and P&L by source,
                             prediction stakes, portfolio review, overlap. Nothing reaches a real venue.
+                            perp*.go are the perp exchange rules: perp_terms.go the terms as written down,
+                            perp_book.go the ones in force (one atomic snapshot; internal/venues replaces it).
                             guard.go asks the user's rules before a fill adds risk; preview.go works an order out
                             without booking it
 internal/plan/              "My rules": /api/plan/*. check.go (Check) and size.go (Size) are pure functions of plain data;
@@ -170,7 +173,10 @@ internal/today/             The Today page: GET /api/today and /api/today/{secti
                             slow or broken, and ranks (compare). No AI. watch.go is the watchlists: /api/watchlists*
 internal/signals/           GET /api/signals: the shared momentum board, rebuilt every 4 h; one low-effort model call
                             writes the new picks' descriptions (at most 12 a UTC day); no user credits. Register + Run
-internal/venues/            keeps Binance's stock perps in force: the stored list at boot, a fresh one daily. Restore + Run
+internal/venues/            what the exchanges list and ask, stored and put in force at boot. venues.go: Binance's stock perps,
+                            read daily. terms.go: PopDEX's margin steps, funding caps and contracts, read daily, believed
+                            when two reads agree; says.go a change in words; tell.go who is told, once; http.go
+                            GET /api/market/terms-changes and how old the terms are. Restore + Run + RunTerms + Register
 internal/value/             Conviction ideas: /api/value/*. facts.go and periods.go (accounts point in time), edgar.go (the
                             SEC reader, off without SEC_USER_AGENT), measure.go (numbers), judge.go (the three parts and
                             the trap check, applied on read), job.go (weekdays 22:30 UTC), note.go ("Why is it down?"),

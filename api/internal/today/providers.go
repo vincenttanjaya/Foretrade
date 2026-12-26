@@ -29,6 +29,7 @@ func (s *Service) sources() []Provider {
 		{Now, "your paper positions", s.paperPositions},
 		{Now, "your rules", s.rules},
 		{Now, "your alerts", s.fired},
+		{Now, "the exchange's margin terms", s.terms},
 
 		{Happened, "your real results", s.realResult},
 		{Happened, "your paper result", s.paperResult},

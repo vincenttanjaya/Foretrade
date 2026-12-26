@@ -214,6 +214,9 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   change), the same idea put on in five or six ways, what it took to last and what the time costs. "Use this plan on
   paper" opens the ticket filled in (`ticket.ts`). `HoldCheck.tsx` (`<HoldCheck symbol side leverage days size>`) is the
   one-line version, in the trade ticket once a leveraged order has a size and for any other page to mount.
+- **What changed on the exchanges** (contract section of that name; client and words in `src/lib/exchanges.ts`, mock
+  `e2e/mock-exchanges.ts`) — `ExchangeChanges.tsx`, the last part of `/calendar`; notices and Today link to
+  `/calendar#exchanges`. `termsOf` is the date next to every leverage cap: use it wherever terms are shown.
 - **Event calendar** (contract "Event calendar"; types, client, days and wording in `src/lib/calendar.ts`; mock
   `e2e/mock-calendar.ts`, whose recorded events start on 2027-01-04, so a test sets the clock) — two weeks at a time from a
   Monday: an agenda by the reader's own day below 1024 px (`EventRow.tsx`), a Monday-to-Sunday grid from there
