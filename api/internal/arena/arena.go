@@ -734,17 +734,19 @@ func settle(ctx context.Context, d *app.Deps, update func() (pgx.Rows, error)) (
 	if err != nil {
 		return 0, err
 	}
-	var user string
-	var steps, done, agents int
-	var day time.Time
-	_, err = pgx.ForEachRow(rows, []any{&user, &steps, &done, &agents, &day}, func() error {
-		n++
-		if refund := cost(agents, steps) - cost(agents, done); refund > 0 {
-			d.Usage.RefundOn(ctx, user, day, refund)
+	type run struct {
+		User                string
+		Steps, Done, Agents int
+		Day                 time.Time
+	}
+	// Collected first: the rows keep their connection until they are read, and a refund takes one too.
+	runs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[run])
+	for _, r := range runs {
+		if refund := cost(r.Agents, r.Steps) - cost(r.Agents, r.Done); refund > 0 {
+			d.Usage.RefundOn(ctx, r.User, r.Day, refund)
 		}
-		return nil
-	})
-	return n, err
+	}
+	return len(runs), err
 }
 
 // run executes the loop detached from the request: it owns its timeout and
