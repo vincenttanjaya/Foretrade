@@ -177,8 +177,14 @@ type Service struct {
 func New(d *app.Deps) *Service {
 	s := &Service{d: d, adding: auth.NewLimiter(10, time.Minute), exchange: readonly.Default}
 	s.readers = map[string]func(row) reader{
-		VenuePopdex:  func(a row) reader { return popdex{d.Market, a.Address} },
-		VenueBinance: func(a row) reader { return &binance{ask: s.exchange, market: d.Market, key: a.key.Key} },
+		VenuePopdex: func(a row) reader { return popdex{d.Market, a.Address} },
+		VenueBinance: func(a row) reader {
+			b := &binance{ask: s.exchange, market: d.Market, key: a.key.Key}
+			if a.State != nil {
+				b.before = a.State.Positions
+			}
+			return b
+		},
 		VenueBitget: func(a row) reader {
 			if b := (bitget{ask: s.exchange, key: a.key.Key}); a.key.unified {
 				return &unified{b}

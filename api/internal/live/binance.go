@@ -30,6 +30,7 @@ type binance struct {
 	market *market.Client
 	key    readonly.Key
 	seen   []held // what Positions found: the orders and trades to ask for
+	before []held // what the last read found
 }
 
 const (
@@ -368,7 +369,7 @@ type trades struct {
 // Fills can miss one kind of trade: one that cost no fee and won or lost
 // nothing, in a contract that is no longer held when its week is read.
 func (b *binance) Fills(ctx context.Context, from, to time.Time, cursor string) ([]Fill, string, error) {
-	at := trades{Income: from.UnixMilli(), Symbols: symbolsHeld(b.seen)}
+	at := trades{Income: from.UnixMilli(), Symbols: symbolsHeld(b.seen, b.before)} // one just closed may not be in the income yet
 	if cursor != "" {
 		at = trades{}
 		if err := json.Unmarshal([]byte(cursor), &at); err != nil {

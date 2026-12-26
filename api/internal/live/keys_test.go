@@ -684,3 +684,21 @@ func symbolsOf(xs []exit) string {
 	slices.Sort(out)
 	return strings.Join(out, "\n")
 }
+
+// The income can be behind the trades: what was held a read ago and is gone was traded, whatever it says.
+func TestAPositionJustClosedIsAskedFor(t *testing.T) {
+	e, x := newKeyEnv(t)
+	quietLog(t)
+	x.answers[pathPositions] = []obj{position("BTCUSDT", "BOTH", "1", "60000", "62000", "50000")}
+	id := e.addKey(t, VenueBinance, binanceKey).ID
+	e.exec(t, `update live_accounts set history = jsonb_build_object('fills', jsonb_build_object('to', now()), 'funding', jsonb_build_object('to', now())) where id = $1`, id)
+	x.set(func() {
+		x.answers[pathPositions] = []obj{}
+		x.answers[pathTrades] = []obj{{"symbol": "BTCUSDT", "id": 7, "orderId": 1, "side": "SELL", "price": "62000", "qty": "1", "realizedPnl": "2000", "commission": "31", "commissionAsset": "USDT", "marginAsset": "USDT", "time": time.Now().UnixMilli(), "positionSide": "BOTH"}}
+	})
+	e.due(t)
+	e.sweep(t)
+	if n := e.stored(t, "select count(*) from live_fills"); n != 1 {
+		t.Errorf("%d fills", n)
+	}
+}
