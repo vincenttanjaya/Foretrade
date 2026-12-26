@@ -17,7 +17,7 @@ export function journalTrade(over: Partial<JournalTrade> = {}): JournalTrade {
     id: 'p_11111111-0000-4000-8000-000000000001', account: 'paper', venue: '', beforeReset: false, symbol: 'ETH', side: 'long', status: 'closed',
     openedAt: '2026-12-15T09:00:00Z', closedAt: '2026-12-15T15:00:00Z', holdSec: 6 * 3600, qty: 2, openQty: 0, entry: 4000, exit: 4060, notional: 8000,
     gross: 120, fees: 16, funding: -2, pnl: 102, pnlPct: 1.275, fills: 2, adds: 0, reduces: 0, leverage: null, stop: 3960, stopFrom: 'order', stopsKnown: true,
-    target: 4100, riskUsd: 80, r: 1.275, stopMoves: { closer: 0, further: 0, removed: 0 }, source: 'manual', exitSource: 'manual', flags: [], note: null,
+    target: 4100, riskUsd: 80, r: 1.275, stopMoves: { closer: 0, further: 0, removed: 0 }, source: 'manual', exitSource: 'manual', flags: [], note: null, partial: false, feesMissing: false, fundingMissing: false,
     excursion: { status: 'measured', reason: '', bar: '15m', best: 4080, worst: 3980, bestPct: 2, worstPct: -0.5, bestR: 2, worstR: -0.5, keptPct: 75 }, ...over,
   }
   return t
@@ -25,7 +25,7 @@ export function journalTrade(over: Partial<JournalTrade> = {}): JournalTrade {
 
 export const fillsOf = (t: JournalTrade): JournalFill[] => {
   const [buy, sell] = t.side === 'long' ? (['buy', 'sell'] as const) : (['sell', 'buy'] as const)
-  const base = { fee: t.fees / 2, stop: t.stop, target: t.target, note: '' }
+  const base = { fee: t.fees / 2, feeOther: '', stop: t.stop, target: t.target, note: '' }
   return [
     { ...base, id: `${t.id}-1`, side: buy, qty: t.qty, price: t.entry, at: t.openedAt, source: t.source },
     ...(t.closedAt && t.exit != null ? [{ ...base, id: `${t.id}-2`, side: sell, qty: t.qty, price: t.exit, at: t.closedAt, source: t.exitSource }] : []),
@@ -156,7 +156,7 @@ export function statsOf(trades: JournalTrade[], counts: Counts, over: Partial<St
     .sort((a, b) => a.date.localeCompare(b.date))
   return {
     ...summaryOf(closed), account: trades[0]?.account ?? 'paper', zone: 'UTC', open: trades.filter((t) => t.status === 'open').length, cutByReset: trades.filter((t) => t.status === 'reset').length,
-    beforeReset: closed.filter((t) => t.beforeReset).length, skipped: 0, groups: groupsOf(closed), patterns: patternsOf(closed), daily, counts, measuring: 0, ...over,
+    beforeReset: closed.filter((t) => t.beforeReset).length, skipped: 0, partial: trades.filter((t) => t.status === 'partial').length, feesMissing: closed.filter((t) => t.feesMissing).length, fundingMissing: closed.filter((t) => t.fundingMissing).length, unverified: 0, accounts: [], groups: groupsOf(closed), patterns: patternsOf(closed), daily, counts, measuring: 0, ...over,
   }
 }
 export const countsOf = (paper: JournalTrade[], real: JournalTrade[] = []): Counts => {
@@ -170,7 +170,7 @@ export function weekOf(trades: JournalTrade[], start: string, reviews: Review[] 
   const week = within(at(0), at(1))
   const all = within(0, at(1))
   return {
-    account: 'paper', start, zone: 'UTC', over: at(1) <= Date.parse(JOURNAL_NOW), summary: summaryOf(week), previous: summaryOf(within(at(-1), at(0))), all: summaryOf(all),
+    account: trades[0]?.account ?? 'paper', start, zone: 'UTC', over: at(1) <= Date.parse(JOURNAL_NOW), summary: summaryOf(week), previous: summaryOf(within(at(-1), at(0))), all: summaryOf(all),
     trades: week, unrated: week.filter((t) => !t.note?.rating).length, patterns: patternsOf(all), reviews: reviews.filter((r) => r.weekStart === start), measuring: 0,
   }
 }
@@ -178,7 +178,7 @@ export function weekOf(trades: JournalTrade[], start: string, reviews: Review[] 
 export function reviewOf(week: Week, over: Partial<Review> = {}): Review {
   const ids = week.trades.map((t) => t.id)
   return {
-    id: '33333333-0000-4000-8000-000000000001', account: 'paper', weekStart: week.start, zone: week.zone, status: 'completed', error: '', trades: week.summary.trades, pnl: week.summary.pnl,
+    id: '33333333-0000-4000-8000-000000000001', account: week.account, weekStart: week.start, zone: week.zone, status: 'completed', error: '', trades: week.summary.trades, pnl: week.summary.pnl,
     createdAt: JOURNAL_NOW, completedAt: JOURNAL_NOW,
     review: {
       headline: 'A week of patient entries, and one loser you kept too long.',

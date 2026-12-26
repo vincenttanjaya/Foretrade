@@ -123,21 +123,23 @@ export function TradeRow({ trade: t }: { trade: JournalTrade }) {
             </span>
             {t.status === 'open' && <Badge tone="accent">Open</Badge>}
             {t.status === 'reset' && <Badge tone="outline">Cut off by a reset</Badge>}
+            {t.status === 'partial' && <Badge tone="outline">Fills missing</Badge>}
             {t.note?.setup && <span className="min-w-0 truncate rounded-md bg-surface-2 px-1.5 py-0.5 text-[12px] text-muted">{t.note.setup}</span>}
           </span>
           <span className="mt-1 block text-[12.5px] leading-snug text-muted">
-            {fmtDate(t.closedAt ?? t.openedAt)} · held {fmtHold(t.holdSec)}
+            {t.account === 'real' && t.venue && `${t.venue} · `}
+            {t.status === 'partial' ? `Opened ${fmtDate(t.openedAt)}` : `${fmtDate(t.closedAt ?? t.openedAt)} · held ${fmtHold(t.holdSec)}`}
             {flags.map((f) => ` · ${flagLabel(f)}`)}
             {!noted && t.status !== 'reset' && <span className="text-accent-ink"> · Add a note</span>}
           </span>
         </span>
         <span className="shrink-0 text-right">
-          {t.status === 'reset' ? (
-            <span className="text-[12.5px] text-muted">No result</span>
+          {t.status === 'reset' || t.status === 'partial' ? (
+            <span className="text-[12.5px] text-muted">{t.status === 'reset' ? 'No result' : 'Not known'}</span>
           ) : (
             <PriceChange value={t.pnl} kind="usd" className="text-sm font-medium" />
           )}
-          <span className="mt-1 block font-mono text-[12px] text-muted tabular-nums">{t.status === 'open' ? 'so far' : t.r == null ? '' : fmtR(t.r)}</span>
+          <span className="mt-1 block font-mono text-[12px] text-muted tabular-nums">{t.status === 'reset' || t.status === 'partial' ? '' : t.status === 'open' ? 'so far' : t.r == null ? '' : fmtR(t.r)}</span>
         </span>
       </Link>
     </li>

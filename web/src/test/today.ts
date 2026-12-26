@@ -15,6 +15,7 @@ export function todaySections(now = Date.now()): Record<TodayKey, TodaySection> 
       [
         { kind: 'liquidation', level: 'danger', account: 'real', symbol: 'SMSN', text: 'SMSN long 20×: a 4.5% fall liquidates it.', detail: 'Liquidation at $59.70. No stop is set.', value: '4.5%', action: LIVE },
         { kind: 'stop', level: 'careful', account: 'real', symbol: 'TSLA', text: 'TSLA short 10×: liquidation comes before the stop.', detail: 'The stop at $470.00 is beyond the liquidation at $455.20, 14% away, so it cannot save the position.', value: '14%', action: LIVE },
+        { kind: 'rule', level: 'careful', account: 'real', text: 'Your real account breaks 2 of your rules.', detail: 'No stop on SMSN. 6 open positions, your limit is 5.', action: { label: 'Open My rules', to: '/account/rules' } },
         { kind: 'rule', level: 'careful', account: 'paper', text: "$220.00 left before today's loss limit.", detail: 'Down $780.00 of the $1,000 you allow.', value: '78%', at: at(6), action: { label: 'Open My rules', to: '/account/rules' } },
         { kind: 'alert', symbol: 'NVDA', text: 'NVDA fell below $175.00', detail: 'Now $174.80 · the breakout level (3 times in a day)', at: at(-2), action: { label: 'Look at NVDA', to: '/trade/NVDA' } },
         { kind: 'script_alert', symbol: 'BTC', text: 'Sell signal · BTC', detail: 'SuperTrend 1h on OpenMarket', at: at(-5), action: { label: 'Look at BTC', to: '/trade/BTC' } },

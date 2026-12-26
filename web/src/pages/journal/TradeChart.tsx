@@ -42,7 +42,8 @@ export function fillMarkers(fills: JournalFill[], bars: Candle[], colors: { up: 
 
 /** The market while the trade was open, with its fills, average prices and first stop. */
 export function TradeChart({ trade: t, fills }: { trade: JournalTrade; fills: JournalFill[] }) {
-  const w = useMemo(() => chartWindow(t.openedAt, t.closedAt), [t.openedAt, t.closedAt])
+  const end = t.closedAt ?? (t.status === 'partial' ? (fills.at(-1)?.at ?? null) : null) // over, but its close isn't known
+  const w = useMemo(() => chartWindow(t.openedAt, end), [t.openedAt, end])
   const { value, error } = useRead(`${t.symbol}:${w.interval}:${w.before}`, (signal) => api.candles(t.symbol, w.interval, w.limit, signal, undefined, w.before), 'The chart could not be loaded.')
   const bars = value?.candles
   if (error || (bars && !bars.length))

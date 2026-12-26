@@ -14,6 +14,7 @@ import { fmtDate, fmtPct, fmtUsd } from '../../lib/format'
 import { plan, RULES, type LossPeriod, type Overrides, type PlanToday, type RuleSettings } from '../../lib/plan'
 import { usePortfolio } from '../../lib/portfolio'
 import { clock, usePlanToday } from './RiskBlock'
+import { RealRulesCard } from './RealRules'
 import { RulesForm } from './RulesForm'
 import { Sizer } from './Sizer'
 
@@ -43,9 +44,9 @@ export function RulesPage() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 md:px-8 md:py-10">
       <PageHeader
-        label="Paper account"
+        label="Paper and real"
         title="My rules"
-        subtitle="Limits you set for yourself, held against every paper order that adds risk."
+        subtitle="Limits you set for yourself. They hold back paper orders that add risk, and are checked against your real accounts."
         actions={
           <Link to="/account" className={buttonClass('secondary')}>
             Back to account
@@ -53,6 +54,7 @@ export function RulesPage() {
         }
       />
       <TodayCard key={saves} today={today} />
+      <RealRulesCard key={`real-${saves}`} />
       <div className="mt-6">
         {settings.data ? (
           <RulesForm
@@ -99,7 +101,7 @@ function TodayCard({ today: polled }: { today: PlanToday | null }) {
   if (!own) return <Skeleton className="mt-6 h-32 w-full" />
   return (
     <Card className="mt-6 overflow-hidden">
-      <CardHeader label="Where you stand" title="Today" actions={own.coolDownUntil ? <Badge tone="down">Cool-down until {clock(own.coolDownUntil)}</Badge> : undefined} />
+      <CardHeader label="Paper account" title="Where you stand" actions={own.coolDownUntil ? <Badge tone="down">Cool-down until {clock(own.coolDownUntil)}</Badge> : undefined} />
       <dl className="grid grid-cols-2 gap-px border-t border-border bg-border md:grid-cols-4">
         <PeriodFact label="Today" period={own.day} />
         <PeriodFact label="This week" period={own.week} />
@@ -115,9 +117,9 @@ function TodayCard({ today: polled }: { today: PlanToday | null }) {
 }
 
 function PeriodFact({ label, period }: { label: string; period: LossPeriod }) {
-  const { pnl, pnlPct, limitUsd, hit } = period
+  const { pnl, pnlPct, limitUsd, hit, reachedAt } = period
   const note =
-    pnl == null ? 'couldn’t be worked out' : limitUsd != null ? (hit ? `limit ${usd(limitUsd)} reached` : `limit ${usd(limitUsd)}`) : pnlPct != null ? fmtPct(pnlPct, { sign: true, decimals: 1 }) : ''
+    hit ? `limit${limitUsd != null ? ` ${usd(limitUsd)}` : ''} reached${reachedAt ? ` at ${clock(reachedAt)}` : ''}` : pnl == null ? 'couldn’t be worked out' : limitUsd != null ? `limit ${usd(limitUsd)}` : pnlPct != null ? fmtPct(pnlPct, { sign: true, decimals: 1 }) : ''
   return (
     <Fact label={label} note={note} tone={hit ? 'text-down' : undefined}>
       {pnl == null ? '—' : fmtUsd(pnl, { sign: true, decimals: Math.abs(pnl) >= 100 ? 0 : 2 })}

@@ -18,7 +18,7 @@ export function RulesCard() {
         <div className="label mb-1">My rules</div>
         <p className="text-[14px] leading-snug text-text">
           {rules === 0 ? 'No limits set yet. Decide now what stops you on a bad day.' : `${rules} ${rules === 1 ? 'rule' : 'rules'} on.`}
-          {rules > 0 && day.pnl != null && day.limitUsd != null && (day.hit ? ` Today’s limit of ${usd(day.limitUsd)} is reached.` : ` Today ${fmtUsd(day.pnl, { sign: true, decimals: 0 })}, limit ${usd(day.limitUsd)}.`)}
+          {rules > 0 && (day.hit ? ` Today’s limit${day.limitUsd != null ? ` of ${usd(day.limitUsd)}` : ''} is reached.` : day.pnl != null && day.limitUsd != null && ` Today ${fmtUsd(day.pnl, { sign: true, decimals: 0 })}, limit ${usd(day.limitUsd)}.`)}
         </p>
       </div>
       <Link to="/account/rules" className={buttonClass('secondary', 'lg')}>

@@ -1,7 +1,7 @@
 // The mock API's "My rules" (contract §3): the rules a session saves are held against its paper orders. It knows the rules
 // the browser tests use (stop, risk per trade, daily loss, total leverage, positions, earnings); the others read as fine.
 import { liquidationPrice } from '../src/lib/perpMargin'
-import type { CheckLine, CheckRequest, OrderCheck, Override, Overrides, PlanToday, Rule, RuleKey, RuleSettings, SizeAnswer, SizeRequest } from '../src/lib/plan'
+import type { CheckLine, CheckRequest, OrderCheck, Override, Overrides, PlanToday, RealRules, Rule, RuleKey, RuleSettings, SizeAnswer, SizeRequest } from '../src/lib/plan'
 import type { OrderRequest, PerpRules, Portfolio } from '../src/lib/types'
 import type { State } from './mock-api'
 
@@ -13,7 +13,7 @@ type Deps = {
   mark: (symbol: string) => number
   perpRules: () => PerpRules
 }
-type Book = { zone: string; rules: Rule[]; pending: RuleSettings['pending']; past: Override[]; dayLoss: number }
+type Book = { zone: string; rules: Rule[]; pending: RuleSettings['pending']; past: Override[]; dayLoss: number; reached: string | null; real: RealRules['accounts'] }
 
 const DAY = 86_400_000
 const SLIP = 0.0002
@@ -33,7 +33,7 @@ const looser = (now: Rule, next: Rule | undefined) =>
 export function mockPlan({ on, refuse, portfolioOf, mark, perpRules }: Deps) {
   const books = new WeakMap<State, Book>()
   const book = (s: State) => {
-    if (!books.has(s)) books.set(s, { zone: '', rules: [], pending: [], past: [], dayLoss: 0 })
+    if (!books.has(s)) books.set(s, { zone: '', rules: [], pending: [], past: [], dayLoss: 0, reached: null, real: [] })
     return books.get(s)!
   }
   const settings = (b: Book): RuleSettings => ({ timeZone: b.zone, nextTimeZone: null, rules: b.rules, pending: b.pending, suggested: SUGGESTED })
@@ -68,7 +68,7 @@ export function mockPlan({ on, refuse, portfolioOf, mark, perpRules }: Deps) {
       if (r.key === 'dayLoss') {
         const limit = limitOf(b, p)!
         const text = r.unit === 'usd' ? usd(limit) : `${pct(r.value)} (${usd(limit)})`
-        say(b.dayLoss >= limit ? `You are down ${usd(b.dayLoss)} today and your limit is ${text}, so nothing new until tomorrow. Closing or reducing still works.` : null, `-${usd(b.dayLoss)} today, limit ${text}.`)
+        say(b.reached && b.dayLoss < limit ? `You were down ${usd(limit)} earlier today, past your limit of ${text}. A limit stays reached, so nothing new until tomorrow. Closing or reducing still works.` : b.dayLoss >= limit ? `You are down ${usd(b.dayLoss)} today and your limit is ${text}, so nothing new until tomorrow. Closing or reducing still works.` : null, `-${usd(b.dayLoss)} today, limit ${text}.`)
       } else if (r.key === 'stopRequired') say(stop == null ? `No stop on ${o.symbol}. Your rule is that every position has one.` : null, `Stop set at ${usd(stop ?? 0)}.`)
       else if (r.key === 'riskPerTrade')
         say(share > r.value ? `${stop == null ? 'With no stop this position can lose' : 'This position loses'} ${usd(risk)}${stop == null ? '' : ' at its stop'}, ${pct(share)} of your equity. Your limit is ${pct(r.value)}.` : null, `Risks ${usd(risk)}, ${pct(share)} of your equity; limit ${pct(r.value)}.`)
@@ -117,12 +117,13 @@ export function mockPlan({ on, refuse, portfolioOf, mark, perpRules }: Deps) {
     const risk = p.positions.reduce((a, x) => a + Math.abs(x.qty) * (x.stopLoss == null ? x.markPrice : Math.abs(x.markPrice - x.stopLoss)), 0)
     return {
       timeZone: b.zone, rules: b.rules.length, equity: p.equity,
-      day: { endsAt: tomorrow(), ...pnl, limitUsd: limit, mode: day?.mode ?? '', hit: limit != null && b.dayLoss >= limit },
-      week: { endsAt: tomorrow(), ...pnl, limitUsd: null, mode: '', hit: false },
+      day: { endsAt: tomorrow(), ...pnl, limitUsd: limit, mode: day?.mode ?? '', hit: limit != null && (!!b.reached || b.dayLoss >= limit), reachedAt: b.reached },
+      week: { endsAt: tomorrow(), ...pnl, limitUsd: null, mode: '', hit: false, reachedAt: null },
       openRiskUsd: risk, openRiskPct: (Math.min(risk, p.equity) / p.equity) * 100, unstopped: p.positions.filter((x) => x.stopLoss == null).map((x) => x.symbol),
       leverage: p.positions.reduce((a, x) => a + Math.abs(x.qty * x.markPrice), 0) / p.equity, positions: p.positions.length, losingStreak: 0, coolDownUntil: null,
     }
   })
+  on('GET', '/api/plan/real', ({ s }): RealRules => ({ timeZone: book(s).zone, rules: book(s).rules.length, accounts: book(s).real }))
   on('POST', '/api/plan/check', ({ s, body }) => check(s, body as CheckRequest))
   on('POST', '/api/plan/size', ({ s, body }): SizeAnswer => {
     const r = body as SizeRequest
@@ -158,7 +159,7 @@ export function mockPlan({ on, refuse, portfolioOf, mark, perpRules }: Deps) {
     const lost = new Set(past.filter((o) => (o.pnl ?? 0) < 0).map((o) => o.tradeId)).size
     return { days: Number(q.get('days') ?? 90), overrides: past, worst: { trades: lost, broke: lost } }
   })
-  /** Test only: how far down the account is today, and rules it went past before. */
+  /** Test only: how far down the account is today, when it reached its limit, its real accounts, and rules it went past before. */
   on('POST', '/__e2e/plan', ({ s, body }) => {
     Object.assign(book(s), body)
     return {}

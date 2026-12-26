@@ -15,10 +15,13 @@ test('a busy day: the worst first, one tap from doing something about it', { tag
   for (const name of ['Last 24 hours', 'Coming up', 'Ideas']) await expect(page.getByRole('region', { name })).toBeVisible()
   await expectAccessible(page)
   await expectNoHorizontalScroll(page)
+  if (process.env.TODAY_SHOTS) await page.screenshot({ path: `${process.env.TODAY_SHOTS}/today-${page.viewportSize()!.width}.png` })
 
-  await expect(rows.nth(3)).toContainText('NVDA fell below $175.00')
+  await expect(rows.nth(2)).toContainText('Your real account breaks 2 of your rules.')
+  await expect(rows.nth(2).getByText('Real', { exact: true })).toBeVisible()
+  await expect(rows.nth(4)).toContainText('NVDA fell below $175.00')
   const words = { position: { x: 120, y: 20 } } // the whole row is the link
-  await (isMobile ? rows.nth(3).tap(words) : rows.nth(3).click(words))
+  await (isMobile ? rows.nth(4).tap(words) : rows.nth(4).click(words))
   await expect(page).toHaveURL(/\/trade\/NVDA$/)
   await page.goBack()
   await page.getByRole('link', { name: 'All notifications' }).click()

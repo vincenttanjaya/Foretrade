@@ -102,7 +102,7 @@ export function RulesForm({ settings, onSaved }: { settings: RuleSettings; onSav
         <CardHeader label="Your limits" title="What you hold yourself to" />
         <p className="px-5 pb-4 text-[13px] leading-relaxed text-muted">
           You set them with a clear head; they speak up when it counts. <strong className="font-medium text-text">Remind me</strong> asks before you go on.{' '}
-          <strong className="font-medium text-text">Stop me</strong> refuses the order. Reducing and closing always work. Tightening counts at once; loosening a “stop me” rule or a loss limit
+          <strong className="font-medium text-text">Stop me</strong> refuses the order. Reducing and closing always work. A loss limit you reach holds until your next day, or the next Monday, even if you win the money back. Tightening counts at once; loosening a “stop me” rule or a loss limit
           counts from tomorrow. Autopilots and copy plans only answer to the daily limit, and only as “stop me”. Stakes on predictions aren’t checked yet, but they count in the day’s result.
         </p>
         <div className="border-t border-border px-5 py-4">

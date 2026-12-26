@@ -71,7 +71,7 @@ text-accent bg-accent-soft text-up text-down`. Fonts (self-hosted: `src/fonts.cs
   app on a phone's home screen (`start_url`). `/` stays the agent chat: links, bookmarks and "Ask the agent" everywhere
   open it, and a session that ends there comes back to it, with the text that was being written.
 - A page about real money (`money: 'real'`: `/live`) shows `REAL` in the top bar and neither the paper badge nor the paper
-  balance; one about both (`money: 'both'`: `/today`, `/journal`) shows none of them and labels every figure itself.
+  balance; one about both (`money: 'both'`: `/today`, `/journal`, `/account/rules`) shows none of them and labels every figure itself.
 - Top bar (56 px): page title slot (left), then right side: `PAPER TRADING` badge, paper equity pill
   (`$100,000.00` + ▲/▼ total P&L %, links to /account), credits pill (`● 482 cr`, tooltip "Daily AI credits,
   resets 00:00 UTC"), theme toggle, user menu (name/email, Log out).
@@ -165,7 +165,8 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 Each area keeps its files in its own `src/pages/<area>/` folder and imports the shared code above.
 
 The journal's client, types and words are in `src/lib/journal.ts`, its test data (used by the unit tests and the mock)
-in `src/test/journal.ts`. `JournalPrompt` is mounted next to the shell in `App.tsx`: it asks three questions after a
+in `src/test/journal.ts`. A Paper / Real switch is always there; what only real accounts need said (how far a history goes, what the
+figures leave out) is in `Real.tsx`. `JournalPrompt` is mounted next to the shell in `App.tsx`: it asks three questions after a
 trade closes, on whatever page the user is, and shows nothing when the journal can't be reached.
 After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfolio().refresh()`.
 
@@ -272,7 +273,8 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   password is a 400 on its field, never a sign-out. For a `managed` account the card says the server's environment
   sets the password instead of showing the form; signing out other sessions still works.
 - **My rules** (`src/pages/plan/`, client and wording in `src/lib/plan.ts`) — `/account/rules`, reached from a card on
-  Account (`RulesCard.tsx`) and the ticket's Risk block. Where the account stands today, then the twelve rules
+  Account (`RulesCard.tsx`) and the ticket's Risk block. Where the paper account stands today, what the real accounts
+  break (`RealRules.tsx`, "Real money": it only tells, it holds nothing back), then the twelve rules
   (`RulesForm.tsx`): Off / Remind me / Stop me with one number each, all off until the user turns one on, one time zone
   for the day. A change says whether it counts now or from tomorrow before it is saved, and a waiting one keeps the old
   value in sight. **How big?** (`Sizer.tsx`) sizes from equity, stop and risk for the paper account, or for another

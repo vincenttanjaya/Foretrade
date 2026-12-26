@@ -13,7 +13,7 @@ const noStop: CheckLine = { key: 'stopRequired', level: 'careful', tick: true, t
 const tooMuch: CheckLine = { key: 'riskPerTrade', level: 'careful', tick: true, text: 'With no stop this position can lose $5,000, 5% of your equity. Your limit is 1%.' }
 const dayGone: CheckLine = { key: 'dayLoss', level: 'blocked', tick: false, text: 'You are down $3,100 today and your limit is 3% ($3,000), so nothing new until tomorrow. Closing or reducing still works.' }
 
-const period = { endsAt: '2026-12-26T17:00:00Z', pnl: 0, pnlPct: 0, limitUsd: null, mode: '' as const, hit: false }
+const period = { endsAt: '2026-12-26T17:00:00Z', pnl: 0, pnlPct: 0, limitUsd: null, mode: '' as const, hit: false, reachedAt: null }
 const today = (over: Partial<PlanToday> = {}): PlanToday => ({
   timeZone: 'Asia/Jakarta', rules: 0, equity: 100_000, day: period, week: period, openRiskUsd: 0, openRiskPct: 0, unstopped: [], leverage: 0, positions: 0, losingStreak: 0, coolDownUntil: null, ...over,
 })

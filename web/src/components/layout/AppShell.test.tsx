@@ -72,7 +72,7 @@ describe('AppShell', () => {
     await user.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(currentPath()).toBe('/account/rules')
-    await screen.findByText('$100,194.00')
+    await waitFor(() => expect(document.title).toBe('My rules · Foretrade'))
   })
 
   it.each([

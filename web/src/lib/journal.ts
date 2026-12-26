@@ -7,7 +7,7 @@ import type { Credits } from './types'
 export type Account = 'paper' | 'real'
 export type Excursion = {
   status: 'measured' | 'pending' | 'unknown'
-  reason: '' | 'short' | 'candles' | 'symbol' | 'mismatch' | 'open' | 'reset'
+  reason: '' | 'short' | 'candles' | 'symbol' | 'mismatch' | 'open' | 'reset' | 'partial'
   bar: string
   best: number | null
   worst: number | null
@@ -39,7 +39,7 @@ export type JournalTrade = {
   beforeReset: boolean
   symbol: string
   side: 'long' | 'short'
-  status: 'open' | 'closed' | 'reset'
+  status: 'open' | 'closed' | 'reset' | 'partial' // partial: over, but some of its fills are missing, so it has no result
   openedAt: string
   closedAt: string | null
   holdSec: number
@@ -69,8 +69,11 @@ export type JournalTrade = {
   flags: string[]
   excursion: Excursion
   note: Note | null
+  partial: boolean // some of its fills aren't known: the figures are of the part that is
+  feesMissing: boolean // fees paid in another coin: not in `fees` or `pnl`
+  fundingMissing: boolean // the source doesn't say what funding cost
 }
-export type JournalFill = { id: string; side: 'buy' | 'sell'; qty: number; price: number; fee: number; at: string; source: string; stop: number | null; target: number | null; note: string }
+export type JournalFill = { id: string; side: 'buy' | 'sell'; qty: number; price: number; fee: number; feeOther: string; at: string; source: string; stop: number | null; target: number | null; note: string }
 export type Level = { at: string; stop: number | null; target: number | null; auto: boolean }
 
 export type Range = { value: number; low: number | null; high: number | null; n: number }
@@ -109,12 +112,19 @@ export type Stats = Summary & {
   cutByReset: number
   beforeReset: number
   skipped: number
+  partial: number
+  feesMissing: number
+  fundingMissing: number
+  unverified: number
+  accounts: RealAccount[]
   groups: Group[]
   patterns: Pattern[]
   daily: Day[]
   counts: Counts
   measuring: number
 }
+/** A real account the journal read, and how far its history goes. */
+export type RealAccount = { name: string; venue: 'popdex' | 'manual' | 'import'; since: string | null; reading: boolean; limited: boolean; problem: string; syncedAt: string | null }
 export type Point = { kind?: 'good' | 'bad' | 'watch'; text: string; trades: string[] }
 export type Review = {
   id: string
@@ -245,6 +255,7 @@ export const flagLabel = (f: string) => FLAGS[f] ?? f
 const SOURCE: Record<string, string> = {
   manual: 'By hand', copilot: 'Copilot plan', agent: 'AI card', portfolio: 'AI portfolio', stop_loss: 'Stop loss', take_profit: 'Take profit',
   trailing_stop: 'Trailing stop', break_even: 'Break-even stop', autopilot: 'Autopilot', alert: 'Alert', copy: 'Copy plan', liquidation: 'Liquidation',
+  exchange: 'On the exchange', stop_order: 'Stop or target order', adl: 'The exchange (forced)', delisting: 'Delisting',
 }
 export const sourceLabel = (s: string) => SOURCE[s] ?? (s || 'Not known')
 
@@ -267,7 +278,7 @@ export const GROUPS: Record<string, { label: string; none?: string; keys?: Recor
     keys: { '<15m': 'Under 15 min', '15m-1h': '15 min to 1 h', '1h-4h': '1 to 4 h', '4h-1d': '4 h to 1 day', '1d-3d': '1 to 3 days', '3d-7d': '3 to 7 days', '>7d': 'Over 7 days' },
   },
   leverage: { label: 'Leverage', none: 'None set', keys: { '1x': '1x', '2x-5x': '2x to 5x', '6x-10x': '6x to 10x', '11x-20x': '11x to 20x', '>20x': 'Over 20x' } },
-  exit: { label: 'How it ended', none: 'Not known', keys: { hand: 'Closed by hand', stop_loss: 'Stop loss', trailing_stop: 'Trailing stop', break_even: 'Break-even stop', take_profit: 'Take profit', liquidation: 'Liquidation', automation: 'Automation' } },
+  exit: { label: 'How it ended', none: 'Not known', keys: { hand: 'Closed by hand', stop_loss: 'Stop loss', trailing_stop: 'Trailing stop', break_even: 'Break-even stop', take_profit: 'Take profit', liquidation: 'Liquidation', automation: 'Automation', exchange: 'On the exchange', stop_order: 'Stop or target order', adl: 'Closed by the exchange (forced)', delisting: 'Delisting' } },
 }
 export function groupKey(by: string, key: string) {
   const g = GROUPS[by]
@@ -284,6 +295,7 @@ const UNKNOWN: Record<Excursion['reason'], string> = {
   mismatch: "The candles don't match your fill prices",
   open: 'The candles could not be read just now',
   reset: 'The account was reset while it was open',
+  partial: 'Some of its fills are missing',
 }
 export const excursionReason = (x: Excursion) => (x.status === 'pending' ? 'Being read from the candles. Come back in a minute' : UNKNOWN[x.reason] ?? UNKNOWN[''])
 
