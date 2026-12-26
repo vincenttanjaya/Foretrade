@@ -49,7 +49,8 @@ type Fill struct {
 	NoFunding bool   `json:"-"` // the source has no funding payments, so the trade's funding is not known
 }
 
-// Funding is one funding payment of a perpetual: Amount < 0 = paid.
+// Funding is one funding payment of a perpetual: Amount < 0 = paid. PositionSide is "" in one-way mode, and in hedge mode
+// where the source does not say it (Binance, Bitget).
 type Funding struct {
 	Symbol, PositionSide, Book, Contract string
 	At                                   time.Time
@@ -175,7 +176,17 @@ func Rebuild(fills []Fill, funding []Funding, levels []Level) (trades []Trade, s
 		switch {
 		case e.funding != nil:
 			f := e.funding
-			if p := open[key{f.Book, f.Contract, f.Symbol, f.PositionSide}]; p != nil {
+			k := key{f.Book, f.Contract, f.Symbol, f.PositionSide}
+			p := open[k]
+			if p == nil && f.PositionSide == "" { // hedge mode, and an exchange that doesn't say which side it was for
+				long, short := open[key{k.book, k.contract, k.symbol, "long"}], open[key{k.book, k.contract, k.symbol, "short"}]
+				if long != nil && short != nil { // one sum for both, or one of them: nobody knows whose
+					long.FundingMissing, short.FundingMissing = true, true
+					continue
+				}
+				p = cmp.Or(long, short)
+			}
+			if p != nil {
 				p.Funding += f.Amount
 			}
 		case e.level != nil:

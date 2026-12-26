@@ -165,3 +165,62 @@ func TestBinanceFillsBecomeTradesAndResults(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 }
+
+// Hedge mode: a long and a short at once. The bills name no side.
+func TestBitgetFillsBecomeTradesAndResults(t *testing.T) {
+	e := newEnv(t)
+	now := time.Now().Truncate(time.Millisecond)
+	ago := func(d time.Duration) string { return strconv.FormatInt(now.Add(-d).UnixMilli(), 10) }
+	fill := func(id, side, does, qty, price, profit string, at time.Duration) obj {
+		return obj{"tradeId": id, "symbol": "ETHUSDT", "orderId": "1", "side": side, "tradeSide": does, "posMode": "hedge_mode", "price": price, "baseVolume": qty, "profit": profit, "tradeScope": "taker", "cTime": ago(at),
+			"feeDetail": []obj{{"feeCoin": "USDT", "totalFee": "-1"}}}
+	}
+	fills := []obj{ // the newest first, as Bitget sends them
+		fill("1111468664328269806", "sell", "close", "1", "3200", "-190", 10*time.Second),
+		fill("1111468664328269805", "buy", "close", "0.6", "3100", "60", 20*time.Second),
+		fill("1111468664328269804", "buy", "close", "0.4", "3100", "40", 20*time.Second),
+		fill("1111468664328269803", "sell", "open", "1", "3010", "0", 40*time.Second),
+		fill("1111468664328269802", "buy", "open", "1", "3000", "0", 50*time.Second),
+	}
+	bill := func(id, amount string, at time.Duration) obj {
+		return obj{"billId": id, "symbol": "ETHUSDT", "amount": amount, "businessType": "contract_settle_fee", "coin": "USDT", "cTime": ago(at)}
+	}
+	bills := []obj{bill("4", "0.7", 15*time.Second), bill("2", "-0.3", 45*time.Second)}
+	x := exchange{
+		"/api/v2/spot/account/info":             always(obj{"userId": "1234567", "ips": "", "authorities": []string{"coor", "cpor"}}),
+		"/api/v2/mix/account/accounts":          always([]obj{{"marginCoin": "USDT", "accountEquity": "2000", "crossedMaxAvailable": "1500", "crossedRiskRate": "0", "assetMode": "single"}}),
+		"/api/v2/mix/position/all-position":     always([]obj{}),
+		"/api/v2/mix/order/orders-plan-pending": always(obj{"entrustedList": nil}),
+		"/api/v2/mix/order/fills":               func(q url.Values) any { return obj{"fillList": within(q, "cTime", fills...), "endId": "1"} },
+		"/api/v2/mix/account/bill":              func(q url.Values) any { return obj{"bills": within(q, "cTime", bills...), "endId": "1"} },
+	}
+	if _, err := e.Deps.Plan.Save(t.Context(), e.User, "UTC", []plan.Rule{{Key: plan.WeekLoss, Mode: plan.Stop, Value: 50, Unit: "usd"}}); err != nil {
+		t.Fatal(err)
+	}
+	key := obj{"venue": "bitget", "key": "bg_" + strings.Repeat("a", 32), "secret": strings.Repeat("5e", 32), "passphrase": "PassPhrase1"}
+	a := e.followed(x, key)
+	got := e.trades(a.ID)
+	if len(got) != 2 {
+		t.Fatalf("%+v", got)
+	}
+	short, long := got[0], got[1]
+	if long.Side != "long" || long.Status != "closed" || long.Partial || !close1(long.Gross, 100) || !close1(long.Fees, 3) || !close1(long.Funding, -0.3) || long.FundingMissing || long.ID != "r_bitget:1111468664328269802" {
+		t.Errorf("long %+v", long)
+	}
+	if short.Side != "short" || short.Status != "closed" || !close1(short.Gross, -190) || !close1(short.Funding, 0.7) || short.FundingMissing {
+		t.Errorf("short %+v", short)
+	}
+	r := e.report(e.Cookie).Accounts[0]
+	if r.Week.Pnl == nil || !close1(*r.Week.Pnl, -90-5+0.4) || r.Week.Estimated || find(t, r, plan.WeekLoss).Level != plan.Broken {
+		t.Errorf("%+v", r)
+	}
+
+	// Removed and added back: the same names, so the notes on them stay.
+	if w := e.Do("DELETE", "/api/live/accounts/"+a.ID, nil); w.Code != 204 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	b := e.followed(x, key)
+	if again := e.trades(b.ID); b.ID == a.ID || len(again) != 2 || again[0].ID != short.ID || again[1].ID != long.ID {
+		t.Errorf("added back: %+v", again)
+	}
+}
