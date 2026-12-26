@@ -26,6 +26,8 @@ type AccountState struct {
 	Slippage  float64 // expected on a market fill, a share of the price
 	Positions []Position
 	Day, Week *Pnl // nil: couldn't be worked out
+	// The loss limits already reached since the day or week began; nil: not seen past one.
+	DayReached, WeekReached *Reached
 
 	// Losing round trips in a row, newest last; the last one closed at LastLoss.
 	Losses   int
@@ -36,6 +38,19 @@ type AccountState struct {
 type Pnl struct {
 	From   float64 `json:"from"` // the equity then
 	Change float64 `json:"change"`
+}
+
+// Reached is a loss limit that was reached. It counts until the day or week ends, whatever the account does next: the
+// limit is there for the moment after a bad loss, when winning it back is all one thinks of.
+type Reached struct {
+	At    time.Time
+	Loss  float64 // the largest seen, > 0
+	Limit float64 // in USD, as it was then
+}
+
+// past is whether r's loss reaches limit, a limit in force now; nil when that can't be worked out.
+func (r *Reached) past(limit *float64) bool {
+	return r != nil && (limit == nil || r.Loss >= *limit*(1-1e-9))
 }
 
 // Position is one open position. Qty is signed.
@@ -200,7 +215,35 @@ func lossLimit(r Rule, from float64) (usd float64, text string) {
 	return usd, pct(r.Value) + " (" + money(usd) + ")"
 }
 
-func (c *check) loss(p *Pnl, when, until string) (limit float64, broken bool) {
+// limitNow is r in dollars; nil when that takes the equity of a day or week that couldn't be worked out.
+func limitNow(r Rule, p *Pnl) *float64 {
+	if p == nil && r.Unit != "usd" {
+		return nil
+	}
+	from := 0.0
+	if p != nil {
+		from = p.From
+	}
+	usd, _ := lossLimit(r, from)
+	return &usd
+}
+
+func deref(x *float64) float64 {
+	if x == nil {
+		return 0
+	}
+	return *x
+}
+
+func (c *check) loss(p *Pnl, r *Reached, when, until string) (limit float64, broken bool) {
+	if limit := limitNow(c.rule, p); r.past(limit) && (p == nil || -p.Change < *limit) {
+		text := fmt.Sprintf("You were down %s earlier %s, past your limit of %s.", money(r.Loss), when, money(cmp.Or(deref(limit), r.Limit)))
+		if c.rule.Mode == Stop {
+			text += " A limit stays reached, so nothing new until " + until + ". Closing or reducing still works."
+		}
+		c.broke("%s", text)
+		return 0, true
+	}
 	if p == nil {
 		c.say(Unknown, "Your P&L %s couldn't be worked out, so this limit wasn't checked.", when)
 		return 0, true
@@ -219,7 +262,7 @@ func (c *check) loss(p *Pnl, when, until string) (limit float64, broken bool) {
 }
 
 func (c *check) dayLoss() {
-	limit, broken := c.loss(c.st.Day, "today", "tomorrow")
+	limit, broken := c.loss(c.st.Day, c.st.DayReached, "today", "tomorrow")
 	if broken || c.in.StopMove {
 		return
 	}
@@ -230,7 +273,7 @@ func (c *check) dayLoss() {
 	}
 }
 
-func (c *check) weekLoss() { c.loss(c.st.Week, "this week", "Monday") }
+func (c *check) weekLoss() { c.loss(c.st.Week, c.st.WeekReached, "this week", "Monday") }
 
 func (c *check) coolDown() {
 	until := c.st.LastLoss.Add(time.Duration(c.rule.Value) * time.Minute)
