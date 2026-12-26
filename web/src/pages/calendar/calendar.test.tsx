@@ -87,8 +87,15 @@ describe('CalendarPage', () => {
     show(<CalendarPage />)
     const unknown = await screen.findByRole('region', { name: 'Report dates not known' })
     expect(within(unknown).getByRole('button')).toHaveTextContent('MSFTheldAdd date')
+    expect(unknown).toHaveTextContent('Nobody says. Look it up')
     expect(calls[0].url).toContain('/api/calendar?from=2027-01-03&to=2027-01-18')
     expect(screen.getByRole('heading', { name: 'Jan 4 to Jan 17' })).toBeInTheDocument()
+  })
+  it('tells a date nobody lists from one that was not read yet', async () => {
+    const no = (symbol: string, why: string) => ({ symbol, name: symbol, state: 'unknown' as const, why, event: null })
+    answer = () => ({ holding: ['TSLA'], reports: [no('MSFT', 'Nobody lists it.'), no('TSLA', 'Not read yet.'), no('NVDA', 'Not read yet.')] })
+    show(<CalendarPage />)
+    expect(await screen.findByRole('region', { name: 'Report dates not known' })).toHaveTextContent('TSLA, NVDA: Not read yet. MSFT: Nobody lists it. Look it up')
   })
   it('saves a date the reader found and reads again', async () => {
     HTMLDialogElement.prototype.showModal = function () { this.open = true }

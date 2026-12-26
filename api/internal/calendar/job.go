@@ -23,7 +23,8 @@ const (
 	readSoon    = 20 * time.Hour // when a report is near, or could be
 	soon        = 14             // days
 	failRetry   = 3 * time.Hour
-	maxStrikes  = 10 // companies in a row that failed end a pass
+	firstRetry  = 30 * time.Minute // never read at all: a server that starts before its network must not call them unknown for hours
+	maxStrikes  = 10               // companies in a row that failed end a pass
 	indexTicker = "^GSPC"
 )
 
@@ -129,7 +130,9 @@ func (s *Service) refresh(ctx context.Context) (int, error) {
 		if was, ok := last[info.Symbol]; ok {
 			every := readEvery
 			if was.problem != "" {
-				every = failRetry
+				if every = failRetry; was.read == nil {
+					every = firstRetry
+				}
 			} else if r := k.next(info, nil, now); r.Event != nil && r.Event.start().Before(now.AddDate(0, 0, soon)) {
 				every = readSoon
 			}
