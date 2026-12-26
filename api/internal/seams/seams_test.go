@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,7 @@ type env struct {
 	live  *live.Service
 	tools []llmtest.ToolUse // what the chat's model asks for next (ask, in chat_test.go)
 	heard string            // and what it was told
+	rooms int               // how often the room of several positions was worked out again
 }
 
 func setup(t *testing.T) *env {
@@ -275,11 +277,46 @@ func (e *env) everywhere() {
 			if p.Leverage != nil {
 				onToday(p.Symbol, p.Side, *p.Leverage, away)
 			}
-			if len(a.Positions) == 1 && p.LiquidationUnknown == "" { // everything against it is this price against it
+			if len(a.Positions) == 1 && p.LiquidationUnknown == "" && (p.LiquidationEstimated || p.LiquidationPrice == nil) { // everything against it is this price against it
 				e.same(what+": room on /risk", b.Summary.RoomPct, away, 0.011)
 			}
 			near(p.Symbol, away)
 		}
+	}
+
+	for _, a := range snap.Accounts {
+		var held []paper.PerpHolding
+		shared, own := true, false
+		for _, p := range a.Positions {
+			if p.Mark == nil || p.MarginMode == "isolated" {
+				shared = false
+				continue
+			}
+			h := paper.PerpHolding{Symbol: p.VenueSymbol, Qty: p.Qty, Mark: *p.Mark}
+			if p.Side == "short" {
+				h.Qty = -p.Qty
+			}
+			if p.Leverage != nil {
+				h.Leverage = *p.Leverage
+			}
+			held, own = append(held, h), own || p.LiquidationPrice != nil && !p.LiquidationEstimated
+		}
+		b := books[a.ID]
+		if own { // the exchange has its own table: what is worked out on another says so
+			if notes := strings.Join(b.Notes, " "); !strings.Contains(notes, "estimate") {
+				t.Errorf("%s: /risk doesn't say that its room is an estimate: %q", a.Label, notes)
+			}
+		}
+		if shared && a.Equity != nil {
+			e.roomHolds(a.Label, *a.Equity, held, b, a.Venue == live.VenuePopdex)
+		}
+	}
+	if folio.Mode == paper.ModePerp {
+		var held []paper.PerpHolding
+		for _, h := range folio.Positions {
+			held = append(held, paper.PerpHolding{Symbol: h.Symbol, Qty: h.Qty, Mark: h.MarkPrice, Leverage: float64(h.Perp.Leverage)})
+		}
+		e.roomHolds("paper", folio.Equity, held, books["paper"], true)
 	}
 
 	p, _ := told["paper"].(map[string]any)
@@ -329,6 +366,43 @@ func (e *env) everywhere() {
 	}
 }
 
+// roomHolds works the room of /risk out again: with every price that far against the account, what is left is what its
+// positions have to keep, on the table everything else is estimated with. Not for both sides of one market.
+func (e *env) roomHolds(label string, equity float64, held []paper.PerpHolding, b stress.Book, there bool) {
+	e.t.Helper()
+	sides := map[string]float64{}
+	left := func(pct float64) float64 {
+		moved, x := slices.Clone(held), equity
+		for i, h := range moved {
+			by := pct / 100 * h.Mark
+			if h.Qty > 0 {
+				by = -by
+			}
+			moved[i].Mark += by
+			x += h.Qty * by
+		}
+		keep, _ := paper.InForce().EstimateMargin(x, moved, there)
+		return x - keep
+	}
+	for _, h := range held {
+		if sides[h.Symbol]*h.Qty < 0 {
+			return
+		}
+		sides[h.Symbol] = h.Qty
+	}
+	if len(held) < 2 || !b.RoomKnown {
+		return
+	}
+	if b.RoomPct == nil {
+		e.t.Errorf("%s: /risk has no room with %d positions", label, len(held))
+		return
+	}
+	if before, after := left(*b.RoomPct-0.02), left(*b.RoomPct+0.02); before < 0 || after > 0 {
+		e.t.Errorf("%s: /risk has room for %v%%; a little less leaves %.2f over what is kept, a little more %.2f", label, *b.RoomPct, before, after)
+	}
+	e.rooms++
+}
+
 // reports sets a date for each company, so that the calendar has something to say.
 func (e *env) reports() {
 	for _, s := range []string{"NVDA", "TSLA", "MU"} {
@@ -375,6 +449,9 @@ func TestOneAccountOneAnswer(t *testing.T) {
 			}
 		}
 		e.everywhere()
+	}
+	if e.rooms < 3 { // the shared account twice, and paper's two positions
+		t.Errorf("only %d rooms compared", e.rooms)
 	}
 
 	// The journal has the fees the account paid.
