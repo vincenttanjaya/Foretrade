@@ -150,6 +150,8 @@ internal/hold/              holding planner: GET /api/hold/survival, /api/hold/p
                             holding time over the listing's own daily history under a venue's margin terms
                             (paper.PerpMargin): who was liquidated, what it took to survive, what funding costs, and the
                             same thesis put on in other ways. No model, no table. Exports New, Survival, Plan
+internal/seams/             tests only: one fixture account asked of My trades, the paper account, the ticket, the watch, Today, /risk, the
+                            calendar, the hold planner, the journal and the MCP tools, before and after a change of terms.
 internal/stress/            risk of everything together: GET /api/risk, /api/risk/what-if. Replays past days, weeks and
                             closures on each account's open positions. days.go puts markets that close at different
                             hours on one clock, replay.go says what would have been liquidated (paper.PerpMargin),
