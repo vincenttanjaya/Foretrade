@@ -11,11 +11,11 @@ import (
 
 // leg is one position as the replay needs it.
 type leg struct {
-	Symbol string
-	value  float64 // USD at today's mark, < 0 for a short
-	terms  paper.PerpMargin
-	// lev is the leverage set, 0 when unknown.
-	lev int
+	Symbol   string
+	value    float64 // USD at today's mark, < 0 for a short
+	terms    paper.PerpMargin
+	contract string  // the exchange's name for it, "" where that is Symbol
+	lev      float64 // the leverage set, 0 when unknown
 	// own is an isolated position's money: its margin and open result. The rest
 	// of the account doesn't stand behind it.
 	isolated bool
@@ -44,7 +44,7 @@ type stand struct {
 // after moves every leg's price to ratio × today's.
 func (h *holding) after(ratio []float64) stand {
 	var s stand
-	shared, maintenance, any := 0.0, 0.0, false
+	shared, any := 0.0, false
 	for i, l := range h.legs {
 		value := l.value * ratio[i]
 		pnl := value - l.value
@@ -52,16 +52,21 @@ func (h *holding) after(ratio []float64) stand {
 		if h.unmargined {
 			continue
 		}
-		m := l.terms.Maintenance(math.Abs(value))
 		switch {
 		case !l.isolated:
-			any, shared, maintenance = true, shared+pnl, maintenance+m
+			any, shared = true, shared+pnl
 		case l.own == nil:
 			s.unknown = true
 		default:
-			if short := m - (*l.own + pnl); short >= 0 {
+			if short := l.terms.Maintenance(math.Abs(value)) - (*l.own + pnl); short >= 0 {
 				s.gone, s.need, s.lost = true, s.need+short, append(s.lost, i)
 			}
+		}
+	}
+	maintenance := 0.0
+	if any {
+		for _, x := range h.sides(ratio) {
+			maintenance += x.terms.Maintenance(x.value)
 		}
 	}
 	if any && h.equity == nil {
@@ -74,30 +79,98 @@ func (h *holding) after(ratio []float64) stand {
 	return s
 }
 
+// side is a position on shared margin as the exchange counts it: all of one market on one side.
+type side struct {
+	symbol string
+	long   bool
+	terms  paper.PerpMargin
+	value  float64 // its size, always positive
+	lev    float64
+}
+
+// sides are h's positions on shared margin at ratio × today's prices.
+func (h *holding) sides(ratio []float64) []side {
+	out := make([]side, 0, len(h.legs))
+	for i, l := range h.legs {
+		if l.isolated {
+			continue
+		}
+		k := slices.IndexFunc(out, func(x side) bool { return x.symbol == l.Symbol && x.long == (l.value > 0) })
+		if k < 0 {
+			k = len(out)
+			out = append(out, side{symbol: l.Symbol, long: l.value > 0, terms: l.terms})
+		}
+		out[k].value += math.Abs(l.value) * ratio[i]
+		out[k].lev = max(out[k].lev, l.lev)
+	}
+	return out
+}
+
+// against picks for each leg the price, low or high, that is worse for the
+// account. A long and a short of one market on shared margin have one price
+// between them: the one that leaves less over their maintenance margin.
+func (h *holding) against(low, high []float64) []float64 {
+	out := slices.Clone(low)
+	for i, l := range h.legs {
+		switch {
+		case !l.isolated && h.hedged(i):
+			if h.left(l.Symbol, high) < h.left(l.Symbol, low) {
+				out[i] = high[i]
+			}
+		case l.value < 0:
+			out[i] = high[i]
+		}
+	}
+	return out
+}
+
+// hedged reports that leg i's other side is held on the same margin.
+func (h *holding) hedged(i int) bool {
+	return slices.ContainsFunc(h.legs, func(x leg) bool {
+		return !x.isolated && x.Symbol == h.legs[i].Symbol && x.value*h.legs[i].value < 0
+	})
+}
+
+// left is what symbol's legs on shared margin add to the equity at ratio, less what they ask of it.
+func (h *holding) left(symbol string, ratio []float64) (x float64) {
+	for i, l := range h.legs {
+		if !l.isolated && l.Symbol == symbol {
+			x += l.value * (ratio[i] - 1)
+		}
+	}
+	for _, s := range h.sides(ratio) {
+		if s.symbol == symbol {
+			x -= s.terms.Maintenance(s.value)
+		}
+	}
+	return x
+}
+
 // ratios are the legs' prices at day t against the end of day base: at the
 // mark, or each at its own worst of that day. missing is the part of the
 // measured exposure that had no price then; it is held still.
 func (h *holding) ratios(base, t int, worst bool) (out []float64, missing []int) {
-	out = make([]float64, len(h.legs))
-	for i, l := range h.legs {
-		out[i] = 1
-		if l.line == nil {
-			continue
-		}
-		p := l.line.mark[t]
-		if worst {
-			p = l.line.low[t]
-			if l.value < 0 {
-				p = l.line.high[t]
+	at := func(price func(*line) []float64) (out []float64, missing []int) {
+		out = make([]float64, len(h.legs))
+		for i, l := range h.legs {
+			out[i] = 1
+			if l.line == nil {
+				continue
+			}
+			if r := price(l.line)[t] / l.line.mark[base]; !math.IsNaN(r) {
+				out[i] = r
+			} else {
+				missing = append(missing, i)
 			}
 		}
-		if r := p / l.line.mark[base]; !math.IsNaN(r) {
-			out[i] = r
-		} else {
-			missing = append(missing, i)
-		}
+		return out, missing
 	}
-	return out, missing
+	if !worst {
+		return at(func(l *line) []float64 { return l.mark })
+	}
+	low, missing := at(func(l *line) []float64 { return l.low })
+	high, _ := at(func(l *line) []float64 { return l.high })
+	return h.against(low, high), missing
 }
 
 func (h *holding) gross(legs []int) (part, all float64) {
@@ -352,7 +425,7 @@ func (h *holding) gaps() []Past {
 }
 
 // room is how far everything can go against the account at once, in percent of
-// each price, before something in it is liquidated; of is the isolated
+// each price (a market held both ways goes one way), before something in it is liquidated; of is the isolated
 // position that goes first, "" for the shared margin. ok is false when it
 // can't be told, room is nil when no such move does it.
 func (h *holding) room() (room *float64, of string, ok bool) {
@@ -362,13 +435,11 @@ func (h *holding) room() (room *float64, of string, ok bool) {
 	try := func(legs []leg, equity *float64) (float64, bool) {
 		part := holding{equity: equity, legs: legs}
 		gone := func(x float64) bool {
-			ratio := make([]float64, len(legs))
-			for i, l := range legs {
-				if ratio[i] = 1 + x; l.value > 0 {
-					ratio[i] = max(1-x, 0)
-				}
+			fall, rise := make([]float64, len(legs)), make([]float64, len(legs))
+			for i := range legs {
+				fall[i], rise[i] = max(1-x, 0), 1+x
 			}
-			return part.after(ratio).gone
+			return part.after(part.against(fall, rise)).gone
 		}
 		lo, hi := 0.0, 5.0
 		if gone(lo) {

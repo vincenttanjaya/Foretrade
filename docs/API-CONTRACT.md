@@ -6162,7 +6162,8 @@ type RiskCompared = RiskSummary & { leftOut: string[]; shock: RiskPast | null }
   across one weekend are added up even when the markets opened on different days. Coins count in weekends only.
 - **Liquidation.** The shared margin is used up when the maintenance margin of the positions at that day's prices reaches the
   equity; an isolated position stands on its margin and open result alone, which is taken off the shared equity. Margin is `paper.PerpMargin`: the terms the paper
-  account trades each symbol on, and for a real position the ones "My trades" estimates with. Funding, fees and stops are not counted.
+  account trades each symbol on, and for a real position the ones "My trades" estimates with: all entries of one contract on one
+  side are one position, and a long and a short of it have one price between them. Funding, fees and stops are not counted.
 - **Bets** are measured on up to two years of weekdays that all measured positions share, a weekend inside its Monday. `effective` is
   (Σλ)²/Σλ² over the eigenvalues of the positions' covariance in dollars. A cluster has an average correlation of at least 0.6
   in the direction held; a hedge is a pair at -0.6 or below. `riskPct` is a position's part of the variance; they add up to 100.
