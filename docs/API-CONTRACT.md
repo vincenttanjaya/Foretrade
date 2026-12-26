@@ -6439,7 +6439,8 @@ Yahoo sends no events, every date is `unknown` or the user's. The states, best f
 **How it moved.** The median size and the largest of the last 8 moves (fewer when fewer are known, `n`). A company: its own
 listing's close to close on the report's day (before the open), the next one (after the close) or both days (`over: 2`, hour
 unknown). A macro event: the S&P 500 on the first New York session to close after it. `liquidation` (earnings only) is the
-closest of the user's own positions in it; with none, a new long at the most leverage PopDEX gives, on isolated margin.
+closest of the user's own positions in it (`pct` 0 or less: its price is past the liquidation already; `leverage` 0: not known);
+with none, a new long at the most leverage PopDEX gives, on isolated margin.
 
 **Reminders.** With the switch on, once a minute: for the earnings of what the user holds, and for Fed decisions, CPI and the
 jobs report while they hold anything, one bell item in the last 24 hours before (`event_day`) and one in the last hour

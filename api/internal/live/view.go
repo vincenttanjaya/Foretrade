@@ -248,6 +248,18 @@ func value(x *float64) float64 {
 	return *x
 }
 
+// Against is a signed move of the price, in percent, as how far it can still go
+// against a position: 0 or less where it is there already. nil where that says nothing.
+func Against(move float64, side string) *float64 {
+	if !finite(move) {
+		return nil
+	}
+	if side == Long {
+		move = -move
+	}
+	return &move
+}
+
 // compareDanger sorts by the size of the move to liquidation, the smallest first and an unknown one last.
 func compareDanger(a, b *float64) int {
 	size := func(x *float64) float64 {

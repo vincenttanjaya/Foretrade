@@ -2,7 +2,6 @@ package guardian
 
 import (
 	"context"
-	"math"
 	"slices"
 	"time"
 
@@ -53,7 +52,7 @@ func realPositions(snap live.Snapshot, halted map[string]bool, now time.Time) []
 				x.Leverage = *p.Leverage
 			}
 			if p.LiquidationMovePct != nil {
-				x.Away = against(*p.LiquidationMovePct, p.Side == live.Long)
+				x.Away = live.Against(*p.LiquidationMovePct, p.Side)
 			}
 			if p.Stop != nil {
 				x.Stop, x.StopBeyond = &p.Stop.Price, p.Stop.PastLiquidation
@@ -103,7 +102,7 @@ func paperPositions(p paper.Portfolio, halted map[string]bool, perDay func(symbo
 					x.PerDay = new(*rate * h.MarketValue) // MarketValue is below 0 for a short
 				}
 				if liq := h.Perp.LiquidationPrice; liq != nil {
-					x.Liquidation, x.Away = liq, against((*liq/h.MarkPrice-1)*100, long)
+					x.Liquidation, x.Away = liq, live.Against((*liq/h.MarkPrice-1)*100, x.Side)
 					x.StopBeyond = h.StopLoss != nil && long == (*h.StopLoss <= *liq)
 				}
 			}
@@ -112,17 +111,6 @@ func paperPositions(p paper.Portfolio, halted map[string]bool, perDay func(symbo
 		out = append(out, x)
 	}
 	return out
-}
-
-// against is a signed move to a level as how far the price can still go against the position.
-func against(move float64, long bool) *float64 {
-	if math.IsNaN(move) || math.IsInf(move, 0) {
-		return nil
-	}
-	if long {
-		move = -move
-	}
-	return &move
 }
 
 func negative(x *float64) *float64 {

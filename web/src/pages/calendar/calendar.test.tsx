@@ -41,6 +41,7 @@ describe('days and words', () => {
     expect(movesText(nvda)).toBe('Moved 7.1% on the median of its last 6 reports')
     expect(movesText(cpi)).toMatch(/^S&P 500 moved \d\.\d% on the median of the last 8$/)
     expect(dangerText(nvda)).toEqual({ text: 'Your paper long is liquidated 6.1% away. A usual report moves it further than that.', past: true })
+    expect(dangerText({ ...nvda, liquidation: { held: 'real', side: 'long', leverage: 20, pct: -1.2 } })).toEqual({ text: 'Your real long is past its liquidation price.', past: true })
     const far = { ...nvda, liquidation: { held: '' as const, side: 'long' as const, leverage: 5, pct: 18 } }
     expect(dangerText(far)).toEqual({ text: 'At 5× a new long is liquidated 18.0% away. None of those reports moved it that far.', past: false })
     const once = { ...far, moves: { ...nvda.moves!, largestPct: -19 } }
