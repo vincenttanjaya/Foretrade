@@ -174,12 +174,16 @@ func (s *Service) load(ctx context.Context, symbol, side string, days int, downP
 	o := &q.out
 	*o = Survival{Symbol: sr.symbol, Name: sr.name, Tradable: sr.perp, Side: map[bool]string{true: "long", false: "short"}[sign > 0], Days: days,
 		History: sr.info, Terms: terms, TermsListed: listed, Price: sr.c[len(sr.c)-1]}
+	dollars := sr.info.Currency == "USD"
 	if sr.instrument {
 		if a, err := s.d.Market.Quote(ctx, sr.symbol); err == nil && a.Price > 0 {
-			o.Price, o.PriceLive = a.Price, !a.Halted
+			o.Price, o.PriceLive, dollars = a.Price, !a.Halted, true
 		} else if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+	}
+	if !dollars {
+		return nil, fmt.Errorf("%w: no price in dollars for %s", market.ErrUpstream, sr.symbol)
 	}
 	latest := o.Price
 	if sr.info.Currency != "USD" {
