@@ -265,3 +265,19 @@ func TestWorstDrop(t *testing.T) {
 		t.Errorf("worst %v, want about 50", h.worst)
 	}
 }
+
+// The sizes the ticket shows are worked out in the browser; web/src/lib/practice.test.ts pins the same figures.
+func TestOrderSizes(t *testing.T) {
+	for _, c := range []struct {
+		order Order
+		usd   float64
+	}{
+		{Order{Kind: Buy, Leverage: 10, RiskPct: 2, Stop: 96}, 4876.7403},
+		{Order{Kind: Sell, Leverage: 20, MarginPct: 100}, 197941.4093},
+		{Order{Kind: Buy, Leverage: 3, MarginPct: 25}, 7500},
+	} {
+		if a := must(t, newGame(round(start, start)), c.order); math.Abs(a.Usd-c.usd) > 0.01 {
+			t.Errorf("%+v: %v, want %v", c.order, a.Usd, c.usd)
+		}
+	}
+}

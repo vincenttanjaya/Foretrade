@@ -85,7 +85,7 @@ function Row({ name, color, hint, on, onToggle, children }: { name: string; colo
 }
 
 /** Which indicators the chart draws, and over how many bars. */
-export function IndicatorPanel({ prefs, onChange, interval }: { prefs: Prefs; onChange: (p: Partial<Prefs>) => void; interval: ChartInterval }) {
+export function IndicatorPanel({ prefs, onChange, interval, vwap = true }: { prefs: Prefs; onChange: (p: Partial<Prefs>) => void; interval: ChartInterval; vwap?: boolean /* false: the bars have no volume */ }) {
   const average = (i: 0 | 1, patch: Partial<Prefs['averages'][0]>) =>
     onChange({ averages: prefs.averages.map((a, j) => (i === j ? { ...a, ...patch } : a)) as Prefs['averages'] })
   const { bollinger, rsi, macd, atr } = prefs
@@ -104,7 +104,7 @@ export function IndicatorPanel({ prefs, onChange, interval }: { prefs: Prefs; on
             </Row>
           )
         })}
-        <Row name="VWAP" color={COLORS.vwap} on={prefs.vwap} onToggle={(vwap) => onChange({ vwap })} hint={hasSessions(interval) ? "The day's average traded price, from 00:00 UTC" : 'On the 15m, 1h and 4h charts only'} />
+        {vwap && <Row name="VWAP" color={COLORS.vwap} on={prefs.vwap} onToggle={(vwap) => onChange({ vwap })} hint={hasSessions(interval) ? "The day's average traded price, from 00:00 UTC" : 'On the 15m, 1h and 4h charts only'} />}
         <Row name="Bollinger bands" color={COLORS.boll} on={bollinger.on} onToggle={(on) => onChange({ bollinger: { ...bollinger, on } })}>
           <Length label="Bars" value={bollinger.length} onChange={(length) => onChange({ bollinger: { ...bollinger, length } })} />
           <label className="inline-flex items-center gap-1.5 text-[12px] text-muted">
