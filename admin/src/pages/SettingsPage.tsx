@@ -135,7 +135,12 @@ function AICard({ settings, onSaved, reload }: { settings: Settings; onSaved: (s
   }
   // A sign-in, sign-out or reload changed the saved config. A new look at the server's Codex didn't: it keeps the choices made here.
   const saved = JSON.stringify({ ...ai, codex: null, status: '', error: '' })
-  useEffect(() => reset(ai), [saved])
+  // During the render, not in an effect: an effect runs after the form is on screen and undid what was typed in that instant.
+  const [seen, setSeen] = useState(saved)
+  if (saved !== seen) {
+    setSeen(saved)
+    reset(ai)
+  }
 
   // Back from the sign-in tab: the callback saved the credential there, so fetch it here.
   useEffect(() => {
@@ -664,7 +669,11 @@ function SearchCard({ search: s, onSaved }: { search: SearchSettings; onSaved: (
     setError(null)
   }
   const saved = JSON.stringify(s)
-  useEffect(() => reset(s), [saved])
+  const [seen, setSeen] = useState(saved) // during the render, as the AI form does
+  if (saved !== seen) {
+    setSeen(saved)
+    reset(s)
+  }
   // Like the AI key: the API drops the token when the crawl base URL changes.
   const baseMoved = trimUrl(base) !== trimUrl(s.crawlBase)
 

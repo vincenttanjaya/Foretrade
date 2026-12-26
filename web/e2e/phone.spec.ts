@@ -44,7 +44,8 @@ const holdPerps = async (page: Page) => {
 const settled = async (page: Page) => {
   await expect(page.getByRole('heading').first()).toBeVisible()
   await page.waitForLoadState('networkidle')
-  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))))
+  // Jumps to where every animation ends: waiting for them to play hung once, and only the end is measured.
+  await page.evaluate(() => document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).forEach((a) => a.finish()))
 }
 const measured = async (page: Page) => {
   await settled(page)
