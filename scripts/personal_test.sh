@@ -143,4 +143,20 @@ done
 chmod 644 "$tmp/app/.env"
 "$tmp/app/scripts/setup.sh" > /dev/null
 [ -z "$(find "$tmp/app/.env" -perm /077)" ] || fail "an .env that others could read was left so"
+
+# Nor can others read the file the new values are written to first, even where an earlier one was left open to them.
+fresh
+printf '#!/bin/sh\nfind "$1" -perm /077 >> "%s/open"\nexec %s "$@"\n' "$tmp" "$(command -v mv)" > "$tmp/bin/mv"
+chmod +x "$tmp/bin/mv"
+: > "$tmp/open"
+touch "$tmp/app/.env.tmp"
+chmod 644 "$tmp/app/.env.tmp"
+"$tmp/app/scripts/setup.sh" > /dev/null
+touch "$tmp/app/.env.tmp"
+chmod 644 "$tmp/app/.env.tmp"
+printf 'APP_URL=\n' >> "$tmp/app/.env"
+run 0 --url https://desk.tailnet-name.ts.net
+rm "$tmp/bin/mv"
+[ ! -s "$tmp/open" ] || fail "$(cat "$tmp/open") was readable by others"
+[ -z "$(find "$tmp/app/.env" -perm /077)" ] || fail ".env took over the mode of an old .env.tmp"
 echo "ok: personal.sh and setup.sh"

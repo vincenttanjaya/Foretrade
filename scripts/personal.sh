@@ -44,6 +44,7 @@ value() {
 # put KEY VALUE: sets KEY in .env whatever it was.
 put() {
 	if grep -q "^$1=" .env; then
+		rm -f .env.tmp # as in setup.sh
 		sed "s|^$1=.*|$1=$2|" .env > .env.tmp && mv .env.tmp .env
 	else
 		printf '%s=%s\n' "$1" "$2" >> .env

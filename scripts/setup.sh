@@ -29,6 +29,7 @@ value() { sed -n "s/^$1=//p" .env | tail -n 1 | sed "s/^'\(.*\)'\$/\1/"; }
 fill() {
 	[ -n "$(value "$1")" ] && return 0
 	if grep -q "^$1=" .env; then
+		rm -f .env.tmp # an old one would keep its mode: a new one is its owner's only (umask)
 		# On standard input: a command line is readable by every user of this machine.
 		printf 's|^%s=.*|%s=%s|\n' "$1" "$1" "$2" | sed -f /dev/stdin .env > .env.tmp && mv .env.tmp .env
 	else
