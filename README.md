@@ -47,12 +47,22 @@ What is in the app:
   has no code that sends an order, and refuses a wallet's private key or seed phrase if one is pasted.
 - **Today.** The page to open first: positions in danger, your own rules, what happened overnight, what is coming up, and
   your watchlists.
+- **A watch on every position.** Paper and real, it speaks up when liquidation comes close, a stop is missing or lies beyond
+  the liquidation, or a weekend or a report is near. You choose how much it says, and can quiet it for one position.
+- **Risk of everything together.** The worst past days replayed on all you hold at once: three chip stocks are one bet.
+- **Perps board and the order's real cost.** All stock perps side by side with funding, leverage and distance to liquidation,
+  and on the ticket what an order your size would cost on the real order book.
 - **Conviction ideas and the holding planner.** Good businesses at a low price for their earnings, under pressure for a
   reason that looks temporary, with the case against each. The planner shows how often holding one at your leverage would
-  have been liquidated in the past, and how much collateral would have carried it.
+  have been liquidated in the past, and how much collateral would have carried it. *My reasons* keeps why you bought and
+  checks the business against it later, and the Ideas page keeps a record of whether its ideas worked.
+- **Practice.** Trade past charts bar by bar, without knowing which stock or when, and see how you did.
 - **My rules.** Set your risk per trade, loss limits, a cool-down after losses and more. Each one reminds you or stops you
-  on the paper account, and the ticket works out the size from your stop.
-- **Journal.** Every paper trade from its first fill to flat, with your notes, your habits and a weekly review.
+  on the paper account, and the ticket works out the size from your stop. On a real account they can only remind you.
+- **Journal.** Every trade from its first fill to flat, paper and real apart, with your notes, your habits and a weekly
+  review. It also asks two questions: was it the stock or the leverage, and how sure were you?
+- **From the Codex CLI.** Foretrade is an MCP server too: ask Codex about your positions, rules and trades, and let it
+  trade on paper if you allow it. [docs/CODEX.md](docs/CODEX.md).
 - **Calendar.** Company results, central banks, exchange holidays and options expiry, next to the positions they touch.
 - **Market views.** A news wire with an AI market brief, a momentum signals board, and an Asia stock screener.
 - **Admin console.** Accounts, daily AI credits, usage, system health, an audit log, and the AI provider settings.
@@ -64,7 +74,8 @@ exception: change their passwords there and restart.
 ## Disclaimer
 
 - **Paper trading only.** Foretrade never places a real order; every fill it makes is simulated. It can read a real
-  exchange account, by its public address and only if you add it (My trades). It holds no key and can never trade it.
+  exchange account, only if you add it (My trades): by its public address, or with a key that can only read. It keeps no
+  key that could trade.
 - **Not financial advice.** The AI can be wrong. Nothing the app shows is a recommendation to buy or sell anything.
 - **Market data may be delayed or wrong.** Prices come from free public sources (Binance, Hyperliquid, PopDEX,
   Yahoo Finance, Polymarket). Many stock quotes are delayed.
