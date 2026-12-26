@@ -7,10 +7,12 @@ import { Input, Label } from '../../components/ui/Input'
 import { api, ApiError } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { errorMessage } from '../../lib/errors'
+import { AccessTokens } from './AccessTokens'
 
 /** Account → Security: change the password, or sign out every other session. */
 export function Security() {
   const { user } = useAuth()
+  const [changes, setChanges] = useState(0) // of the password: each ends the access tokens, so their list is read again
   if (!user) return null
   return (
     <Card key={user.id} className="mt-6">
@@ -22,9 +24,10 @@ export function Security() {
             changed here. Whoever runs the server can change it there and restart.
           </p>
         ) : (
-          <PasswordForm email={user.email} />
+          <PasswordForm email={user.email} onChanged={() => setChanges((n) => n + 1)} />
         )}
         <OtherSessions />
+        <AccessTokens key={changes} />
       </div>
     </Card>
   )
@@ -43,7 +46,7 @@ function passwordProblem(password: string) {
 
 const sessions = (n: number) => `${n} other ${n === 1 ? 'session' : 'sessions'}`
 
-function PasswordForm({ email }: { email: string }) {
+function PasswordForm({ email, onChanged }: { email: string; onChanged: () => void }) {
   const form = useRef<HTMLFormElement>(null)
   const [values, setValues] = useState(empty)
   const [errors, setErrors] = useState<Partial<Record<Field | 'form', string>>>({})
@@ -75,6 +78,7 @@ function PasswordForm({ email }: { email: string }) {
       const { revoked } = await api.changePassword(current, next)
       setValues(empty)
       setChanges((n) => n + 1)
+      onChanged()
       setNotice(`Password changed. You're still signed in here${revoked ? `, and ${sessions(revoked)} ${revoked === 1 ? 'was' : 'were'} signed out` : ''}.`)
     } catch (err) {
       const code = err instanceof ApiError ? err.code : ''
@@ -99,7 +103,7 @@ function PasswordForm({ email }: { email: string }) {
 
   return (
     <form ref={form} onSubmit={submit} noValidate aria-label="Change password" className="space-y-4">
-      <p className="text-[13px] leading-relaxed text-muted">Changing your password keeps you signed in here and signs out every other session.</p>
+      <p className="text-[13px] leading-relaxed text-muted">Changing your password keeps you signed in here, signs out every other session and removes your access tokens.</p>
       <input type="email" name="username" autoComplete="username" value={email} readOnly hidden /> {/* tells a password manager which login to update */}
       <div key={changes} className="grid gap-4 md:grid-cols-3"> {/* a new key after a change: shown passwords are hidden again */}
         <PasswordField label="Current password" autoComplete="current-password" {...field('current')} />
