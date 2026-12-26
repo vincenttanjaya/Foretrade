@@ -5,6 +5,8 @@ import * as fx from '../../test/fixtures'
 import { renderPage, stubSession } from '../../test/utils'
 import { Security } from './Security'
 
+vi.mock('../../lib/push', async (real) => ({ ...(await real<typeof import('../../lib/push')>()), thisDevice: () => 'd1' }))
+
 const OLD = 'old-password-123'
 const NEW = 'a-brand-new-passphrase'
 
@@ -28,12 +30,12 @@ async function fill(user: ReturnType<typeof renderPage>['user'], values: [string
 
 describe('Account security', () => {
   it('changes the password, clears the form and says how many sessions ended', async () => {
-    const change = vi.spyOn(api, 'changePassword').mockResolvedValue({ revoked: 2 })
+    const change = vi.spyOn(api, 'changePassword').mockResolvedValue({ revoked: 2, devices: 1 })
     const { user, container } = open()
     await user.click(await screen.findByRole('button', { name: 'Show new password' }))
     await fill(user, [OLD, NEW, NEW])
-    expect(change).toHaveBeenCalledExactlyOnceWith(OLD, NEW)
-    expect(await screen.findByRole('status')).toHaveTextContent("Password changed. You're still signed in here, and 2 other sessions were signed out.")
+    expect(change).toHaveBeenCalledExactlyOnceWith(OLD, NEW, 'd1') // this browser keeps its notifications
+    expect(await screen.findByRole('status')).toHaveTextContent("Password changed. You're still signed in here, and 2 other sessions were signed out. Notifications ended on 1 other device.")
     for (const field of [current(), next(), confirm()]) expect(field).toHaveValue('')
     expect(next()).toHaveAttribute('type', 'password') // shown before, hidden again for the next one
 
@@ -100,13 +102,13 @@ describe('Account security', () => {
   })
 
   it("says up front that the server sets a managed account's password, and still signs out other sessions", async () => {
-    vi.spyOn(api, 'revokeOtherSessions').mockResolvedValue({ revoked: 1 })
+    vi.spyOn(api, 'revokeOtherSessions').mockResolvedValue({ revoked: 1, devices: 2 })
     const { user } = open(true)
     expect(await screen.findByText(/set in the server's environment/)).toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'Change password' })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Sign out other sessions' }))
     await user.click(screen.getByRole('button', { name: 'Sign out others' }))
-    expect(await screen.findByText('Signed out 1 other session.')).toBeInTheDocument()
+    expect(await screen.findByText('Signed out 1 other session. Notifications ended on 2 other devices.')).toBeInTheDocument()
   })
 
   it('asks before signing out the others, and keeps a failure in the dialog', async () => {

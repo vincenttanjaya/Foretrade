@@ -135,7 +135,9 @@ describe('api client', () => {
     const bodies: [() => Promise<unknown>, string, unknown][] = [
       [() => api.login('a@b.c', 'pw'), '/api/auth/login', { email: 'a@b.c', password: 'pw' }],
       [() => api.changePassword('old', 'new'), '/api/me/password', { currentPassword: 'old', newPassword: 'new' }],
+      [() => api.changePassword('old', 'new', 'd1'), '/api/me/password', { currentPassword: 'old', newPassword: 'new', keepDevice: 'd1' }],
       [() => api.revokeOtherSessions(), '/api/me/sessions/revoke', {}],
+      [() => api.revokeOtherSessions('d1'), '/api/me/sessions/revoke', { keepDevice: 'd1' }],
       [() => api.createScriptAddress(), '/api/script-alerts/address', {}],
       [() => api.testScriptAlert('Buy NVDA'), '/api/script-alerts/test', { message: 'Buy NVDA' }],
       [() => api.copilotPlan({ symbol: 'BTC', style: 'day', bias: 'auto' }), '/api/copilot/plan', { symbol: 'BTC', style: 'day', bias: 'auto' }],

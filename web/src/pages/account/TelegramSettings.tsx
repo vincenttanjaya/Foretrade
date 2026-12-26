@@ -180,7 +180,7 @@ export function TelegramSettings({ channels, onChange, update, disabled }: Props
           </Step>
         </ol>
       )}
-      {t.error && <p className="text-[13px] text-down [overflow-wrap:anywhere]">Not working: {t.error}</p>}
+      {t.error && !(t.enabled && channels.health?.telegram.failing) && <p className="text-[13px] text-down [overflow-wrap:anywhere]">Not working: {t.error}</p>}
       {error && <p role="alert" className="text-[13px] text-down">{error}</p>}
       {t.token && (
         <Button variant="secondary" className="h-11" onClick={remove} loading={busy === 'remove'} disabled={off}>

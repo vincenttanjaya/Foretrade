@@ -7,6 +7,7 @@ import { Input, Label } from '../../components/ui/Input'
 import { api, ApiError } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { errorMessage } from '../../lib/errors'
+import { thisDevice } from '../../lib/push'
 
 /** Account → Security: change the password, or sign out every other session. */
 export function Security() {
@@ -42,6 +43,10 @@ function passwordProblem(password: string) {
 }
 
 const sessions = (n: number) => `${n} other ${n === 1 ? 'session' : 'sessions'}`
+/** "Notifications ended on 2 other devices." after what ended with them; '' when none did. */
+const ended = (devices = 0) => (devices ? ` Notifications ended on ${devices} other ${devices === 1 ? 'device' : 'devices'}.` : '')
+/** What a new password and "Sign out other sessions" do to notifications. */
+const DEVICES = 'Other phones and browsers also stop getting your notifications, until you sign in there and turn them on again. This one keeps them. Telegram, Lark and email stay as they are.'
 
 function PasswordForm({ email }: { email: string }) {
   const form = useRef<HTMLFormElement>(null)
@@ -72,10 +77,10 @@ function PasswordForm({ email }: { email: string }) {
     setErrors({})
     setBusy(true)
     try {
-      const { revoked } = await api.changePassword(current, next)
+      const { revoked, devices } = await api.changePassword(current, next, thisDevice())
       setValues(empty)
       setChanges((n) => n + 1)
-      setNotice(`Password changed. You're still signed in here${revoked ? `, and ${sessions(revoked)} ${revoked === 1 ? 'was' : 'were'} signed out` : ''}.`)
+      setNotice(`Password changed. You're still signed in here${revoked ? `, and ${sessions(revoked)} ${revoked === 1 ? 'was' : 'were'} signed out` : ''}.${ended(devices)}`)
     } catch (err) {
       const code = err instanceof ApiError ? err.code : ''
       if (code === 'wrong_password') refuse({ current: "That isn't your current password." })
@@ -99,7 +104,7 @@ function PasswordForm({ email }: { email: string }) {
 
   return (
     <form ref={form} onSubmit={submit} noValidate aria-label="Change password" className="space-y-4">
-      <p className="text-[13px] leading-relaxed text-muted">Changing your password keeps you signed in here and signs out every other session.</p>
+      <p className="text-[13px] leading-relaxed text-muted">Changing your password keeps you signed in here and signs out every other session. {DEVICES}</p>
       <input type="email" name="username" autoComplete="username" value={email} readOnly hidden /> {/* tells a password manager which login to update */}
       <div key={changes} className="grid gap-4 md:grid-cols-3"> {/* a new key after a change: shown passwords are hidden again */}
         <PasswordField label="Current password" autoComplete="current-password" {...field('current')} />
@@ -176,9 +181,9 @@ function OtherSessions() {
     setBusy(true)
     setError('')
     try {
-      const { revoked } = await api.revokeOtherSessions()
+      const { revoked, devices } = await api.revokeOtherSessions(thisDevice())
       dialog.current?.close()
-      toast(revoked ? `Signed out ${sessions(revoked)}.` : "You weren't signed in anywhere else.")
+      toast((revoked ? `Signed out ${sessions(revoked)}.` : "You weren't signed in anywhere else.") + ended(devices))
     } catch (err) {
       setError(errorMessage(err, 'Could not sign out the other sessions. Please try again.'))
     } finally {
@@ -214,7 +219,7 @@ function OtherSessions() {
             Sign out other sessions?
           </h2>
           <p id={`${id}-body`} className="mt-2.5 text-sm leading-relaxed text-muted">
-            Every other browser and device signed in to your account will need the password again. This one stays signed in.
+            Every other browser and device signed in to your account will need the password again. This one stays signed in. {DEVICES}
           </p>
           {error && <p role="alert" className="mt-3 text-sm text-down">{error}</p>}
           <div className="mt-6 flex justify-end gap-2">

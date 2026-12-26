@@ -19,10 +19,20 @@ function page(url) {
   }
 }
 
+const LATE = 10 * 60_000
+/** A message that waited for this phone (off, or out of reach) says so: an old "close to liquidation" must not read as new. */
+function late(m) {
+  if (!m.title || !(Date.now() - Number(m.sent) > LATE) || String(m.title).startsWith('Late · ')) return m // the server has said it already
+  const at = new Date(Number(m.at) || Number(m.sent))
+  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const day = at.toDateString() === new Date().toDateString() ? '' : `${at.toLocaleDateString([], { month: 'short', day: 'numeric' })}, `
+  return { ...m, title: `Late · ${m.title}`, body: `Arrived late: this is from ${day}${time}.\n${m.body ?? ''}` }
+}
+
 self.addEventListener('push', (event) => {
   let m = {}
   try {
-    m = event.data?.json() ?? {}
+    m = late(event.data?.json() ?? {})
   } catch {
     // not ours, or cut short: still say something, since a browser stops delivering to a worker that stays silent
   }

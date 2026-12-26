@@ -82,7 +82,7 @@ export function PushSettings({ channels, onChange, test }: Props) {
                     onClick={() =>
                       run(`test ${d.id}`, async () => {
                         const { push: sent = 'off' } = await test(d.id)
-                        setResult({ id: d.id, text: sent === 'sent' ? 'Test sent. It should arrive within a few seconds.' : `Not sent: ${sent}` })
+                        setResult({ id: d.id, text: sent === 'sent' ? 'Sent: the push service took it. If nothing shows up within a minute, look at the notification settings of that device.' : `Not sent: ${sent}` })
                       }, 'Could not send a test.')
                     }
                   >
@@ -100,7 +100,7 @@ export function PushSettings({ channels, onChange, test }: Props) {
                   </Button>
                 </div>
               </div>
-              {d.error && <p className="pb-1 text-[12.5px] text-down [overflow-wrap:anywhere]">Last message failed: {d.error}</p>}
+              {d.error && <p className="pb-1 text-[12.5px] text-down [overflow-wrap:anywhere]">Last message failed{d.failedAt ? ` ${timeAgo(d.failedAt)}` : ''}: {d.error}</p>}
               {result?.id === d.id && <p role="status" className="pb-1 text-[12.5px] text-muted [overflow-wrap:anywhere]">{result.text}</p>}
             </li>
           ))}

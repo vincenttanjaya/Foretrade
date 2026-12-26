@@ -3,6 +3,7 @@ import { isStockPerp, POPDEX_PERPS, SYMBOLS } from '../pages/strategies/strategy
 import { QUOTE_FEED_LISTINGS } from '../pages/strategies/quoteFeeds'
 import type {
   AIPortfolio,
+  ChannelHealth,
   NotificationChannels,
   Alert,
   AlertRun,
@@ -2719,6 +2720,9 @@ export const scriptAlerts = (over: Partial<ScriptAlerts> = {}): ScriptAlerts => 
   signals: [scriptSignal()], ...over,
 })
 
+export const channelHealth = (over: Partial<ChannelHealth> = {}): ChannelHealth => ({
+  sentAt: null, failedAt: null, error: null, failing: false, waiting: 0, nextTry: null, undelivered: 0, ...over,
+})
 export const notificationChannels = (over: Partial<NotificationChannels> = {}): NotificationChannels => ({
   email: { enabled: false, address: 'demo@example.com', available: true },
   lark: { enabled: false, webhook: null, signed: false },
@@ -2731,5 +2735,7 @@ export const notificationChannels = (over: Partial<NotificationChannels> = {}): 
     telegram: { topics: ['everything'], digest: true },
   },
   quiet: { enabled: false, from: '22:00', to: '07:00', timeZone: 'UTC', urgentThrough: true },
+  health: { email: channelHealth(), lark: channelHealth(), push: channelHealth(), telegram: channelHealth() },
+  alive: { enabled: false, at: '08:00', timeZone: 'UTC' },
   ...over,
 })

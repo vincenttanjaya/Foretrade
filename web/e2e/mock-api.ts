@@ -14,7 +14,7 @@ import { registerJournal } from './mock-journal'
 import { registerHold } from './mock-hold'
 import { leveraged } from './mock-leverage'
 import { mockPlan } from './mock-plan'
-import { registerPush } from './mock-push'
+import { endOtherDevices, registerPush } from './mock-push'
 import { exitsView, mountExits, resolveExits, trailRefusal, type MockExits } from './mock-exits'
 import { registerScan } from './mock-scan'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
@@ -1039,10 +1039,10 @@ const find = <T>(m: Map<string, T>, id: string, what: string) => {
 
 const userOf = (s: State): User => ({ ...fx.user, id: s.ownerId, profile: s.profile })
 on('GET', '/api/me', ({ s }): Res<'me'> => ({ user: userOf(s), credits: s.credits }))
-const revokeOthers = (s: State) => {
+const revokeOthers = (s: State, keepDevice?: unknown) => {
   const revoked = s.otherSessions
   s.otherSessions = 0
-  return { revoked }
+  return { revoked, devices: endOtherDevices(s, keepDevice) }
 }
 on('POST', '/api/me/password', ({ s, body }): Res<'changePassword'> => {
   const { currentPassword: current, newPassword: next } = body
@@ -1053,9 +1053,9 @@ on('POST', '/api/me/password', ({ s, body }): Res<'changePassword'> => {
   if (++s.passwordTries > 10) throw new Fail(429, 'rate_limited', 'Too many attempts to change the password. Try again in a few minutes.')
   if (current !== s.password) throw new Fail(400, 'wrong_password', 'The current password is wrong.')
   s.password = next
-  return revokeOthers(s)
+  return revokeOthers(s, body.keepDevice)
 })
-on('POST', '/api/me/sessions/revoke', ({ s }): Res<'revokeOtherSessions'> => revokeOthers(s))
+on('POST', '/api/me/sessions/revoke', ({ s, body }): Res<'revokeOtherSessions'> => revokeOthers(s, body?.keepDevice))
 on('GET', '/api/me/profile', ({ s }): Res<'profile'> => ({ profile: s.profile }))
 const badProfile = (message: string): never => { throw new Fail(400, 'bad_request', message) }
 const conflictProfile = (): never => { throw new Fail(409, 'conflict', 'Profile changed, memory limit reached, or proposal already confirmed. Refetch your profile.') }

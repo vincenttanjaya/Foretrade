@@ -36,7 +36,7 @@ test('turns notifications on for this device, tests them, picks what is sent and
   const devices = settings.getByRole('list', { name: 'Devices' })
   await expect(devices.getByRole('listitem')).toHaveCount(1)
   await devices.getByRole('button', { name: /^Send a test to/ }).click()
-  await expect(devices.getByText(/Test sent/)).toBeVisible()
+  await expect(devices.getByText(/^Sent: the push service took it/)).toBeVisible()
 
   await settings.getByText('What to send: everything').click()
   await settings.getByRole('checkbox', { name: 'Everything' }).click()
