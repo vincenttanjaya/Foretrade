@@ -6,6 +6,7 @@ import { PriceChange } from '../../components/ui/PriceChange'
 import { Skeleton } from '../../components/ui/Spinner'
 import { fmtPct, fmtUsd } from '../../lib/format'
 import { fmtR, groupKey, GROUPS, journal, MIN_TRADES, useRead, type Account, type Group, type JournalTrade, type Pattern, type Stats } from '../../lib/journal'
+import { ExitPanel } from './Exit'
 import { EarlyNote, Filters, useFilter } from './figures'
 import { Cited, Failed, RangeBar } from './parts'
 
@@ -51,6 +52,7 @@ export function Patterns({ account, all, revision }: { account: Account; all: St
       <h2 className="mb-1 font-display text-2xl font-medium">Your habits</h2>
       <p className="mb-4 max-w-3xl text-[13.5px] leading-relaxed text-muted">Measured on the trades you opened yourself, not on those of an autopilot, an alert or a copy plan. "Clear" means the sample leaves little room for chance.</p>
       <PatternList patterns={s.patterns} known={known} />
+      <ExitPanel filter={f.filter} revision={revision} known={known} />
       <Card className="mt-8 overflow-hidden">
         <CardHeader title="Where your results come from" />
         <div className="px-5 pb-4">

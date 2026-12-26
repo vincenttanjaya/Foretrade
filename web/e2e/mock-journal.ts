@@ -18,6 +18,9 @@ const of = (s: State) => {
   return mocks.get(s)!
 }
 
+/** Its trades, for mock-exit-review.ts. */
+export const booksOf = (s: State): Pick<Mock, 'trades' | 'real'> => of(s)
+
 export function seedJournal(s: State, scenario: 'many' | 'few' | 'real' | 'ask') {
   const m = of(s)
   m.trades = journalTrades(scenario === 'few' ? 8 : 34)
