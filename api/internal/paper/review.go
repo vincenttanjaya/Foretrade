@@ -628,15 +628,6 @@ func list(symbols []string) string {
 	return strings.Join(symbols[:len(symbols)-1], ", ") + " and " + symbols[len(symbols)-1]
 }
 
-// count is "two" … "nine", then digits.
-func count(n int) string {
-	words := []string{"", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"}
-	if n > 0 && n < len(words) {
-		return words[n]
-	}
-	return strconv.Itoa(n)
-}
-
 func sharedDays(a, b []float64) int {
 	n := 0
 	for i := range min(len(a), len(b)) {
