@@ -106,7 +106,7 @@ export function IdeasPage() {
   const fresh = board?.key === key
   const filtered = Boolean(query.perp || query.region || query.sector || query.q)
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <PageHeader
         title="Conviction ideas"
         subtitle="Good businesses that are cheap and under pressure, each with the case against it. Measured from reported accounts and prices; not advice."

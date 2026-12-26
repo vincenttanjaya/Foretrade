@@ -42,7 +42,7 @@ export function JournalPage() {
   const hasReal = account === 'real' || (stats.value?.counts.real?.closed ?? 0) + (stats.value?.counts.real?.open ?? 0) > 0
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <PageHeader
         label={<span className="inline-flex items-center gap-2">Trading journal <AccountBadge account={account} /></span>}
         title="Journal"

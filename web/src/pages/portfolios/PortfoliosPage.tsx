@@ -77,19 +77,23 @@ export function PortfoliosPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <header className="max-w-3xl">
         <div className="label">AI portfolios · one sentence in, a basket out</div>
-        <h1 className="mt-3 font-display text-[38px] leading-[1.04] font-medium tracking-[-0.02em] text-balance text-text md:text-[56px]">
+        <h1 className="mt-1.5 md:mt-3 font-display text-[30px] leading-[1.08] md:leading-[1.04] font-medium tracking-[-0.02em] text-balance text-text md:text-[56px]">
           Describe a portfolio in one sentence.
         </h1>
-        <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-pretty text-muted">
-          The AI picks 3–6 holdings from the asset universe, weights them and explains each choice. The engine then
-          backtests on up to 180 closed daily bars. Stock-majority baskets compare with S&P 500 perp; other baskets compare with BTC. The saved result discloses its actual common window. Invest on paper in one tap.
+        <p className="mt-2 max-w-2xl text-sm leading-normal md:mt-4 md:text-[16px] md:leading-relaxed text-pretty text-muted">
+          The AI picks 3–6 holdings from the asset universe, weights them and explains each choice.{' '}
+          <span className="max-md:hidden">
+            The engine then backtests on up to 180 closed daily bars. Stock-majority baskets compare with S&P 500 perp; other baskets compare with BTC. The saved
+            result discloses its actual common window.{' '}
+          </span>
+          Invest on paper in one tap.
         </p>
       </header>
 
-      <div className="mt-8">
+      <div className="mt-5 md:mt-8">
         <PromptCard
           inputRef={box}
           label="Describe your portfolio"

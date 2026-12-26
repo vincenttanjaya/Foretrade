@@ -710,7 +710,7 @@ function SymbolField({ value, onChange }: { value: string; onChange: (symbol: st
         value={text}
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
-        placeholder="Ticker, such as ADBE"
+        placeholder="Ticker"
         autoCapitalize="characters"
         autoComplete="off"
         spellCheck={false}

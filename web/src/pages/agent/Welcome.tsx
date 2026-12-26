@@ -112,7 +112,7 @@ export function Welcome({ onSend, onStop, streaming, mode, onModeChange, lens, o
       <p className="mx-auto mt-3 hidden max-w-lg text-center text-[15px] leading-relaxed text-pretty text-muted sm:block">
         Research in plain language. Every idea can end in a paper trade you confirm.
       </p>
-      <p className="mx-auto mt-2 max-w-lg text-center text-[12.5px] leading-relaxed text-pretty text-muted">
+      <p className="mx-auto mt-2 hidden max-w-lg text-center text-[12.5px] leading-relaxed text-pretty text-muted sm:block">
         {assets.length
           ? `Live quotes: ${counts.crypto} crypto pairs · ${counts.stock} US stock ${perps(counts.stock)} · ${counts.index} index ${perps(counts.index)} · ${counts.asia} Asia stock & ETF ${perps(counts.asia)}${counts.feed ? ` · ${counts.feed} US and Asia quote-feed ${counts.feed === 1 ? 'stock' : 'stocks'} (${feedNote})` : ''}.`
           : 'Loading crypto, US and Asia stock, ETF and index perp quotes.'}

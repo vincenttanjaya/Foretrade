@@ -48,7 +48,8 @@ export function stackLabels<T extends { y: number }>(labels: T[], gap: number, h
 /** Dark or white text, whichever reads on a #rrggbb background. */
 const inkOn = (hex: string) => {
   const n = parseInt(hex.replace('#', ''), 16)
-  return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150 ? '#17120a' : '#ffffff'
+  const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.183 ? '#17120a' : '#ffffff' // whichever reads better on it
 }
 
 /**

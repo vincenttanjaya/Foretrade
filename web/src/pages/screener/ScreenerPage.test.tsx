@@ -147,7 +147,7 @@ describe('ScreenerPage', () => {
     const [cell, button] = tsmc.getAllByRole('link', { name: 'Trade TSM (via ADR)' })
     expect(button).toHaveAttribute('title', 'NYSE: TSM ADS = 5 TWSE 2330 shares')
     expect(cell).toHaveTextContent('2330.TWTWTaiwan Semiconductor Manufacturing Company Limited')
-    expect(cell.closest('td')).toHaveClass('sticky', 'left-0')
+    expect(cell.closest('td')).toHaveClass('md:sticky', 'md:left-0')
     expect(tsmc.getByText('via ADR')).toBeInTheDocument()
     expect(tsmc.getByRole('button', { name: 'Set drawdown alert on TSM' })).toBeEnabled()
     await user.click(button)

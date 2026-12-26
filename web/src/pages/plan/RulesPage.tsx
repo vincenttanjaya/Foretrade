@@ -41,7 +41,7 @@ export function RulesPage() {
   const today = usePlanToday()
   const [saves, setSaves] = useState(0)
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-4xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <PageHeader
         label="Paper account"
         title="My rules"

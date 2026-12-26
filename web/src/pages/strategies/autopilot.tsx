@@ -271,7 +271,7 @@ export function DeployButton({ s, running, onDeployed }: { s: Strategy; running:
               </p>
             )}
           </div>
-          <div className="mt-3 flex flex-wrap justify-end gap-2">
+          <div className="dialog-foot mt-3 flex flex-wrap justify-end gap-2">
             <Button variant="secondary" disabled={busy} onClick={() => dialog.current?.close()}>
               Cancel
             </Button>
