@@ -538,8 +538,8 @@ on('POST', '/api/admin/users/:id/password', (c): Res<'setPassword'> => {
 on('POST', '/api/admin/users/:id/sessions/revoke', (c): Res<'revokeSessions'> => {
   const t = target(c.w, c.id)
   const revoked = revoke(c, t)
-  audit(c, 'user.sessions_revoke', t, { sessionsRevoked: revoked })
-  return { user: adminUser(c.w, t), revoked }
+  audit(c, 'user.sessions_revoke', t, { sessionsRevoked: revoked, tokensRemoved: 0 }) // the mock has no access tokens
+  return { user: adminUser(c.w, t), revoked, tokens: 0 }
 })
 
 on('POST', '/api/admin/users/:id/reset-portfolio', (c): Res<'resetPortfolio'> => {

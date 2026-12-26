@@ -100,9 +100,9 @@ Lark and email: when a phone with Telegram on it is lost, sign that phone out of
 
 **Access tokens.** A token made under Account > Security lets an assistant use `/mcp` as its owner, and opens nothing else: no page,
 no other route and no admin action. It is 256 random bits, kept only as a SHA-256 hash, shown once, and ends within a year. `/mcp` takes
-it from the `Authorization` header only, never a session cookie, so another site can't use a signed-in browser to call it. Removing it,
-a new password and disabling or deleting the account end it at once. *Sign out other sessions* and revoking a user's sessions in the
-admin console do **not**: whoever had a session could have made a token, so look through the list as well, or change the password.
+it from the `Authorization` header only, never a session cookie, so another site can't use a signed-in browser to call it. Removing it, a new
+password, disabling or deleting the account and an admin revoking the user's sessions end it at once. *Sign out other sessions* does
+**not**: look through the list as well, or change the password.
 What a planted instruction could do through one is in `docs/CODEX.md`.
 
 **The heartbeat.** With `HEARTBEAT_URL` set, the server fetches that address every five minutes while its checks work. The request

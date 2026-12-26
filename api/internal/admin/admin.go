@@ -586,15 +586,21 @@ func (h *handler) password(w http.ResponseWriter, r *http.Request) {
 	h.reply(w, r, http.StatusOK, uid, extra)
 }
 
+// revoke ends every way into the account but its password: sessions, devices and access tokens, which one of those
+// sessions may have made.
 func (h *handler) revoke(w http.ResponseWriter, r *http.Request) {
-	var revoked int64
+	var revoked, tokens int64
 	h.mutate(w, r, func(ctx context.Context, tx pgx.Tx, uid string, t target) (string, map[string]any, error) {
 		keep, _ := auth.TokenHash(r)
 		var devices int64
 		var err error
-		revoked, devices, err = auth.SignOut(ctx, tx, uid, keep, "")
-		return "user.sessions_revoke", map[string]any{"sessionsRevoked": revoked, "devicesRemoved": devices}, err
-	}, func(uid string) map[string]any { return map[string]any{"revoked": revoked} })
+		if revoked, devices, err = auth.SignOut(ctx, tx, uid, keep, ""); err != nil {
+			return "", nil, err
+		}
+		gone, err := tx.Exec(ctx, "delete from access_tokens where user_id = $1", uid) // under SignOut's lock on the user, which making one takes too
+		tokens = gone.RowsAffected()
+		return "user.sessions_revoke", map[string]any{"sessionsRevoked": revoked, "devicesRemoved": devices, "tokensRemoved": tokens}, err
+	}, func(uid string) map[string]any { return map[string]any{"revoked": revoked, "tokens": tokens} })
 }
 
 func (h *handler) resetPortfolio(w http.ResponseWriter, r *http.Request) {

@@ -845,7 +845,7 @@ stored. `400 bad_request`; `409 conflict` past 10 tokens; `429 rate_limited` pas
 
 A token ends at `expiresAt`, when it is removed, and with whatever it was made under: **any** change of the password (by the user,
 an admin, or the environment at boot) and disabling the account delete all of the user's tokens in the same transaction (a trigger
-on `users`), and enabling the account doesn't bring them back. "Sign out other sessions" leaves them: they are not sessions.
+on `users`), and enabling the account doesn't bring them back. "Sign out other sessions" leaves them: they are not sessions. An admin who revokes the user's sessions removes them too.
 
 ### POST /mcp (access token, 0 credits)
 
@@ -6984,7 +6984,7 @@ type AuditEntry = { id: string; action: AuditAction;
   // user.update          { name?: { from, to }, role?: { from, to }, creditLimit?: { from, to } }  (changed fields only)
   // user.disable         { sessionsRevoked: number, devicesRemoved: number, autopilotsStopped: number, copyPlansStopped: number }      user.enable  {}
   // user.password        { generated: boolean, sessionsRevoked: number, devicesRemoved: number }
-  // user.sessions_revoke { sessionsRevoked: number, devicesRemoved: number }
+  // user.sessions_revoke { sessionsRevoked: number, devicesRemoved: number, tokensRemoved: number }
   // user.portfolio_reset {}
   // user.credits_reset   { creditsBefore: number }
   // user.delete          { name, role }
@@ -6998,7 +6998,7 @@ type AuditEntry = { id: string; action: AuditAction;
 | `GET /api/admin/users/{id}` | — | `200 AdminUserDetail` (the object itself: `{ user, defaultCreditLimit, usage, counts, portfolio, trades, activity, audit }`) | 404 |
 | `PATCH /api/admin/users/{id}` | `{ name?: string, role?: Role, creditLimit?: number \| null, disabled?: boolean }`: absent = unchanged, `creditLimit: null` = back to the default; at least one field | `200 { user: AdminUser }`. `disabled: true` sets `disabled_at = now()`, deletes all their sessions, removes the phones and browsers that take their notifications and stops their running autopilot and active copy plans (`stopReason: "account_disabled"`, positions kept, no market call) atomically in the same transaction, even while the live job is off (a running forecast or arena run still finishes; its credits were spent); `false` clears it (they sign in again). Audit: `user.disable` / `user.enable` when the status changes, `user.update` when name/role/creditLimit change | 400, 404, 409 self-disable/self-demote, last active admin |
 | `POST /api/admin/users/{id}/password` | `{ password?: string }`: omitted → generated | `200 { user: AdminUser, password?: string }` (`password` only when generated). Deletes all the target's sessions except the caller's current one (resetting your own password keeps you signed in here) and all the phones and browsers that take their notifications. A disabled account stays disabled. Audit `user.password` | 400, 404, 409 managed account |
-| `POST /api/admin/users/{id}/sessions/revoke` | `{}` | `200 { user: AdminUser, revoked: number }`. Deletes all their sessions except the caller's current one, and removes their devices as above. Audit `user.sessions_revoke` (also when 0) | 404 |
+| `POST /api/admin/users/{id}/sessions/revoke` | `{}` | `200 { user: AdminUser, revoked: number, tokens: number }`. Deletes all their sessions except the caller's current one, removes their devices as above and all their access tokens (`tokens`: how many). Audit `user.sessions_revoke` (also when 0) | 404 |
 | `POST /api/admin/users/{id}/reset-portfolio` | `{}` | `200 { user: AdminUser, portfolio: Portfolio \| null }`. Same as `POST /api/portfolio/reset` for that user (cash = starting balance; positions and trades deleted). Audit `user.portfolio_reset` | 404 |
 | `POST /api/admin/users/{id}/reset-credits` | `{}` | `200 { user: AdminUser }`. Today's (UTC) usage → 0. A running arena run's later refund floors at 0. Audit `user.credits_reset` | 404 |
 | `DELETE /api/admin/users/{id}` | `{}` (the console asks the admin to type the user's email first; the server does not) | `204`. Deletes the account and everything that cascades from it (sessions, paper account, positions, trades, usage, chats, forecasts, strategies, AI portfolios, arena runs, script alert address and signals). A running forecast or arena run stops at its next write. Audit `user.delete` | 404, 409 self, last active admin |
