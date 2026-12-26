@@ -81,7 +81,7 @@ var leverageLevels = []int{1, 3, 5, 10, 20}
 
 const (
 	defaultAccountUSD = 10_000
-	minOrderUSD       = 10 // the paper engine's too
+	MinOrderUSD       = 10 // the paper engine's too
 	wipedOutPct       = 95 // an account that lost this much is called lost
 	maxLeverageAsked  = 200
 )
@@ -130,23 +130,8 @@ type perp struct {
 // behind them. Zero units when it would be under the smallest order.
 func (p *perp) open(cash, price float64) (units, margin float64) {
 	equity := cash * p.usd
-	value := min(p.terms.Carries(equity*p.share, p.leverage), p.terms.Tiers[len(p.terms.Tiers)-1].UpTo)
-	// The fee and the slippage come out of the same equity, so a trade that posts all of it is a little smaller.
-	fits := func(v float64) bool {
-		return p.terms.Initial(v, p.leverage)+v*(p.terms.FeeRate+p.slip) <= equity
-	}
-	if !fits(value) {
-		lo, hi := 0.0, value
-		for range 50 {
-			if mid := (lo + hi) / 2; fits(mid) {
-				lo = mid
-			} else {
-				hi = mid
-			}
-		}
-		value = lo
-	}
-	if value < minOrderUSD {
+	value := OrderValue(p.terms, p.leverage, equity, 0, equity*p.share, p.slip)
+	if value < MinOrderUSD {
 		return 0, 0
 	}
 	margin = p.terms.Initial(value, p.leverage) / p.usd
@@ -187,10 +172,10 @@ func (h holdOnce) next(side, i int) int {
 	return side
 }
 
-// barFunding is what one unit held long through each bar pays: a venue charges
+// BarFunding is what one unit held long through each bar pays: a venue charges
 // the hours after the bar's open up to the next one's, on the price then,
 // which lies on the line from the bar's open to its close.
-func barFunding(candles []market.Candle, sec int64, rate func(hour int64) float64) []float64 {
+func BarFunding(candles []market.Candle, sec int64, rate func(hour int64) float64) []float64 {
 	out := make([]float64, len(candles))
 	for i, c := range candles {
 		end := c.T + sec
@@ -248,7 +233,7 @@ func perpBacktest(s Spec, candles []market.Candle, o PerpOptions, terms paper.Pe
 	rate, basis := rates.over(candles[start].T, candles[len(candles)-1].T+market.BarSeconds(s.Interval), terms, o.FundingPct)
 	rep.Funding = basis
 	p := perp{terms: terms, leverage: rep.Leverage, share: rep.MarginPct / 100, cross: rep.Mode == "cross",
-		slip: rep.SlippageBps / 10_000, usd: rep.AccountUSD / 100, funding: barFunding(candles, market.BarSeconds(s.Interval), rate)}
+		slip: rep.SlippageBps / 10_000, usd: rep.AccountUSD / 100, funding: BarFunding(candles, market.BarSeconds(s.Interval), rate)}
 
 	if units, margin := p.open(100, 100); units > 0 {
 		if q := p.liquidation(margin, units, 100); q > 0 {

@@ -244,18 +244,11 @@ func simulate(s Spec, candles []market.Candle, sig decider, start int, p *perp) 
 				(px == 0 || float64(side)*(trail-px) > 0) { // tighter: higher for a long, lower for a short
 				px, reason = trail, "trailing_stop"
 			}
-			if q := p.liquidation(margin, float64(side)*units, entry); q > 0 && float64(side)*(worst-q) <= 0 &&
-				(px == 0 || float64(side)*(q-px) >= 0 || float64(side)*(c.O-q) <= 0) {
-				// Reached before the stop, or the bar opened beyond both.
-				if float64(side)*(c.O-q) < 0 {
-					q = c.O
-				}
+			if q, liquidated, hit := AdverseExit(side, c, px, p.liquidation(margin, float64(side)*units, entry)); liquidated {
 				closeAt(q, c.T, "liquidation")
 				r.liquidations++
-			} else if side > 0 && px > 0 && c.L <= px {
-				closeAt(min(c.O, px), c.T, reason)
-			} else if side < 0 && px > 0 && c.H >= px {
-				closeAt(max(c.O, px), c.T, reason)
+			} else if hit {
+				closeAt(q, c.T, reason)
 			}
 		}
 		stopped := last != 0 && side == 0 // the fill is the worst of the bar: the price went on without the position
@@ -265,11 +258,8 @@ func simulate(s Spec, candles []market.Candle, sig decider, start int, p *perp) 
 			low = min(low, inBar)
 		}
 		if side != 0 && s.TakeProfitPct > 0 {
-			px := entry * (1 + float64(side)*s.TakeProfitPct/100)
-			if side > 0 && c.H >= px {
-				closeAt(max(c.O, px), c.T, "take_profit")
-			} else if side < 0 && c.L <= px {
-				closeAt(min(c.O, px), c.T, "take_profit")
+			if px, hit := TargetExit(side, c, entry*(1+float64(side)*s.TakeProfitPct/100)); hit {
+				closeAt(px, c.T, "take_profit")
 			}
 		}
 		if side != 0 && due < 0 {
