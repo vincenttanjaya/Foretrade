@@ -72,13 +72,10 @@ func (c *Client) xyzMarketsTTL(ctx context.Context, ttl time.Duration) (dexBook,
 	return book, cmp.Or(err, book.err)
 }
 
-// perpQuotes is the stock and index rows of Assets: the mark, its change from
+// perpQuotesWithFresh is the stock and index rows of Assets: the mark, its change from
 // the price 24 h before (prevDayPx), 24h notional volume, the 24h high and low
 // from hourly candles when available. Missing measured bounds remain unavailable;
 // session metadata is projected at response read time. nil when xyz fails.
-func (c *Client) perpQuotes(ctx context.Context) map[string]Asset {
-	return c.perpQuotesWithFresh(ctx, false)
-}
 func (c *Client) perpQuotesWithFresh(ctx context.Context, fresh bool) map[string]Asset {
 	ttl := assetsTTL
 	if fresh {

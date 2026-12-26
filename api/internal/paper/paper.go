@@ -149,6 +149,7 @@ type account struct {
 	Mode                               string  // ModeStandard or ModePerp
 	Funding                            float64 // perp: net funding since the reset
 	FundingMissed                      int
+	PausedAt                           *time.Time // perp: since when the liquidation check waits for a price
 }
 
 type position struct {
@@ -177,11 +178,12 @@ func NewEngine(db *pgxpool.Pool, m *market.Client) *Engine {
 // order is a validated instruction for execute.
 type order struct {
 	symbol, side         string
-	qty, notional        float64 // qty when > 0, else notional in USD
-	closeAll             bool    // trade the whole position; side and qty come from it
-	closePct, closeQty   float64 // closeAll for a part of it: this share, or this much and at most all of it
-	target               int     // the scale-out target this fills, from 1
-	reduceOnly           bool    // qty orders: only take off what the position still has
+	qty, notional        float64  // qty when > 0, else notional in USD
+	closeAll             bool     // trade the whole position; side and qty come from it
+	expectQty            *float64 // refuse a close (ErrPositionChanged) of a position that is another size by now
+	closePct, closeQty   float64  // closeAll for a part of it: this share, or this much and at most all of it
+	target               int      // the scale-out target this fills, from 1
+	reduceOnly           bool     // qty orders: only take off what the position still has
 	stopLoss, takeProfit *float64
 	exits                *ExitPlan
 	leverage             *int
@@ -333,7 +335,7 @@ func (e *Engine) executeTx(ctx context.Context, userID string, book func(pgx.Tx,
 		}
 		trades = append(trades, t)
 	}
-	p := buildPortfolio(acct, positions, marks)
+	p := buildPortfolio(acct, positions, marks, halted)
 	if book != nil {
 		if err := book(tx, trades, p); err != nil {
 			return nil, Portfolio{}, err
@@ -378,6 +380,9 @@ func decide(o order, acct account, positions map[string]position, marks map[stri
 	if o.closeAll || o.closePct > 0 || o.closeQty > 0 {
 		if pos.Qty == 0 {
 			return leg{}, ErrNoPosition
+		}
+		if otherSize(pos.Qty, o.expectQty) {
+			return leg{}, ErrPositionChanged
 		}
 		switch o.qty, o.side = math.Abs(pos.Qty), "buy"; {
 		case o.closeAll:
@@ -508,7 +513,7 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 	// The user's own rules come last: they only ever see an order that would fill.
 	var record func(tradeID string) error
 	if mark := marks[o.symbol]; o.guard != nil && AddsRisk(was, f.Qty, mark) {
-		record, err = o.guard.Check(ctx, tx, Growth{UserID: userID, Before: buildPortfolio(*acct, positions, marks), Symbol: o.symbol, Side: o.side, Source: o.source,
+		record, err = o.guard.Check(ctx, tx, Growth{UserID: userID, Before: buildPortfolio(*acct, positions, marks, halted), Symbol: o.symbol, Side: o.side, Source: o.source,
 			ByHand: o.byHand, Qty: o.qty, Price: mark, StopLoss: next.StopLoss, TakeProfit: next.planTarget(), Leverage: o.leverage, Accept: o.accept})
 		if err != nil {
 			return Trade{}, err
@@ -586,8 +591,8 @@ func load(ctx context.Context, q pgx.Tx, userID string, forUpdate bool) (account
 // absent account is its default empty view, never a lazy write on that path.
 func loadAccount(ctx context.Context, q pgx.Tx, userID, lock string) (account, map[string]position, error) {
 	var a account
-	err := q.QueryRow(ctx, "select cash, starting_balance, realized_pnl, revision, mode, funding, funding_missed from accounts where user_id = $1"+lock, userID).
-		Scan(&a.Cash, &a.StartingBalance, &a.RealizedPnl, &a.Revision, &a.Mode, &a.Funding, &a.FundingMissed)
+	err := q.QueryRow(ctx, "select cash, starting_balance, realized_pnl, revision, mode, funding, funding_missed, liquidation_paused_at from accounts where user_id = $1"+lock, userID).
+		Scan(&a.Cash, &a.StartingBalance, &a.RealizedPnl, &a.Revision, &a.Mode, &a.Funding, &a.FundingMissed, &a.PausedAt)
 	if errors.Is(err, pgx.ErrNoRows) && lock == "" {
 		return account{Cash: StartingBalance, StartingBalance: StartingBalance, Mode: ModeStandard}, map[string]position{}, nil
 	}
@@ -701,7 +706,7 @@ func (e *Engine) ResetTo(ctx context.Context, userID, mode string) (Portfolio, e
 	}); err != nil {
 		return Portfolio{}, err
 	}
-	return buildPortfolio(a, nil, nil), nil
+	return buildPortfolio(a, nil, nil, nil), nil
 }
 
 // ResetTx is Reset inside the caller's transaction (the admin console commits
@@ -739,7 +744,7 @@ func resetTo(ctx context.Context, tx pgx.Tx, userID, mode string) (account, erro
 		return a, err
 	}
 	err := tx.QueryRow(ctx, `update accounts set cash = starting_balance, realized_pnl = 0, revision = revision + 1,
-		mode = coalesce(nullif($2, ''), mode), funding = 0, funding_missed = 0, funded_to = date_trunc('hour', clock_timestamp(), 'UTC'),
+		mode = coalesce(nullif($2, ''), mode), funding = 0, funding_missed = 0, liquidation_paused_at = null, funded_to = date_trunc('hour', clock_timestamp(), 'UTC'),
 		updated_at = now() where user_id = $1 returning cash, starting_balance, realized_pnl, revision, mode`, userID, mode,
 	).Scan(&a.Cash, &a.StartingBalance, &a.RealizedPnl, &a.Revision, &a.Mode)
 	return a, err

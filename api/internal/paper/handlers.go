@@ -122,7 +122,7 @@ func writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrProposalFilled):
 		httpx.Error(w, http.StatusConflict, "conflict", "This proposal was already filled.")
 	case errors.Is(err, ErrPositionChanged):
-		httpx.Error(w, http.StatusConflict, "conflict", "Your position changed in the meantime. Check its size and set the exits again.")
+		httpx.Error(w, http.StatusConflict, "conflict", "Your position changed in the meantime. Check its size, then try again.")
 	case errors.Is(err, ErrLevelsChanged):
 		httpx.Error(w, http.StatusConflict, "conflict",
 			"This position's stop or target changed since the card was drafted. Ask the agent for fresh levels.")

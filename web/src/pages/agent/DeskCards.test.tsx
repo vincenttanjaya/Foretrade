@@ -60,7 +60,7 @@ describe('desk cards', () => {
     expect(rows[1]).toContain('Target 1$3,300.00 (+10.0% from mark)')
     expect(rows[2]).toBe('BeforeStop $2,700.00')
     await user.click(button('Set exits'))
-    expect(sent.exits).toHaveBeenCalledWith('ETH', { targets: [{ price: 3300, sharePct: 50 }], trail: { pct: 5, armPct: 6 }, stopLoss: 2850, expectQty: 2 })
+    expect(sent.exits).toHaveBeenCalledWith('ETH', { targets: [{ price: 3300, sharePct: 50 }], trail: { pct: 5, armPct: 6 }, stopLoss: 2850, expectQty: 2, expect: { stopLoss: 2700, takeProfit: null, exits: null } })
     expect(await screen.findByText('Exits set')).toBeInTheDocument()
     expect(screen.getByLabelText('ETH held')).toHaveTextContent('stop 2850')
   })
@@ -77,7 +77,7 @@ describe('desk cards', () => {
   it('close: closes the part once, and not a position that changed since', async () => {
     const { user } = await show({ type: 'close', data: closeCard() })
     await user.click(button('Close 50%'))
-    expect(sent.close).toHaveBeenCalledWith({ symbol: 'ETH', pct: 50, proposalId: closeCard().proposalId })
+    expect(sent.close).toHaveBeenCalledWith({ symbol: 'ETH', pct: 50, proposalId: closeCard().proposalId, expectQty: 2 })
     expect(await screen.findByText('Closed 1 ETH at $3,000.00, +$97.00')).toBeInTheDocument()
     expect(screen.queryByRole('button')).toBeNull()
   })
@@ -92,8 +92,23 @@ describe('desk cards', () => {
   it('watch: sends only what the card changes', async () => {
     const { user } = await show({ type: 'watch', data: watchCard({ note: null }) })
     await user.click(button('Add to list'))
-    expect(sent.watch).toHaveBeenCalledWith('default', 'NVDA', { target: 160 })
+    expect(sent.watch).toHaveBeenCalledWith('default', 'NVDA', { target: 160, expect: { listed: false, note: '', target: null } })
     expect(await screen.findByText('NVDA is on Watchlist')).toBeInTheDocument()
+  })
+
+  it('watch: an old card never goes over a newer note, and one that cannot be checked is refused', async () => {
+    sent.watch.mockRejectedValueOnce(new ApiError(409, 'conflict', 'This entry on your list changed after the card was made. Ask again for a fresh one.'))
+    const was = { listed: true, note: 'Mine', target: 150 }
+    const { user, unmount } = await show({ type: 'watch', data: watchCard({ listed: true, was }) })
+    await user.click(button('Save change'))
+    expect(sent.watch).toHaveBeenCalledWith('default', 'NVDA', { note: 'Wait for a pullback', target: 160, expect: was })
+    expect(await screen.findByRole('alert')).toHaveTextContent('changed after the card was made')
+    unmount()
+    sent.watch.mockClear()
+    const { user: again } = await show({ type: 'watch', data: watchCard({ listed: true, was: undefined }) })
+    await again.click(button('Save change'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('too old to check')
+    expect(sent.watch).not.toHaveBeenCalled()
   })
 
   it('rule: saves it beside the others, and says when a looser one starts', async () => {
@@ -111,6 +126,14 @@ describe('desk cards', () => {
   it('rule: does not overwrite one changed since the card', async () => {
     sent.rules.mockResolvedValue(settings({ rules: [rule('riskPerTrade', 'stop', 0.5)] }))
     const { user } = await show({ type: 'rule', data: ruleCard() })
+    await user.click(button('Save rule'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This rule changed after the card was made')
+    expect(sent.save).not.toHaveBeenCalled()
+  })
+
+  it.each([['a card', null], ['a card stored before it knew', undefined]])('rule: %s does not undo a change that waits for tomorrow', async (_, asked) => {
+    sent.rules.mockResolvedValue(settings({ pending: [{ key: 'riskPerTrade', rule: rule('riskPerTrade', 'stop', 4), at: '2026-12-27T17:00:00Z' }] }))
+    const { user } = await show({ type: 'rule', data: ruleCard({ asked }) })
     await user.click(button('Save rule'))
     expect(await screen.findByRole('alert')).toHaveTextContent('This rule changed after the card was made')
     expect(sent.save).not.toHaveBeenCalled()

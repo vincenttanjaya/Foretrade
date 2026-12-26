@@ -93,7 +93,7 @@ func (p Portfolio) Preview(o PreviewOrder) (Preview, error) {
 		equity, gross := exposure(acct.Cash+acct.Staked, after, marks)
 		out.Fits = !grows || equity > 0 && gross <= maxGross*equity
 	}
-	for _, x := range buildPortfolio(acct, after, marks).Positions {
+	for _, x := range buildPortfolio(acct, after, marks, nil).Positions {
 		if x.Symbol == info.Symbol {
 			out.Position = x
 		}

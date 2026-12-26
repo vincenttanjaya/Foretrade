@@ -45,13 +45,6 @@ func quiet(t time.Time, n int) []market.Candle {
 	return out
 }
 
-func sideOf(b Board, side string) []Pick {
-	if side == "bearish" {
-		return b.Bearish
-	}
-	return b.Bullish
-}
-
 func find(b Board, symbol string) (Pick, bool) {
 	for _, p := range append(append([]Pick{}, b.Bullish...), b.Bearish...) {
 		if p.Symbol == symbol {

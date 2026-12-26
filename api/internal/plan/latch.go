@@ -146,3 +146,52 @@ func reachedAt(ctx context.Context, q querier, userID string, key Key, now time.
 	}
 	return &r, nil
 }
+
+// Reach is the latch of a real account, accountID of userID: it writes down the loss limits st is past, and fills in the ones
+// reached since the day or week of f began, so that winning it back doesn't open them again. sure is asked before a
+// loss is written down: false when it may only be a fill that hasn't been read yet.
+func (s *Service) Reach(ctx context.Context, userID, accountID string, f Frame, st *RealState, sure func() bool) error {
+	for _, x := range []struct {
+		key       Key
+		pnl       *RealPnl
+		at, until time.Time
+	}{{DayLoss, &st.Day, f.Day, nextDay(f.Now, f.Zone)}, {WeekLoss, &st.Week, f.Week, f.Week.In(f.Zone).AddDate(0, 0, 7)}} {
+		r := find(f.Rules, x.key)
+		if r == nil {
+			continue
+		}
+		reached := func() error {
+			var got Reached
+			err := s.db.QueryRow(ctx, `select min(reached_at), max(loss), max(limit_usd), (array_agg(estimated order by loss desc))[1] from live_latches
+				where account_id = $1 and user_id = $2 and key = $3 and at <= $4 and until > $4 having count(*) > 0`, accountID, userID, x.key, f.Now).
+				Scan(&got.At, &got.Loss, &got.Limit, &got.Estimated)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err == nil {
+				x.pnl.Reached = &got
+			}
+			return err
+		}
+		if err := reached(); err != nil {
+			return err
+		}
+		limit := realLimit(*r, st.Equity, *x.pnl)
+		if limit == nil || x.pnl.Change == nil || -*x.pnl.Change < *limit || x.pnl.Reached != nil && -*x.pnl.Change <= x.pnl.Reached.Loss || !sure() {
+			continue
+		}
+		if _, err := s.db.Exec(ctx, `insert into live_latches as l (account_id, user_id, key, at, until, reached_at, loss, limit_usd, estimated)
+			select id, user_id, $3, $4, $5, $6, $7, $8, $9 from live_accounts where id = $1 and user_id = $2
+			on conflict (account_id, key, at) do update set loss = excluded.loss, estimated = excluded.estimated where excluded.loss > l.loss`,
+			accountID, userID, x.key, x.at, x.until, f.Now, -*x.pnl.Change, *limit, x.pnl.Estimated); err != nil {
+			return err
+		}
+		if err := reached(); err != nil {
+			return err
+		}
+		if _, err := s.db.Exec(ctx, "delete from live_latches where account_id = $1 and user_id = $2 and until < $3", accountID, userID, f.Now.AddDate(0, 0, -30)); err != nil {
+			return err
+		}
+	}
+	return nil
+}

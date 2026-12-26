@@ -16,7 +16,7 @@ export type Quote = {
 }
 
 /** What a unit bought or sold at `px` loses by a close at `stop`, costs included (plan.LossAt and the order's own fee). */
-export function lossPerUnit(d: 1 | -1, px: number, stop: number, t: Pick<PracticeTerms, 'feeRate' | 'slippage'>) {
+function lossPerUnit(d: 1 | -1, px: number, stop: number, t: Pick<PracticeTerms, 'feeRate' | 'slippage'>) {
   const exit = stop * (1 - d * t.slippage)
   return d * (px - exit) + exit * t.feeRate + px * t.feeRate
 }

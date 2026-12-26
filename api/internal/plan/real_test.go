@@ -37,6 +37,10 @@ func TestCheckReal(t *testing.T) {
 	}{
 		{"a day past its limit", Rule{Key: DayLoss, Value: 2}, RealState{Equity: p(9_700), Day: RealPnl{Change: p(-300)}}, Broken, "Down $300 today, past your limit of 2% ($200)."},
 		{"about", Rule{Key: DayLoss, Value: 100, Unit: "usd"}, RealState{Day: RealPnl{Change: p(-300), Estimated: true, Missing: "Without funding."}}, Broken, "Down about $300 today, past your limit of $100. Without funding."},
+		{"won back", Rule{Key: DayLoss, Value: 2}, RealState{Equity: p(10_100), Day: RealPnl{Change: p(100), Reached: &Reached{Loss: 300, Limit: 200, Estimated: true}}}, Broken, "You were down about $300 earlier today, past your limit of $200. A limit stays reached until tomorrow."},
+		{"won back, the result not known now", Rule{Key: WeekLoss, Value: 2}, RealState{Week: RealPnl{Missing: "Why.", Reached: &Reached{Loss: 300, Limit: 200}}}, Broken, "You were down $300 earlier this week, past your limit of $200. A limit stays reached until Monday."},
+		{"a limit since raised past the loss", Rule{Key: WeekLoss, Value: 400, Unit: "usd"}, RealState{Week: RealPnl{Change: p(100), Reached: &Reached{Loss: 300, Limit: 200}}}, Kept, "Up $100 this week, limit $400."},
+		{"past it again, further", Rule{Key: DayLoss, Value: 100, Unit: "usd"}, RealState{Day: RealPnl{Change: p(-300), Reached: &Reached{Loss: 200, Limit: 100}}}, Broken, "Down $300 today, past your limit of $100."},
 		{"within it", Rule{Key: WeekLoss, Value: 5}, RealState{Equity: p(9_700), Week: RealPnl{Change: p(-300)}}, Kept, "Down $300 this week, limit 5% ($500)."},
 		{"a percentage of nobody knows what", Rule{Key: DayLoss, Value: 2}, RealState{Day: RealPnl{Change: p(-300)}}, Unknown, "State its balance"},
 		{"a day nobody can work out", Rule{Key: DayLoss, Value: 2}, RealState{Equity: p(9_700), Day: RealPnl{Missing: "Why."}}, Unknown, "The result today isn't known. Why."},

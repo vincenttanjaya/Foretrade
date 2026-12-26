@@ -335,3 +335,41 @@ func TestWatchRows(t *testing.T) {
 		t.Errorf("the second read: more %v, %+v", more, got)
 	}
 }
+
+// A change drafted earlier applies only while the entry is as it was then.
+func TestWatchExpect(t *testing.T) {
+	e := setup(t)
+	put := func(body string, want int) {
+		t.Helper()
+		if code, got := e.do(e.Cookie, "PUT", "/api/watchlists/default/items/NVDA", body); code != want {
+			t.Fatalf("%s: %d %s, want %d", body, code, got, want)
+		}
+	}
+	reads := func(note string, target float64) {
+		t.Helper()
+		if i := e.lists(t, e.Cookie)[0].Items[0]; i.Note != note || (i.Target == nil) != (target == 0) || i.Target != nil && *i.Target != target {
+			t.Fatalf("%+v", i)
+		}
+	}
+	const add = `{"note":"dip","target":150,"expect":{"listed":false,"note":"","target":null}}`
+	put(add, 200)
+	put(add, 200) // the same card again changes nothing
+	put(`{"note":"mine"}`, 200)
+	put(add, 409)
+	reads("mine", 150)
+	const change = `{"target":140,"expect":{"listed":true,"note":"mine","target":150}}`
+	put(`{"note":"newer"}`, 200)
+	put(change, 409)
+	reads("newer", 150)
+	put(`{"note":"mine"}`, 200)
+	put(change, 200)
+	reads("mine", 140)
+	put(`{"target":null}`, 200)
+	put(change, 409)
+	put(`{"target":null,"expect":{"listed":false,"note":"","target":null}}`, 200) // it has none already
+	reads("mine", 0)
+	if code, _ := e.do(e.Cookie, "DELETE", "/api/watchlists/default/items/NVDA", nil); code != 200 {
+		t.Fatal(code)
+	}
+	put(`{"note":"back","expect":{"listed":true,"note":"mine","target":null}}`, 409) // taken off since: not put back
+}

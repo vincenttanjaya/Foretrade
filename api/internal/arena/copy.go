@@ -449,27 +449,6 @@ func fmtQty(q float64) string {
 	return s
 }
 
-func joinAnd(parts []string) string {
-	switch len(parts) {
-	case 0:
-		return ""
-	case 1:
-		return parts[0]
-	}
-	return fmt.Sprintf("%s and %s", joinComma(parts[:len(parts)-1]), parts[len(parts)-1])
-}
-
-func joinComma(parts []string) string {
-	out := ""
-	for i, p := range parts {
-		if i > 0 {
-			out += ", "
-		}
-		out += p
-	}
-	return out
-}
-
 // User → account → books is shared by copy creation, delivery and stop.
 // FOR NO KEY UPDATE also permits paper's FK checks while blocking disable.
 func lockCopyUser(ctx context.Context, tx pgx.Tx, uid string) (bool, error) {

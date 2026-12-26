@@ -197,8 +197,26 @@ func (s *Service) AddList(ctx context.Context, userID, name string) (Watchlist, 
 	})
 }
 
+// WatchSeen is how a market stood on a list when a change to it was drafted.
+type WatchSeen struct {
+	Listed bool     `json:"listed"` // false: it was not on the list
+	Note   string   `json:"note"`
+	Target *float64 `json:"target"`
+}
+
+func (a WatchSeen) same(b WatchSeen) bool {
+	return a.Listed == b.Listed && a.Note == b.Note && (a.Target == nil) == (b.Target == nil) && (a.Target == nil || *a.Target == *b.Target)
+}
+
 // Watch puts symbol at the end of a list ("default": the first), or changes it there. A nil note or target stays as it is; a target of 0 is taken off.
 func (s *Service) Watch(ctx context.Context, userID, listID, symbol string, note *string, target *float64) (Watchlist, error) {
+	return s.watchIf(ctx, userID, listID, symbol, note, target, nil)
+}
+
+// watchIf is Watch for a change drafted earlier: with expect it applies only
+// while the market stands on the list as it did then, so an old card can't
+// undo what the user wrote since. One that already reads as asked is left be.
+func (s *Service) watchIf(ctx context.Context, userID, listID, symbol string, note *string, target *float64, expect *WatchSeen) (Watchlist, error) {
 	info, ok := market.Lookup(symbol)
 	switch {
 	case !ok:
@@ -212,6 +230,22 @@ func (s *Service) Watch(ctx context.Context, userID, listID, symbol string, note
 		note = new(strings.TrimSpace(*note))
 	}
 	return s.change(ctx, userID, listID, func(tx pgx.Tx, id string) error {
+		if expect != nil {
+			now := WatchSeen{Listed: true}
+			err := tx.QueryRow(ctx, "select note, target from watchlist_items where list_id = $1 and symbol = $2", id, info.Symbol).Scan(&now.Note, &now.Target)
+			if errors.Is(err, pgx.ErrNoRows) {
+				now.Listed, err = false, nil
+			}
+			if err != nil {
+				return err
+			}
+			if now.Listed && (note == nil || *note == now.Note) && (target == nil || now.Target == nil && *target == 0 || now.Target != nil && *target == *now.Target) {
+				return nil
+			}
+			if !now.same(*expect) {
+				return conflict("This entry on your list changed after the card was made. Ask again for a fresh one.")
+			}
+		}
 		var others int
 		if err := tx.QueryRow(ctx, "select count(*) from watchlist_items where list_id = $1 and symbol <> $2", id, info.Symbol).Scan(&others); err != nil {
 			return err
@@ -552,8 +586,9 @@ func (s *Service) deleteList(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) putItem(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Note   *string   `json:"note"`
-		Target clearable `json:"target"`
+		Note   *string    `json:"note"`
+		Target clearable  `json:"target"`
+		Expect *WatchSeen `json:"expect"`
 	}
 	if err := httpx.Decode(w, r, &req); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -563,7 +598,7 @@ func (s *Service) putItem(w http.ResponseWriter, r *http.Request) {
 		app.WriteError(w, bad("A target is a price above 0."))
 		return
 	}
-	list, err := s.Watch(r.Context(), httpx.UserID(r.Context()), r.PathValue("id"), r.PathValue("symbol"), req.Note, req.Target.v)
+	list, err := s.watchIf(r.Context(), httpx.UserID(r.Context()), r.PathValue("id"), r.PathValue("symbol"), req.Note, req.Target.v, req.Expect)
 	reply(w, http.StatusOK, "list", list, err)
 }
 

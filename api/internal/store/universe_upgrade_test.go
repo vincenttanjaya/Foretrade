@@ -50,7 +50,7 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 67 || !strings.HasSuffix(files[21], "0022_strategy_community.sql") {
+	if len(files) != 68 || !strings.HasSuffix(files[21], "0022_strategy_community.sql") {
 		t.Fatalf("immutable full-stem inventory %v", files)
 	}
 	if _, err := pool.Exec(ctx, "create table schema_migrations (version text primary key, applied_at timestamptz not null default now())"); err != nil {
@@ -122,7 +122,7 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 				projection += " - 'notify_email' - 'notify_email_since' - 'notify_lark' - 'notify_lark_since' - 'lark_webhook' - 'lark_secret'"
 			} // 0037's notification channels: off, null, or now() at the upgrade
 			if table == "accounts" || table == "positions" {
-				projection += " - 'mode' - 'funding' - 'funding_missed' - 'funded_to' - 'leverage'"
+				projection += " - 'mode' - 'funding' - 'funding_missed' - 'funded_to' - 'liquidation_paused_at' - 'leverage'"
 			} // 0041's perp mode: every existing account stays 'standard' (checked below), the rest zero or null
 			if table == "positions" {
 				projection += " - 'exits'"
@@ -155,7 +155,7 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 		}
 	}
 	after := ledger()
-	if len(after) != 67 {
+	if len(after) != 68 {
 		t.Fatalf("full final ledger %v", after)
 	}
 	for _, row := range before {
@@ -173,7 +173,7 @@ func TestMigrateUpgradeUniverseCompatibility(t *testing.T) {
 		}
 	}
 	var perp int
-	if err := pool.QueryRow(ctx, `select (select count(*) from accounts where mode <> 'standard' or funding <> 0 or funding_missed <> 0 or funded_to is not null)
+	if err := pool.QueryRow(ctx, `select (select count(*) from accounts where mode <> 'standard' or funding <> 0 or funding_missed <> 0 or funded_to is not null or liquidation_paused_at is not null)
 		+ (select count(*) from positions where leverage is not null or funding <> 0) + (select count(*) from perp_cash)`).Scan(&perp); err != nil || perp != 0 {
 		t.Fatalf("the upgrade touched %d rows' trading mode (%v)", perp, err)
 	}
