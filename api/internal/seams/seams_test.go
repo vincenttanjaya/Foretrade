@@ -146,14 +146,12 @@ func (e *env) watch() []guardian.Position {
 	done := make(chan struct{})
 	go func() { s.Run(ctx); close(done) }()
 	defer func() { stop(); <-done }()
-	var out []guardian.Position
 	for range 200 {
-		out, _ = s.Watched(e.t.Context(), e.User)
-		var seen int
-		if err := e.DB.QueryRow(e.t.Context(), "select count(*) from guardian_positions where user_id = $1", e.User).Scan(&seen); err != nil {
+		out, err := s.Watched(e.t.Context(), e.User)
+		if err != nil {
 			e.t.Fatal(err)
 		}
-		if seen > 0 {
+		if len(out) > 0 { // a pass stores all it saw at once
 			return out
 		}
 		time.Sleep(50 * time.Millisecond)
