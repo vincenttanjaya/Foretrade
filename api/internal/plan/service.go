@@ -439,6 +439,11 @@ func (s *Service) CheckOrder(ctx context.Context, userID string, req OrderCheck)
 	if err != nil {
 		return Answer{}, err
 	}
+	for _, held := range p.Positions { // an order that names no target keeps the position's, as the engine does
+		if held.Symbol == info.Symbol && in.Target == nil && held.Qty*v.Position.Qty > 0 {
+			in.Target = held.PlanTarget()
+		}
+	}
 	s.facts(&in, st.Positions)
 	rules, err := rulesAt(ctx, s.db, userID, st.At)
 	if err != nil {

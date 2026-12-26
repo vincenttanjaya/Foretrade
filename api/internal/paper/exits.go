@@ -204,6 +204,22 @@ func (p *position) planTarget() *float64 {
 	return new(sum / share)
 }
 
+// PlanTarget is planTarget of a position as shown.
+func (p Position) PlanTarget() *float64 {
+	held := position{TakeProfit: p.TakeProfit}
+	if p.Exits != nil {
+		held.Exits = &exits{}
+		for _, t := range p.Exits.Targets {
+			x := target{Price: t.Price, Share: t.SharePct}
+			if t.FilledAt != nil {
+				x.Fill = &targetFill{}
+			}
+			held.Exits.Targets = append(held.Exits.Targets, x)
+		}
+	}
+	return held.planTarget()
+}
+
 // trailLevel is where an armed trail holds the stop.
 func (p *position) trailLevel() (float64, bool) {
 	if p.Exits == nil {
