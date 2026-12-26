@@ -374,9 +374,15 @@ func NewClient(baseURL string) *Client {
 		candles: map[string]*cached[[]Candle]{}, historySlots: make(chan struct{}, 3)}
 }
 
+// failedFor is how long a failed fetch answers for its value: a page asks for
+// the same prices many times over, and each would otherwise wait for a source
+// that hangs until its timeout, one after the other.
+const failedFor = 3 * time.Second
+
 // cached holds one value for a TTL. One caller owns the synchronous fetch;
 // other callers wait on loading without holding the state lock and may cancel
-// their own wait. Only the fetch owner closes loading or publishes its result.
+// their own wait. Only the fetch owner closes loading or publishes its result,
+// a failure too: those who waited get it instead of failing again in turn.
 type cached[T any] struct {
 	mu       sync.Mutex
 	at       time.Time
@@ -385,6 +391,8 @@ type cached[T any] struct {
 	period   time.Duration // latest candles expire at their next close; zero for ordinary TTLs
 	calendar string        // weekly/monthly charts expire at their calendar boundary
 	until    time.Time     // boundary anchored to fetch start, not a delayed response's arrival
+	err      error         // the last fetch's failure, at errAt; nil when it worked or its owner left
+	errAt    time.Time
 }
 
 func (c *cached[T]) get(ctx context.Context, ttl time.Duration, fetch func() (T, error)) (T, error) {
@@ -403,6 +411,11 @@ func (c *cached[T]) get(ctx context.Context, ttl time.Duration, fetch func() (T,
 			v := c.val
 			c.mu.Unlock()
 			return v, nil
+		}
+		if c.err != nil && ttl > 0 && now.Sub(c.errAt) < min(ttl, failedFor) {
+			err := c.err
+			c.mu.Unlock()
+			return zero, err
 		}
 		if done := c.loading; done != nil {
 			c.mu.Unlock()
@@ -431,6 +444,10 @@ func (c *cached[T]) get(ctx context.Context, ttl time.Duration, fetch func() (T,
 			c.val, c.at = v, time.Now()
 			c.until = until
 		}
+		c.err, c.errAt = err, time.Now()
+		if ctx.Err() != nil {
+			c.err = nil
+		}
 		c.loading = nil
 		close(done)
 		c.mu.Unlock()
@@ -442,7 +459,7 @@ func (c *cached[T]) get(ctx context.Context, ttl time.Duration, fetch func() (T,
 func (c *cached[T]) expire() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.at = time.Time{}
+	c.at, c.err = time.Time{}, nil
 }
 
 // Assets returns 24h stats for the universe, in universe order. A non-core
@@ -623,10 +640,10 @@ func (c *Client) fetchAssetsWithFresh(ctx context.Context, fresh bool) ([]Asset,
 	wg.Go(func() { feeds = c.quoteFeedAssets(ctx, fresh) })
 	wg.Go(func() { futures = c.futuresQuotes(ctx, fresh) })
 	spot, err := c.spotQuotes(ctx)
-	wg.Wait()
 	if err != nil {
-		return nil, err
+		return nil, err // the others go on for their own caches: nothing they bring could still help here
 	}
+	wg.Wait()
 	// A core pair Binance omits or does not price fails the call; any other
 	// asset is dropped, so one delisting cannot take the market list down.
 	out := make([]Asset, 0, len(Universe)+len(Listed))

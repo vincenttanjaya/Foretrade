@@ -133,3 +133,57 @@ func TestCacheCanceledLeaderDoesNotPublishLateValue(t *testing.T) {
 		t.Fatalf("canceled leader published late result: value=%d at=%s err=%v ctx=%v", value, entry.at, err, ctx.Err())
 	}
 }
+
+// Everyone who waited for a fetch gets its failure, and so does whoever asks right after. Before, each of them fetched
+// again in turn: a page of eight requests waited eight timeouts when an exchange was down.
+func TestCacheFailureIsShared(t *testing.T) {
+	var entry cached[int]
+	var calls atomic.Int32
+	down := errors.New("down")
+	release := make(chan struct{})
+	fetch := func() (int, error) {
+		calls.Add(1)
+		<-release
+		return 0, down
+	}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if _, err := entry.get(context.Background(), time.Minute, fetch); !errors.Is(err, down) {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+	close(release)
+	wg.Wait()
+	if _, err := entry.get(context.Background(), time.Minute, fetch); !errors.Is(err, down) || calls.Load() != 1 {
+		t.Fatalf("err %v after %d fetches, want one", err, calls.Load())
+	}
+	if _, err := entry.get(context.Background(), 0, fetch); !errors.Is(err, down) || calls.Load() != 2 { // a fresh read asks for itself
+		t.Fatalf("err %v after %d fetches, want two", err, calls.Load())
+	}
+	entry.errAt = entry.errAt.Add(-failedFor)
+	if v, err := entry.get(context.Background(), time.Minute, func() (int, error) { return 7, nil }); err != nil || v != 7 {
+		t.Fatalf("after the pause: %d %v", v, err)
+	}
+}
+
+// Without Binance's prices there is no list, so nobody waits for what the slower sources would have added to it.
+func TestAssetsFailsWithoutWaitingForTheOthers(t *testing.T) {
+	hang := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v3/ticker/24hr" {
+			<-hang
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	defer close(hang)
+	from := time.Now()
+	if _, err := testMarketClient(srv.URL).Assets(context.Background()); !errors.Is(err, ErrUpstream) {
+		t.Fatalf("err = %v", err)
+	}
+	if took := time.Since(from); took > 3*time.Second {
+		t.Errorf("the failure took %s", took)
+	}
+}
