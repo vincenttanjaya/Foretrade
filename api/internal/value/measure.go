@@ -14,6 +14,7 @@ const (
 	minHistory   = 100 // weeks with a P/E before a company has "its own range"
 	freshPrice   = 10 * day
 	splitWait    = 14 * day // Yahoo restates per-share figures some days after a split
+	noRate       = "No exchange rate from "
 )
 
 // inputs are everything one company is measured from.
@@ -480,7 +481,7 @@ func (r *record) value(in inputs, b *book) {
 	co := companies[in.info.Symbol]
 	fx, ok := in.rate(in.now)
 	if !ok {
-		r.NoPE = "No exchange rate from " + in.acc.Currency + " to " + in.daily.Meta.Currency + " could be read, so its accounts cannot be set against its price."
+		r.NoPE = noRate + in.acc.Currency + " to " + in.daily.Meta.Currency + " could be read, so its accounts cannot be set against its price."
 		return
 	}
 	now := b.multiples(in.now)
