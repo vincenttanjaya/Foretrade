@@ -2,6 +2,7 @@
 // the pages need to say about them. The rules themselves are held on the server.
 import { request } from './api'
 import type { Side } from './types'
+import type { LiveVenue } from './live'
 
 export type RuleKey =
   | 'dayLoss'
@@ -90,7 +91,7 @@ export type Finding = { key: RuleKey; mode: RuleMode; level: 'ok' | 'broken' | '
 export type RealRulesAccount = {
   id: string
   name: string
-  venue: 'popdex' | 'manual' | 'import'
+  venue: LiveVenue
   syncedAt: string | null
   unread: string // why no rule could be held against it, else ''
   day: RealResult

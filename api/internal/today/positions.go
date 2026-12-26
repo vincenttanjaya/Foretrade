@@ -226,6 +226,8 @@ func realBook(a live.Account) book {
 			h.Blind = "The leverage is not known. State the account's balance on My trades to have it estimated."
 		case live.UnknownOthers:
 			h.Blind = "Another position on the same balance has no price, so what is left of the balance is not known."
+		case live.UnknownExchange:
+			h.Blind = "The exchange gives no liquidation price for it now. Look at its margin there."
 		}
 		if p.Stopped && h.Blind == "" && (h.Move != nil || h.Leverage != 1) {
 			h.Blind = stopped
@@ -245,7 +247,7 @@ func realBook(a live.Account) book {
 
 // unread tells of a followed account whose numbers are old.
 func unread(a live.Account, now time.Time) (Item, bool) {
-	if a.Venue == live.VenueManual || a.Venue == live.VenueImport {
+	if !a.Synced() {
 		return Item{}, false // entered, not read
 	}
 	i := Item{Key: Real + ":" + a.ID + ":stale", Kind: "stale", Level: Careful, Account: Real, Rank: 1, At: a.SyncedAt, Action: &Action{"Open My trades", "/live"}}

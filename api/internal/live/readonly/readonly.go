@@ -141,7 +141,7 @@ func New(rt http.RoundTripper) *Client {
 		hosts: map[string]*host{
 			// Binance counts 2,400 a minute by address; Foretrade's public prices take up to half (market.futuresWeight).
 			binanceFutures: {limit: 600, reserve: 250},
-			binanceWallet:  {limit: 120},
+			binanceWallet:  {limit: 300}, // of 6,000: ten keys tried in a minute, and the hourly checks
 			// Bitget counts 10 requests a second by account on the older paths, 20 on the newer ones, and 6,000 a minute by address.
 			bitget: {limit: 1200, reserve: 300, every: 125 * time.Millisecond},
 		},

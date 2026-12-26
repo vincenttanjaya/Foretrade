@@ -49,7 +49,7 @@ type Report struct {
 type Account struct {
 	ID       string     `json:"id"`
 	Name     string     `json:"name"`
-	Venue    string     `json:"venue"`    // popdex | manual | import
+	Venue    string     `json:"venue"`    // popdex | binance | bitget | manual | import
 	SyncedAt *time.Time `json:"syncedAt"` // null: entered, or never read
 	// Unread is why none of the rules could be held against it, a sentence; "" when they were. Findings is empty then.
 	Unread   string         `json:"unread"`
@@ -165,7 +165,7 @@ func (s *Service) results(ctx context.Context, a live.Account, f plan.Frame, h h
 // reach has a's loss limits stay reached (plan.Reach). Only an account that is read from an exchange: what was entered by
 // hand can be a slip of the finger, corrected a minute later.
 func (s *Service) reach(ctx context.Context, userID string, a live.Account, f plan.Frame, h history, st *plan.RealState) error {
-	if a.Venue == live.VenueManual || a.Venue == live.VenueImport {
+	if !a.Synced() {
 		return nil
 	}
 	return s.d.Plan.Reach(ctx, userID, a.ID, f, st, func() bool { return h.explains(a) })

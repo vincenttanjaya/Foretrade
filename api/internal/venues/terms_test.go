@@ -581,6 +581,38 @@ func TestTermsOfRealPositions(t *testing.T) {
 	}
 }
 
+// The same contract at three exchanges: a change at one is news to who holds it there, and to nobody else.
+func TestTermsReachWhoHoldsItAtThatExchange(t *testing.T) {
+	e := setup(t)
+	users := map[string]string{}
+	for venue, symbol := range map[string]string{"popdex": "NVDA", "binance": "NVDA@BINANCE", "bitget": "NVDA"} {
+		users[venue] = storetest.User(t, e.DB)
+		// Binance's has no price: nothing is worked out for it, so nobody waits for one.
+		e.exec(t, `insert into live_accounts (user_id, venue, label, address, synced_at, state) values ($1, $2, 'Main', '0xabc', now(), jsonb_build_object('overview', '{"equity": 9000}'::jsonb, 'positions',
+			jsonb_build_array(jsonb_build_object('venueSymbol', 'NVDAUSDT', 'symbol', $3::text, 'side', 'long', 'qty', 10, 'entry', 100, 'mark', case $2 when 'binance' then null else 100 end, 'leverage', 5, 'marginMode', 'cross'))))`, users[venue], venue, symbol)
+	}
+	e.day(t)
+	e.x.set(func() { e.x.tiers["NVDAUSDT"] = strict })
+	e.day(t)
+	told := func(want map[string]int) {
+		t.Helper()
+		for venue, user := range users {
+			if list := e.bell(t, user); len(list) != want[venue] {
+				t.Errorf("%s: %+v", venue, list)
+			}
+		}
+	}
+	told(map[string]int{"popdex": 1})
+	e.exec(t, `insert into venue_changes (venue, contract, symbol, kind, before_at, at) values ('Binance', 'NVDAUSDT', 'NVDA@BINANCE', 'delisted', $1, $1)`, e.now)
+	told(map[string]int{"popdex": 1, "binance": 1})
+	for venue, want := range map[string]int{"popdex": 1, "binance": 1, "bitget": 0} {
+		list, err := (&termsWatch{d: e.Deps}).audience(t.Context(), []what{{Change: Change{Venue: PopDEX, Contract: "NVDAUSDT", Symbol: "NVDA"}}, {Change: Change{Venue: Binance, Contract: "NVDAUSDT", Symbol: "NVDA@BINANCE"}}}, users[venue])
+		if err != nil || len(list) != want {
+			t.Errorf("%s: %v %v", venue, list, err)
+		}
+	}
+}
+
 // Many at once are one notice for who only watches them; a position without a
 // price is told of after a while, with its number called unknown.
 func TestTellLateAndTogether(t *testing.T) {

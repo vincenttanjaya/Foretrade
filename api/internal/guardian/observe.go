@@ -26,6 +26,7 @@ const (
 	noAccount  = "The exchange no longer finds this account, so what is shown is old. Check its address on My trades."
 	noLeverage = "Its leverage is not known. State the account's balance on My trades to have it estimated."
 	noOthers   = "Another position on the same balance has no price, so what is left of the balance is not known."
+	noAnswerTo = "The exchange gives no liquidation price for it now. Look at its margin there."
 	noPrices   = "Prices can't be read right now."
 )
 
@@ -33,7 +34,7 @@ const (
 func realPositions(snap live.Snapshot, now time.Time) []Seen {
 	var out []Seen
 	for _, a := range snap.Accounts {
-		byHand := a.Venue == live.VenueManual || a.Venue == live.VenueImport
+		byHand := !a.Synced()
 		for _, p := range a.Positions {
 			x := Seen{Key: Real + ":" + a.ID + ":" + p.VenueSymbol + ":" + p.Side, Account: Real, AccountID: a.ID, ByHand: byHand, EntryID: p.ID, MarginMode: p.MarginMode,
 				Symbol: p.Symbol, Contract: p.VenueSymbol, Known: p.Known, Side: p.Side, Liquidation: p.LiquidationPrice, Estimated: p.LiquidationEstimated,
@@ -72,6 +73,8 @@ func realPositions(snap live.Snapshot, now time.Time) []Seen {
 				x.Blind = noLeverage
 			case p.LiquidationUnknown == live.UnknownOthers:
 				x.Blind = noOthers
+			case p.LiquidationUnknown == live.UnknownExchange:
+				x.Blind = noAnswerTo
 			}
 			out = append(out, x)
 		}

@@ -126,7 +126,7 @@ test('my rules say which of them the real accounts break', { tag: '@mobile' }, a
   const at = new Date().toISOString()
   await post(page, '/__e2e/plan', {
     real: [
-      { id: 'a1', name: 'Main', venue: 'popdex', syncedAt: at, unread: '', day: { pnl: -412.4, estimated: true, note: '' }, week: { pnl: null, estimated: false, note: 'The price of ETH when it began isn’t known here.' },
+      { id: 'a1', name: 'Main', venue: 'binance', syncedAt: at, unread: '', day: { pnl: -412.4, estimated: true, note: '' }, week: { pnl: null, estimated: false, note: 'The price of ETH when it began isn’t known here.' },
         findings: [
           { key: 'dayLoss', mode: 'stop', level: 'broken', text: 'Down about $412 today, past your limit of 3% ($360).' },
           { key: 'stopRequired', mode: 'remind', level: 'unknown', text: 'If ETH has a stop isn’t visible here.' },

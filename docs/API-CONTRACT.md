@@ -5479,15 +5479,17 @@ Auth required. Free except the written review. The journal reads fills and never
 rebuilds round trips, keeps the user's notes on them, and measures how they trade.
 
 **Account kinds.** Every trade is `paper` or `real`; each read is of one kind (`account`, default `paper`) and no figure
-mixes them. Real fills and funding are what "My trades" stored: an exchange account read by its public address, positions
+mixes them. Real fills and funding are what "My trades" stored: an exchange account read by its public address or with a key that can only read, positions
 typed in and imported files (`journal.Live`). `counts` gives both kinds on every list: `{ "paper": { closed, open } | null, "real": … }`, null when
 that account could not be read just now.
 
 **Round trip.** A position from flat to flat; an order that crosses zero closes one and opens the next, its fee split by
 quantity. Fills less than a minute apart are slices of one order, not a scale-in. In hedge mode the long and the short
 side are separate. The id is `p_<fill id>` or `r_<fill id>`, after the opening fill, so it never changes. A real fill's id
-is `popdex:<hash of the address>:<execution id>`, `manual:<position id>:…` or `import:<row hash>`: it comes from what the exchange
-or the file says, so a new sync, a new import, or removing an account and adding it back keeps the notes. (An account typed in
+is `popdex:<hash of the address>:<execution id>`, `binance:<contract>:<trade id>` (Binance counts trades within a contract), `bitget:<trade id>`,
+`manual:<position id>:…` or `import:<row hash>`: it comes from what the exchange
+or the file says, so a new sync, a new import, another key, or removing an account and adding it back keeps the notes. Binance and Bitget do not say which
+side of a hedged contract a funding payment was for: it goes to the only side open then, and with both open `fundingMissing` is true on both. (An account typed in
 is gone with its positions when it is removed.)
 
 ```ts
@@ -6133,7 +6135,10 @@ key the exchange does not show it to is a 400 too. The key is sealed under `SECR
 bound to it, follows a `SECRET_KEY_PREVIOUS` rotation, is never in an answer (only `key.hint`, the API key's last 4 characters), an error
 or a log, and goes with the account. Its rights are asked again every hour. A key that gained one is deleted, the account stops
 (`key_rights`) and an urgent `exchange_key` item goes to the bell. An answer that is not understood stops the reading (`key_unclear`)
-until a later one is. While the exchange can't be asked, the last good answer counts for 24 hours.
+until a later one is. While the exchange can't be asked, the last good answer counts for 24 hours. Two keys of one exchange account are
+known as one by its id there: Bitget's in the answer about the rights, Binance's from `/api/v3/account`, of which nothing else is kept. If Binance
+does not tell it, only the same key is recognised. A removed key can still be in an older backup of the database, sealed: delete it at the
+exchange as well.
 
 **Routes.** A resource of another user is a 404.
 
@@ -6142,7 +6147,7 @@ until a later one is. While the exchange can't be asked, the last good answer co
 | `GET /api/live` | → `LiveSnapshot`. Never waits for an exchange. Tells the background reader that the user is looking |
 | `GET /api/live/fills?account=&limit=` | → `{ "fills": LiveFill[] }`, the newest first, 1..200 (default 50) |
 | `POST /api/live/accounts` | `{ "venue", "address"?, "label"?, "balance"?, "key"?, "secret"?, "passphrase"? }` → 201 `{ "account": LiveAccount, "subaccounts": string[] }`. PopDEX: 400 when it has no such account, 409 when it does not answer; the positions are read before the answer, the past afterwards. `subaccounts`: the wallet's own, each an address to add by itself. `balance`: manual and import only. `key` and `secret`: Binance and Bitget only, `passphrase`: Bitget only; 409 for an account read already |
-| `PUT /api/live/accounts/{id}/key` | `{ "key", "secret", "passphrase"? }` → `{ "account" }`. Another key for the same account, checked as a new one; its history stays. 400 for an account without a key, and for a key of another Bitget account |
+| `PUT /api/live/accounts/{id}/key` | `{ "key", "secret", "passphrase"? }` → `{ "account" }`. Another key for the same account, checked as a new one; its history stays. 400 for an account without a key, and for a key of another account at that exchange |
 | `PATCH /api/live/accounts/{id}` | `{ "label"?, "balance"? }` → `{ "account" }`. `balance: null` forgets it; 400 for an account read from an exchange |
 | `DELETE /api/live/accounts/{id}` | → 204. Deletes everything stored for it |
 | `POST /api/live/positions` | `PositionInput` → 201 `{ "account", "positionId" }` |
@@ -6184,7 +6189,7 @@ type LivePosition = {
   leverage: number | null; marginMode: 'cross' | 'isolated' | ''; margin: number | null // leverage: the setting
   unrealizedPnl: number | null; unrealizedPctMargin: number | null; unrealizedPctEquity: number | null
   liquidationPrice: number | null; liquidationMovePct: number | null; liquidationEstimated: boolean // move from the mark, < 0 = a fall
-  liquidationUnknown: '' | 'price' | 'leverage' | 'others' // what is missing to tell where; '' with no liquidationPrice: no price does
+  liquidationUnknown: '' | 'price' | 'leverage' | 'others' | 'exchange' /* Binance, Bitget: it gives none */ // what is missing to tell where; '' with no liquidationPrice: no price does
   stops: 'set' | 'none' | 'unknown'; stop: LiveExit | null; target: LiveExit | null
   fundingPaid: number | null; fundingRatePct: number | null; fundingPerDay: number | null // paid < 0; the rate is hourly
   fees: number | null; openedAt: string | null
@@ -6219,12 +6224,16 @@ fixed list of paths, 8 seconds each, no redirect followed, the clock taken from 
 
 - Binance (`/fapi/v3/account`, `accountConfig`, `v3/positionRisk`, `symbolConfig`, `openOrders`, `openAlgoOrders`, `userTrades`, `income`): no
   funding or fees since a position opened, and no opening time; a funding payment has no rate or size (0). `cause` is never told. `userTrades` wants
-  a symbol, so the income names the ones traded: a trade with no fee and no result in a contract no longer held is missed. Without multi-assets
+  a symbol, so the income names the ones traded: a trade with no fee and no result in a contract no longer held is missed.
+  Trades and funding of a contract that is not in dollars (ETHBTC) are left out. Without multi-assets
   mode the equity is the dollar assets' (USDT, USDC, …), and `marginRatioPct` the worse asset's.
 - Bitget classic (`/api/v2/mix/…`: accounts, all-position, orders-plan-pending, fills, bill) and unified (`/api/v3/…`: account/assets,
   current-position, unfilled-strategy-orders, fills, financial-records). A code 40085 says that the account is unified. In the classic hedge
   mode an order's `side` is the position's, so closing a long is a "buy" there and a "sell" here. Funding and fees since opening are null for a
   classic account, the free margin for a unified one, the funding rate for both. A resting limit order that takes a profit is not read.
+- A liquidation price of 0: a unified Bitget account documents it as "liquidation will not occur". Binance and classic Bitget do not say what it
+  means, so it is `liquidationUnknown: 'exchange'`, never "none", and no estimate is made on PopDEX's steps. One case is certain without
+  them: a long worth less than the one dollar coin behind it, after all maintenance.
 - Portfolio margin, coin-margined and (Bitget) USDC-margined contracts are not read. A trailing stop, a trigger order whose effect is not told
   and an order of an unknown type make `stops` "unknown".
 - `symbol`: Binance's stock contracts are Foretrade's own rows for them (`NVDA@BINANCE`), coins the coin. At Bitget the stocks its own guides

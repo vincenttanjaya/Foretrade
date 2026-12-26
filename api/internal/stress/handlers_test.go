@@ -259,3 +259,20 @@ func TestWhatIf(t *testing.T) {
 		t.Errorf("without a session: %d", w.Code)
 	}
 }
+
+// Only a position at PopDEX is on PopDEX's steps whatever its leverage: 50× is not on offer there.
+func TestARealAccountElsewhereIsNotOnPopdexSteps(t *testing.T) {
+	rate := func(venue string) float64 {
+		b := realBook(live.Account{Venue: venue, Estimated: !live.Synced(venue), Equity: new(1000.0), Positions: []live.Position{{Symbol: "NVDA", VenueSymbol: "NVDAUSDT", Side: live.Long, Notional: new(5000.0), Leverage: new(50.0), MarginMode: "cross"}}})
+		return b.h.legs[0].terms.Maintenance(5000)
+	}
+	typed := rate(live.VenueManual)
+	if there := rate(live.VenuePopdex); there == typed {
+		t.Fatalf("the test tells nothing: %v", there)
+	}
+	for _, venue := range []string{live.VenueBinance, live.VenueBitget} {
+		if got := rate(venue); got != typed {
+			t.Errorf("%s: %v, want %v as for one typed in", venue, got, typed)
+		}
+	}
+}

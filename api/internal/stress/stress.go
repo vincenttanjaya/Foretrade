@@ -308,7 +308,7 @@ func realBook(a live.Account) Book {
 // them with. They hang on the whole of what is held, so a leg that is added or
 // changed asks for them again.
 func (b *Book) margins() {
-	there := !b.Estimated // read from PopDEX
+	there := !b.Estimated && b.elsewhere == "" // read from PopDEX
 	var shared []paper.PerpHolding
 	var of []int
 	for i := range b.h.legs {

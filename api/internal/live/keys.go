@@ -1,6 +1,7 @@
 package live
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -136,8 +137,10 @@ func (s *Service) keyFor(ctx context.Context, a row) (*stored, error) {
 	case err != nil:
 		return nil, err
 	}
+	asked := k.checkedAt
 	k.unified, k.ipBound, k.checkedAt = r.unified, r.ipBound, time.Now()
-	return k, s.keep(ctx, "update live_keys set checked_at = now(), unified = $2, ip_bound = $3 where account_id = $1", a.ID, k.unified, k.ipBound)
+	// Not when another key was entered meanwhile: this answer is not about that one.
+	return k, s.keep(ctx, "update live_keys set checked_at = now(), unified = $2, ip_bound = $3 where account_id = $1 and checked_at = $4", a.ID, k.unified, k.ipBound, asked)
 }
 
 // dropKey throws a key away that can do more than read, and tells the user.
@@ -285,6 +288,13 @@ func (s *Service) tryKey(ctx context.Context, uid, venue string, in keyInput) (*
 	if _, _, err := s.readers[venue](row{UserID: uid, Venue: venue, key: k}).Overview(ctx); err != nil {
 		return nil, refusedKey(venue, err, true)
 	}
+	if venue == VenueBinance {
+		owner, err := s.ownerOf(ctx, key)
+		if err != nil {
+			return nil, refusedKey(venue, err, true)
+		}
+		k.ref = cmp.Or(owner, k.ref)
+	}
 	return k, nil
 }
 
@@ -343,11 +353,14 @@ func (s *Service) handleKey(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if venue == VenueBitget && ref != nil && *ref != k.ref {
-			return bad("This key belongs to another Bitget account. Add that one as a new account, so the two histories stay apart. Foretrade did not keep the key.")
+		if ref != nil && other(venue, *ref, k.ref) {
+			return bad("This key belongs to another %s account. Add that one as a new account, so the two histories stay apart. Foretrade did not keep the key.", venueNames[venue])
 		}
 		return pgx.BeginFunc(ctx, s.d.DB, func(tx pgx.Tx) error {
 			var same *string
+			if _, err := tx.Exec(ctx, "select from users where id = $1 for no key update", uid); err != nil { // as insert does: two can come at once
+				return err
+			}
 			if err := tx.QueryRow(ctx, "select min(a.label) from live_keys k join live_accounts a on a.id = k.account_id where k.user_id = $1 and k.venue = $2 and k.ref = $3 and k.account_id::text <> $4", uid, venue, k.ref, id).Scan(&same); err != nil {
 				return err
 			}

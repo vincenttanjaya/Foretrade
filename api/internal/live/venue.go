@@ -37,6 +37,19 @@ var errNoAccount = errors.New("no such account at the venue")
 // venueNames are the venues a reader exists for, as a user knows them.
 var venueNames = map[string]string{VenuePopdex: "PopDEX", VenueBinance: "Binance", VenueBitget: "Bitget"}
 
+// Synced reports that accounts of venue are read from an exchange: what one
+// holds was true at SyncedAt, its fills come in the exchange's order, and its
+// funding is known. One entered by hand or imported from a file has none of
+// that. It is the only question to ask about where an account comes from,
+// unless something is true of one exchange alone.
+func Synced(venue string) bool { _, ok := venueNames[venue]; return ok }
+
+// Synced is Synced of a's venue.
+func (a Account) Synced() bool { return Synced(a.Venue) }
+
+// Synced is Synced of n's venue.
+func (n Named) Synced() bool { return Synced(n.Venue) }
+
 // popdex reads the public account data of a wallet address on PopDEX
 // (popdex.xyz/docs, "Account API"): no key and no sign-in exist for it.
 // Checked against the live API on 2026-12-25, on the exchange's own system
