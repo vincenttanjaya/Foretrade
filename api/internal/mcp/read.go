@@ -668,6 +668,9 @@ func (s *Service) runJournal(ctx context.Context, c caller, in struct {
 		if t.Note != nil && t.Note.Text != "" {
 			x["note"] = theirs(t.Note.Text, 600)
 		}
+		if gone := t.Missing(); len(gone) > 0 {
+			x["missing"] = gone
+		}
 		list = append(list, x)
 	}
 	out := m{"account": f.Account, "zone": f.Zone.String(), "basis": measured, "record": st.Summary, "open": st.Open, "habits": habits, "exits": exits.Brief(), "newest": list}
@@ -679,6 +682,9 @@ func (s *Service) runJournal(ctx context.Context, c caller, in struct {
 	}
 	if f.Account == journal.Paper {
 		out["reading"] = "Since the paper account's last reset."
+	}
+	if gone := st.Missing(); len(gone) > 0 {
+		out["missing"] = gone
 	}
 	if st.Early {
 		out["warning"] = "Too few closed trades to judge by: the figures say what happened, not how good the trading is."

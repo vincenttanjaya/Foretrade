@@ -359,11 +359,11 @@ func (a *agentRun) sizePosition(ctx context.Context, input json.RawMessage) (str
 	if err != nil {
 		return "", deskErr("The user's rules", err)
 	}
-	ans, err := a.d.Plan.SizeOrder(ctx, a.userID, plan.SizeRequest{Symbol: symbol, Side: side, RiskPct: risk, Entry: in.Entry, StopLoss: in.Stop, Leverage: in.Leverage, Equity: in.Equity})
+	ans, err := a.d.Plan.SizeOrder(ctx, a.userID, plan.SizeRequest{Symbol: symbol, Side: side, RiskPct: risk, Entry: in.Entry, StopLoss: in.Stop, Leverage: in.Leverage, Equity: in.Equity, Margin: "isolated"})
 	if err != nil {
 		return "", deskErr("The size", err)
 	}
-	out := map[string]any{"symbol": symbol, "side": in.Side, "account": map[bool]string{true: "paper", false: "the equity you gave, not the paper account"}[in.Equity == nil],
+	out := map[string]any{"symbol": symbol, "side": in.Side, "account": map[bool]string{true: "paper", false: "the equity you gave, not the paper account; isolated margin and a 0.05% fee assumed"}[in.Equity == nil],
 		"equity": round2(ans.Equity), "entry": sig(ans.Entry), "riskPct": risk, "riskFrom": from}
 	if ans.Range != nil {
 		out["averageDailyMovePct"] = round2(ans.Range.Pct)
@@ -510,7 +510,7 @@ func (a *agentRun) realPositions(ctx context.Context) (string, error) {
 	}
 	if len(s.Accounts) == 0 {
 		a.summary = "No real account is connected"
-		return "The user has connected no real account, so what they really hold is unknown. They can add one on the My trades page: a public wallet address, a file of fills or by hand, never a key.", nil
+		return "The user has connected no real account, so what they really hold is unknown. They can add one on the My trades page: a public wallet address, a read-only key of Binance or Bitget, a file of fills or by hand. Never ask for a key in the chat.", nil
 	}
 	const most = 20
 	cut, n, bad := false, 0, 0
@@ -760,11 +760,12 @@ type journalTrade struct {
 	Mistakes []string   `json:"mistakes,omitempty"`
 	Note     string     `json:"note,omitempty"`
 	Sure     *int       `json:"saidChancePct,omitempty"` // before the result was known
+	Missing  []string   `json:"missing,omitempty"`       // from its figures
 }
 
 func viewTrade(t journal.Trade, cut *bool) journalTrade {
 	x := journalTrade{ID: t.ID, Account: t.Account, Symbol: clip(t.Symbol, 24), Side: t.Side, Status: t.Status, Opened: t.OpenedAt, Closed: t.ClosedAt, Entry: sig(t.Entry), Exit: sigP(t.Exit),
-		Notional: round2(t.Notional), Leverage: t.Leverage, Pnl: round2(t.Pnl), R: round2P(t.R), Stop: sigP(t.Stop), StopSeen: t.StopsKnown, Flags: t.Flags}
+		Notional: round2(t.Notional), Leverage: t.Leverage, Pnl: round2(t.Pnl), R: round2P(t.R), Stop: sigP(t.Stop), StopSeen: t.StopsKnown, Flags: t.Flags, Missing: t.Missing()}
 	if t.Sure != nil {
 		x.Sure = &t.Sure.Pct
 	}
@@ -927,6 +928,15 @@ func (a *agentRun) readJournal(ctx context.Context, input json.RawMessage) (stri
 		a.summary = fmt.Sprintf("%s · exits%s · %s judged", label, since, plural(x.Judged, "trade"))
 	default:
 		return "", errors.New("view must be week, stats, trades or exits")
+	}
+	if in.Account == journal.Real {
+		gone, err := a.book.Missing(ctx, a.userID, f)
+		if err != nil {
+			return "", deskErr("The journal", err)
+		}
+		if len(gone) > 0 {
+			out["missing"] = gone
+		}
 	}
 	out["textCut"] = cut
 	return toJSON(out)

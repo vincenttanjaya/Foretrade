@@ -18,13 +18,16 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/app/apptest"
 	"github.com/vincenttanjaya/Foretrade/api/internal/calendar"
+	"github.com/vincenttanjaya/Foretrade/api/internal/chat"
 	"github.com/vincenttanjaya/Foretrade/api/internal/guardian"
 	"github.com/vincenttanjaya/Foretrade/api/internal/hold"
 	"github.com/vincenttanjaya/Foretrade/api/internal/journal"
 	"github.com/vincenttanjaya/Foretrade/api/internal/live"
+	"github.com/vincenttanjaya/Foretrade/api/internal/llm/llmtest"
 	"github.com/vincenttanjaya/Foretrade/api/internal/mcp"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
+	"github.com/vincenttanjaya/Foretrade/api/internal/realrules"
 	"github.com/vincenttanjaya/Foretrade/api/internal/stress"
 	"github.com/vincenttanjaya/Foretrade/api/internal/today"
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo/yahootest"
@@ -35,6 +38,8 @@ type env struct {
 	t     *testing.T
 	token string
 	live  *live.Service
+	tools []llmtest.ToolUse // what the chat's model asks for next (ask, in chat_test.go)
+	heard string            // and what it was told
 }
 
 func setup(t *testing.T) *env {
@@ -50,8 +55,13 @@ func setup(t *testing.T) *env {
 		today.Register(mux, d)
 		h := hold.New(d)
 		hold.Register(mux, d, h)
-		mcp.New(d, h, journal.New(d, journal.Live{Service: e.live})).Register(mux)
-	}, apptest.Options{})
+		real := journal.Live{Service: e.live}
+		mcp.New(d, h, journal.New(d, real)).Register(mux)
+		journal.Register(mux, d, real)
+		chat.RegisterWith(mux, d, real)
+		realrules.Register(mux, d)
+		d.Plan.Register(mux, d.Auth.Require)
+	}, apptest.Options{Reply: e.model, Credits: 100_000})
 	closes := make([]float64, 600)
 	for i := range closes {
 		closes[i] = 100 + float64(i%2)
@@ -256,6 +266,7 @@ func (e *env) everywhere() {
 			}
 			e.same(what+": profit over MCP", x["pnl"], p.UnrealizedPnl, 1e-9)
 			e.same(what+": leverage over MCP", x["leverage"], p.Leverage, 1e-9)
+			e.same(what+": funding a day over MCP", x["funding_per_day"], p.FundingPerDay, 1e-9)
 			for _, y := range b.Positions {
 				if y.Symbol == p.Symbol && y.Side == p.Side && len(a.Positions) == len(b.Positions) {
 					e.same(what+": size on /risk", y.Value, p.Notional, 1e-6)
@@ -291,6 +302,8 @@ func (e *env) everywhere() {
 		}
 		near(h.Symbol, away)
 	}
+
+	e.chatAgrees(snap, folio)
 
 	said := 0
 	for _, x := range now.Items {
@@ -433,4 +446,20 @@ func liquidationOf(t *testing.T, e *env, label string) float64 {
 	}
 	t.Fatalf("%s has no liquidation price", label)
 	return 0
+}
+
+// settle lets the paper account's watcher book the funding that is due.
+func (e *env) settle() {
+	e.t.Helper()
+	ctx, stop := context.WithCancel(e.t.Context())
+	done := make(chan struct{})
+	go func() { e.Paper.RunWatcher(ctx); close(done) }()
+	defer func() { stop(); <-done }()
+	for range 200 {
+		if x, err := e.Paper.Funding(e.t.Context(), e.User, 1); err == nil && len(x) > 0 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	e.t.Fatal("no funding was booked")
 }
