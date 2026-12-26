@@ -114,7 +114,9 @@ func newBucket(burst, perMinute float64) *bucket {
 	return &bucket{have: burst, burst: burst, perMinute: perMinute, at: time.Now()}
 }
 
-// take waits until weight may be spent. Spending ahead keeps the callers in order.
+// take waits until weight may be spent. Spending ahead keeps the callers in
+// order; one that gives up gets its weight back, or a stopped scan would leave
+// the next one waiting for reads that never happened.
 func (b *bucket) take(ctx context.Context, weight float64) error {
 	b.mu.Lock()
 	now := time.Now()
@@ -131,9 +133,16 @@ func (b *bucket) take(ctx context.Context, weight float64) error {
 	case <-t.C:
 		return nil
 	case <-ctx.Done():
+		b.mu.Lock()
+		b.have = min(b.have+weight, b.burst)
+		b.mu.Unlock()
 		return ctx.Err()
 	}
 }
+
+// weight is what reading bars of a market costs there: 20 a page of 1,000 and 1
+// per 60 of its bars. One bar more than asked for is read, the one still open.
+func weight(bars int) float64 { return float64((bars+1000)/1000) * 40 }
 
 // scanBars is h.closed for a scan: bars it has read stay good until the next
 // one closes, and a venue that counts weight is asked slowly.
@@ -147,8 +156,7 @@ func (h *handler) scanBars(ctx context.Context, s Spec) ([]market.Candle, error)
 	}
 	info, _ := market.Lookup(s.Symbol)
 	if info.Venue == "hyperliquid" {
-		pages := float64((s.Bars + 1000) / 1000)
-		if err := h.scans.pace.take(ctx, pages*40); err != nil { // a page of 1,000 bars: 20, and 1 per 60 of them
+		if err := h.scans.pace.take(ctx, weight(s.Bars)); err != nil {
 			return nil, err
 		}
 	}

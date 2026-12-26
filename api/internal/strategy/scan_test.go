@@ -179,7 +179,11 @@ func TestScanAccess(t *testing.T) {
 func TestScanStops(t *testing.T) {
 	e, h := scanEnv(t)
 	id := saved(t, e, e.User, "Trend", 12, 1.2, 400)
-	h.scans.pace = newBucket(40, .001) // one market of Hyperliquid's, then none for hours
+	s, err := Find(context.Background(), e.Deps, e.User, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.scans.pace = newBucket(weight(s.Spec.Bars), .001) // one market of Hyperliquid's, then none for hours
 	scan := start(t, e, id, "asia")
 	for range 200 {
 		if got := apptest.JSON[scanBody](t, e.Do("GET", "/api/strategy-scans/"+scan.ID, nil)).Scan; len(got.Rows) > 0 {
@@ -193,6 +197,24 @@ func TestScanStops(t *testing.T) {
 	got := finished(t, e, scan.ID)
 	if got.Status != "stopped" || len(got.Rows) == 0 || len(got.Rows) >= got.Total || len(got.Read) == 0 {
 		t.Fatalf("a stopped scan keeps what it read: %s, %d of %d", got.Status, len(got.Rows), got.Total)
+	}
+}
+
+// Who gives up waiting owes nothing: the next one waits for reads that happened only.
+func TestBucketGivesBackWhatWasNotRead(t *testing.T) {
+	b := newBucket(80, .001)
+	if err := b.take(context.Background(), 80); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for range 4 {
+		if err := b.take(ctx, 80); err == nil {
+			t.Fatal("spent weight that is not there")
+		}
+	}
+	if b.have < -1e-6 || b.have > 1 {
+		t.Errorf("after four that gave up the balance is %v, want about 0", b.have)
 	}
 }
 
