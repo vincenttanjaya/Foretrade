@@ -10,6 +10,7 @@ import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
 import { registerChart } from './mock-chart'
 import { registerCalendar } from './mock-calendar'
+import { deskTurn } from './mock-desk-chat'
 import { registerJournal } from './mock-journal'
 import { registerHold } from './mock-hold'
 import { leveraged } from './mock-leverage'
@@ -528,6 +529,10 @@ function withStatus(s: State, c: Chat['messages'][number]['cards'][number], sinc
     const result = p ? { id: p.id, name: p.name, returnPct: p.backtest.returnPct, benchmarkReturnPct: p.backtest.benchmarkReturnPct, benchmarkSymbol: p.backtest.benchmarkSymbol || 'BTC', benchmarkLabel: p.backtest.benchmarkLabel || 'BTC', windowStart: p.backtest.windowStart ?? null, windowEnd: p.backtest.windowEnd ?? null, bars: p.backtest.bars || null, sharpe: null, maxDrawdownPct: p.backtest.maxDrawdownPct, holdings: p.holdings.map(({ symbol, weight }) => ({ symbol, weight })) } : st ? { id: st.id, name: st.name, returnPct: st.metrics.totalReturnPct, benchmarkReturnPct: st.metrics.buyHoldReturnPct, benchmarkSymbol: null, benchmarkLabel: null, windowStart: null, windowEnd: null, bars: null, sharpe: st.metrics.sharpe, maxDrawdownPct: st.metrics.maxDrawdownPct, holdings: [] } : null
     return { ...c, data: { ...c.data, result } }
   }
+  if (c.type === 'close') {
+    const trade = filledBy(s, c.data.proposalId)
+    return trade ? { ...c, data: { ...c.data, status: 'filled' as const, trade } } : c
+  }
   if (c.type !== 'trade_proposal' || !c.data.proposalId) return c
   const trade = filledBy(s, c.data.proposalId) ?? null
   return { ...c, data: { ...c.data, status: trade ? ('filled' as const) : ('open' as const), trade } }
@@ -876,7 +881,7 @@ async function streamChat(s: State, req: IncomingMessage, res: ServerResponse, b
   let open = true
   req.on('close', () => (open = false))
   const answer = { id: randomUUID() as string, role: 'assistant' as const, content: '', cards: [] as Chat['messages'][number]['cards'], attachments: [], createdAt: now() }
-  for (const ev of memoryTurn(chat.id, chat.title, s, message) ?? researchProposalTurn(chat.id, chat.title, s, message) ?? accountTurn(chat.id, chat.title, s, message) ?? reviewTurn(chat.id, chat.title, s, message) ?? actionTurn(chat.id, chat.title, s, message, !attachments.length) ?? drawdownTurn(chat.id, chat.title, s, message) ??
+  for (const ev of deskTurn(chat.id, chat.title, s.credits, portfolioOf(s), message) ?? memoryTurn(chat.id, chat.title, s, message) ?? researchProposalTurn(chat.id, chat.title, s, message) ?? accountTurn(chat.id, chat.title, s, message) ?? reviewTurn(chat.id, chat.title, s, message) ?? actionTurn(chat.id, chat.title, s, message, !attachments.length) ?? drawdownTurn(chat.id, chat.title, s, message) ??
     sourcedTurn(chat.id, chat.title, s, message) ?? memoTurn(chat.id, chat.title, s, message) ?? tsmViewTurn(chat.id, chat.title, s, message) ?? btcShortViewTurn(chat.id, chat.title, s, message) ?? nvdaDriftTurn(chat.id, chat.title, s, message) ?? solAgentTurn(chat.id, chat.title, s, message) ?? outlookTurn(chat.id, chat.title, s, message) ??
     agentTurn(chat.id, chat.title, s, body.chatId ? undefined : forecast)) {
     if (ev.event === 'delta') answer.content += ev.data.text

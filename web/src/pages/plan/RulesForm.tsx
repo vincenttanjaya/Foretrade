@@ -7,7 +7,7 @@ import { Card, CardHeader } from '../../components/ui/Card'
 import { Input, Label, Select } from '../../components/ui/Input'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
-import { isLossLimit, plan, RULE_KEYS, ruleError, RULES, ruleValue, sameRule, waits, wished, type Rule, type RuleKey, type RuleMode, type RuleSettings } from '../../lib/plan'
+import { browserZone, isLossLimit, plan, RULE_KEYS, ruleError, RULES, ruleValue, sameRule, waits, wished, wishedZone, type Rule, type RuleKey, type RuleMode, type RuleSettings } from '../../lib/plan'
 import { clock } from './RiskBlock'
 
 type Draft = { mode: RuleMode | 'off'; value: string; losses: string; unit: 'pct' | 'usd' }
@@ -22,12 +22,10 @@ type Row = {
   tomorrow: boolean // the change waits
 }
 
-const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 const zones = () => {
   const all = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : []
   return all.includes('UTC') ? all : ['UTC', ...all]
 }
-const wishedZone = (s: RuleSettings) => s.nextTimeZone?.timeZone ?? s.timeZone
 
 function draftsOf(s: RuleSettings): Drafts {
   return Object.fromEntries(

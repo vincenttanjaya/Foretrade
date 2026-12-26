@@ -186,18 +186,18 @@ export const fmtTimes = (x: number) => `${Math.round(x * 10) / 10}×`
 /** A plan carried to the paper ticket: /trade/<symbol> reads it with readTicket. */
 export type HoldTicket = { side: 'buy' | 'sell'; notional: number; leverage: number; stop: number | null; take: number | null; limit: number | null }
 
+/** The paper ticket of `symbol`, filled in. It is only a form: the user still sends the order. */
+export const ticketLink = (symbol: string, t: { side: HoldSide; size: number; lev: number; stop: number | null; take: number | null; limit?: number }) =>
+  `/trade/${encodeURIComponent(symbol)}${qs({
+    side: t.side === 'long' ? 'buy' : 'sell', from: 'hold', size: Math.floor(t.size * 100) / 100, lev: t.lev, stop: opt(t.stop), take: opt(t.take), limit: t.limit,
+  })}`
+
 /** The ticket link of a plan's first purchase, or of its step `step` as a limit order. The plan's stop, else its liquidation price, is the stop. */
 export function ticketPath(p: HoldPlan, o: HoldOption, step = 0): string {
   const level = o.levels[step]
-  return `/trade/${encodeURIComponent(p.symbol)}${qs({
-    side: p.side === 'long' ? 'buy' : 'sell',
-    from: 'hold',
-    size: Math.floor((level?.usd ?? o.notional) * 100) / 100,
-    lev: Math.min(o.leverage, p.terms.maxLeverage),
-    stop: opt(o.stop ?? o.liquidation),
-    take: opt(p.target),
-    limit: step > 0 ? level?.price : undefined,
-  })}`
+  return ticketLink(p.symbol, {
+    side: p.side, size: level?.usd ?? o.notional, lev: Math.min(o.leverage, p.terms.maxLeverage), stop: o.stop ?? o.liquidation, take: p.target, limit: step > 0 ? level?.price : undefined,
+  })
 }
 
 export function readTicket(p: URLSearchParams): HoldTicket | null {
