@@ -189,6 +189,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: The personal setup script, with a stand-in for docker
+        run: |
+          shellcheck -S warning scripts/*.sh
+          scripts/personal_test.sh
       - name: Write .env
         run: scripts/setup.sh > /dev/null
       - name: Build and start, waiting for healthy
@@ -209,6 +213,11 @@ jobs:
             -d "{\"email\":\"$(val ADMIN_EMAIL)\",\"password\":\"$(val ADMIN_PASSWORD)\"}" localhost:8081/api/auth/login | grep -F '"role":"admin"' > /dev/null
           test "$(code -b jar -H 'Origin: http://localhost:8081' localhost:8081/api/admin/overview)" = 200
           test "$(code -b jar localhost:8080/api/admin/overview)" = 404
+      - name: The doctor finds a healthy install
+        run: |
+          set -euo pipefail
+          docker compose exec -T app /api doctor | tee doctor.txt || true # the runner may not reach every price source
+          for part in App SECRET_KEY Database Account; do grep "^ok    $part: " doctor.txt; done
       - name: A backup restores
         run: |
           set -euo pipefail
@@ -234,6 +243,18 @@ jobs:
           sleep 5
           test "$(docker compose --profile backup ps --status running --services backup)" = backup
           COMPOSE_PROFILES=backup docker compose stop backup
+      - name: The image with the Codex CLI in it
+        env:
+          COMPOSE_FILE: compose.yaml:compose.codex.yaml
+        run: |
+          set -euo pipefail
+          docker compose build app
+          docker compose run --rm -T codex --version | grep -F codex-cli
+          out=$(docker compose run --rm -T codex login status 2>&1) && exit 1 # signed out: personal.sh tells by the status
+          grep -F 'Not logged in' <<< "$out"
+          docker compose up -d --wait --wait-timeout 180
+          docker compose exec -T app /api doctor | tee doctor.txt || true
+          grep '^ok    Database: ' doctor.txt
       - name: Logs
         if: failure()
         run: docker compose logs

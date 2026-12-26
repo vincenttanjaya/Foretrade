@@ -757,6 +757,11 @@ joined by `; `, e.g. `krx=naver ok 2s; hkex=tencent ok 3s; hose=vietcap ok 1s; s
 the source now serving (`yahoo` when no real-time source does), `ok` | `degraded` | `fallback` | `closed`, and the
 age in whole seconds of the newest trade it holds for the venue (`-` when none yet); nothing else. The Docker image's
 `HEALTHCHECK` runs `api healthcheck`, which exits 0 when `/healthz` on `PORT` answers 200.
+`api doctor` (`docker compose exec app /api doctor`) looks at every part once and changes nothing: the settings, the app,
+`SECRET_KEY`, the database and its migrations, an active admin, the AI provider in force (for Codex: found, version, signed
+in), each price source, and whether `APP_URL`, `ALLOWED_ORIGINS` and `COOKIE_SECURE` fit together. One line each, `ok`,
+`warn` or `FAIL`; exit 1 when one failed, 2 for an unknown option. `--ai` also asks the provider one tiny question and, for
+Codex, how much of the plan is used. No line holds a secret.
 
 ### Auth
 `POST /api/auth/login` `{ "email": string, "password": string }`
@@ -1500,7 +1505,9 @@ Prior turns of the chat (text only, last 20 messages) are sent as history. Each 
 The `error` code is `ai_off` (no AI provider configured: "AI is not set up on this server yet. An admin can turn it on
 in the admin console's Settings."), `unreadable_file` (an attached file the provider can't take, see "Documents"
 below: "The AI on this server can't read this file. Paste the text, or attach a DOCX, CSV or screenshot instead."),
-`upstream` (the provider failed: "The AI model is unavailable right now. Try again shortly.") or `internal`. Only
+`upstream` (the provider failed: "The AI model is unavailable right now. Try again shortly.", or what is wrong where the
+provider says so: its usage limit is reached and when it opens again, the server's sign-in is refused, or the chosen model
+isn't available) or `internal`. Only
 `upstream` and `internal` are worth retrying.
 
 `context.forecastId` names the forecast-desk report the chat was opened from: it must be the caller's own
@@ -4944,7 +4951,7 @@ asset's weight 0–100% of equity, at most 100% in total, the rest cash.
   already ran): ⌈agents × min(stepsDone + 1, steps) ÷ 2⌉.
 - **Restart.** Runs live in the server process. At boot every `running` run becomes `failed` ("Interrupted by a server
   restart.") with its refund; then every 5 minutes so do runs still `running` 75 minutes after creation.
-- Failed runs carry `error`: "The AI model is unavailable right now.", "The arena run timed out.", "The run could not be
+- Failed runs carry `error`: "The AI model is unavailable right now." (or the chat's `upstream` text, §3 "Agent chat"), "The arena run timed out.", "The run could not be
   completed." or "Interrupted by a server restart."
 
 ```ts
@@ -7012,7 +7019,7 @@ absent, as above. A second boot changes nothing, and the variable can go after t
 with a warning; without a valid `SECRET_KEY` nothing is re-sealed.
 
 **Who rules.** When `AI_PROVIDER` is set, the environment controls the whole AI config (§5: `AI_PROVIDER`, `AI_MODEL`,
-`AI_BASE_URL`, `AI_API_KEY` and the vendor key fallbacks, `AI_EFFORT`, `AWS_REGION`, `MODEL_KNOWLEDGE_CUTOFF`):
+`AI_SMALL_MODEL`, `AI_BASE_URL`, `AI_API_KEY` and the vendor key fallbacks, `AI_EFFORT`, `AWS_REGION`, `MODEL_KNOWLEDGE_CUTOFF`):
 `ai.source` is `"env"`, `ai.readOnly` true, and any `ai` object in a PUT → `409 conflict` "AI settings are set by the
 environment (AI_PROVIDER): change them there and restart." Test and Load models still work (the draft merges over the
 env). The ChatGPT credential always lives in the row, so `AI_PROVIDER=chatgpt` still signs in here; with another env
@@ -7036,12 +7043,13 @@ type SecretView = { set: boolean; hint: string }
 type SourcedSecret = SecretView & { source: "db" | "env" | "" }
 type AISettingsView = {
   ai: { provider: string;            // "" = AI off; else an id from providers
-        model: string; baseUrl: string; effort: "" | "on" | "off"; awsRegion: string;
+        model: string; smallModel: string;  // smallModel: for short background texts; "" = model
+        baseUrl: string; effort: "" | "on" | "off" | "low" | "medium" | "high" | "xhigh"; awsRegion: string;
         knowledgeCutoff: string;     // YYYY-MM-DD; "" = the default (2026-06-30)
         apiKey: SecretView;
         source: "db" | "env" | "none"; readOnly: boolean;  // readOnly when source is "env"
         chatgpt: { signedIn: boolean; email: string; error: string };
-        codex: { found: boolean; signedIn: boolean; error: string };  // the Codex CLI on this server; error = what to do next
+        codex: { found: boolean; version: string; signedIn: boolean; error: string };  // the Codex CLI on this server; error = what to do next
         status: "off" | "ready" | "error";
         error: string };             // a safe message when status is "error"
   search: { braveApiKey: SourcedSecret;
@@ -7051,7 +7059,7 @@ type AISettingsView = {
   providers: ProviderInfo[];         // the provider presets (llm.Providers); modelOptional: no model is a valid choice
                                      // (codex: its own default); ownerOnly: see "Owner-only mode"
   secretKeySet: boolean }            // false: the console explains SECRET_KEY
-type AIDraft = { provider?: string; model?: string; baseUrl?: string; effort?: "" | "on" | "off"; awsRegion?: string;
+type AIDraft = { provider?: string; model?: string; smallModel?: string; baseUrl?: string; effort?: string; awsRegion?: string;
                  knowledgeCutoff?: string; apiKey?: string; clearKey?: boolean }
 type SearchDraft = { braveApiKey?: string; clearBraveApiKey?: boolean; crawlBase?: string;
                      crawlToken?: string; clearCrawlToken?: boolean }
@@ -7059,9 +7067,10 @@ type SearchDraft = { braveApiKey?: string; clearBraveApiKey?: boolean; crawlBase
 // target null, detail { changed: string[] }: the changed field NAMES (e.g. ["provider", "apiKey"]), never a value
 ```
 
-**Draft rules.** Absent = unchanged. Strings are trimmed; `provider` is lower-cased (≤ 40 chars), `model` ≤ 200,
-`baseUrl` and `crawlBase` "" or an absolute http(s) URL ≤ 2048 chars, stored without a trailing "/"; `effort` "",
-"on" or "off"; `awsRegion` ≤ 40; `knowledgeCutoff` "" (the default) or `YYYY-MM-DD`; `apiKey` ≤ 4096 bytes. A secret field
+**Draft rules.** Absent = unchanged. Strings are trimmed; `provider` is lower-cased (≤ 40 chars), `model` and `smallModel` ≤ 200,
+`baseUrl` and `crawlBase` "" or an absolute http(s) URL ≤ 2048 chars, stored without a trailing "/"; `effort` ""
+(the preset's default), "on" (each feature decides), "off", or "low", "medium", "high" or "xhigh" (every call);
+a `provider` that changes without a `smallModel` clears the stored one; `awsRegion` ≤ 40; `knowledgeCutoff` "" (the default) or `YYYY-MM-DD`; `apiKey` ≤ 4096 bytes. A secret field
 is write-only: a non-empty value replaces it, `clear…: true` removes it, absent or "" keeps it. The stored API key is
 kept only while the provider **and** the base URL stay the same: switching either without a new key clears it (a key
 never follows a request to another host). `baseUrl` is always "" for `chatgpt` and `codex`: the endpoint is fixed and the
@@ -7072,7 +7081,8 @@ plan's token goes nowhere else. Likewise a new `crawlBase` drops the stored craw
 | `GET /api/admin/settings` | — | `200 AISettingsView` | 500 |
 | `PUT /api/admin/settings` | `{ ai?: AIDraft, search?: SearchDraft }` | `200 AISettingsView` after the save. Any `ai` change with a provider other than "" is **tested before saving**: one `Test` of the merged draft (≤ 1 min); a failure → `400` with the provider's message and nothing saved. Provider "" turns AI off without a test. Only changed columns are written, in one transaction with a `settings.update` audit row; a request that changes nothing writes nothing. Then the model client and the search keys reload | 400 invalid field, test failed, SECRET_KEY not set; 409 `ai` in env mode, or another save changed the same section (`ai` or `search`) meanwhile (nothing saved: reload and save again) |
 | `POST /api/admin/settings/test` | `{ ai?: AIDraft }` merged over the current settings (the env in env mode) | always `200`: `{ ok: true, provider, model, latencyMs }` or `{ ok: false, error }` (provider "" → "Choose a provider first."). Saves nothing | 500 (a malformed body or an invalid field is `200 { ok: false, error }`) |
-| `POST /api/admin/settings/models` | `{ ai?: AIDraft }` as above | `200 { models: { id: string; label: string }[] }` (the console's model combo box also takes free text) | 400 with the provider's message |
+| `POST /api/admin/settings/models` | `{ ai?: AIDraft }` as above | `200 { models: { id: string; label: string; efforts?: string[] }[] }` (the console's model combo box also takes free text; `efforts`: the levels the model takes, only where the provider says) | 400 with the provider's message |
+| `GET /api/admin/settings/codex/limits` | — | always `200 CodexLimits` = `{ known: boolean; reason: string; account: string; plan: string; windows: { name: string; minutes: number; usedPercent: number; resetsAt: string \| null }[]; at: string \| null }`: how much of the plan behind Codex's sign-in is used, asked through Codex now (no model call), or as it came with the last call (then `reason` says so and `at` is that time). `known` false: `reason` says why; it never means nothing is used. `name` "" is the plan's own limit; `minutes` 0 is a window of unknown length | — |
 | `POST /api/admin/settings/chatgpt/start` | `{}` | `200 { url }`: the authorize URL the console opens in a new window | 400 the admin `Origin` is not loopback, SECRET_KEY not set; 409 another env provider |
 | `GET /auth/callback` | the authorization server's redirect (`code`, `state`, `client_id`, or `error`) | `302` to `<admin origin>/settings?chatgpt=ok`, or `?chatgpt=error&message=<safe text>` | 400 plain text "This sign-in is unknown or expired. Start again from the admin console's Settings page." |
 | `POST /api/admin/settings/chatgpt/signout` | `{}` | `200 AISettingsView`. Revokes the refresh token, forgets the credential and, when `chatgpt` was the provider, turns AI off. Audit `settings.chatgpt.signout`. When ChatGPT does not confirm the revoke, it signs out anyway and `ai.chatgpt.error` says so | — |
@@ -7107,11 +7117,15 @@ code with PKCE at `https://auth.openai.com`.
 §5); no request can name them, and a draft's `apiKey` is not used. `ai.codex` is read afresh on each GET: is the program
 there, and does `codex login status` say signed in; it makes no network call. While `codex` is the provider and it isn't
 ready, `ai.status` is "error" with the same sentence (install it, or run `codex login`). An empty `model` leaves the
-choice to Codex, and the model name shown and stored with results is then "default". Load models lists what the program
-knows by itself.
-- Each model call starts one `codex app-server` child, at most 4 at a time (a call waits for a slot), in a thread with
+choice to Codex, and the model name shown and stored with results is then "default". Load models lists
+what the account may use, or what the program knows by itself when it can't say. A sign-in OpenAI refused shows in
+`ai.codex.error` until there is another.
+- Each model call has a `codex app-server` child of its own, at most 4 at a time, background jobs at most 3; a call waits
+  for a slot, and one a person waits for goes before background jobs. While a tool loop runs, the next child is started
+  ahead and dropped after a minute unused or when the sign-in changes. A child serves one conversation, in a thread with
   `isolatedDynamicTools`: the model is offered Foretrade's own functions and none of Codex's. Codex must confirm that
   before the conversation is sent, else the call fails ("too old"). SECURITY.md lists what it can and cannot reach.
+- When the plan's limit is reached, background jobs start no call until it opens again (at most an hour, then one tries).
 - Cancelling the request ends the child and everything it started. It is also ended after 6 minutes of silence, or when it
   prints more than 32 MiB beyond the conversation. No error or log line quotes the conversation.
 
@@ -7442,6 +7456,8 @@ create table ai_settings (id int primary key default 1 check (id = 1),
   host_id text not null default 'urn:uuid:' || gen_random_uuid(),  -- ext_agent_host_id
   brave_api_key bytea, brave_hint text not null default '', crawl_base text not null default '', crawl_token bytea,
   crawl_hint text not null default '', updated_at timestamptz not null default now(), updated_by uuid);
+-- 0065_ai_small_model.sql: ai_settings gains small_model text not null default '' ('' = model), and effort also takes
+-- 'low', 'medium', 'high' and 'xhigh'
 -- 0040_script_alerts.sql: script alerts (§3 "Script alerts"); both go with their user
 create table script_webhooks (
   user_id uuid primary key references users on delete cascade, -- one address per user
@@ -7713,11 +7729,12 @@ create table backup_runs (id bigint primary key, at timestamptz, ok boolean, nig
 | `SECRET_KEY_PREVIOUS` | — | Optional, to rotate `SECRET_KEY`: the key it replaced. At boot the stored secrets that only it opens are stored again under `SECRET_KEY` (§3); remove it afterwards. Invalid: ignored with a warning |
 | `AI_PROVIDER` | — | when set, the environment controls the whole AI config and the console's AI settings are read-only (§3 "Settings"); unset, the console's saved settings rule (none = AI off). A provider id from the presets, lower-cased |
 | `AI_MODEL` | — (the preset's) | the model id. Optional with `codex` (its own default). `BEDROCK_MODEL` is a deprecated alias, read only when `AI_PROVIDER=bedrock` and `AI_MODEL` is unset |
+| `AI_SMALL_MODEL` | — (`AI_MODEL`) | a cheaper or faster model for short background texts: the market brief and the signals' rationales. Forecasts and the arena record their model and never use it |
 | `AI_BASE_URL` | — (the preset's) | the provider's API base URL (self-hosted servers, proxies) |
 | `AI_API_KEY` | — | the provider's key; when unset, the vendor's own variable is read: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` (then `GOOGLE_API_KEY`), `GROQ_API_KEY`, `DEEPSEEK_API_KEY`, `XAI_API_KEY`, `MISTRAL_API_KEY` |
 | `CODEX_BIN` | `codex` on `PATH` | the Codex CLI the `codex` provider runs (§3 "Codex CLI"). The Docker image built by `compose.codex.yaml` sets it |
 | `CODEX_HOME` | `~/.codex` | the folder `codex login` wrote `auth.json` to; the API must be able to write to it (a refreshed sign-in, and its own `foretrade` folder). `compose.codex.yaml` sets `/codex`, a volume |
-| `AI_EFFORT` | — (the preset's) | `on` or `off`: reasoning effort where the provider supports it. Anything else fails boot |
+| `AI_EFFORT` | — (the preset's) | reasoning effort where the provider supports it: `on` (each feature decides), `off`, or one level for every call, `low`, `medium`, `high` or `xhigh`. Anything else fails boot |
 | `AWS_REGION` | — | Bedrock's region when the env sets the AI config, and the region of the SES client (the AWS SDK's default chain applies) |
 | `ALLOWED_ORIGINS` | http://localhost:5173,http://localhost:5174 | comma list (web dev server, admin dev server). `compose.yaml` defaults it to localhost and 127.0.0.1 on `WEB_PORT` and `ADMIN_PORT` |
 | `ADMIN_ORIGINS` | http://localhost:5174 | comma list; the only browser origins `/api/admin/*` serves (also list them in `ALLOWED_ORIGINS`). `compose.yaml` defaults it to localhost and 127.0.0.1 on `ADMIN_PORT` |

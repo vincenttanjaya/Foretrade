@@ -9,6 +9,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net'
 import type {
   AISettings,
+  Effort,
   ActivityItem,
   AdminOverview,
   AdminUser,
@@ -101,7 +102,7 @@ type Account = {
 }
 
 /** The saved AI config (key in clear: this is the "database"), the ChatGPT sign-in and the search keys saved here. */
-type AIConfig = Pick<AISettings, 'provider' | 'model' | 'baseUrl' | 'effort' | 'awsRegion' | 'knowledgeCutoff'> & { key: string }
+type AIConfig = Pick<AISettings, 'provider' | 'model' | 'smallModel' | 'baseUrl' | 'effort' | 'awsRegion' | 'knowledgeCutoff'> & { key: string }
 type SettingsState = {
   ai: AIConfig
   chatgpt: { email: string } | null
@@ -197,7 +198,7 @@ export function createWorld(): World {
   return {
     accounts: new Map(list.map((a) => [a.id, a])),
     settings: {
-      ai: { provider: '', model: '', baseUrl: '', effort: '', awsRegion: '', knowledgeCutoff: '2026-06-30', key: '' },
+      ai: { provider: '', model: '', smallModel: '', baseUrl: '', effort: '', awsRegion: '', knowledgeCutoff: '2026-06-30', key: '' },
       chatgpt: null,
       search: { braveApiKey: '', crawlBase: '', crawlToken: '' },
     },
@@ -624,6 +625,8 @@ function problem(w: World, c: AIConfig, needModel = true) {
   return ''
 }
 
+const EFFORTS: Effort[] = ['', 'on', 'off', 'low', 'medium', 'high', 'xhigh']
+
 /** `draft` over the saved config. Like the API, a saved key never follows a request to another provider or base URL. */
 function merge(w: World, draft: unknown): AIConfig {
   const d = (draft && typeof draft === 'object' ? draft : {}) as Record<string, unknown>
@@ -636,11 +639,12 @@ function merge(w: World, draft: unknown): AIConfig {
   const provider = field('provider')
   if (provider && !preset(provider)) throw bad(`Unknown provider "${provider}".`)
   const effort = field('effort')
-  if (effort !== '' && effort !== 'on' && effort !== 'off') throw bad('ai.effort must be "", "on" or "off".')
+  if (!EFFORTS.includes(effort as Effort)) throw bad('ai.effort is not one the API knows.')
   const baseUrl = trimUrl(field('baseUrl'))
   const typed = typeof d.apiKey === 'string' ? d.apiKey.trim() : ''
   const key = typed || (d.clearKey === true || provider !== cur.provider || baseUrl !== cur.baseUrl ? '' : cur.key)
-  return { provider, model: field('model'), baseUrl, effort, awsRegion: field('awsRegion'), knowledgeCutoff: field('knowledgeCutoff'), key }
+  const smallModel = d.smallModel === undefined && provider !== cur.provider ? '' : field('smallModel')
+  return { provider, model: field('model'), smallModel, baseUrl, effort: effort as Effort, awsRegion: field('awsRegion'), knowledgeCutoff: field('knowledgeCutoff'), key }
 }
 
 export function settingsBody(w: World): Res<'settings'> {
@@ -650,6 +654,7 @@ export function settingsBody(w: World): Res<'settings'> {
     ai: {
       provider: ai.provider,
       model: ai.model,
+      smallModel: ai.smallModel,
       baseUrl: ai.baseUrl,
       effort: ai.effort,
       awsRegion: ai.awsRegion,
@@ -658,7 +663,7 @@ export function settingsBody(w: World): Res<'settings'> {
       source: ai.provider ? 'db' : 'none',
       readOnly: false,
       chatgpt: { signedIn: !!chatgpt, email: chatgpt?.email ?? '', error: '' },
-      codex: { found: true, signedIn: true, error: '' },
+      codex: { found: true, version: '0.180.0', signedIn: true, error: '' },
       status: !ai.provider ? 'off' : issue ? 'error' : 'ready',
       error: issue,
     },
@@ -710,8 +715,20 @@ on('POST', '/api/admin/settings/models', (c): Res<'models'> => {
   const next = merge(c.w, c.body.ai)
   const issue = problem(c.w, next, false)
   if (issue) throw bad(issue)
-  return { models: (MODELS[next.provider] ?? [preset(next.provider)!.defaultModel || 'default']).map((id) => ({ id, label: id })) }
+  return { models: (MODELS[next.provider] ?? [preset(next.provider)!.defaultModel || 'default']).map((id) => ({ id, label: id, ...(next.provider === 'codex' && { efforts: id.endsWith('mini') ? ['low', 'medium'] : ['low', 'medium', 'high', 'xhigh'] }) })) }
 })
+
+on('GET', '/api/admin/settings/codex/limits', (): Res<'codexLimits'> => ({
+  known: true,
+  reason: '',
+  account: 'owner@example.com',
+  plan: 'plus',
+  windows: [
+    { name: '', minutes: 300, usedPercent: 42, resetsAt: new Date(Date.now() + 2.5 * 3600e3).toISOString() },
+    { name: '', minutes: 10080, usedPercent: 7, resetsAt: new Date(Date.now() + 5 * 86400e3).toISOString() },
+  ],
+  at: new Date().toISOString(),
+}))
 
 /** state → who started a ChatGPT sign-in; single use. The real API keys it by state too (the callback host differs). */
 const pendingSignIns = new Map<string, Pick<Ctx, 'w' | 'me'>>()

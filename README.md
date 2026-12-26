@@ -67,6 +67,55 @@ exception: change their passwords there and restart.
 - **Market data may be delayed or wrong.** Prices come from free public sources (Binance, Hyperliquid, PopDEX,
   Yahoo Finance, Polymarket). Many stock quotes are delayed.
 
+## Just for me, with Codex
+
+For one person who already pays for a ChatGPT plan: one script sets up everything and uses the Codex CLI as the AI. You
+need git and Docker with the Compose plugin (Linux, macOS, or WSL on Windows).
+
+```bash
+git clone https://github.com/vincenttanjaya/Foretrade.git
+cd Foretrade
+./scripts/personal.sh --email you@example.com
+```
+
+It writes `.env`, builds the image with Codex in it, shows a link and a code to sign Codex in, starts the app, and checks
+every part with one tiny question to the AI. At the end it prints the addresses and your login: one account, for both the
+web app and the admin console. Run it again whenever you like; it keeps what is set and signs in only when it has to. The
+web app answers on this machine only (`WEB_BIND=127.0.0.1`), you get 5000 AI credits a day (`AI_DAILY_CREDITS`; they are
+Foretrade's own count, your plan's limits still apply), and the AI settings live in `.env`.
+
+Something wrong? Ask the doctor. It says in one line each what works and what doesn't, and never prints a secret:
+
+```bash
+docker compose exec app /api doctor        # add --ai to ask the AI something too
+```
+
+To use Foretrade from inside Codex, see [docs/CODEX.md](docs/CODEX.md).
+
+### On your phone
+
+Installing the app on a phone and getting notifications need HTTPS. [Tailscale](https://tailscale.com) gives your machine
+a private HTTPS address that only your own devices can open:
+
+1. Install Tailscale on this machine and on the phone, with the same account. In its admin console, turn on MagicDNS and
+   HTTPS certificates.
+2. On this machine, run `tailscale serve --bg 8080`. It prints an address such as `https://desk.tailnet-name.ts.net`.
+3. Run `./scripts/personal.sh --url https://desk.tailnet-name.ts.net` with that address. It sets these in `.env`:
+
+   ```bash
+   APP_URL=https://desk.tailnet-name.ts.net
+   ALLOWED_ORIGINS=https://desk.tailnet-name.ts.net,http://localhost:8080,http://127.0.0.1:8080,http://localhost:8081,http://127.0.0.1:8081
+   COOKIE_SECURE=true
+   TRUSTED_PROXIES=172.16.0.0/12
+   WEB_BIND=127.0.0.1
+   ```
+
+4. Open the address on the phone, sign in, add it to the Home Screen, then turn on notifications under **Account**.
+
+Use `tailscale serve`, not `tailscale funnel`, which opens the app to the whole internet. Serve only port 8080: the admin
+console on 8081 stays on this machine. With `COOKIE_SECURE=true`, Safari doesn't keep you signed in on
+`http://localhost`; there, open the console in Chrome or Firefox.
+
 ## Quickstart (Docker)
 
 You need git and Docker with the Compose plugin. On Windows, run the commands in WSL.
@@ -85,7 +134,7 @@ login when it is done. Running it again never changes a value that is already se
 From a source checkout, always pass `--build`. Without it, compose reuses an image it already has, which may not
 match your code.
 
-If the wait times out, read `docker compose logs app`. The usual causes:
+If the wait times out, read `docker compose logs app`; once it runs, `docker compose exec app /api doctor` checks the rest. The usual causes:
 
 - `ADMIN_PASSWORD` in `.env` is shorter than 12 characters.
 - The `foretrade_db` volume is left from an earlier install with a different `POSTGRES_PASSWORD`. Restore that
@@ -183,7 +232,7 @@ calling, so pick a model that supports it.
 - **Admin console (default).** The **AI provider** card under Settings. Saving runs a test call first and only
   saves if it works. API keys are stored in Postgres, encrypted with AES-256-GCM under `SECRET_KEY`. The API never
   returns a stored key; the console shows at most its last four characters. Changes apply at once, without a restart.
-- **Environment.** Set `AI_PROVIDER` and `AI_MODEL` (and `AI_API_KEY`, `AI_BASE_URL`, `AI_EFFORT`,
+- **Environment.** Set `AI_PROVIDER` and `AI_MODEL` (and `AI_SMALL_MODEL`, `AI_API_KEY`, `AI_BASE_URL`, `AI_EFFORT`,
   `MODEL_KNOWLEDGE_CUTOFF` as needed) in `.env`. `AI_MODEL` is required unless the provider has a default model
   (`anthropic`, `bedrock`, `deepseek`, `mistral`) or picks one itself (`codex`). These variables are read only when
   `AI_PROVIDER` is set. The environment then controls the whole AI config, and the console shows it read-only. Instead
@@ -243,8 +292,13 @@ Leave the model blank for Codex's own default, and click **Save**.
 
 - **Owner-only mode**, as with the ChatGPT plan: a `codex login` belongs to one person, so only admins can use AI
   features. Background AI still runs on it, and every user sees its output.
-- **Limits.** Each model call starts one short-lived Codex process, at most four at a time; the rest wait. Usage counts
-  against the plan's Codex limits, or is billed when you signed in with an API key.
+- **Limits.** Each model call runs in a short-lived Codex process of its own, at most four at a time; the rest wait, and
+  what you ask for goes before background jobs. Usage counts against the plan's Codex limits, or is billed when you signed
+  in with an API key. The console shows how much of the plan is used and when it resets, as far as Codex says. When the
+  limit is reached the app says when it opens again, and background jobs wait.
+- **Model and effort.** **Load models** lists what your account may use. **Model for small jobs** takes a cheaper one for
+  short background texts, and **Reasoning effort** can be fixed for every call. In `.env`: `AI_MODEL`, `AI_SMALL_MODEL`
+  and `AI_EFFORT`.
 - **Files.** Documents are sent as text, so PDFs are refused with a message. Images work.
 - **Sign out** with `docker compose run --rm codex logout` (or `codex logout`).
 
@@ -326,8 +380,11 @@ are about the paper account and say so.
 | `SECRET_KEY_PREVIOUS` | unset | Only to rotate `SECRET_KEY`: the old key. At start, what it opens is stored again under the new `SECRET_KEY`. Remove it afterwards. |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@example.com` / random | The bootstrap admin. The password must be 12 to 72 characters. |
 | `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`, ... | unset | Set to configure AI from the environment (see above). |
+| `AI_SMALL_MODEL` | unset (`AI_MODEL`) | A cheaper model for short background texts: the news brief and the reasons beside signals. |
+| `AI_EFFORT` | the provider's | `on` (each feature decides), `off`, or one level for every call: `low`, `medium`, `high`, `xhigh`. |
 | `COMPOSE_FILE` | unset | `compose.yaml:compose.codex.yaml` adds the Codex CLI to the image (see above). |
 | `WEB_PORT` | `8080` | Host port of the web app, on every interface. |
+| `WEB_BIND` | unset (every interface) | The one address the web app is published on. `127.0.0.1` keeps it on this machine, e.g. behind Tailscale or a proxy. |
 | `ADMIN_PORT` | `8081` | Host port of the admin console, on 127.0.0.1 only. |
 | `ALLOWED_ORIGINS` | localhost and 127.0.0.1 on `WEB_PORT` and `ADMIN_PORT` | Browser origins the API accepts. Set it when you open the app at any other host than localhost. |
 | `ADMIN_ORIGINS` | localhost and 127.0.0.1 on `ADMIN_PORT` | The only origins the admin API answers. |
@@ -407,6 +464,10 @@ INTEGRATION_DATABASE_URL=$DATABASE_URL_TEST go test -race -count=1 ./cmd/api/   
 
 Tests make no network calls: the model, market data, search and crawling are local fakes, and each database test
 runs in its own throwaway schema.
+
+```bash
+scripts/personal_test.sh         # setup.sh and personal.sh, with a stand-in for docker
+```
 
 ```bash
 cd web    # or admin

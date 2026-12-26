@@ -30,7 +30,7 @@ describe('SettingsPage: states', () => {
     expect(screen.getByRole('link', { name: 'openrouter.ai/keys' })).toHaveAttribute('href', 'https://openrouter.ai/keys')
     expect(screen.getByLabelText('Base URL')).toHaveAttribute('placeholder', 'https://openrouter.ai/api/v1')
     expect(screen.getByLabelText('Model')).toHaveValue('qwen/qwen4-72b')
-    expect(screen.getByLabelText('Send reasoning effort')).toBeChecked() // the preset's default
+    expect(screen.getByLabelText('Reasoning effort')).toHaveDisplayValue('Each feature decides') // the preset's default
     expect(screen.getByLabelText('Knowledge cutoff')).toHaveValue('2026-06-30')
     expect(screen.queryByText(/SECRET_KEY/)).not.toBeInTheDocument()
 
@@ -71,7 +71,7 @@ describe('SettingsPage: states', () => {
     await ready()
     expect(within(aiForm()).getByText('Set by environment.')).toBeInTheDocument()
     expect(within(card('AI provider')).getByText('env')).toBeInTheDocument()
-    for (const label of ['Provider', 'Model', 'Base URL', 'Knowledge cutoff', 'Send reasoning effort']) expect(screen.getByLabelText(label)).toBeDisabled()
+    for (const label of ['Provider', 'Model', 'Base URL', 'Knowledge cutoff', 'Reasoning effort', 'Model for small jobs']) expect(screen.getByLabelText(label)).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Replace API key' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Load models' })).toBeDisabled()
     expect(within(aiForm()).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
@@ -111,7 +111,8 @@ describe('SettingsPage: states', () => {
 
   it('says what the Codex CLI on the server still needs, and looks again without dropping the choice', async () => {
     const missing = "The Codex CLI wasn't found. Install it on the server."
-    const { user, load } = open(fx.settings({ codex: { found: false, signedIn: false, error: missing } }))
+    const limits = vi.spyOn(api, 'codexLimits').mockResolvedValue(fx.codexLimits())
+    const { user, load } = open(fx.settings({ codex: { found: false, version: '', signedIn: false, error: missing } }))
     await ready()
     expect(screen.queryByText(missing)).not.toBeInTheDocument() // another provider is in use
     await user.selectOptions(screen.getByLabelText('Provider'), 'codex')
@@ -123,20 +124,78 @@ describe('SettingsPage: states', () => {
     expect(screen.getByLabelText('Model')).not.toBeRequired() // empty is Codex's own default
     await user.type(screen.getByLabelText('Model'), 'gpt-x')
 
-    load.mockResolvedValue(fx.settings({ codex: { found: true, signedIn: false, error: 'Codex isn\'t signed in. Run `codex login`.' } }))
+    load.mockResolvedValue(fx.settings({ codex: { found: true, version: '0.180.0', signedIn: false, error: 'Codex isn\'t signed in. Run `codex login`.' } }))
     await user.click(within(box).getByRole('button', { name: 'Check again' }))
     await waitFor(() => expect(within(box).getByRole('status')).toHaveTextContent('Codex is installed.'))
-    load.mockResolvedValue(fx.settings({ codex: { found: true, signedIn: true, error: '' } }))
+    load.mockResolvedValue(fx.settings({ codex: { found: true, version: '0.180.0', signedIn: true, error: '' } }))
     await user.click(within(box).getByRole('button', { name: 'Check again' }))
-    await waitFor(() => expect(within(box).getByRole('status')).toHaveTextContent('Codex is installed and signed in.'))
+    await waitFor(() => expect(within(box).getByRole('status')).toHaveTextContent('Codex is installed and signed in. Version 0.180.0'))
+    expect(limits).toHaveBeenCalledTimes(1) // only once it is signed in
     expect(within(box).queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Provider')).toHaveValue('codex')
     expect(screen.getByLabelText('Model')).toHaveValue('gpt-x')
   })
 
+  it("shows how much of the Codex plan is used, when it resets, and what nobody can say", async () => {
+    const codex = { found: true, version: '0.180.0', signedIn: true, error: '' }
+    const limits = vi.spyOn(api, 'codexLimits').mockResolvedValue(fx.codexLimits())
+    const inUse = () => fx.settings({ provider: 'codex', model: '', apiKey: NO_KEY, codex })
+    const { user, load } = open(inUse())
+    load.mockImplementation(async () => inUse()) // a new answer each time, as from the server
+    await ready()
+    const box = screen.getByRole('region', { name: 'Codex on the server' })
+    const [five, week] = within(await within(box).findByRole('list', { name: 'Plan limits' })).getAllByRole('listitem')
+    expect(box).toHaveTextContent('Plus plan · owner@example.com')
+    expect(five).toHaveTextContent(/5-hour limit42% usedResets Oct 8, 2026/)
+    expect(within(five!).getByRole('meter', { name: '5-hour limit' })).toHaveAttribute('aria-valuenow', '42')
+    expect(week).toHaveTextContent('Weekly limitReached')
+
+    limits.mockResolvedValue(fx.codexLimits({ known: false, plan: '', account: '', windows: [], at: null, reason: "OpenAI didn't say how much of the plan is used." }))
+    await user.click(within(box).getByRole('button', { name: 'Check again' }))
+    await waitFor(() => expect(box).toHaveTextContent("Plan use: unknown. OpenAI didn't say how much of the plan is used."))
+    expect(within(box).queryByRole('meter')).not.toBeInTheDocument() // unknown is never drawn as nothing used
+
+    limits.mockResolvedValue(fx.codexLimits({ reason: 'This is what it said with the last AI call.', windows: [{ name: 'Mini', minutes: 0, usedPercent: 3, resetsAt: null }], at: new Date(Date.now() - 600e3).toISOString() }))
+    await user.click(within(box).getByRole('button', { name: 'Check again' }))
+    await waitFor(() => expect(box).toHaveTextContent('This is what it said with the last AI call. That was 10m ago.'))
+    expect(box).toHaveTextContent("Mini: Limit3% usedCodex doesn't say when it resets.")
+  })
+
+  it('says a refused Codex sign-in is refused, not signed in', async () => {
+    const limits = vi.spyOn(api, 'codexLimits')
+    const error = 'OpenAI refused this sign-in on 8 Oct at 12:00 UTC.'
+    open(fx.settings({ provider: 'codex', model: '', apiKey: NO_KEY, status: 'error', error, codex: { found: true, version: '', signedIn: true, error } }))
+    await ready()
+    const box = screen.getByRole('region', { name: 'Codex on the server' })
+    expect(within(box).getByRole('status')).toHaveTextContent(/^Codex is installed\.$/)
+    expect(within(box).getByRole('alert')).toHaveTextContent(error)
+    expect(limits).not.toHaveBeenCalled()
+  })
+
+  it('takes a model for small jobs and one effort for every call, offering what the chosen model knows', async () => {
+    const { user } = open()
+    vi.spyOn(api, 'models').mockResolvedValue({ models: [{ id: 'big', label: 'Big', efforts: ['low', 'high'] }] })
+    const update = vi.spyOn(api, 'updateSettings').mockResolvedValue(fx.settings({ model: 'big', smallModel: 'tiny', effort: 'high' }))
+    await ready()
+    await user.clear(screen.getByLabelText('Model'))
+    await user.type(screen.getByLabelText('Model'), 'big')
+    await user.type(screen.getByLabelText('Model for small jobs'), 'tiny')
+    await user.click(screen.getByRole('button', { name: 'Load models' }))
+    await screen.findByText('1 model loaded: pick one from the list or type any id.')
+    const effort = screen.getByLabelText('Reasoning effort')
+    expect(within(effort).getByRole('option', { name: 'Always extra high' })).toBeDisabled()
+    await user.selectOptions(effort, 'Always high')
+    await user.click(save(aiForm()))
+    expect(update).toHaveBeenCalledWith({ ai: { model: 'big', smallModel: 'tiny', effort: 'high' } })
+    await waitFor(() => expect(effort).toHaveDisplayValue('Always high'))
+
+    await user.selectOptions(screen.getByLabelText('Provider'), 'ollama')
+    expect(screen.getByLabelText('Model for small jobs')).toHaveValue('') // another provider's models
+  })
+
   it('shows the error of a Codex in use once, in its box', async () => {
     const msg = "Codex isn't signed in. Run `codex login` on the server."
-    open(fx.settings({ provider: 'codex', model: '', apiKey: NO_KEY, status: 'error', error: msg, codex: { found: true, signedIn: false, error: msg } }))
+    open(fx.settings({ provider: 'codex', model: '', apiKey: NO_KEY, status: 'error', error: msg, codex: { found: true, version: '0.180.0', signedIn: false, error: msg } }))
     await ready()
     expect(screen.getAllByRole('alert').filter((el) => el.textContent?.includes(msg))).toHaveLength(1)
     expect(card('AI provider')).toHaveTextContent('AI status: Error')
@@ -191,7 +250,7 @@ describe('SettingsPage: AI provider', () => {
     expect(screen.getByText(/OLLAMA_HOST=0\.0\.0\.0/)).toBeInTheDocument()
     expect(screen.getByLabelText('Model')).toHaveValue('')
     expect(screen.getByLabelText('Model')).toBeRequired()
-    expect(screen.getByLabelText('Send reasoning effort')).not.toBeChecked()
+    expect(screen.getByLabelText('Reasoning effort')).toHaveDisplayValue('Not sent')
 
     await user.selectOptions(provider, 'custom')
     expect(screen.getByLabelText('Base URL')).toBeRequired()
@@ -291,12 +350,12 @@ describe('SettingsPage: AI provider', () => {
 
     await user.clear(model)
     await user.type(model, 'anthropic/claude-sonnet-5.5')
-    await user.click(screen.getByLabelText('Send reasoning effort'))
+    await user.selectOptions(screen.getByLabelText('Reasoning effort'), 'Not sent')
     await user.click(save(aiForm()))
     expect(update).toHaveBeenLastCalledWith({ ai: { model: 'anthropic/claude-sonnet-5.5', effort: 'off' } })
     expect(await screen.findByText('Saved. AI now uses OpenRouter · anthropic/claude-sonnet-5.5.')).toBeInTheDocument()
     expect(within(aiForm()).queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Send reasoning effort')).toBeChecked() // the form starts over from the saved config
+    expect(screen.getByLabelText('Reasoning effort')).toHaveDisplayValue('Each feature decides') // the form starts over from the saved config
   })
 
   it('switches AI off', async () => {

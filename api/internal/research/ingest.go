@@ -345,7 +345,7 @@ func (s *Service) writeBrief(ctx context.Context) error {
 		return errors.New("no headlines in the last 24 h")
 	}
 	var draft briefDraft
-	if err := s.ai.CompleteJSON(ctx, briefSystem, briefPrompt(items), llm.Low, &draft); err != nil {
+	if err := s.ai.CompleteJSON(llm.Small(ctx), briefSystem, briefPrompt(items), llm.Low, &draft); err != nil {
 		return err
 	}
 	b, err := normalizeBrief(draft, items, now)

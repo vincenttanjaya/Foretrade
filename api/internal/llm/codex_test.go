@@ -22,6 +22,9 @@ import (
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "--version": // asked without a home
+			fmt.Println("codex-cli 0.180.0")
+			os.Exit(0)
 		case "app-server", "login", "debug":
 			fakeCodex()
 			os.Exit(0)
@@ -41,6 +44,9 @@ type codexScript struct {
 	Login  string     // what `login status` prints
 	Exit   int        // its exit status
 	Models string     // what `debug models --bundled` prints
+	List   string     // the answer to model/list; "" refuses, like a CLI that doesn't know it
+	Usage  string     // the answer to account/rateLimits/read; "" refuses
+	Who    string     // the account in account/read's answer
 }
 
 // codexSeen is what one app-server was given.
@@ -142,6 +148,13 @@ func fakeCodex() {
 		case "initialize":
 			say(`{"id":` + string(m.ID) + `,"result":{"userAgent":"foretrade/0.180.0"}}`)
 			say(`{"method":"configWarning","params":{"summary":"noise","details":null}}`)
+		case "model/list", "account/rateLimits/read", "account/read":
+			res := map[string]string{"model/list": sc.List, "account/rateLimits/read": sc.Usage, "account/read": `{"account":` + sc.Who + `}`}[m.Method]
+			if res == "" {
+				say(`{"id":` + string(m.ID) + `,"error":{"code":-32603,"message":"SECRET-ANSWER"}}`)
+				continue
+			}
+			say(`{"id":` + string(m.ID) + `,"result":` + res + `}`)
 		case "thread/start":
 			echo := `"isolatedDynamicTools":true,`
 			if sc.Old {
@@ -221,14 +234,18 @@ func codexClient(t *testing.T, home, model string) *Client {
 // idleCodex waits until every child is gone and its slot is free again.
 func idleCodex(t *testing.T) {
 	t.Helper()
-	for end := time.Now().Add(10 * time.Second); len(codexSlots) > 0; time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(10 * time.Second); codexLive.Load() > 0; time.Sleep(5 * time.Millisecond) {
+		spare.mu.Lock()
+		dropSpare()
+		spare.mu.Unlock()
 		if time.Now().After(end) {
 			t.Fatal("a codex child is still running")
 		}
 	}
 }
 
-// codexCalls are the app-servers the fake ran, in order.
+// codexCalls are the app-servers the fake ran a call in, in order: a spare
+// nobody needed was only told hello.
 func codexCalls(t *testing.T, home string) []codexSeen {
 	t.Helper()
 	idleCodex(t)
@@ -239,8 +256,11 @@ func codexCalls(t *testing.T, home string) []codexSeen {
 			return out
 		}
 		var s codexSeen
-		if err := json.Unmarshal(b, &s); err != nil {
+		if err := json.Unmarshal(b, &s); err != nil && len(b) > 0 { // empty: stopped as it started
 			t.Fatal(err)
+		}
+		if len(s.Got) == 0 || len(s.Got) == 1 && s.Got[0].Method == "initialize" {
+			continue
 		}
 		out = append(out, s)
 	}
@@ -519,7 +539,7 @@ func TestCodexNotReady(t *testing.T) {
 	}
 
 	ready := CodexCLI{Bin: bin, Home: signedIn}
-	if st := ready.Status(t.Context()); st != (CodexStatus{Found: true, SignedIn: true}) {
+	if st := ready.Status(t.Context()); st != (CodexStatus{Found: true, Version: "0.180.0", SignedIn: true}) {
 		t.Errorf("ready: %+v", st)
 	}
 	unreadable := CodexCLI{Bin: bin, Home: codexHome(t, codexScript{Login: "Error checking login status: bad token sk-s3cret", Exit: 1})}
@@ -680,20 +700,20 @@ func TestCodexSlots(t *testing.T) {
 	c := codexClient(t, home, "")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	for range cap(codexSlots) {
+	for range codexCap {
 		go c.Complete(ctx, "", "x", "")
 	}
-	for len(codexSlots) < cap(codexSlots) {
+	for codexLive.Load() < codexCap {
 		time.Sleep(time.Millisecond)
 	}
 	short, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer stop()
-	if _, err := c.Complete(short, "", "x", ""); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := c.Complete(short, "", "x", ""); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "every Codex slot was busy") {
 		t.Errorf("one more: %v", err)
 	}
 	cancel()
-	if n := len(codexCalls(t, home)); n > cap(codexSlots) {
-		t.Errorf("%d children ran, the cap is %d", n, cap(codexSlots))
+	if n := len(codexCalls(t, home)); n > codexCap {
+		t.Errorf("%d children ran, the cap is %d", n, codexCap)
 	}
 }
 

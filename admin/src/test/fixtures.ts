@@ -4,6 +4,7 @@ import type {
   AdminUser,
   AdminUserDetail,
   AISettings,
+  CodexLimits,
   AuditEntry,
   DayValue,
   Portfolio,
@@ -177,6 +178,7 @@ export const providers: ProviderInfo[] = [
 export const aiSettings = (over: Partial<AISettings> = {}): AISettings => ({
   provider: 'openrouter',
   model: 'qwen/qwen4-72b',
+  smallModel: '',
   baseUrl: '',
   effort: '',
   awsRegion: '',
@@ -185,9 +187,22 @@ export const aiSettings = (over: Partial<AISettings> = {}): AISettings => ({
   source: 'db',
   readOnly: false,
   chatgpt: { signedIn: false, email: '', error: '' },
-  codex: { found: false, signedIn: false, error: "The Codex CLI wasn't found." },
+  codex: { found: false, version: '', signedIn: false, error: "The Codex CLI wasn't found." },
   status: 'ready',
   error: '',
+  ...over,
+})
+
+export const codexLimits = (over: Partial<CodexLimits> = {}): CodexLimits => ({
+  known: true,
+  reason: '',
+  account: 'owner@example.com',
+  plan: 'plus',
+  windows: [
+    { name: '', minutes: 300, usedPercent: 42, resetsAt: '2026-10-08T15:30:00Z' },
+    { name: '', minutes: 10080, usedPercent: 100, resetsAt: '2026-10-12T09:00:00Z' },
+  ],
+  at: '2026-10-08T12:00:00Z',
   ...over,
 })
 

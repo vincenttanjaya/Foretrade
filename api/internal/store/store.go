@@ -6,8 +6,10 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -49,6 +51,39 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 // Migrate applies each migrations/*.sql file once, in name order, each in its
 // own transaction, recording it in schema_migrations.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error { return migrate(ctx, pool, migrations) }
+
+// Pending compares the database with this build and changes nothing: the
+// migrations still to apply, and applied ones this build doesn't know (it is
+// older than the database).
+func Pending(ctx context.Context, pool *pgxpool.Pool) (missing, unknown []string, err error) {
+	files, err := fs.Glob(migrations, "migrations/*.sql")
+	if err != nil {
+		return nil, nil, err
+	}
+	var exists bool
+	if err := pool.QueryRow(ctx, "select to_regclass('schema_migrations') is not null").Scan(&exists); err != nil {
+		return nil, nil, err
+	}
+	var applied []string
+	if exists {
+		rows, err := pool.Query(ctx, "select version from schema_migrations order by version")
+		if err != nil {
+			return nil, nil, err
+		}
+		if applied, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return nil, nil, err
+		}
+	}
+	for _, file := range files {
+		version := strings.TrimSuffix(strings.TrimPrefix(file, "migrations/"), ".sql")
+		if i := slices.Index(applied, version); i >= 0 {
+			applied = slices.Delete(applied, i, i+1)
+		} else {
+			missing = append(missing, version)
+		}
+	}
+	return missing, applied, nil
+}
 
 // migrate is Migrate over any set of migrations/*.sql files (tests replay a
 // release's subset to stand up the schema a deployed database has).

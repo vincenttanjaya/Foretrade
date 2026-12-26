@@ -28,6 +28,8 @@ cmd/api/serve.go            serving: one process serves the API and the built SP
                             (ADMIN_DIR), the whole API and the OAuth callback. SPA fallback to index.html; hashed
                             /assets/* cached for a year, everything else no-cache. `api healthcheck` (the image's
                             HEALTHCHECK) probes /healthz on PORT. `api mcp` is internal/mcp's Bridge
+cmd/api/doctor.go           `api doctor [--ai]`: checks an installation part by part, one plain line each; exit 1 when
+                            something failed. Read-only; prints no secret
 cmd/api/integration*_test.go  integration suite: run() on 127.0.0.1:0, a fresh schema, every upstream faked
 cmd/forecast-replay/        one-off tool: re-runs the forecast panel as of past dates and writes
                             internal/forecast/replay_seed.json (embedded; forecast.Recover inserts it at boot)
@@ -39,7 +41,7 @@ internal/config/            Load() reads the environment (its only source): AI_*
                             SECRET_KEY, PORT / ADMIN_PORT, WEB_DIR / ADMIN_DIR, origins, feature switches.
                             BEDROCK_MODEL is a deprecated alias of AI_MODEL when AI_PROVIDER=bedrock
 internal/store/             Open(ctx, url) → *pgxpool.Pool; Migrate(ctx, pool) applies the embedded migrations/*.sql
-                            once each, in a transaction, tracked in schema_migrations. storetest: a migrated pool and
+                            once each, in a transaction, tracked in schema_migrations; Pending(ctx, pool) only compares. storetest: a migrated pool and
                             a throwaway user for DB tests
 internal/httpx/             HTTP plumbing: JSON, Error, Decode, the request user, SSE, middleware (CORS, CSRF, Gzip,
                             BodyDeadline, Recover, Log)
@@ -72,13 +74,18 @@ internal/llm/               the AI provider client: Complete, CompleteJSON, Comp
                             gemini, groq, deepseek, xai, mistral, ollama, lmstudio, custom), NewFromSettings, Configure,
                             Configured, OwnerOnly, Model, KnowledgeCutoff, Test, ListModels, TokenSource
   backend.go                the internal backend interface each wire implements; ProviderError
+  problem.go                ProblemOf: a reached limit, a refused sign-in or an unknown model, for the user's message
+                            (app.AIFailure)
+  priority.go               Background(ctx): work nobody waits for goes last; Small(ctx): and uses Settings.SmallModel
   chat.go                   wire "chat", OpenAI Chat Completions: openrouter, gemini, groq, deepseek, xai, mistral,
                             ollama, lmstudio, custom
   messages.go               wire "messages", Anthropic Messages: anthropic
   responses.go              wire "responses", OpenAI Responses: openai (API key) and chatgpt (signed-in plan)
   converse.go, stream.go    wire "converse", Bedrock Converse / ConverseStream through the AWS SDK: bedrock
   codex.go                  wire "codex", the Codex CLI: one isolated `codex app-server` child per model call, spoken to in
-                            JSON-RPC over its pipes; CodexCLI (CODEX_BIN, CODEX_HOME), its Status and private home.
+                            JSON-RPC over its pipes; CodexCLI (CODEX_BIN, CODEX_HOME), its Status, models and private home.
+                            codex_pool.go: the slots (interactive before background) and the child started ahead.
+                            codex_limits.go: the plan's use, a reached limit and a refused sign-in.
                             codex_unix.go / codex_other.go: process groups. codex_real_test.go: opt-in tests of the real
                             program against a local fake server (CODEX_TEST_BIN=<path of the native codex program>)
   http.go                   the HTTP wires' shared client, retries, error parsing (API keys removed), SSE reader
@@ -92,7 +99,7 @@ internal/aiconfig/          the AI provider and search settings the admin consol
                             read-only in the console); search keys: the row's value where set, else the environment's
   crypto.go                 AES-256-GCM sealing of stored secrets under SECRET_KEY (Load re-seals what SECRET_KEY_PREVIOUS opens); the "…a1b2" key hints
   http.go                   GET / PUT /api/admin/settings, POST /api/admin/settings/test, …/models,
-                            …/chatgpt/start, …/chatgpt/signout (mounted by admin.Register behind its gate)
+                            GET …/codex/limits, POST …/chatgpt/start, …/chatgpt/signout (mounted by admin.Register behind its gate)
   chatgpt.go                "Sign in with ChatGPT" for open-source and self-hosted apps: OAuth 2 with PKCE and
                             dynamic client registration, a loopback redirect on the admin port, the RS256 id_token
                             checked against the issuer's JWKS, rotating refresh tokens renewed under the row lock;
@@ -362,9 +369,10 @@ func Lowest(v []float64, n int) []float64           // min of the previous n val
 type Settings struct {
     Provider        string      // a Providers id; "" is off
     Model           string      // "" → the preset's default
+    SmallModel      string      // for calls under Small(ctx); "" → Model
     BaseURL         string      // "" → the preset's default (bedrock: the endpoint override)
     APIKey          string      // never logged; optional for local servers
-    Effort          string      // "" → the preset's default | "on" | "off"
+    Effort          string      // "" → the preset's default | "on" | "off" | a level for every call: low, medium, high, xhigh
     AWSRegion       string      // bedrock
     KnowledgeCutoff time.Time   // zero → DefaultKnowledgeCutoff
     ChatGPT         TokenSource // chatgpt: the signed-in plan's access tokens (aiconfig implements it)
@@ -373,7 +381,7 @@ type Settings struct {
 var Providers []ProviderInfo // the 14 presets; ProviderInfo{ID, Label, Wire chat|messages|responses|converse|codex, DefaultBaseURL,
                              // DefaultModel, KeyEnv, NeedsKey, ModelOptional, OwnerOnly, EffortDefault, KeyURL, Note}; ProviderByID(id)
 var ErrNotConfigured error   // wraps ErrUpstream: every call's error while no provider is set
-type ProviderError struct{ Status int; Code, Msg string } // an explicit rejection by the provider; wraps ErrUpstream
+type ProviderError struct{ Status int; Code, Msg string; Problem Problem; ResetsAt time.Time } // an explicit rejection by the provider; wraps ErrUpstream
 func NewFromSettings(s Settings) (*Client, error)      // main starts with Settings{} (off); aiconfig.Load configures it
 func New(cfg aws.Config, model string) *Client          // a Bedrock client (llmtest and many tests use it)
 func (c *Client) Configure(s Settings) error            // validates and swaps atomically; in-flight calls keep their provider

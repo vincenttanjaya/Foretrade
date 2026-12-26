@@ -6,6 +6,7 @@ import type {
   AdminUser,
   AdminUserDetail,
   AuditList,
+  CodexLimits,
   CreateUserRequest,
   Credits,
   ModelInfo,
@@ -115,6 +116,7 @@ export const api = {
   /** Always 200: `ok` says whether the draft (merged over the saved config) answered. */
   testSettings: (ai: AIDraft) => post<TestResult>('/api/admin/settings/test', { ai }),
   models: (ai: AIDraft) => post<{ models: ModelInfo[] }>('/api/admin/settings/models', { ai }),
+  codexLimits: (signal?: AbortSignal) => get<CodexLimits>('/api/admin/settings/codex/limits', signal),
   /** The ChatGPT authorize URL; the API's /auth/callback brings the browser back to /settings?chatgpt=ok|error. */
   chatgptStart: () => post<{ url: string }>('/api/admin/settings/chatgpt/start'),
   chatgptSignOut: () => post<Settings>('/api/admin/settings/chatgpt/signout'),

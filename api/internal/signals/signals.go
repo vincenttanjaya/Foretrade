@@ -991,7 +991,7 @@ func annotate(ctx context.Context, d *app.Deps, b *Board) {
 		case !ok:
 			slog.Info("signals: daily model-call cap reached; Go rationale kept", "cap", modelCallsPerDay)
 		default:
-			if err := d.LLM.CompleteJSON(ctx, system, prompt.String(), llm.Low, &r); err != nil {
+			if err := d.LLM.CompleteJSON(llm.Small(ctx), system, prompt.String(), llm.Low, &r); err != nil {
 				slog.Warn("signals: rationale model failed; Go rationale kept", "err", err)
 			}
 		}

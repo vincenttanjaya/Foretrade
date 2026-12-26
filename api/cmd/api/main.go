@@ -85,6 +85,10 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "doctor" {
+		slog.SetDefault(slog.New(slog.DiscardHandler)) // its lines say it all
+		os.Exit(doctor(os.Args[2:], os.Stdout))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	if err := start(ctx); err != nil {
@@ -212,7 +216,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	deps.Pulse = app.NewPulse(nil, watchdog.Checks...)
 	engine.Worked = deps.Pulse.Mark
 	tasks := app.NewTasks(ctx, o.event)
-	ctx = tasks.Context()
+	ctx = llm.Background(tasks.Context()) // the workers'; a request's AI calls go before theirs
 	deps.Tasks = tasks
 
 	if o.deps != nil {
@@ -258,7 +262,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 
 	srv := &http.Server{
 		Handler:           tasks.Handler(sites(handler(cfg.AllowedOrigins, deps), cfg, o.admin)),
-		BaseContext:       func(l net.Listener) context.Context { return listenerContext(ctx, l, o.admin) },
+		BaseContext:       func(l net.Listener) context.Context { return listenerContext(tasks.Context(), l, o.admin) },
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		// WriteTimeout stays 0: chat streams over SSE for as long as the agent runs.

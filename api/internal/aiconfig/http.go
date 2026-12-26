@@ -22,6 +22,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/admin/settings", s.put)
 	mux.HandleFunc("POST /api/admin/settings/test", s.testDraft)
 	mux.HandleFunc("POST /api/admin/settings/models", s.listModels)
+	mux.HandleFunc("GET /api/admin/settings/codex/limits", s.codexLimits)
 	mux.HandleFunc("POST /api/admin/settings/chatgpt/start", s.start)
 	mux.HandleFunc("POST /api/admin/settings/chatgpt/signout", s.signOut)
 }
@@ -67,6 +68,7 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 type draft struct {
 	Provider        *string `json:"provider"`
 	Model           *string `json:"model"`
+	SmallModel      *string `json:"smallModel"`
 	BaseURL         *string `json:"baseUrl"`
 	Effort          *string `json:"effort"`
 	AWSRegion       *string `json:"awsRegion"`
@@ -135,6 +137,7 @@ func merge(cur llm.Settings, keyStored bool, d *draft) (llm.Settings, []string, 
 	}
 	newCutoff := cutoff
 	for _, err := range []error{text(&next.Provider, d.Provider, "provider", 40), text(&next.Model, d.Model, "model", 200),
+		text(&next.SmallModel, d.SmallModel, "smallModel", 200),
 		text(&next.BaseURL, d.BaseURL, "baseUrl", 2048), text(&next.Effort, d.Effort, "effort", 10),
 		text(&next.AWSRegion, d.AWSRegion, "awsRegion", 40), text(&newCutoff, d.KnowledgeCutoff, "knowledgeCutoff", 10),
 		httpURL(&next.BaseURL, d.BaseURL, "baseUrl")} {
@@ -146,8 +149,8 @@ func merge(cur llm.Settings, keyStored bool, d *draft) (llm.Settings, []string, 
 	if p, _ := llm.ProviderByID(next.Provider); p.OwnerOnly {
 		next.BaseURL = "" // a fixed endpoint (withSignIn): store no base URL that a later switch would inherit
 	}
-	if next.Effort != "" && next.Effort != "on" && next.Effort != "off" {
-		return cur, nil, invalid(`effort must be "", "on" or "off".`)
+	if !llm.ValidEffort(next.Effort) {
+		return cur, nil, invalid("effort must be " + llm.EffortValues + ".")
 	}
 	if newCutoff != cutoff {
 		t, err := time.Parse(time.DateOnly, newCutoff)
@@ -159,6 +162,9 @@ func merge(cur llm.Settings, keyStored bool, d *draft) (llm.Settings, []string, 
 	if len(d.APIKey) > 4096 {
 		return cur, nil, invalid("apiKey is too long.")
 	}
+	if next.Provider != cur.Provider && d.SmallModel == nil {
+		next.SmallModel = "" // the other provider's
+	}
 	moved := next.Provider != cur.Provider || next.BaseURL != cur.BaseURL
 	var keyChanged bool
 	next.APIKey, keyChanged = secret(cur.APIKey, keyStored, strings.TrimSpace(d.APIKey), d.ClearKey || moved)
@@ -166,7 +172,7 @@ func merge(cur llm.Settings, keyStored bool, d *draft) (llm.Settings, []string, 
 	for _, f := range []struct {
 		name string
 		diff bool
-	}{{"provider", next.Provider != cur.Provider}, {"model", next.Model != cur.Model}, {"baseUrl", next.BaseURL != cur.BaseURL},
+	}{{"provider", next.Provider != cur.Provider}, {"model", next.Model != cur.Model}, {"smallModel", next.SmallModel != cur.SmallModel}, {"baseUrl", next.BaseURL != cur.BaseURL},
 		{"effort", next.Effort != cur.Effort}, {"awsRegion", next.AWSRegion != cur.AWSRegion}, {"knowledgeCutoff", newCutoff != cutoff},
 		{"apiKey", keyChanged}} {
 		if f.diff {
@@ -299,6 +305,8 @@ func (s *Service) columns(admin string, next row, changed []string) (sets []stri
 			add("provider", a.Provider)
 		case "model":
 			add("model", a.Model)
+		case "smallModel":
+			add("small_model", a.SmallModel)
 		case "baseUrl":
 			add("base_url", a.BaseURL)
 		case "effort":
@@ -353,6 +361,14 @@ func (s *Service) check(ctx context.Context, st llm.Settings) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	return s.test(ctx, st)
+}
+
+// codexLimits is GET /api/admin/settings/codex/limits: how much of the plan
+// Codex is signed in to is used. Always 200: known false says why.
+func (s *Service) codexLimits(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	httpx.JSON(w, http.StatusOK, s.codex.Limits(ctx))
 }
 
 // draftSettings merges a {ai: draft} body over the settings in force.

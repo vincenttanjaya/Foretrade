@@ -52,7 +52,7 @@ func TestKnowledgeCutoff(t *testing.T) {
 // AI_*: the provider's own key backs AI_API_KEY, BEDROCK_MODEL is AI_MODEL's
 // deprecated alias for bedrock, and an effort other than on/off fails Load.
 func TestAIEnv(t *testing.T) {
-	for _, k := range []string{"AI_PROVIDER", "AI_MODEL", "AI_BASE_URL", "AI_API_KEY", "AI_EFFORT", "AWS_REGION", "MODEL_KNOWLEDGE_CUTOFF",
+	for _, k := range []string{"AI_PROVIDER", "AI_MODEL", "AI_SMALL_MODEL", "AI_BASE_URL", "AI_API_KEY", "AI_EFFORT", "AWS_REGION", "MODEL_KNOWLEDGE_CUTOFF",
 		"BEDROCK_MODEL", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "SECRET_KEY", "SECRET_KEY_PREVIOUS", "CODEX_BIN", "CODEX_HOME"} {
 		t.Setenv(k, "")
 	}
@@ -106,7 +106,7 @@ func TestAIEnv(t *testing.T) {
 			t.Errorf("AI_EFFORT=%q: %q %v", v, c.AI.Effort, err)
 		}
 	}
-	t.Setenv("AI_EFFORT", "high")
+	t.Setenv("AI_EFFORT", "max")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "AI_EFFORT") {
 		t.Fatalf("bad effort: %v", err)
 	}

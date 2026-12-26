@@ -141,16 +141,18 @@ type active struct {
 	id     string   // the preset id, naming the provider in errors
 	s      Settings // as configured, secrets included
 	model  string
-	effort bool // send the reasoning effort
+	effort bool    // send the reasoning effort
+	fixed  Effort  // this one whatever the call asks for, "" for the call's own
+	small  *active // for calls marked Small; nil: this one
 	b      backend
 }
 
-// effortFor is the effort to send for e: none when effort is off, else e or Medium.
+// effortFor is the effort to send for e: none when effort is off, else the fixed one, e or Medium.
 func (a *active) effortFor(e Effort) Effort {
 	if !a.effort {
 		return ""
 	}
-	return cmp.Or(e, Medium)
+	return cmp.Or(a.fixed, e, Medium)
 }
 
 // New returns a Bedrock client for model through the Converse API.
@@ -171,6 +173,9 @@ func (c *Client) CompleteWith(ctx context.Context, system string, m Message, eff
 	a := c.cur.Load()
 	if a == nil {
 		return "", ErrNotConfigured
+	}
+	if a.small != nil && priorityOf(ctx).small {
+		a = a.small
 	}
 	r, err := a.b.turn(ctx, &call{system: system, turns: userTurn(m), effort: a.effortFor(effort), maxTokens: defaultMaxTokens}, nil, nil)
 	if err != nil {

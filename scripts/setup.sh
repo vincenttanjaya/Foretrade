@@ -1,10 +1,19 @@
 #!/bin/sh
 # Writes .env for docker compose: copies .env.example when .env is missing,
 # then fills each required value that is still empty. Safe to rerun: it never
-# changes a value that is set.
+# changes a value that is set. KEY=VALUE arguments are filled in the same way:
+#   scripts/setup.sh ADMIN_EMAIL=me@example.com
 set -eu
 cd "$(dirname "$0")/.."
 umask 077 # .env holds secrets: readable by its owner only
+
+for pair in "$@"; do
+	case $pair in
+	*[!A-Za-z0-9_.,:/@%+=-]*) echo "setup.sh: only plain characters in $pair: edit .env for this one" >&2; exit 2 ;;
+	[A-Z]*=?*) ;;
+	*) echo "setup.sh: expected KEY=VALUE, got $pair" >&2; exit 2 ;;
+	esac
+done
 
 [ -f .env ] || cp .env.example .env
 
@@ -25,6 +34,7 @@ fill() {
 	fi
 }
 
+for pair in "$@"; do fill "${pair%%=*}" "${pair#*=}"; done
 fill POSTGRES_PASSWORD "$(hex 24)"
 fill SECRET_KEY "$(hex 32)"
 fill ADMIN_EMAIL admin@example.com

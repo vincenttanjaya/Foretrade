@@ -255,7 +255,7 @@ func (s *Service) finish(ctx context.Context, p pending, q url.Values) error {
 			switched := provider != "chatgpt"
 			sets += ", provider = 'chatgpt', base_url = ''"
 			if switched {
-				sets += ", model = '', secret = null, secret_hint = ''"
+				sets += ", model = '', small_model = '', secret = null, secret_hint = ''"
 			}
 			for _, f := range []struct {
 				name string
