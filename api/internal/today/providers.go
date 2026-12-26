@@ -27,6 +27,7 @@ func (s *Service) sources() []Provider {
 	return []Provider{
 		{Now, "your real positions", s.realPositions},
 		{Now, "your paper positions", s.paperPositions},
+		{Now, "how your positions did on past days", s.pastDays},
 		{Now, "your rules", s.rules},
 		{Now, "your alerts", s.fired},
 
