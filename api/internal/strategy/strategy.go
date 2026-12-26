@@ -98,6 +98,7 @@ type handler struct {
 	fwd     forwardCache
 	funding fundingCache
 	scans   scanner
+	checks  checker
 }
 
 // Register mounts /api/strategies* and /api/strategy-scans* behind the session check.
@@ -109,6 +110,7 @@ func register(mux *http.ServeMux, h *handler) {
 	mux.Handle("POST /api/strategies/generate", auth(h.generate))
 	mux.Handle("POST /api/strategies/backtest", auth(h.backtest))
 	mux.Handle("POST /api/strategies/optimize", auth(h.optimize))
+	mux.Handle("POST /api/strategies/check", auth(h.checkRun))
 	mux.Handle("GET /api/strategies", auth(h.list))
 	mux.Handle("GET /api/strategies/{id}", auth(h.get))
 	mux.Handle("DELETE /api/strategies/{id}", auth(h.delete))

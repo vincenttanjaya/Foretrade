@@ -64,7 +64,7 @@ func TestScan(t *testing.T) {
 		t.Fatalf("started: %+v", first)
 	}
 	got := finished(t, e, first.ID)
-	if got.Status != "done" || len(got.Rows)+len(got.Failed) != got.Total || got.FinishedAt == nil || len(got.Read) != 3 {
+	if got.Status != "done" || len(got.Rows)+len(got.Failed) != got.Total || got.FinishedAt == nil || len(got.Read) != 4 || got.Chance == nil {
 		t.Fatalf("finished: %s, %d rows + %d failed of %d, %q", got.Status, len(got.Rows), len(got.Failed), got.Total, got.Read)
 	}
 	if !slices.Contains(got.Failed, ScanFailed{"TSLA", "Its prices could not be read."}) {

@@ -3630,6 +3630,40 @@ type OptimizeCell = { stopLossPct: number | null; takeProfitPct: number | null; 
                       sharpe: number; totalReturnPct: number; maxDrawdownPct: number; trades: number }
 ```
 
+`POST /api/strategies/check` `{ "spec": StrategySpec, "perp"?: PerpOptions, "endT"?: number }` (0 credits, not saved) → `200 { "check": StrategyCheck }`:
+could that backtest be luck. `endT` is the run's `metrics.endT`, so the answer is about the run on screen; without it, the last closed bar.
+When the feed no longer has those bars the newest are used and the first note says so. `400` like `/backtest`, `503` when no turn
+came free in 45 s.
+
+```ts
+type StrategyCheck = {
+  startT: number; endT: number; bars: number; trades: number; totalReturnPct: number; buyHoldReturnPct: number
+  leverage: number                   // 0: no exchange rules
+  verdict: "none" | "few" | "lost" | "luck" | "unclear" | "fragile" | "passed"
+  headline: string                   // the verdict in one plain sentence; every `read` is one too
+  luck: { runs: number; betterThanPct: number | null; // of 1,000 runs with the same trades at random dates; null under 10 trades
+          medianPct: number; lowPct: number; highPct: number; flag: boolean; read: string } | null // their returns: middle, 5th and 95th percentile
+  parts: { earlier: CheckPart; later: CheckPart; flag: boolean; read: string } | null // the first 70% of the bars and the rest
+  best: { count: number; withoutPct: number; flag: boolean; read: string } | null     // the return without the best 2 trades
+  nearby: { rows: CheckSetting | null; cols: CheckSetting; cells: { returnPct: number | null; trades: number }[][] // rows, then columns
+            tried: number; gained: number; medianPct: number; flag: boolean; read: string } | null
+  costs: { returnPct: number; flag: boolean; read: string } | null                    // fees and slippage doubled
+  notes: string[] }
+type CheckPart = { startT: number; endT: number; totalReturnPct: number; buyHoldReturnPct: number; maxDrawdownPct: number
+                   trades: number; perTradePct: number | null } // perTradePct: the average trade, in % of the account
+type CheckSetting = { label: string; values: number[]; now: number } // "EMA of 20 bars", its value ±20% in steps, the spec's own
+```
+**Random runs.** Same number of trades on the same sides, each held as long as the rules would have held it, in a random order at random
+dates of the same stretch, through the same engine: stop, target, trail, fees, slippage, leverage, funding and liquidation. The seed comes from
+the spec and its bars, so the same run always gets the same answer. `luck` is under 80%, `unclear` under 97%. 97 and not 95: on made-up
+prices without a pattern, rules that buy dips pass 95% up to 8% of the time and 97% up to 5% (500 histories per rule and length; the
+average lands between 43% and 54%). A rule that happened to trade far more often than it usually does passes more often than that.
+`fragile`: better than luck, but a flag is up. **Nearby**: the first two numbers of the rules (a period moves everywhere it stands), 5 values each;
+it is flagged when the middle neighbour keeps under a quarter of the gain or under two thirds of them made money.
+
+An answer is kept in memory for 6 hours (300 of them), two who ask at once share one, and at most half the processors work on checks and
+scans' random runs together.
+
 `GET /api/strategies?scope=mine|top` → `200 { "strategies": StrategySummary[] }`.
 `top` = 10 built-in "Foretrade Labs" strategies (defined in Go, backtested lazily, cached 1 h, stable IDs
 derived from their names) sorted by Sharpe desc; one whose market cannot be read is left out until it can (`502` when none
@@ -6078,12 +6112,18 @@ type StrategyScan = {
   rows: ScanRow[]                        // long, short, then flat; the newest signal first
   failed: { symbol: string; reason: string }[]
   read: string[]                         // plain sentences; empty while it runs
+  chance: ScanChance | null              // null while it runs, with under two markets of 10 trades, and for older scans
   createdAt: string; finishedAt: string | null
 }
+type ScanChance = { runs: number; markets: number // 400; the markets with 10 trades or more
+  bestPct: number; highPct: number       // the best market of a scan at random dates: the middle run, and what 1 in 20 was above
+  topPct: number                         // the best of these markets under the rules
+  standOut: string[] }                   // symbols that did better than luck gives the best of that many markets
 type ScanRow = StrategySignal & {        // side, since, asOf: as on the strategy's own page
   symbol: string; name: string; price: number // the last closed bar's close
   movePct: number | null                 // how far price went the signal's way since; null when flat or given on the last bar
   totalReturnPct: number; buyHoldReturnPct: number; maxDrawdownPct: number; winRatePct: number | null; trades: number; shortSample: boolean
+  betterThanPct: number | null           // of its own trades at random dates; null under 10 trades
   watching: boolean                      // the user hears when these rules change side on it
 }
 ```
@@ -6091,6 +6131,11 @@ type ScanRow = StrategySignal & {        // side, since, asOf: as on the strateg
 the user's positions, running autopilot, followed signals, active alerts and saved strategies, 60 at most. Each market is a plain backtest of the spec over its own
 `bars`. Four markets are read at once over all users, bars are kept until the next one closes, and Hyperliquid is asked for at most
 about 500 of its 1,200 weight a minute. A scan ends after 8 minutes; what it did not reach is in `failed`.
+
+**Best of many.** Picking the best of 60 markets finds a good-looking one even when the rules know nothing. So each market's trades are also
+taken at random dates (400 times), and each of those 400 scans has its own best market. A market stands out when, measured in its own spread, it
+beats the best market of 95% of them. On made-up prices that names one in 5% of scans (13% for rules that buy dips); rules with a dozen trades
+hardly ever show an edge this way, so none standing out proves nothing.
 
 **Following on another market.** `PUT` and `DELETE /api/strategies/{id}/watch` take `?symbol=`: the same rules on that market, with their own
 bell entry (`Unknown symbol.` → `400`). Without it, or with the strategy's own symbol, it is the strategy's own watch. All count towards the 20.
@@ -7044,6 +7089,7 @@ create table strategy_scans (id uuid primary key default gen_random_uuid(), user
   beat_at timestamptz not null default now(), finished_at timestamptz);  -- a running scan without a beat for 2 minutes was interrupted
 create unique index strategy_scans_running on strategy_scans (user_id) where status = 'running';
 create index strategy_scans_user on strategy_scans (user_id, strategy_id, created_at desc);
+-- 0067_strategy_checks.sql: strategy_scans gains chance jsonb (ScanChance; null for older scans)
 -- strategy_watches gains symbol text not null default '' ('' = the strategy's own market); primary key (user_id, strategy_id, symbol)
 ```
 

@@ -48,7 +48,8 @@ type Scan struct {
 	Total      int          `json:"total"`
 	Rows       []ScanRow    `json:"rows"` // long, short, then flat; the newest signal first
 	Failed     []ScanFailed `json:"failed"`
-	Read       []string     `json:"read"` // what it comes to, in plain sentences; empty while it runs
+	Chance     *ScanChance  `json:"chance"` // nil while it runs, with too few trades to tell, and for scans from before it was measured
+	Read       []string     `json:"read"`   // what it comes to, in plain sentences; empty while it runs
 	CreatedAt  time.Time    `json:"createdAt"`
 	FinishedAt *time.Time   `json:"finishedAt"`
 }
@@ -68,7 +69,9 @@ type ScanRow struct {
 	WinRatePct       *float64 `json:"winRatePct"`
 	Trades           int      `json:"trades"`
 	ShortSample      bool     `json:"shortSample"`
-	Watching         bool     `json:"watching"` // the user hears when this one changes
+	// BetterThanPct is the share of the same trades at random dates it did better than; nil when they are too few to tell.
+	BetterThanPct *float64 `json:"betterThanPct"`
+	Watching      bool     `json:"watching"` // the user hears when this one changes
 }
 
 // ScanFailed is a market that could not be read, and why.
@@ -367,6 +370,7 @@ func (h *handler) scan(ctx context.Context, id string, s Spec, symbols []string)
 	}()
 	var wg sync.WaitGroup
 	var shared sync.Map
+	var luck scanLuck
 	for _, symbol := range symbols {
 		s := s
 		s.Symbol = symbol
@@ -390,6 +394,10 @@ func (h *handler) scan(ctx context.Context, id string, s Spec, symbols []string)
 					add("failed", ScanFailed{symbol, "Too little price history for these rules."})
 					return
 				}
+				if done, err := h.checks.turn(work); err == nil { // else the scan was stopped: the row stands without it
+					row.BetterThanPct, _ = luck.add(work, s, closed, others)
+					done()
+				}
 				add("rows", row)
 				return
 			}
@@ -411,7 +419,7 @@ func (h *handler) scan(ctx context.Context, id string, s Spec, symbols []string)
 	}
 	end, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()
-	if _, err := h.d.DB.Exec(end, "update strategy_scans set status = $2, finished_at = now() where id = $1 and status = 'running'", id, status); err != nil {
+	if _, err := h.d.DB.Exec(end, "update strategy_scans set status = case when status = 'running' then $2 else status end, finished_at = coalesce(finished_at, now()), chance = $3 where id = $1", id, status, luck.chance()); err != nil {
 		slog.Error("strategy scan", "scan", id, "err", err)
 	}
 }
@@ -422,10 +430,10 @@ func (h *handler) readScan(ctx context.Context, uid, where string, arg any) (*Sc
 	var spec Spec
 	var watching []string
 	var beat time.Time
-	err := h.d.DB.QueryRow(ctx, `select s.id::text, s.strategy_id::text, s.name, s.spec, s.market_group, s.status, s.total, s.rows, s.failed, s.created_at, s.finished_at, s.beat_at,
+	err := h.d.DB.QueryRow(ctx, `select s.id::text, s.strategy_id::text, s.name, s.spec, s.market_group, s.status, s.total, s.rows, s.failed, s.chance, s.created_at, s.finished_at, s.beat_at,
 			array(select coalesce(nullif(w.symbol, ''), w.spec->>'symbol') from strategy_watches w where w.user_id = $1 and w.strategy_id = s.strategy_id)
 		from strategy_scans s where s.user_id = $1 and `+where+` order by s.created_at desc limit 1`, uid, arg).
-		Scan(&s.ID, &s.StrategyID, &s.Name, &spec, &s.Group, &s.Status, &s.Total, &s.Rows, &s.Failed, &s.CreatedAt, &s.FinishedAt, &beat, &watching)
+		Scan(&s.ID, &s.StrategyID, &s.Name, &spec, &s.Group, &s.Status, &s.Total, &s.Rows, &s.Failed, &s.Chance, &s.CreatedAt, &s.FinishedAt, &beat, &watching)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, app.ErrNotFound
 	}
@@ -489,6 +497,9 @@ func (s *Scan) read() []string {
 			line += fmt.Sprintf(", with a short record on %d", thin)
 		}
 		out = append(out, line+".")
+	}
+	if s.Chance != nil {
+		return append(out, s.Chance.read()...)
 	}
 	if traded > 1 {
 		out = append(out, fmt.Sprintf("With %d markets tried, the best one can look good by luck alone: expect less from it than its past shows.", traded))
