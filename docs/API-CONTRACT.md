@@ -1581,9 +1581,9 @@ real are labelled and never added up. Text a person or a site wrote (notes, titl
 | Reading tool | |
 | --- | --- |
 | `check_hold(symbol, side?, days? = 60, leverage? = 20, money? = 1000, exposure?, mode?, target?, wrong?)` | "Can it be held?" for one stock, in brief, and a `hold_plan` card |
-| `size_position(symbol, side, stop_loss?, risk_pct?, entry?, leverage?, equity?)` | `POST /api/plan/size` for the paper account, or for `equity` |
+| `size_position(symbol, side, stop_loss?, risk_pct?, entry?, leverage?, equity?)` | `POST /api/plan/size` for the paper account, or for `equity` (then on isolated margin, which the answer says) |
 | `get_my_desk(view, symbol?, days?)` | `view`: `attention` (Today's list), `real_positions` (read-only accounts), `rules` (and today's and this week's loss, on paper and in each real account), `calendar`, `watchlists` |
-| `get_journal(view, account?, weeks_ago?, days?, symbol?, limit?)` | `view`: `week`, `stats` (with how sure they were), `trades` (with the ids `propose_note` takes), `exits` (the exit review's summary). `account` is `paper` (default) or `real` |
+| `get_journal(view, account?, weeks_ago?, days?, symbol?, limit?)` | `view`: `week`, `stats` (with how sure they were), `trades` (with the ids `propose_note` takes), `exits` (the exit review's summary). `account` is `paper` (default) or `real`, whose answer has `missing`: a sentence for each thing the figures leave out |
 | `get_value(symbol?, region?, perp?, limit?)` | The value ideas, or one company's case |
 
 `propose_exits`, `propose_close`, `propose_watch`, `propose_rule` and `propose_note` check a change and show it as a card.

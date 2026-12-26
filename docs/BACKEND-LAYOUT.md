@@ -154,7 +154,8 @@ internal/hold/              holding planner: GET /api/hold/survival, /api/hold/p
                             (paper.PerpMargin): who was liquidated, what it took to survive, what funding costs, and the
                             same thesis put on in other ways. No model, no table. Exports New, Survival, Plan
 internal/seams/             tests only: one fixture account asked of My trades, the paper account, the ticket, the watch, Today, /risk, the
-                            calendar, the hold planner, the journal and the MCP tools, before and after a change of terms.
+                            calendar, the rules, the hold planner, the journal, the chat's tools and the MCP tools, before and after a
+                            change of terms, and synced Binance and Bitget accounts from fixtures.
 internal/stress/            risk of everything together: GET /api/risk, /api/risk/what-if. Replays past days, weeks and
                             closures on each account's open positions. days.go puts markets that close at different
                             hours on one clock, replay.go says what would have been liquidated (paper.PerpMargin),
@@ -183,7 +184,7 @@ internal/arena/             AI backtest arena: /api/arena/*. Persona agents trad
 internal/journal/           /api/journal/*: rebuild.go turns any account's fills into round trips (pure); real.go reads the real
                             accounts of internal/live and names their fills so that notes survive a re-sync; notes, statistics
                              with their ranges, habits, how sure the user was against what happened (sure.go, scored with
-                             forecast.ScoreChances), weekly reviews. exits.go: "was it the stock or the leverage?", the price
+                             forecast.ScoreChances), weekly reviews. missing.go: what a real record leaves out, in sentences. exits.go: "was it the stock or the leverage?", the price
                              1, 5 and 20 days after a trade (exitpath.go: the replay, exitverdict.go: the words and the
                              summary). Other packages read Trades, Stats, Week, Exits, LatestReview
 internal/autopilot/         /api/autopilots*: runs a saved or built-in strategy on the paper engine each closed bar
