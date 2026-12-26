@@ -252,6 +252,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	launch("board", func() { board.Of(deps).Run(ctx) })
 	launch("position_watch", func() { guardian.New(deps).Run(ctx) })
 	launch("venues", func() { venues.Run(ctx, pool, mkt) })
+	launch("venue_terms", func() { venues.RunTerms(ctx, deps) })
 	launch("quote_feeds", func() { mkt.RunFeeds(ctx) })
 	launch("realtime_quotes", func() { mkt.RunRealtime(ctx) })
 
@@ -440,6 +441,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	live.New(d).Register(mux)
 	realrules.Register(mux, d)
 	today.Register(mux, d)
+	venues.Register(mux, d)
 	autopilot.Register(mux, d)
 	alerts.Register(mux, d)
 	chartnotes.Register(mux, d)

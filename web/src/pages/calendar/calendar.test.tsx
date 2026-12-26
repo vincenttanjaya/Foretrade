@@ -69,6 +69,7 @@ beforeEach(() => {
   ] })
   vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
     const url = String(input), method = init?.method ?? 'GET'
+    if (url.includes('/terms-changes')) return new Response('{"exchanges":[],"changes":[]}', { headers: { 'Content-Type': 'application/json' } })
     calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined })
     const a = method === 'GET' ? answer(url) : url.endsWith('reminders') ? 500 : { symbol: 'MSFT' }
     if (typeof a === 'number') return new Response(JSON.stringify({ error: { code: 'internal', message: 'Something broke.' } }), { status: a, headers: { 'Content-Type': 'application/json' } })

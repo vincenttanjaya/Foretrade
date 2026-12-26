@@ -230,6 +230,9 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   the risk, the one half-close that changes the worst day most, what had too little history. `WhatIf.tsx` moves a group by
   slider and adds a trade, sent 350 ms after the last change; nothing is ordered there. The trade ticket links to it with the
   order filled in, and then the question stands above the answer on a phone. An unknown is always written "Unknown".
+- **What changed on the exchanges** (contract section of that name; client and words in `src/lib/exchanges.ts`, mock
+  `e2e/mock-exchanges.ts`) — `ExchangeChanges.tsx`, the last part of `/calendar`; notices and Today link to
+  `/calendar#exchanges`. `termsOf` is the date next to every leverage cap: use it wherever terms are shown.
 - **Event calendar** (contract "Event calendar"; types, client, days and wording in `src/lib/calendar.ts`; mock
   `e2e/mock-calendar.ts`, whose recorded events start on 2027-01-04, so a test sets the clock) — two weeks at a time from a
   Monday: an agenda by the reader's own day below 1024 px (`EventRow.tsx`), a Monday-to-Sunday grid from there

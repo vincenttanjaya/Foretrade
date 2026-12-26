@@ -359,6 +359,8 @@ type env struct {
 }
 
 func setup(t *testing.T) env {
+	paper.SetTerms(paper.RecordedBook().With(nil, time.Now())) // read today
+	t.Cleanup(func() { paper.SetTerms(nil) })
 	var s *Service
 	e := apptest.New(t, func(mux *http.ServeMux, d *app.Deps) {
 		s = New(d)
@@ -385,6 +387,32 @@ func (e env) enter(t *testing.T, userID, symbol string, stop *float64) {
 		select id, $1, $2, $2, 'long', 1, 60000, 20, $3, now() from a`, userID, symbol, stop)
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Old margin terms are said to those whose liquidation prices rest on them, and to nobody else.
+func TestOldTerms(t *testing.T) {
+	e := setup(t)
+	holder := storetest.User(t, e.DB)
+	e.enter(t, holder, "NVDA", nil)
+	about := func(c *http.Cookie) (out []Item) {
+		for _, i := range e.section(t, c, Now).Items {
+			if strings.HasPrefix(i.Key, "terms:") {
+				out = append(out, i)
+			}
+		}
+		return out
+	}
+	if got := about(e.Session(holder)); len(got) != 0 {
+		t.Fatalf("read today: %+v", got)
+	}
+	old := time.Now().UTC().Add(-4 * 24 * time.Hour)
+	paper.SetTerms(paper.RecordedBook().With(nil, old))
+	if got := about(e.Session(holder)); len(got) != 1 || got[0].Level != Careful || !strings.Contains(got[0].Text, old.Format("Jan 2, 2006")) || got[0].Action == nil {
+		t.Fatalf("four days old: %+v", got)
+	}
+	if got := about(e.Cookie); len(got) != 0 {
+		t.Fatalf("to someone without a position: %+v", got)
 	}
 }
 

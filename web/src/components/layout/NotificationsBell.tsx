@@ -55,6 +55,8 @@ const ICONS: Record<NotificationKind, [ComponentType<{ size?: number }>, string]
   delivery_stopped: [IconAlert, 'text-down'],
   server_gap: [IconAlert, 'text-down'],
   alive: [IconCheck, 'text-muted'],
+  exchange_position: [IconAlert, 'text-accent-ink'],
+  exchange_watched: [IconSignal, 'text-muted'],
 }
 
 /** "SOL fell below $175.00" + "Now $174.80 · note" → the agent prompt for a fired alert (a drawdown's reads the same). */

@@ -46,7 +46,7 @@ func TestIntegrationPerpAccount(t *testing.T) {
 
 	rules := c.call("GET", "/api/portfolio/perp-rules", nil, 200)
 	shape(t, rules, "", "asOf feeRate slippage symbols estimates")
-	shape(t, rules, "symbols.NVDA", "maxLeverage tiers contract")
+	shape(t, rules, "symbols.NVDA", "maxLeverage tiers contract asOf since")
 	shapeAll(t, rules, "symbols.NVDA.tiers", "upTo maxLeverage maintenanceRate")
 	if num(t, rules, "feeRate") != 0.00032 || num(t, rules, "symbols.NVDA.maxLeverage") != 20 || str(t, rules, "symbols.NVDA.contract") != "NVDAUSDT" || str(t, rules, "symbols.PLTR.contract") != "" ||
 		len(list(t, rules, "estimates")) == 0 || at(t, rules, "symbols").(map[string]any)["KIA"] != nil {

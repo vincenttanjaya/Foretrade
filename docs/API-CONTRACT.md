@@ -1276,14 +1276,14 @@ paper: it trades on no venue and holds no key or wallet. The mode changes only a
 history never mixes two. The rules apply in the engine, so to every order source (ticket, agent, alerts, schedules,
 autopilots, copy plans, AI portfolios, stops).
 
-The venue's published figures (leverage caps, margin tiers, taker fee, funding caps) are one table in
-`api/internal/paper/perp_terms.go`, with the date they were read and where to read them again. The API serves it with a list
-of what is still Foretrade's estimate:
+The venue's published leverage caps, margin tiers and funding caps are read daily (§3 "What changed on the exchanges").
+Until a first read, and for the taker fee, the table in `api/internal/paper/perp_terms.go` stands, with the date it was
+written down. The API serves what is in force with a list of what is still Foretrade's estimate:
 
 `GET /api/portfolio/perp-rules` → `200 PerpRules`, the same for every user
 
 ```ts
-type PerpRules = { asOf: string;       // "YYYY-MM-DD", when the figures were collected
+type PerpRules = { asOf: string;       // "YYYY-MM-DD", when PopDEX was last seen to publish them
                    feeRate: number;    // taker fee as a fraction: 0.00032
                    slippage: number;   // 0.0002 each way
                    symbols: Record<string, PerpTerms>; // a missing symbol has no perpetual here
@@ -1291,7 +1291,10 @@ type PerpRules = { asOf: string;       // "YYYY-MM-DD", when the figures were co
 type PerpTerms = { maxLeverage: number;  // of the first tier
                    tiers: { upTo: number; maxLeverage: number; maintenanceRate: number }[]; // position value, ascending
                    contract: string;     // PopDEX's, e.g. "NVDAUSDT"; "" = it lists none: its most cautious table stands in
-                   venue?: "Binance"; asOf?: string; feeRate?: number; estimated?: boolean; // §3 "Binance stock perps"
+                   asOf?: string;        // the day these were last seen published
+                   since?: string;       // the day they were first seen: PopDEX's only
+                   status?: "halted" | "delisted"; // at PopDEX; a paper order still fills, on the last terms
+                   venue?: "Binance"; feeRate?: number; estimated?: boolean; // §3 "Binance stock perps"
                    wholeTier?: boolean; noClosingFee?: boolean }
 type PerpAccount = { feeRate: number;
                      marginEquity: number;       // cash + Σ qty × mark: equity without prediction stakes
@@ -4050,6 +4053,7 @@ type Notification = { id: string; // "<kind>:<row id>"
                           | "forecast_completed" | "forecast_failed" | "forecast_resolved"
                           | "script_alert" | "script_alert_unread" | "script_alert_more" | "strategy_signal"
                           | "delivery_failed" | "delivery_stopped" | "server_gap" | "alive"
+                          | "exchange_position" | "exchange_watched"
                           | string; // a posted item's own kind: show it like any other
                       title: string; body: string; symbol: string | null; link: string; at: string;
                       urgency: "low" | "normal" | "urgent" }
@@ -4085,12 +4089,14 @@ type Notification = { id: string; // "<kind>:<row id>"
 | `delivery_stopped` | "Telegram notifications were turned off" / "Notifications stopped on iPhone" | what the service said and what to do | `/account#notifications` |
 | `server_gap` (§ "When Foretrade is off") | "Foretrade was off from 14:05 to 17:20" / "Foretrade was not checking from …" | what was not checked, and what the charts say was missed | `/today` |
 | `alive` (one a day, on request) | "Foretrade is running, watching 3 real positions, 2 alerts" | what it can't read or check just now, if anything | `/today` |
+| `exchange_position` (an exchange changed what the user holds) | "Paper NVDA long: PopDEX's new terms bring liquidation closer" / "Real AAPL short: PopDEX no longer lists it" | "Estimated liquidation $212.40 before, $217.10 now; the price is $235.00. Maximum leverage 20× → 10×. …" | `/account` or `/live` |
+| `exchange_watched` (what they watch) | "PopDEX changed 3 markets you watch" | "AAPL: maximum leverage 20× → 10×. …" | `/calendar#exchanges` |
 
 `POST /api/notifications/seen` `{}` → `204`; sets `users.notifications_seen_at = now()`.
 
-**Urgency and topic.** `urgent` is what may wake someone: `liquidation`, `stop_loss` and `watch_liquidation`. Low: finished forecasts,
-briefs, scheduled research, `reason_due`, `copy_stopped`, `script_alert_unread` and `script_alert_more`. The rest is `normal`. A topic is what
-the user picks per channel (below): `positions` (stops, targets, liquidations, the position watch, autopilot and copied fills), `alerts` (price, odds
+**Urgency and topic.** `urgent` is what may wake someone: `liquidation`, `stop_loss`, `watch_liquidation`, and an `exchange_position` that brings liquidation closer or puts the leverage above the cap. Low: finished forecasts,
+briefs, scheduled research, `reason_due`, `copy_stopped`, `script_alert_unread`, `script_alert_more` and `exchange_watched`. The rest is `normal`. A topic is what
+the user picks per channel (below): `positions` (stops, targets, liquidations, the position watch, autopilot and copied fills, `exchange_position`), `alerts` (price, odds
 and drawdown alerts, scheduled orders, a broken reason), `signals` (followed strategies, script alerts), `reviews` (briefs, research, forecasts, reasons due).
 
 **Posted items.** Any package puts an item in the bell with `bell.Post(ctx, db, bell.Item{UserID, Kind, Key, Title, Body, Symbol,
@@ -6539,6 +6545,42 @@ memory. `basisPct` is null without a stock, with a close older than 12 days, and
 means different scales. Binance gives open interest one contract at a time; it is read while somebody has the board open
 and is at most 15 minutes old.
 
+### What changed on the exchanges (auth required, 0 credits)
+The margin steps, funding caps and list of contracts PopDEX publishes are read a minute after boot and once a day
+(`internal/venues/terms.go`; keyless), kept in `venue_terms`, and put in force for the paper account, the ticket, the holding
+planner and the estimates. Without a read, the table written down on 2026-12-24 stands (`paper/perp_terms.go`). PopDEX's
+taker fee is not read: it stays the recorded one.
+
+- **What is believed.** A list with a page missing, one that cannot be read, or one much shorter than the last changes
+  nothing. A contract whose steps make no sense keeps its last good ones. A change counts when two reads 10 minutes apart say
+  the same. A failed read is tried again after 15 minutes, doubling to 6 hours. `asOf` moves only for what was read.
+- **What is kept.** Every change with the terms before and after in full (`venue_changes`). Past fills, funding and saved
+  backtests are not worked out again; a new backtest uses the terms in force.
+- **Who is told, once.** Who holds the contract, in a paper perp account or a real one: `exchange_position`, with the
+  estimated liquidation price before and after. It is `urgent` only when the new terms alone bring that price closer or the position's leverage is now
+  above the cap, and never for a position typed in or imported, which may be on another exchange. Who only watches it (watchlist, alert, autopilot,
+  followed strategy, saved idea, a paper position without leverage): one `exchange_watched` for everything a read changed, `low`. A position without a live price
+  is told of after 30 minutes with its liquidation called unknown.
+- **When PopDEX can't be read** for more than 3 days, `old` is true, `says` names the day, and Today shows a `stale` item to
+  users whose liquidation prices rest on those terms.
+- **Binance** shows its brackets only to signed-in customers, so its margin steps stay those of 2026-11-30 and a change of them is
+  not noticed. New, halted and dropped contracts are, from its daily list.
+
+`GET /api/market/terms-changes?limit=50` (1..200, else `400`) → `200 { "exchanges": ExchangeTerms[], "changes": ExchangeChange[] }`, newest first. Binance is in `exchanges` unless it is off
+
+```ts
+type ExchangeTerms = { venue: "PopDEX" | "Binance"; asOf: string; // "YYYY-MM-DD", when its margin terms were last seen
+                       read: boolean;    // from the exchange, not written down by hand that day
+                       old: boolean; says: string; // a sentence to show
+                       watch: boolean }  // a change of its margin terms is noticed
+type ExchangeChange = { id: string; venue: string; contract: string; symbol: string; // "" = no page for it here
+                        kind: "terms" | "listed" | "delisted" | "halted" | "resumed";
+                        direction: "tighter" | "looser" | ""; // "" = both, neither, or not about terms
+                        says: string[];  // at most 5 sentences, without a full stop
+                        from: string; at: string; // it changed between these two reads
+                        mine: boolean }  // the caller holds or watches it
+```
+
 ### Leveraged backtests (auth required, 0 credits)
 A backtest under a perp exchange's rules: the same spec and bars, traded with borrowed money. Optional on two existing
 routes, never saved. Without `perp` both answer exactly as before (a golden test pins the plain engine).
@@ -7566,6 +7608,12 @@ create table live_manual (id uuid primary key default gen_random_uuid(), account
   opened_at timestamptz not null, closed_at timestamptz, created_at timestamptz not null default now());
 -- 0056_binance.sql: the stock perps Binance lists that are offered here (§3 "Binance stock perps"), put in force at boot
 create table futures_contracts (contract text primary key, data jsonb not null, seen_at timestamptz not null default now());
+-- 0061_venue_terms.sql: §3 "What changed on the exchanges". The terms as last seen, put in force at boot, and every change
+create table venue_terms (venue text, contract text, status text check (status in ('','trading','halted','delisted')), terms jsonb,
+  since timestamptz, seen_at timestamptz, primary key (venue, contract));
+create table venue_changes (id uuid primary key default gen_random_uuid(), venue text, contract text, symbol text,
+  kind text check (kind in ('terms','listed','delisted','halted','resumed')), before jsonb, after jsonb, before_at timestamptz,
+  at timestamptz, told_at timestamptz); -- null told_at: whom it concerns is still to be told
 -- 0048_push.sql: notifications on the phone (contract "Notification channels")
 create table bell_items (id uuid primary key, user_id uuid references users on delete cascade, kind text, key text, title text, body text,
   symbol text, link text check (link like '/%'), urgency text check (urgency in ('low','normal','urgent')),

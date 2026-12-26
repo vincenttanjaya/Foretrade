@@ -1,6 +1,7 @@
-// Package venues keeps the contracts of the optional price venues in force
-// (API contract "Binance stock perps"): stored ones from boot on, a fresh list
-// every day.
+// Package venues keeps what the exchanges offer in force, stored ones from
+// boot on and a fresh read every day: Binance's contracts (API contract
+// "Binance stock perps") and PopDEX's margin terms (terms.go). It records what
+// they changed and tells whom it concerns (tell.go; "What changed on the exchanges").
 package venues
 
 import (
@@ -14,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
+	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 )
 
 const (
@@ -44,7 +46,7 @@ func Restore(ctx context.Context, db *pgxpool.Pool) error {
 		stored = append(stored, c)
 	}
 	market.RestoreFutures(stored)
-	return nil
+	return restoreTerms(ctx, db)
 }
 
 // Run reads the contracts now and every day, until ctx ends. It returns at
@@ -94,7 +96,69 @@ func save(ctx context.Context, db *pgxpool.Pool, offered []market.FuturesContrac
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec(ctx, `insert into futures_contracts (contract, data) select x->>'contract', x from jsonb_array_elements($1::jsonb) x
-		on conflict (contract) do update set data = excluded.data, seen_at = now()`, list)
-	return err
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, "select contract, coalesce(data->>'status', ''), seen_at from futures_contracts for update")
+		if err != nil {
+			return err
+		}
+		old := map[string]known{}
+		var c string
+		var k known
+		if _, err := pgx.ForEachRow(rows, []any{&c, &k.Status, &k.Seen}, func() error { old[c] = k; return nil }); err != nil {
+			return err
+		}
+		if err := record(ctx, tx, compareBinance(old, offered, time.Now().UTC())); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `insert into futures_contracts (contract, data) select x->>'contract', x from jsonb_array_elements($1::jsonb) x
+			on conflict (contract) do update set data = excluded.data, seen_at = now()`, list)
+		return err
+	})
+}
+
+// newListing is how recently a contract must have started trading for its
+// first sight here to be news: others were there and only now matched.
+const newListing = 7 * 24 * time.Hour
+
+// compareBinance is which stock perps Binance listed, dropped, halted or
+// resumed since old. Its margin terms are not among them: it shows those to
+// its own customers only (paper/perp_binance.go).
+func compareBinance(old map[string]known, offered []market.FuturesContract, now time.Time) (changes []Change) {
+	symbols := map[string]string{}
+	for _, f := range market.FuturesInstruments() {
+		symbols[f.Contract.Contract] = f.Symbol
+	}
+	state := func(s string) string {
+		switch s {
+		case "TRADING":
+			return trading
+		case "DELISTED": // market.RefreshFutures' word for one that left the list
+			return paper.Delisted
+		}
+		return paper.Halted
+	}
+	for _, x := range offered {
+		was, seen := old[x.Contract]
+		c := Change{Venue: Binance, Contract: x.Contract, Symbol: symbols[x.Contract], BeforeAt: was.Seen, At: now}
+		is, before := state(x.Status), state(was.Status)
+		switch {
+		case !seen:
+			if len(old) > 0 && is == trading && !x.Onboard.IsZero() && now.Sub(x.Onboard) < newListing {
+				c.Kind, c.BeforeAt = KindListed, x.Onboard
+			}
+		case is == before:
+		case is == paper.Delisted:
+			c.Kind = KindDelisted
+		case is == paper.Halted:
+			c.Kind = KindHalted
+		case before == paper.Delisted:
+			c.Kind = KindListed
+		default:
+			c.Kind = KindResumed
+		}
+		if c.Kind != "" {
+			changes = append(changes, c)
+		}
+	}
+	return changes
 }

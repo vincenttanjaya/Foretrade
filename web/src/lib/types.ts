@@ -336,7 +336,9 @@ export type PerpTerms = {
   tiers: { upTo: number; maxLeverage: number; maintenanceRate: number }[] // each for the part of the position's value inside it
   contract: string // PopDEX's; '' = it lists none, and the terms are our estimate
   venue?: 'Binance' // whose contract and terms, when not PopDEX's
-  asOf?: string
+  asOf?: string // the day the venue was last seen to publish them
+  since?: string // the day these figures were first seen: PopDEX's only
+  status?: 'halted' | 'delisted' // at PopDEX; absent while it trades
   feeRate?: number // that venue's taker fee, in place of PerpRules.feeRate
   estimated?: boolean // no tiers are known for the contract: the most cautious ones stand in
   wholeTier?: boolean // the whole value takes the leverage of the tier it falls in
@@ -1960,6 +1962,8 @@ export type NotificationKind =
   | 'script_alert_more' // an hour's alerts past the ten announced one by one
   | 'reason_broken' // something the user named as proof against a saved reason happened
   | 'reason_due' // the day they wanted to look at it again
+  | 'exchange_position' // an exchange changed the terms of something the user holds
+  | 'exchange_watched' // or of what they watch
   | 'strategy_signal' // a followed strategy turned long, short or flat
   | 'delivery_failed' // something was not delivered on a channel
   | 'delivery_stopped' // a channel or device was turned off

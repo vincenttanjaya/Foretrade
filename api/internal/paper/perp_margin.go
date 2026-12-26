@@ -17,7 +17,7 @@ type PerpTier = perpTier
 type PerpMargin struct {
 	Venue           string     `json:"venue"`
 	Contract        string     `json:"contract"` // "" when the venue lists none and the terms stand in
-	AsOf            string     `json:"asOf"`     // when the venue published them
+	AsOf            string     `json:"asOf"`     // when they were last read as the venue published them
 	MaxLeverage     int        `json:"maxLeverage"`
 	FeeRate         float64    `json:"feeRate"`         // taker, a fraction of the value
 	LiquidationRate float64    `json:"liquidationRate"` // extra charge on a liquidated value
@@ -39,12 +39,13 @@ const popdexStockFunding = 0.00005 / 8
 // such a symbol (perpUnlisted): what it allows is not what another venue offers.
 func PopdexMargin(symbol string) (m PerpMargin, listed bool) {
 	info, _ := market.Lookup(symbol)
-	t, listed := perpContracts[market.PopdexName(info.Symbol)]
+	book := InForce()
+	t, listed := book.by[market.PopdexName(info.Symbol)]
 	if !listed {
-		t = perpContracts["AAPL"]
+		t = book.by["AAPL"]
 		t.Contract = ""
 	}
-	m = PerpMargin{Venue: "PopDEX", Contract: t.Contract, AsOf: perpTermsAsOf, MaxLeverage: t.MaxLeverage, FeeRate: PerpFeeRate,
+	m = PerpMargin{Venue: "PopDEX", Contract: t.Contract, AsOf: t.AsOf, MaxLeverage: t.MaxLeverage, FeeRate: PerpFeeRate,
 		Tiers: t.Tiers, BaseFunding: popdexStockFunding, FundingCap: t.fundingCap / 8}
 	if info.Class == market.Crypto {
 		m.BaseFunding = 0.0001 / 8
@@ -76,7 +77,7 @@ func TradedMargin(symbol string) (m PerpMargin, ok bool) {
 }
 
 // Terms are the margin terms EstimateMargin works h out on.
-func (h PerpHolding) Terms() PerpMargin { return h.terms().margin() }
+func (h PerpHolding) Terms() PerpMargin { return h.terms(InForce(), false).margin() }
 
 func (t perpTerms) margin() PerpMargin {
 	return PerpMargin{Venue: cmp.Or(t.Venue, "PopDEX"), Contract: t.Contract, AsOf: cmp.Or(t.AsOf, perpTermsAsOf), MaxLeverage: t.MaxLeverage,

@@ -10,6 +10,7 @@ import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
 import { registerChart } from './mock-chart'
 import { registerCalendar } from './mock-calendar'
+import { registerExchanges } from './mock-exchanges'
 import { registerJournal } from './mock-journal'
 import { registerBoard } from './mock-board'
 import { registerHold } from './mock-hold'
@@ -234,7 +235,7 @@ const PERP_FEE = 0.00032
 const perpTerms = (symbol: string) => {
   const { stock, low, major } = fx.perpLadders
   const table = ['BTC', 'ETH', 'SOL'].includes(symbol) ? major : ['NVDA', 'AAPL', 'TSLA', 'GOOGL', 'META', 'COIN', 'MSTR', 'SP500'].includes(symbol) || POPDEX_PERPS.has(symbol) ? stock : low
-  return { ...table, contract: table === low ? '' : `${symbol === 'SP500' ? 'US500' : symbol}USDT` }
+  return { ...table, asOf: '2026-12-24', contract: table === low ? '' : `${symbol === 'SP500' ? 'US500' : symbol}USDT` }
 }
 const hasPerp = (symbol: string) => !tradable.find((a) => a.symbol === symbol)?.quoteFeed
 
@@ -2473,6 +2474,7 @@ on('GET', '/api/notifications', ({ s, q }): Res<'notifications'> => {
 })
 on('POST', '/api/notifications/seen', ({ s }) => void bellSeen.add(s), 204)
 
+registerExchanges(on) // what the exchanges changed: mock-exchanges.ts
 registerPush(on, Fail) // notification channels: mock-push.ts
 registerTokens(on, Fail) // access tokens: mock-tokens.ts
 registerChart(on, Fail, myAlerts, (symbol, ccy) => (ccy ? tradable.find((a) => a.symbol === symbol)!.quoteFeed!.localPrice : mark(symbol))) // drawings, a moved alert: mock-chart.ts

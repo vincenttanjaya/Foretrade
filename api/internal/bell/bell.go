@@ -51,6 +51,9 @@ var kinds = map[string]struct {
 	"autopilot":    {Positions, Normal, true},
 	"copy_order":   {Positions, Normal, true},
 	"copy_stopped": {Positions, Low, true},
+	// What an exchange changed about a contract (internal/venues). The title says Paper or Real: it is no fill.
+	"exchange_position": {Positions, Normal, false},
+	"exchange_watched":  {"", Low, false},
 
 	"alert":           {Alerts, Normal, false},
 	"alert_order":     {Alerts, Normal, true},

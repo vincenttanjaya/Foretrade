@@ -340,7 +340,7 @@ export const perpLadders = {
 export const perpRules: PerpRules = {
   asOf: '2026-12-24', feeRate: 0.00032, slippage: 0.0002,
   symbols: {
-    NVDA: { ...perpLadders.stock, contract: 'NVDAUSDT' },
+    NVDA: { ...perpLadders.stock, contract: 'NVDAUSDT', asOf: '2026-12-24', since: '2026-12-24' },
     AAPL: { ...perpLadders.stock, contract: 'AAPLUSDT' },
     PLTR: { ...perpLadders.low, contract: '' },
     AVGO: { ...perpLadders.stock, contract: 'AVGOUSDT' },

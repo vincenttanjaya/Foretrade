@@ -32,8 +32,9 @@ func (h PerpHolding) contract() string {
 // position may be at another exchange, and at more leverage than PopDEX allows
 // on the contract; then a flat maintenance rate stands in, taken from the
 // leverage, or its 20x stocks' when that is unknown too. ESTIMATE either way.
-func (h PerpHolding) terms() perpTerms {
-	if t, ok := perpContracts[h.contract()]; ok && h.Leverage <= float64(t.MaxLeverage) {
+// there says that it is at PopDEX, so its table holds whatever the leverage.
+func (h PerpHolding) terms(b *TermsBook, there bool) perpTerms {
+	if t, ok := b.by[h.contract()]; ok && (there || h.Leverage <= float64(t.MaxLeverage)) {
 		return t
 	}
 	rate := 0.03
@@ -51,6 +52,11 @@ func (h PerpHolding) terms() perpTerms {
 // the position's own margin plus its open profit. On PopDEX's tables: an
 // estimate for a position anywhere else.
 func EstimateMargin(equity float64, holdings []PerpHolding) (maintenance float64, liquidation []*float64) {
+	return InForce().EstimateMargin(equity, holdings, false)
+}
+
+// EstimateMargin is the same on the terms of b; there says that the positions are at PopDEX.
+func (b *TermsBook) EstimateMargin(equity float64, holdings []PerpHolding, there bool) (maintenance float64, liquidation []*float64) {
 	type side struct {
 		contract string
 		long     bool
@@ -68,16 +74,16 @@ func EstimateMargin(equity float64, holdings []PerpHolding) (maintenance float64
 	}
 	for _, k := range order {
 		h := sides[k]
-		maintenance += h.terms().maintenance(math.Abs(h.Qty) * h.Mark)
+		maintenance += h.terms(b, there).maintenance(math.Abs(h.Qty) * h.Mark)
 	}
 	liquidation = make([]*float64, len(holdings))
 	for i, h := range holdings {
 		k := side{h.contract(), h.Qty > 0}
 		own := sides[k]
 		if other, hedged := sides[side{k.contract, !k.long}]; hedged {
-			liquidation[i] = hedgedLiquidation(equity, maintenance, own, other)
+			liquidation[i] = hedgedLiquidation(equity, maintenance, own, other, own.terms(b, there), other.terms(b, there))
 		} else {
-			liquidation[i] = liquidationPrice(equity, maintenance, own.Qty, own.Mark, own.terms())
+			liquidation[i] = liquidationPrice(equity, maintenance, own.Qty, own.Mark, own.terms(b, there))
 		}
 	}
 	return maintenance, liquidation
@@ -87,8 +93,7 @@ func EstimateMargin(equity float64, holdings []PerpHolding) (maintenance float64
 // also holds other, the opposite side of the same symbol, is liquidated; nil
 // when none is. What is left over the maintenance margin bends one way only, so
 // there is one such price at most.
-func hedgedLiquidation(equity, maintenance float64, own, other PerpHolding) *float64 {
-	a, b := own.terms(), other.terms()
+func hedgedLiquidation(equity, maintenance float64, own, other PerpHolding, a, b perpTerms) *float64 {
 	needs := func(x float64) float64 {
 		return a.maintenance(math.Abs(own.Qty)*x) + b.maintenance(math.Abs(other.Qty)*x)
 	}

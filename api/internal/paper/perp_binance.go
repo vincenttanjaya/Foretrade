@@ -11,7 +11,12 @@ import (
 
 // BINANCE TERMS of the stock perps priced there (market.BinanceFuturesVenue).
 // Binance shows its leverage brackets only to a signed-in account
-// (GET /fapi/v1/leverageBracket), which Foretrade never is. These are the ones
+// (GET /fapi/v1/leverageBracket), which Foretrade never is. The public
+// exchangeInfo has a maintMarginPercent and a requiredMarginPercent for each
+// contract, but Binance's own documentation marks both "ignore": they are the same
+// for every contract and say nothing about its brackets. So nothing keyless can
+// tell that Binance changed them, and everywhere they are shown the date is too.
+// These are the ones
 // a public project recorded from it on binanceTermsAsOf: the freqtrade 2026.11
 // package, freqtrade/exchange/binance_leverage_tiers.json. To refresh them,
 // read that file in a newer package and change the date with them.
@@ -23,6 +28,8 @@ import (
 //   - Funding is settled every 8 hours, or 4, at the rate of the moment.
 const (
 	binanceTermsAsOf = "2026-11-30"
+	// BinanceTermsAsOf is that day, for the pages that show these terms.
+	BinanceTermsAsOf = binanceTermsAsOf
 	// BinanceFeeRate is the taker fee of a regular user. Stock perps cost less, 0.04%, until 2026-12-30 (a promotion).
 	BinanceFeeRate = 0.0005
 	// binanceFundingBound is past any settlement of a stock perp: 2% of regular funding and a large special dividend. More is a misread.
