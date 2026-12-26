@@ -223,7 +223,8 @@ function OtherSessions() {
             Sign out other sessions?
           </h2>
           <p id={`${id}-body`} className="mt-2.5 text-sm leading-relaxed text-muted">
-            Every other browser and device signed in to your account will need the password again. This one stays signed in. {DEVICES}
+            Every other browser and device signed in to your account will need the password again. This one stays signed in. {DEVICES}{' '}
+            Access tokens keep working too: if you don't recognize one, remove it from your list.
           </p>
           {error && <p role="alert" className="mt-3 text-sm text-down">{error}</p>}
           <div className="mt-6 flex justify-end gap-2">
