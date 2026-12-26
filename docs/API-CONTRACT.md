@@ -3491,6 +3491,9 @@ type Indicator =
   | { kind: "macd" | "macd_signal"; fast: number; slow: number; signal: number }
   | { kind: "volume" }
   | { kind: "const"; value: number }
+// Every kind but const may also name the bars it reads; absent = the spec's own. "Filters" below.
+//   interval?: "15m" | "1h" | "4h" | "1d"   // the spec's or longer
+//   symbol?: string                         // another market of the universe, or an index: SPX NDX N225 KOSPI HSI TWII STI ("1d" only)
 type Condition = { left: Indicator; op: ">" | "<" | "crosses_above" | "crosses_below"; right: Indicator }
 type RuleSet = { all?: Condition[]; any?: Condition[] }   // all: AND, any: OR; both present → all AND (any)
 type StrategySpec = {
@@ -3511,6 +3514,15 @@ behind price and jumps to the other side when a close passes it. `price crosses_
 bar after the chart's flip: none to 2 in 5,000 flips at 3 ATRs, 0.4% at 1 ATR (synthetic candles); `atr_stop` fires on the
 flip bar. Both use Pine's ATR seed (the first bar's high − low counts), one bar earlier than the `atr` kind, which starts at
 the second bar's true range; the two agree once the seed has faded. `adx` smooths DI and DX with the one `period`.
+
+**Filters.** `{ kind: "sma", period: 50, interval: "1d" }` in a 1h spec is the 50-day average, and `symbol: "SPX"` reads the S&P 500's
+daily closes. Such a bar counts only once it has closed, in a backtest, a signal, a followed strategy and an autopilot alike: at each bar's
+close the rules read the newest other bar that had closed by then. The last one closed more than 12 days before is unknown, and
+its condition does not hold. `400`: an interval shorter than the spec's, an index by another interval or its volume, a price compared with
+another market's price, more than 4 different others, or too little history of one. When a filter's bars cannot be read, a backtest is an
+error (`502`), and an autopilot decides nothing, says so once in its log and asks again on its next tick; its stop, target and drawdown
+limit hold meanwhile. A spec without these fields is saved, read and run exactly as before.
+
 Signals evaluate on bar close; fills at the next bar's open. One position at a time. Every fill (entry and every exit:
 signal, stop, target, end) pays `feePct` plus the paper engine's 2 bps slippage against the position; trade `entry`/`exit`
 are the slipped prices.

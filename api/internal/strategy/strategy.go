@@ -138,15 +138,25 @@ func (h *handler) closed(ctx context.Context, s Spec) ([]market.Candle, error) {
 	return candles[max(0, len(candles)-s.Bars):], nil
 }
 
+// bars are the spec's closed candles, and the other bars its rules read.
+func (h *handler) bars(ctx context.Context, s Spec) ([]market.Candle, Others, error) {
+	closed, err := h.closed(ctx, s)
+	if err != nil {
+		return nil, nil, err
+	}
+	others, err := LoadOthers(ctx, h.d, s, closed)
+	return closed, others, err
+}
+
 // run fetches the spec's closed candles and backtests them; perp is nil for the plain engine.
 func (h *handler) run(ctx context.Context, s Spec, perp *PerpOptions) (Result, error) {
-	candles, err := h.closed(ctx, s)
+	candles, others, err := h.bars(ctx, s)
 	if err != nil {
 		return Result{}, err
 	}
-	engine := func(s Spec, _ []int) (Result, error) { return Backtest(s, candles) }
+	engine := func(s Spec, _ []int) (Result, error) { return BacktestWith(s, candles, others) }
 	if perp != nil {
-		if engine, err = h.perpEngine(ctx, s.Symbol, s.Interval, candles, *perp); err != nil {
+		if engine, err = h.perpEngine(ctx, s.Symbol, s.Interval, candles, others, *perp); err != nil {
 			return Result{}, err
 		}
 	}
@@ -170,7 +180,11 @@ func (h *handler) runBefore(ctx context.Context, s Spec, end time.Time) (Result,
 	if err != nil {
 		return Result{}, err
 	}
-	res, err := Backtest(s, candles)
+	others, err := LoadOthers(ctx, h.d, s, candles)
+	if err != nil {
+		return Result{}, err
+	}
+	res, err := BacktestWith(s, candles, others)
 	if err != nil {
 		return Result{}, &app.BadRequest{Msg: err.Error()}
 	}
@@ -185,20 +199,25 @@ func specOf(w http.ResponseWriter, r *http.Request) (Spec, *PerpOptions, bool) {
 		Perp *PerpOptions `json:"perp"`
 	}
 	err := httpx.Decode(w, r, &req)
-	if err == nil && req.Spec == nil {
+	return validSpec(w, err, req.Spec, req.Perp)
+}
+
+// validSpec validates a decoded body's spec and perp; on false it has written the 400.
+func validSpec(w http.ResponseWriter, err error, s *Spec, perp *PerpOptions) (Spec, *PerpOptions, bool) {
+	if err == nil && s == nil {
 		err = errors.New("spec is required.")
 	}
 	if err == nil {
-		err = req.Spec.Validate()
+		err = s.Validate()
 	}
-	if err == nil && req.Perp != nil {
-		err = req.Perp.on(req.Spec.Symbol)
+	if err == nil && perp != nil {
+		err = perp.on(s.Symbol)
 	}
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
 		return Spec{}, nil, false
 	}
-	return *req.Spec, req.Perp, true
+	return *s, perp, true
 }
 
 func (h *handler) backtest(w http.ResponseWriter, r *http.Request) {
@@ -242,10 +261,10 @@ func (h *handler) optimize(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	candles, err := h.closed(r.Context(), s)
-	engine := func(s Spec, _ []int) (Result, error) { return Backtest(s, candles) }
+	candles, others, err := h.bars(r.Context(), s)
+	engine := func(s Spec, _ []int) (Result, error) { return BacktestWith(s, candles, others) }
 	if err == nil && perp != nil {
-		engine, err = h.perpEngine(r.Context(), s.Symbol, s.Interval, candles, *perp)
+		engine, err = h.perpEngine(r.Context(), s.Symbol, s.Interval, candles, others, *perp)
 	}
 	if err != nil {
 		app.WriteError(w, err)

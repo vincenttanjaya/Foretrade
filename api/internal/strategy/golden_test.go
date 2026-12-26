@@ -58,6 +58,9 @@ func TestBacktestGolden(t *testing.T) {
 		if err := json.Unmarshal([]byte(e.reply), &g); err != nil {
 			t.Fatal(err)
 		}
+		if len(g.Spec.sources()) > 0 { // rules over other bars came later: filters_test.go
+			continue
+		}
 		specs = append(specs, g.Spec)
 	}
 	trailing := labs[7].spec // both ways, with every kind of exit

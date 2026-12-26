@@ -24,6 +24,10 @@ type Indicator struct {
 
 	Multiplier float64 `json:"multiplier,omitempty"` // supertrend, atr_stop: the distance in ATRs
 	Smooth     int     `json:"smooth,omitempty"`     // stoch_k, stoch_d: %K's SMA (1 = raw)
+
+	// Which bars it reads (filters.go); empty: the spec's own.
+	Interval string `json:"interval,omitempty"` // a longer timeframe; its bars count once closed
+	Symbol   string `json:"symbol,omitempty"`   // another market, or an index: SPX, NDX...
 }
 
 type Condition struct {
@@ -137,7 +141,7 @@ func (s *Spec) Validate() error {
 	if s.LongEntry == nil && s.ShortEntry == nil {
 		return errors.New("at least one of longEntry or shortEntry needs a condition")
 	}
-	return nil
+	return s.checkSources()
 }
 
 func (c *Condition) validate() error {
@@ -159,6 +163,13 @@ func (c *Condition) validate() error {
 }
 
 func (in *Indicator) validate() error {
+	src := in.source()
+	err := in.validateKind()
+	in.Symbol, in.Interval = src.Symbol, src.Interval // checkSources judges them
+	return err
+}
+
+func (in *Indicator) validateKind() error {
 	inRange := func(name string, v int) error {
 		if v < 1 || v > maxPeriod {
 			return fmt.Errorf("%s %s must be 1..%d", in.Kind, name, maxPeriod)

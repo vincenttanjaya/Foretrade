@@ -93,7 +93,7 @@ func TestScan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	row, sig := got.Rows[i], signalOf(spec, closed)
+	row, sig := got.Rows[i], signalOf(spec, closed, nil)
 	if row.Side != sig.Side || !row.AsOf.Equal(sig.AsOf) || (row.Since == nil) != (sig.Since == nil) || row.TotalReturnPct != res.Metrics.TotalReturnPct ||
 		row.BuyHoldReturnPct != res.Metrics.BuyHoldReturnPct || row.Trades != res.Metrics.Trades || row.Price != closed[len(closed)-1].C || row.ShortSample != shortSample(res.Metrics) {
 		t.Errorf("NVDA: %+v, its own backtest says %+v %+v", row, sig, res.Metrics)

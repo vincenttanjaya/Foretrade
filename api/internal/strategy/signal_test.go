@@ -21,7 +21,7 @@ func TestSignalFollowsTheBacktest(t *testing.T) {
 		}
 		changes, prev := 0, ""
 		for i := 30; i < len(c)-1; i++ {
-			sig := signalOf(s, c[:i+1])
+			sig := signalOf(s, c[:i+1], nil)
 			if sig == nil || sig.AsOf.Unix() != c[i].T+sec {
 				t.Fatalf("bar %d: %+v", i, sig)
 			}
@@ -43,7 +43,7 @@ func TestSignalFollowsTheBacktest(t *testing.T) {
 			t.Fatalf("only %d changes: the test proves little", changes)
 		}
 	}
-	if sig := signalOf(flips(trail("supertrend", 10, 3)), c[:8]); sig != nil {
+	if sig := signalOf(flips(trail("supertrend", 10, 3)), c[:8], nil); sig != nil {
 		t.Errorf("too little history: %+v", sig)
 	}
 }
@@ -55,10 +55,10 @@ func TestSignalAfterAStop(t *testing.T) {
 	for i, px := range []float64{100, 99, 98, 101, 102, 90, 89, 88} {
 		c = append(c, market.Candle{T: int64(i) * 3600, O: px, H: px, L: px, C: px, V: 1})
 	}
-	if sig := signalOf(s, c[:5]); sig.Side != "long" || sig.Since.Unix() != 4*3600 {
+	if sig := signalOf(s, c[:5], nil); sig.Side != "long" || sig.Since.Unix() != 4*3600 {
 		t.Fatalf("in the trade: %+v", sig)
 	}
-	if sig := signalOf(s, c); sig.Side != "flat" || sig.Since == nil || sig.Since.Unix() != 5*3600 {
+	if sig := signalOf(s, c, nil); sig.Side != "flat" || sig.Since == nil || sig.Since.Unix() != 5*3600 {
 		t.Fatalf("stopped out: %+v", sig)
 	}
 }

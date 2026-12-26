@@ -144,6 +144,14 @@ func (b *bucket) take(ctx context.Context, weight float64) error {
 // per 60 of its bars. One bar more than asked for is read, the one still open.
 func weight(bars int) float64 { return float64((bars+1000)/1000) * 40 }
 
+// admit waits for a turn to read bars of symbol from a venue that counts weight.
+func (s *scanner) admit(ctx context.Context, symbol string, bars int) error {
+	if info, _ := market.Lookup(symbol); info.Venue != "hyperliquid" {
+		return nil
+	}
+	return s.pace.take(ctx, weight(bars))
+}
+
 // scanBars is h.closed for a scan: bars it has read stay good until the next
 // one closes, and a venue that counts weight is asked slowly.
 func (h *handler) scanBars(ctx context.Context, s Spec) ([]market.Candle, error) {
@@ -154,11 +162,8 @@ func (h *handler) scanBars(ctx context.Context, s Spec) ([]market.Candle, error)
 	if ok && time.Now().Before(k.until) && (len(k.closed) >= s.Bars || k.asked >= s.Bars) { // asked: a young market has no more
 		return k.closed[max(0, len(k.closed)-s.Bars):], nil
 	}
-	info, _ := market.Lookup(s.Symbol)
-	if info.Venue == "hyperliquid" {
-		if err := h.scans.pace.take(ctx, weight(s.Bars)); err != nil {
-			return nil, err
-		}
+	if err := h.scans.admit(ctx, s.Symbol, s.Bars); err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, scanTimeout)
 	defer cancel()
@@ -182,15 +187,26 @@ func (h *handler) scanBars(ctx context.Context, s Spec) ([]market.Candle, error)
 	return closed, nil
 }
 
+// scanOthers is LoadOthers at a scan's pace. A market every row reads, such as
+// a benchmark, is paid for once: the market client keeps its bars.
+func (h *handler) scanOthers(ctx context.Context, s Spec, closed []market.Candle, shared *sync.Map) (Others, error) {
+	return loadOthers(ctx, h.d, s, closed, func(symbol string, bars int) error {
+		if _, paid := shared.LoadOrStore(symbol, true); paid && symbol != s.Symbol {
+			return nil
+		}
+		return h.scans.admit(ctx, symbol, bars)
+	})
+}
+
 // scanRow reads s on its market's last closed bar.
-func scanRow(s Spec, closed []market.Candle) (ScanRow, error) {
-	res, err := Backtest(s, closed)
+func scanRow(s Spec, closed []market.Candle, o Others) (ScanRow, error) {
+	res, err := BacktestWith(s, closed, o)
 	if err != nil {
 		return ScanRow{}, err
 	}
 	info, _ := market.Lookup(s.Symbol)
 	m, last := res.Metrics, closed[len(closed)-1]
-	row := ScanRow{Symbol: s.Symbol, Name: info.Name, Signal: *signalFrom(res, s, closed), Price: last.C,
+	row := ScanRow{Symbol: s.Symbol, Name: info.Name, Signal: *signalFrom(res, s, closed, o), Price: last.C,
 		TotalReturnPct: m.TotalReturnPct, BuyHoldReturnPct: m.BuyHoldReturnPct, MaxDrawdownPct: m.MaxDrawdownPct,
 		WinRatePct: m.WinRatePct, Trades: m.Trades, ShortSample: shortSample(m)}
 	if n := len(res.Trades); n > 0 && res.Trades[n-1].Reason == "end" && res.Trades[n-1].Side == row.Side {
@@ -350,6 +366,7 @@ func (h *handler) scan(ctx context.Context, id string, s Spec, symbols []string)
 		}
 	}()
 	var wg sync.WaitGroup
+	var shared sync.Map
 	for _, symbol := range symbols {
 		s := s
 		s.Symbol = symbol
@@ -364,8 +381,12 @@ func (h *handler) scan(ctx context.Context, id string, s Spec, symbols []string)
 			if err == nil {
 				closed, err = h.scanBars(work, s)
 			}
+			var others Others
 			if err == nil {
-				if row, err = scanRow(s, closed); err != nil {
+				others, err = h.scanOthers(work, s, closed, &shared)
+			}
+			if err == nil {
+				if row, err = scanRow(s, closed, others); err != nil {
 					add("failed", ScanFailed{symbol, "Too little price history for these rules."})
 					return
 				}

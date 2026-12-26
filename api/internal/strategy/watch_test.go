@@ -122,8 +122,8 @@ func TestWatchKeepsAPositionOlderThanItsBars(t *testing.T) {
 			i = 52
 		}
 		closed := c[i+1-window : i+1]
-		sig := signalAfter(s, closed, side, asOf)
-		lost = lost || side == "long" && signalOf(s, closed).Side == "flat" && i < 48
+		sig := signalAfter(s, closed, nil, side, asOf)
+		lost = lost || side == "long" && signalOf(s, closed, nil).Side == "flat" && i < 48
 		if sig.Side != side {
 			turns = append(turns, fmt.Sprintf("%s at bar %d", sig.Side, i))
 		}

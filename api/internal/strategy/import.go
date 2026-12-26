@@ -162,8 +162,12 @@ func (i *Imported) notes(g generated, script string) {
 			}
 		}
 	}
-	if moreData[i.Language].MatchString(code) && !saysMoreData.MatchString(strings.Join(g.Left, "\n")) {
-		add(&i.Left, "The script also reads data beyond this chart's own bars, such as another timeframe or symbol or order flow; these rules read only the market and interval you picked", "", "")
+	others := len(g.Spec.sources())
+	if len(moreData[i.Language].FindAllString(code, -1)) > others && !saysMoreData.MatchString(strings.Join(g.Left, "\n")) {
+		add(&i.Left, "The script also reads data beyond this chart's own bars, such as another timeframe or symbol or order flow, and these rules do not read all of it", "", "")
+	}
+	if others > 0 {
+		add(&i.Left, "A longer timeframe or another market counts here once its bar has closed; the script may act on one that is still open", "", "")
 	}
 	for _, s := range g.Left {
 		add(&i.Left, s, "Part of the script's code", "")

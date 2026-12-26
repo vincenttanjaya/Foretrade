@@ -143,7 +143,8 @@ internal/forecast/          forecast desk: /api/forecasts*, /api/predictions/mar
                             a probability estimate with an audit trail. Register + Recover
 internal/strategy/          strategy studio: /api/strategies*. A strategy is a JSON rule spec (never generated code)
                             that Backtest runs; the model writes the spec and explains the numbers Go computed.
-                            Exports Backtest, Decide, Find
+                            Exports Backtest, Decide, LoadOthers, Find. filters.go: bars of a longer timeframe or an
+                            index that a rule reads
 internal/aipf/              AI portfolios: /api/ai-portfolios*. The model picks a weighted basket; Go cleans the
                             weights, backtests against a saved BTC/SP500 benchmark and invests through the paper engine
 internal/arena/             AI backtest arena: /api/arena/*. Persona agents trade a past window step by step, each
