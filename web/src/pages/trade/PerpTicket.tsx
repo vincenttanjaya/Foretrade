@@ -1,5 +1,5 @@
 // The order ticket's parts for an account on perp exchange rules (contract "Perp accounts").
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { cx } from '../../lib/cx'
 import { stoppedText, termsOf } from '../../lib/exchanges'
@@ -8,33 +8,37 @@ import { accountDerivatives, feeText, fundingPerDay, type PerpPreview } from '..
 import type { PerpRules, PerpTerms, Portfolio } from '../../lib/types'
 import { usePoll } from '../../lib/usePoll'
 
+/** Perp rules: a new position's leverage until the user picks one, the lowest cap of any symbol. */
+export const DEFAULT_PERP_LEVERAGE = 5
+
 /** The size's margin setting: 1× to the symbol's cap. */
 export function LeverageSlider({ value, terms, onChange }: { value: number; terms: PerpTerms; onChange: (v: number) => void }) {
+  const id = useId()
   const of = termsOf(terms)
   const stopped = stoppedText(terms)
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor="ticket-leverage" className="label">
+        <label htmlFor={id} className="label">
           Leverage
         </label>
-        <output htmlFor="ticket-leverage" className="font-mono text-[15px] font-medium tabular-nums">
+        <output htmlFor={id} className="font-mono text-[15px] font-medium tabular-nums">
           {value}×
         </output>
       </div>
       <input
-        id="ticket-leverage"
+        id={id}
         type="range"
         min={1}
         max={terms.maxLeverage}
         step={1}
         value={value}
         aria-valuetext={`${value}×`}
-        aria-describedby="ticket-leverage-hint"
+        aria-describedby={`${id}-hint`}
         onChange={(e) => onChange(Number(e.target.value))}
         className="mt-1.5 block h-6 w-full cursor-pointer accent-accent pointer-coarse:h-11"
       />
-      <div id="ticket-leverage-hint" className="flex justify-between gap-3 text-[11.5px] text-muted">
+      <div id={`${id}-hint`} className="flex justify-between gap-3 text-[11.5px] text-muted">
         <span>1×</span>
         <span className="text-right">
           up to {terms.maxLeverage}×{!terms.contract ? ' (our estimate, not on PopDEX)' : terms.estimated && ' (our estimate)'}

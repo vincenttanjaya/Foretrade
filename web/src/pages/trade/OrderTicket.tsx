@@ -30,7 +30,7 @@ import { useHowSure } from './HowSure'
 import { useExpiry, usePair } from './LimitTerms'
 import { OpenOrders } from './OpenOrders'
 import { OrderCost } from './OrderCost'
-import { LeverageSlider, NoPerp, PerpNotes, PerpSummary } from './PerpTicket'
+import { DEFAULT_PERP_LEVERAGE, LeverageSlider, NoPerp, PerpNotes, PerpSummary } from './PerpTicket'
 import { ReducePosition } from './PositionExits'
 import { StagedEntry } from './StagedEntry'
 import { checkTicket, FEE_RATE, MAX_FILL, MIN_NOTIONAL, resultingQty, roundPrice } from './util'
@@ -60,9 +60,6 @@ export const LEVERAGES = [1, 2, 3, 5, 10]
 /** Est. liquidation of simulated isolated margin opened at `price` (0.5% maintenance), rounded like a chart level. */
 export const liquidation = (side: Side, price: number, leverage: number) =>
   roundPrice(price * (side === 'buy' ? 1 - 1 / leverage + 0.005 : 1 + 1 / leverage - 0.005))
-
-/** Perp rules: a new position's leverage until the user picks one, the lowest cap of any symbol. */
-const DEFAULT_PERP_LEVERAGE = 5
 
 const optionalNum = (s: string) => (s.trim() ? Number(s) : null)
 const round2 = (x: number) => Math.round(x * 100) / 100

@@ -410,6 +410,7 @@ export type TradeProposal = {
   price: number
   stopLoss: number | null
   takeProfit: number | null
+  leverage?: number // perp accounts, when the user named one
   rationale: string
   proposalId?: string // absent on cards stored before proposal ids
   // The forecast-desk report behind it (outcome/p = its headline: binary Yes and P(Yes)). stance: how the desk reads this

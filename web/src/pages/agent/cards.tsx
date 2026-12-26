@@ -16,11 +16,13 @@ import { ApiError, api } from '../../lib/api'
 import { useAssets } from '../../lib/assets'
 import { cx } from '../../lib/cx'
 import { fmtDate, fmtLevelPrice, fmtPct, fmtPrice, fmtProb, fmtQty, fmtUsd, timeAgo } from '../../lib/format'
+import { previewOrder, usePerpRules } from '../../lib/perp'
 import { usePortfolio } from '../../lib/portfolio'
 import type { Asset, Card as AgentCardType, OutlookDriftCap, OutlookHistory, OutlookHorizon, OutlookLongHorizon, OutlookView, OutlookViewMultiple, PriceOutlook, SourceRef, Trade, TradeProposal } from '../../lib/types'
 import { feedPriceCaption } from '../strategies/quoteFeeds'
 import { viewReading } from '../forecasts/forecast'
 import { openGate, RuleCheck } from '../plan/RuleCheck'
+import { DEFAULT_PERP_LEVERAGE, LeverageSlider } from '../trade/PerpTicket'
 import { monogram } from '../news/news'
 import { BuildActionCard, DeskReading, ForecastDraftCard } from './ActionCards'
 import { DeskCardView } from './DeskCards'
@@ -116,7 +118,7 @@ function Cell({ label, children, className }: { label: string; children: ReactNo
  */
 function TradeProposalCard({ data }: { data: TradeProposal }) {
   const { bySymbol } = useAssets()
-  const { setPortfolio } = usePortfolio()
+  const { portfolio, setPortfolio } = usePortfolio()
   const { toast } = useToast()
   const amountId = useId()
 
@@ -141,9 +143,23 @@ function TradeProposalCard({ data }: { data: TradeProposal }) {
   const valid = notional >= 10 // contract minimum
   const rr = rewardRisk(data.price, stop, take)
 
+  // Perp rules: the order sets the position's leverage, so the card shows it and what it means before the tap. One that
+  // only trims leaves it as it is.
+  const perp = portfolio?.mode === 'perp'
+  const rules = usePerpRules(perp)
+  const terms = rules?.symbols[symbol]
+  const held = portfolio?.positions.find((p) => p.symbol === symbol)
+  const [picked, setPicked] = useState<number | null>(null)
+  const leverage = Math.min(picked ?? data.leverage ?? held?.perp?.leverage ?? DEFAULT_PERP_LEVERAGE, terms?.maxLeverage ?? DEFAULT_PERP_LEVERAGE)
+  const preview = perp && rules ? previewOrder(portfolio, rules, { symbol, side: buy ? 'buy' : 'sell', notional, price: live, leverage }) : null
+  const grows = perp && terms != null && !(preview && Math.abs(preview.qty) <= Math.abs(held?.qty ?? 0))
+  const liq = grows ? (preview?.liquidationPrice ?? null) : null
+  const lateStop = liq != null && stop != null && (preview!.qty > 0 ? stop <= liq : stop >= liq)
+  const reading = portfolio == null || (perp && rules == null) // which rules or leverage it would fill at is not known yet
+
   async function confirm(e: FormEvent) {
     e.preventDefault()
-    if (!valid || pending || gate.blocked) return
+    if (!valid || pending || reading || gate.blocked) return
     setPending(true)
     setError(null)
     try {
@@ -154,6 +170,7 @@ function TradeProposalCard({ data }: { data: TradeProposal }) {
         notional,
         stopLoss: stop ?? undefined,
         takeProfit: take ?? undefined,
+        leverage: grows ? leverage : undefined,
         source: 'agent',
         proposalId: data.proposalId,
         note: data.forecast ? clip(`Forecast: ${data.forecast.question}`, 120) : undefined,
@@ -295,11 +312,24 @@ function TradeProposalCard({ data }: { data: TradeProposal }) {
               {valid ? `≈ ${fmtQty(notional / live)} ${symbol}` : 'Minimum $10'}
             </p>
           </div>
+          {grows && (
+            <div className="w-full">
+              <LeverageSlider value={leverage} terms={terms!} onChange={setPicked} />
+              {preview && (
+                <p className="mt-2 text-[13px] leading-relaxed text-muted">
+                  Takes {fmtUsd(Math.max(preview.margin, 0))} of margin.{' '}
+                  {liq == null ? `No ${symbol} price alone liquidates the account.` : `The account is liquidated at ${symbol} ${fmtPrice(liq)}, ${fmtPct((liq / live - 1) * 100, { sign: true, decimals: 1 })} from here.`}
+                  {lateStop && <span className="block text-down">Liquidation comes before this stop, so it would not protect you.</span>}
+                  {!preview.fits && <span className="block text-down">There is not enough margin for this.</span>}
+                </p>
+              )}
+            </div>
+          )}
           {refusals > 0 && (
             <div className="order-1 w-full sm:order-2">
               <RuleCheck
                 key={refusals}
-                order={valid ? { symbol, side: buy ? 'buy' : 'sell', notional, stopLoss: stop ?? undefined, takeProfit: take ?? undefined } : null}
+                order={valid ? { symbol, side: buy ? 'buy' : 'sell', notional, stopLoss: stop ?? undefined, takeProfit: take ?? undefined, leverage: grows ? leverage : undefined } : null}
                 onGate={setGate}
               />
             </div>
@@ -308,7 +338,7 @@ function TradeProposalCard({ data }: { data: TradeProposal }) {
             <Button type="button" variant="ghost" onClick={() => setDismissed(true)} disabled={pending}>
               Dismiss
             </Button>
-            <Button type="submit" variant="primary" loading={pending} disabled={!valid || gate.blocked} className="flex-1 sm:flex-none">
+            <Button type="submit" variant="primary" loading={pending} disabled={!valid || reading || gate.blocked} className="flex-1 sm:flex-none">
               Confirm {buy ? 'buy' : 'sell'} (paper)
             </Button>
           </div>

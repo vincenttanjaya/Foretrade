@@ -1542,6 +1542,9 @@ Agent tools (server side):
 `propose_trade(symbol, side, notional_usd, stop_loss?, take_profit?, rationale)` → emits a
 `trade_proposal` card. **The agent never executes**; the user clicks Confirm in the card, which calls
 `POST /api/orders` with `source: "agent"` and the card's `proposalId`.
+On perp exchange rules it also takes an optional `leverage` (1..200, when the user named one; dropped on standard rules),
+which the card carries. The web's card shows the leverage it will send, the named one, else the position's, else 5×, never
+above the symbol's cap, with the margin and the liquidation price, and lets the user change it. A trim sends none.
 `propose_trade` also takes an optional `forecast_id`: a forecast listed or read in this message (or the chat's
 `context.forecastId`), else a tool error; the card's `forecast` then names it.
 `get_forecasts(symbol?, limit? 1..10 = 5)`: the caller's completed forecasts, newest first (with `symbol`, those
@@ -1632,6 +1635,7 @@ type Card =
   | { type: "price_outlook"; data: PriceOutlook }
   // trade_proposal data also carries:
   //   proposalId: string            // UUID; send it as POST /api/orders `proposalId`
+  //   leverage?: number             // perp accounts, when the user named one
   //   forecast: { id: string; question: string; outcome: string; p: number; view?: ViewBrief } | null  // the report behind it
   //   status: "open" | "filled"     // the stream sends "open"; GET /api/chats/{id} reports "filled" once an
   //                                 // order used proposalId (cards stored without proposalId are left as is)

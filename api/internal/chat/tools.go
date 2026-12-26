@@ -68,6 +68,7 @@ type tradeProposal struct {
 	Price      float64  `json:"price"`
 	StopLoss   *float64 `json:"stopLoss"`
 	TakeProfit *float64 `json:"takeProfit"`
+	Leverage   *int     `json:"leverage,omitempty"` // perp accounts, when the user named one; the card shows it and lets them change it
 	Rationale  string   `json:"rationale"`
 
 	Forecast *forecastRef `json:"forecast"`
@@ -81,6 +82,19 @@ func (a *agentRun) tools() []llm.Tool {
 		buying = "(the size any symbol can still take on perp exchange rules), margin, margin ratio, funding, liquidation prices"
 	}
 	symbol := map[string]any{"type": "string", "enum": symbols(), "description": "Ticker from the universe, e.g. BTC."}
+	trade := map[string]any{
+		"symbol":         symbol,
+		"side":           map[string]any{"type": "string", "enum": []string{"buy", "sell"}, "description": "buy = go long or cover; sell = go short or reduce a long."},
+		"notional_usd":   map[string]any{"type": "number", "minimum": 10, "maximum": 1_000_000, "description": "Order size in USD."},
+		"stop_loss":      map[string]any{"type": "number", "description": "Optional stop price (USD)."},
+		"take_profit":    map[string]any{"type": "number", "description": "Optional target price (USD)."},
+		"rationale":      map[string]any{"type": "string", "maxLength": 400, "description": "One or two sentences shown on the card."},
+		"forecast_id":    map[string]any{"type": "string", "description": "Optional: id of a forecast from get_forecasts / get_forecast behind this trade."},
+		"size_from_user": map[string]any{"type": "boolean", "description": "true only when the user named this exact size."},
+	}
+	if a.mode == paper.ModePerp {
+		trade["leverage"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 200, "description": "Only the leverage the user named. Omit it otherwise: the card shows its own and the user can change it there. notional_usd is the position's value, not the margin."}
+	}
 	tools := append(a.tradeTools(), []llm.Tool{
 		{
 			Name: "get_market_overview",
@@ -137,17 +151,8 @@ func (a *agentRun) tools() []llm.Tool {
 				"Omit them when the order closes the position. Pass forecast_id when a forecast-desk report you read in " +
 				"this message informs the trade. Returns the card's numbers (live price, quantity, distances, reward:risk, " +
 				"dollars at risk), analysisShown (whether the user has seen your analysis yet) and, when it capped your size, sizeCapped.",
-			Schema: schema(map[string]any{
-				"symbol":         symbol,
-				"side":           map[string]any{"type": "string", "enum": []string{"buy", "sell"}, "description": "buy = go long or cover; sell = go short or reduce a long."},
-				"notional_usd":   map[string]any{"type": "number", "minimum": 10, "maximum": 1_000_000, "description": "Order size in USD."},
-				"stop_loss":      map[string]any{"type": "number", "description": "Optional stop price (USD)."},
-				"take_profit":    map[string]any{"type": "number", "description": "Optional target price (USD)."},
-				"rationale":      map[string]any{"type": "string", "maxLength": 400, "description": "One or two sentences shown on the card."},
-				"forecast_id":    map[string]any{"type": "string", "description": "Optional: id of a forecast from get_forecasts / get_forecast behind this trade."},
-				"size_from_user": map[string]any{"type": "boolean", "description": "true only when the user named this exact size."},
-			}, "symbol", "side", "notional_usd", "rationale"),
-			Run: a.proposeTrade,
+			Schema: schema(trade, "symbol", "side", "notional_usd", "rationale"),
+			Run:    a.proposeTrade,
 		},
 		{
 			Name: "get_market_wire",
@@ -435,6 +440,9 @@ func (a *agentRun) proposeTrade(ctx context.Context, input json.RawMessage) (str
 	if reason := pf.Untradable(in.Symbol); reason != "" {
 		return "", errors.New(reason)
 	}
+	if pf.Mode != paper.ModePerp {
+		in.Leverage = nil // a standard account has no such setting, and its order would be refused
+	}
 	next := after(held, in.Side, in.Notional, price)
 	// The paper engine would refuse it at Confirm: say so now, so no card offers it.
 	// Like paper.fillOrder, a dust flip under $10 counts only when it is no
@@ -451,7 +459,7 @@ func (a *agentRun) proposeTrade(ctx context.Context, input json.RawMessage) (str
 		return "", err
 	}
 	card := tradeProposal{ProposalID: uuid.NewV4().String(), Symbol: in.Symbol, Side: in.Side, Notional: round2(in.Notional),
-		Price: price, StopLoss: in.StopLoss, TakeProfit: in.TakeProfit, Rationale: in.Rationale, Forecast: informed, Status: "open"}
+		Price: price, StopLoss: in.StopLoss, TakeProfit: in.TakeProfit, Leverage: in.Leverage, Rationale: in.Rationale, Forecast: informed, Status: "open"}
 	a.card = &Card{Type: "trade_proposal", Data: card}
 	a.summary = fmt.Sprintf("%s %s of %s at %s", strings.ToUpper(in.Side), usd(card.Notional), in.Symbol, usd(price))
 
@@ -517,6 +525,7 @@ type tradeInput struct {
 	TakeProfit *float64 `json:"take_profit"`
 	Rationale  string   `json:"rationale"`
 	ForecastID string   `json:"forecast_id"`
+	Leverage   *int     `json:"leverage"`
 
 	SizeFromUser bool `json:"size_from_user"` // the user named this size: never capped
 }
@@ -539,6 +548,8 @@ func parseTradeInput(input json.RawMessage) (tradeInput, error) {
 		return in, errors.New("notional_usd must be between 10 and 1000000")
 	case in.StopLoss != nil && !(*in.StopLoss > 0), in.TakeProfit != nil && !(*in.TakeProfit > 0):
 		return in, errors.New("stop_loss and take_profit must be positive prices; omit them if not used")
+	case in.Leverage != nil && !(*in.Leverage >= 1 && *in.Leverage <= 200):
+		return in, errors.New("leverage must be a whole number from 1 to 200")
 	case in.Rationale == "":
 		return in, errors.New("rationale is required")
 	case utf8.RuneCountInString(in.Rationale) > 400:

@@ -999,11 +999,18 @@ func TestMarketDown(t *testing.T) {
 		t.Fatalf("overview: %d %s", w.Code, w.Body)
 	}
 	w = e.Do("GET", "/api/admin/users/"+target, nil)
+	if d := apptest.JSON[Detail](t, w); w.Code != 200 || d.Portfolio == nil || d.Portfolio.Equity != 100_000 {
+		t.Fatalf("detail of an account that holds only cash: %d %s", w.Code, w.Body)
+	}
+	if _, err := e.DB.Exec(t.Context(), "insert into positions (user_id, symbol, qty, avg_price) values ($1, 'BTC', 0.1, 80000)", target); err != nil {
+		t.Fatal(err)
+	}
+	w = e.Do("GET", "/api/admin/users/"+target, nil)
 	if d := apptest.JSON[Detail](t, w); w.Code != 200 || d.Portfolio != nil || d.User.Equity != nil {
-		t.Fatalf("detail: %d %s", w.Code, w.Body)
+		t.Fatalf("detail of a position without a price: %d %s", w.Code, w.Body)
 	}
 	w = e.Do("POST", "/api/admin/users/"+target+"/reset-portfolio", `{}`)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"portfolio":null`) {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"equity":100000`) {
 		t.Fatalf("reset: %d %s", w.Code, w.Body)
 	}
 }

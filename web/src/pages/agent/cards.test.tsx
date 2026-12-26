@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, api } from '../../lib/api'
@@ -28,6 +28,50 @@ describe('TradeProposalCard', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('AAPL mark is unavailable; no order was filled.')
     expect(screen.queryByText('Already filled')).toBeNull()
     expect(screen.getByRole('button', { name: 'Confirm buy (paper)' })).toBeEnabled()
+  })
+
+  describe('on perp exchange rules', () => {
+    const nvda = { symbol: 'NVDA', price: 200, notional: 2000, stopLoss: 190, takeProfit: 230 }
+    const perp = (portfolio = fx.flatPerpPortfolio) => {
+      stubSession({ portfolio })
+      vi.spyOn(api, 'perpRules').mockResolvedValue(fx.perpRules)
+      return vi.spyOn(api, 'placeOrder').mockResolvedValue({ trade: fill, portfolio })
+    }
+
+    it('shows the leverage it will send, with the margin and liquidation, and lets the user change it', async () => {
+      const order = perp()
+      const { user } = proposal(nvda)
+      const slider = await screen.findByRole('slider', { name: 'Leverage' })
+      expect(slider).toHaveValue('5')
+      expect(screen.getByText(/of margin\./)).toBeInTheDocument()
+      fireEvent.change(slider, { target: { value: '3' } })
+      await user.click(screen.getByRole('button', { name: 'Confirm buy (paper)' }))
+      expect(order).toHaveBeenCalledWith(expect.objectContaining({ symbol: 'NVDA', leverage: 3 }))
+    })
+
+    it('starts at the leverage the user named, never above the cap', async () => {
+      perp()
+      proposal({ ...nvda, leverage: 200 })
+      expect(await screen.findByRole('slider', { name: 'Leverage' })).toHaveValue(String(fx.perpRules.symbols.NVDA.maxLeverage))
+    })
+
+    it('leaves the leverage of a position it only trims', async () => {
+      const order = perp(fx.perpPortfolio)
+      const { user } = proposal({ ...nvda, side: 'sell', stopLoss: null, takeProfit: null })
+      const go = screen.getByRole('button', { name: 'Confirm sell (paper)' })
+      await waitFor(() => expect(go).toBeEnabled())
+      expect(screen.queryByRole('slider')).toBeNull()
+      await user.click(go)
+      expect(order.mock.lastCall![0].leverage).toBeUndefined()
+    })
+
+    it('waits for the terms before it can be confirmed', async () => {
+      perp()
+      vi.spyOn(api, 'perpRules').mockRejectedValue(new ApiError(502, 'upstream', 'no'))
+      proposal(nvda)
+      await waitFor(() => expect(api.perpRules).toHaveBeenCalled())
+      expect(screen.getByRole('button', { name: 'Confirm buy (paper)' })).toBeDisabled()
+    })
   })
 
   it('shows the fill of a stored, filled card instead of Confirm', async () => {

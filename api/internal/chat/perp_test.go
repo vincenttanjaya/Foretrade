@@ -39,6 +39,27 @@ func TestAgentKnowsTheAccountRules(t *testing.T) {
 	}
 }
 
+// The leverage a user names reaches the card on perp rules, and is dropped where an order can't carry one.
+func TestTradeCardKeepsTheNamedLeverage(t *testing.T) {
+	nvda := tool("a", "propose_trade", `{"symbol":"NVDA","side":"buy","notional_usd":500,"leverage":10,"rationale":"Trend."}`)
+	for _, mode := range []string{paper.ModeStandard, paper.ModePerp} {
+		t.Run(mode, func(t *testing.T) {
+			e := apptest.New(t, Register, apptest.Options{Reply: llmtest.Queue(t, llmtest.Reply{Tools: []llmtest.ToolUse{nvda}}, llmtest.Reply{Text: "Done. **View:** up."})})
+			if _, err := e.Paper.ResetTo(t.Context(), e.User, mode); err != nil {
+				t.Fatal(err)
+			}
+			cards := cardsOf(parseSSE(t, e.Do("POST", "/api/chat/stream", `{"message":"long nvda 10x"}`).Body.String()))
+			if len(cards) == 0 || cards[0].Type != "trade_proposal" {
+				t.Fatalf("cards %+v", cards)
+			}
+			got := cards[0].Data["leverage"]
+			if want := map[string]any{paper.ModePerp: 10.0}[mode]; got != want {
+				t.Errorf("leverage %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 func TestResearchKnowsTheAccountRules(t *testing.T) {
 	e := apptest.New(t, Register, apptest.Options{Reply: llmtest.Queue(t, llmtest.Reply{Text: "Report. **View:** Neutral."})})
 	if _, err := e.Paper.ResetTo(t.Context(), e.User, paper.ModePerp); err != nil {

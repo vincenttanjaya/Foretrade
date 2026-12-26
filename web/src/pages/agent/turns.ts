@@ -168,7 +168,7 @@ export function errorCopy(code: string, message: string): { title: string; detai
     case 'rate_limited':
       return { title: 'Too many requests', detail: 'Give it a few seconds, then retry.', retry: true }
     case 'upstream':
-      return { title: "The desk couldn't reach its data", detail: message || 'Market data or the model is unavailable right now.', retry: true }
+      return { title: "The desk can't answer right now", detail: message || 'The model or market data is unavailable. Try again shortly.', retry: true }
     case 'network':
       return { title: 'Connection lost', detail: message, retry: true }
     case 'unfinished': // a reopened chat whose answer never arrived

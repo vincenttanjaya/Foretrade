@@ -220,7 +220,7 @@ describe('AgentPage · streaming an answer', () => {
     await ask(user, 'What about ETH?')
     await push('error', { code: 'upstream', message: 'Model unavailable' })
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent("The desk couldn't reach its data")
+    expect(alert).toHaveTextContent("The desk can't answer right now")
     await user.click(within(alert).getByRole('button', { name: 'Retry' }))
     expect(sent()).toEqual([{ message: 'What about ETH?', mode: 'quality', lens: 'auto' }, { message: 'What about ETH?', mode: 'quality', lens: 'auto' }])
     expect(screen.getAllByText('What about ETH?')).toHaveLength(1) // the failed pair is replaced
