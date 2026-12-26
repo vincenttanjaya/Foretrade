@@ -296,20 +296,21 @@ func (s *Service) handleDelete(w http.ResponseWriter, r *http.Request) {
 // entered is what an account without a venue holds, and what its fills since
 // the stated balance realized after fees.
 func (s *Service) entered(ctx context.Context, a row) (positions []held, realized float64, err error) {
-	if a.BalanceAt != nil {
-		// ponytail: a fee in another coin (BNB) is not converted, so not subtracted.
-		if err := s.d.DB.QueryRow(ctx, `select coalesce(sum(coalesce(realized_pnl, 0) - case when fee_asset = any($3) then fee else 0 end), 0)
-			from live_fills where account_id = $1 and at >= $2`, a.ID, *a.BalanceAt, dollars).Scan(&realized); err != nil {
-			return nil, 0, err
-		}
-	}
 	if a.Venue == VenueImport {
 		rows, err := s.d.DB.Query(ctx, "select "+fillColumns+" from live_fills where account_id = $1 order by at, ext_id", a.ID)
 		if err != nil {
 			return nil, 0, err
 		}
 		fills, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Fill])
-		return replay(fills), realized, err
+		positions, realized = replay(fills, a.BalanceAt)
+		return positions, realized, err
+	}
+	if a.BalanceAt != nil {
+		// ponytail: a fee in another coin (BNB) is not converted, so not subtracted.
+		if err := s.d.DB.QueryRow(ctx, `select coalesce(sum(coalesce(realized_pnl, 0) - case when fee_asset = any($3) then fee else 0 end), 0)
+			from live_fills where account_id = $1 and at >= $2`, a.ID, *a.BalanceAt, dollars).Scan(&realized); err != nil {
+			return nil, 0, err
+		}
 	}
 	rows, err := s.d.DB.Query(ctx, `select id::text, venue_symbol, symbol, side, qty, entry, leverage, stop, target, opened_at,
 			(select sum(fee) from live_fills f where f.account_id = m.account_id and f.order_id = m.id::text)

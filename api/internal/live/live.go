@@ -204,7 +204,8 @@ func (s *Service) Fills(ctx context.Context, userID string, since time.Time) ([]
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[Fill])
+	fills, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Fill])
+	return inOrder(fills), err
 }
 
 // Funding is the user's real funding payments since since, oldest first, over

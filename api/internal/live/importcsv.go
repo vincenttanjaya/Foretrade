@@ -349,12 +349,14 @@ func parseTime(text string, offset time.Duration) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// replay is what fills add up to: the positions still open, by average entry.
-// A file rarely goes back to the beginning, so a position may have been open
-// before its first row: a fill that realized a profit tells the entry the
-// exchange had, and where that is not ours the position is marked partial.
-func replay(fills []Fill) []held {
-	type key struct{ symbol, side string }
+// replay is what fills add up to: the positions still open, by average entry,
+// and what the fills from since on realized after fees in dollars (nothing
+// without since). A file rarely goes back to the beginning, so a position may
+// have been open before its first row: a fill that realized a profit tells the
+// entry the exchange had, and where that is not ours the position is marked
+// partial.
+// ponytail: a fee in another coin (BNB) is not converted, so not subtracted.
+func replay(fills []Fill, since *time.Time) (open []held, result float64) {
 	type book struct {
 		held
 		signed float64 // the size, < 0 for a short
@@ -362,41 +364,38 @@ func replay(fills []Fill) []held {
 		fees   float64
 		odd    bool // a fee in another coin
 	}
-	fills = slices.Clone(fills)
-	profit := func(f Fill) float64 {
-		if f.RealizedPnl == nil {
-			return 0
-		}
-		return *f.RealizedPnl
-	}
-	slices.SortStableFunc(fills, func(a, b Fill) int { // within one second, what opens comes before what closes
-		return cmp.Or(a.At.Compare(b.At), cmp.Compare(btoi(profit(a) != 0), btoi(profit(b) != 0)))
-	})
-	books := map[key]*book{}
+	books := map[bookKey]*book{}
 	var order []*book
-	for _, f := range fills {
-		k := key{f.VenueSymbol, f.PositionSide}
+	for _, f := range inOrder(fills) {
+		k := f.book()
 		b := books[k]
 		if b == nil {
 			b = &book{held: held{VenueSymbol: f.VenueSymbol, Symbol: f.Symbol, Hedged: f.PositionSide != ""}}
 			books[k] = b
 			order = append(order, b)
 		}
-		qty := f.Qty
-		if f.Side == "sell" {
-			qty = -qty
-		}
+		qty := f.signed()
 		closing := b.signed != 0 && (b.signed > 0) != (qty > 0)
-		realized := profit(f)
+		realized := 0.0
+		if f.RealizedPnl != nil {
+			realized = *f.RealizedPnl
+		} else if closing { // the file has no such column: what the entry here makes it
+			realized = math.Copysign(min(f.Qty, math.Abs(b.signed)), b.signed) * (f.Price - b.Entry)
+		}
+		if since != nil && !f.At.Before(*since) {
+			result += realized
+			if slices.Contains(dollars, f.FeeAsset) {
+				result -= f.Fee
+			}
+		}
 		if realized != 0 && !closing { // it closed something opened before the file begins
 			b.partial = true
 			continue
 		}
 		if closing {
-			closed := min(math.Abs(qty), math.Abs(b.signed))
-			if realized != 0 {
-				was := math.Copysign(1, b.signed)
-				if entry := f.Price - was*realized/closed; entry > 0 {
+			if f.RealizedPnl != nil && realized != 0 {
+				closed := min(f.Qty, math.Abs(b.signed))
+				if entry := f.Price - math.Copysign(1, b.signed)*realized/closed; entry > 0 {
 					b.partial = math.Abs(entry/b.Entry-1) > 0.005
 					b.Entry = entry
 				}
@@ -422,7 +421,7 @@ func replay(fills []Fill) []held {
 			b.odd = true
 		}
 	}
-	out := []held{}
+	open = []held{}
 	for _, b := range order {
 		if b.signed == 0 {
 			continue
@@ -435,16 +434,9 @@ func replay(fills []Fill) []held {
 		if !b.odd {
 			h.Fees = &b.fees
 		}
-		out = append(out, h)
+		open = append(open, h)
 	}
-	return out
-}
-
-func btoi(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
+	return open, result
 }
 
 type importInput struct {
@@ -512,7 +504,8 @@ func (s *Service) handlePreview(w http.ResponseWriter, r *http.Request) {
 	}
 	slices.SortStableFunc(symbols, func(a, b symbolCount) int { return cmp.Compare(b.Fills, a.Fills) })
 	open := []Position{}
-	for _, h := range replay(file.fills) {
+	held, _ := replay(file.fills, nil)
+	for _, h := range held {
 		p := h.position("", nil)
 		p.Stops = "unknown"
 		open = append(open, p)
