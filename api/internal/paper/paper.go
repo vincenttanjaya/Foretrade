@@ -175,11 +175,12 @@ func NewEngine(db *pgxpool.Pool, m *market.Client) *Engine {
 // order is a validated instruction for execute.
 type order struct {
 	symbol, side         string
-	qty, notional        float64 // qty when > 0, else notional in USD
-	closeAll             bool    // trade the whole position; side and qty come from it
-	closePct, closeQty   float64 // closeAll for a part of it: this share, or this much and at most all of it
-	target               int     // the scale-out target this fills, from 1
-	reduceOnly           bool    // qty orders: only take off what the position still has
+	qty, notional        float64  // qty when > 0, else notional in USD
+	closeAll             bool     // trade the whole position; side and qty come from it
+	expectQty            *float64 // refuse a close (ErrPositionChanged) of a position that is another size by now
+	closePct, closeQty   float64  // closeAll for a part of it: this share, or this much and at most all of it
+	target               int      // the scale-out target this fills, from 1
+	reduceOnly           bool     // qty orders: only take off what the position still has
 	stopLoss, takeProfit *float64
 	exits                *ExitPlan
 	leverage             *int
@@ -372,6 +373,9 @@ func decide(o order, acct account, positions map[string]position, marks map[stri
 	if o.closeAll || o.closePct > 0 || o.closeQty > 0 {
 		if pos.Qty == 0 {
 			return leg{}, ErrNoPosition
+		}
+		if otherSize(pos.Qty, o.expectQty) {
+			return leg{}, ErrPositionChanged
 		}
 		switch o.qty, o.side = math.Abs(pos.Qty), "buy"; {
 		case o.closeAll:

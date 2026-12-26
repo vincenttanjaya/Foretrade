@@ -181,7 +181,7 @@ func TestProposeWatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := a.card.Data.(watchCard)
-	if c.ListID != "default" || c.Listed || *c.Note != "Buy the dip" || *c.Target != 150 || c.Currency != "USD" || state(t, e) != before {
+	if c.ListID != "default" || c.Listed || c.Was.Listed || *c.Note != "Buy the dip" || *c.Target != 150 || c.Currency != "USD" || state(t, e) != before {
 		t.Errorf("%+v", c)
 	}
 	if _, err := today.New(e.Deps).Watch(ctx, e.User, "default", "SOL", c.Note, c.Target); err != nil {
@@ -190,7 +190,7 @@ func TestProposeWatch(t *testing.T) {
 	if out, err := run("propose_watch", `{"symbol":"SOL"}`); err != nil || a.card != nil || !strings.Contains(out, "No card was shown") {
 		t.Errorf("%s %v", out, err)
 	}
-	if _, err := run("propose_watch", `{"symbol":"SOL","target":140}`); err != nil || !a.card.Data.(watchCard).Listed {
+	if _, err := run("propose_watch", `{"symbol":"SOL","target":140}`); err != nil || !a.card.Data.(watchCard).Listed || !a.card.Data.(watchCard).Was.Listed || a.card.Data.(watchCard).Was.Note != "Buy the dip" || *a.card.Data.(watchCard).Was.Target != 150 {
 		t.Errorf("%v %+v", err, a.card)
 	}
 	for _, bad := range []string{`{"symbol":"SOL","list":"Nope"}`, `{"symbol":"SOL","target":-1}`, `{"symbol":"ZZZZ"}`, `{"symbol":"SOL","note":"` + strings.Repeat("x", 201) + `"}`} {
@@ -243,6 +243,13 @@ func TestProposeRule(t *testing.T) {
 	}
 	if state(t, e) != before {
 		t.Error("a card saved a rule")
+	}
+	// A change that waits is part of what the card was made on.
+	if _, err := e.Plan.Save(ctx, e.User, "Asia/Jakarta", []plan.Rule{{Key: plan.DayLoss, Mode: plan.Stop, Value: 8}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run("propose_rule", `{"rule":"dayLoss","value":2,"rationale":"Tighter."}`); err != nil || a.card.Data.(ruleCard).Current.Value != 3 || a.card.Data.(ruleCard).Asked.Value != 8 {
+		t.Errorf("a waiting change: %v %+v", err, a.card)
 	}
 }
 

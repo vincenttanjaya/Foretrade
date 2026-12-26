@@ -8,7 +8,7 @@ import { Badge } from '../../components/ui/Badge'
 import { Button, buttonClass } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { IconAlert, IconArrowRight, IconCheck } from '../../components/ui/icons'
-import { sendClose, sendExits, sendNote, sendRule, type CloseCardData, type DeskCard, type ExitLevels, type ExitsCardData, type HoldPlanCardData, type NoteCardData, type RuleCardData, type WatchCardData } from '../../lib/deskCards'
+import { sendClose, sendExits, sendNote, sendRule, sendWatch, type CloseCardData, type DeskCard, type ExitLevels, type ExitsCardData, type HoldPlanCardData, type NoteCardData, type RuleCardData, type WatchCardData } from '../../lib/deskCards'
 import { errorMessage } from '../../lib/errors'
 import { planText, rungsOf } from '../../lib/exits'
 import { fmtDate, fmtPct, fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
@@ -17,7 +17,6 @@ import { FEELINGS, MISTAKES, RATINGS } from '../../lib/journal'
 import { RULES, ruleValue, type Rule } from '../../lib/plan'
 import { usePortfolio } from '../../lib/portfolio'
 import type { Portfolio, Trade } from '../../lib/types'
-import { watch } from '../../lib/watch'
 
 export function DeskCardView({ card }: { card: DeskCard }) {
   switch (card.type) {
@@ -221,10 +220,7 @@ function CloseCard({ data: d }: { data: CloseCardData }) {
 // ── Watchlist ──
 
 function WatchCard({ data: d }: { data: WatchCardData }) {
-  const send = useSend(
-    () => watch.put(d.listId, d.symbol, { ...(d.note != null && { note: d.note }), ...(d.target != null && { target: d.target }) }),
-    'The watchlist could not be changed. Please try again.',
-  )
+  const send = useSend(() => sendWatch(d), 'The watchlist could not be changed. Please try again.')
   return (
     <Shell label="Watchlist" symbol={d.symbol} title={d.listed ? `Change ${d.symbol} on ${d.listName}` : `Add ${d.symbol} to ${d.listName}`}>
       <Rows>
