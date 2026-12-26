@@ -11,6 +11,8 @@ import { useNoteSaver } from './NoteForm'
 import { AccountBadge, Chips, TOUCH } from './parts'
 
 const AFTER_TOAST = 4_500 // ms: the order's own message is read first, in the same corner
+// Pages whose own buttons are where the card would lie on a phone: a round of practice, the message box, a form. It waits.
+const BUSY = /^\/($|chat\/|practice|hold|forecasts\/new|account\/rules)/
 const held = (p: Portfolio) => p.positions.map((x) => `${x.symbol}:${Math.sign(x.qty)}`)
 
 /**
@@ -41,7 +43,7 @@ export function JournalPrompt() {
   }, [portfolio])
   useEffect(() => () => clearTimeout(timer.current), [])
 
-  if (!ask || pathname === `/journal/trades/${ask.trade.id}`) return null
+  if (!ask || BUSY.test(pathname) || pathname === `/journal/trades/${ask.trade.id}`) return null
   return <Questions key={ask.trade.id} {...ask} raised={pathname.startsWith('/trade/')} close={() => setAsk(null)} />
 }
 
