@@ -124,7 +124,7 @@ internal/yahoo/             keyless Yahoo Finance client (charts, quotes, FX) be
                             helpers over daily bars; yahootest fakes it
 internal/paper/             the simulated ledger: market orders at the latest mark ± 2 bps with a 0.1% fee, signed
                             average-cost positions in Postgres, exits and the watcher that works them (exits.go),
-                            staged-entry previews (staged.go), history and P&L by source,
+                            staged-entry previews (staged.go), the chance said with an order (sure.go), history and P&L by source,
                             prediction stakes, portfolio review, overlap. Nothing reaches a real venue.
                             perp*.go are the perp exchange rules: perp_terms.go the terms as written down,
                             perp_book.go the ones in force (one atomic snapshot; internal/venues replaces it).
@@ -175,7 +175,8 @@ internal/arena/             AI backtest arena: /api/arena/*. Persona agents trad
                             (copy.go, /api/copy-plans*). Register, Recover, RunLive
 internal/journal/           /api/journal/*: rebuild.go turns any account's fills into round trips (pure); real.go reads the real
                             accounts of internal/live and names their fills so that notes survive a re-sync; notes, statistics
-                            with their ranges, habits, weekly reviews. Other packages read Trades, Stats, Week, LatestReview
+                            with their ranges, habits, how sure the user was against what happened (sure.go, scored with
+                            forecast.ScoreChances), weekly reviews. Other packages read Trades, Stats, Week, LatestReview
 internal/autopilot/         /api/autopilots*: runs a saved or built-in strategy on the paper engine each closed bar
                             with strategy.Decide; Go rules only, no model call, no credits
 internal/alerts/            Automations: /api/alerts*, /api/notifications*. Price, schedule, odds and drawdown triggers

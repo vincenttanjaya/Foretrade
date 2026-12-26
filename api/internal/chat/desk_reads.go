@@ -83,7 +83,7 @@ func (a *agentRun) deskReads() []llm.Tool {
 		},
 		{
 			Name: "get_journal",
-			Description: "The user's own results, as whole trades. week: 'how am I doing this week?', against the week before. stats: win rate, average win and loss, drawdown and habits over a period. " +
+			Description: "The user's own results, as whole trades. week: 'how am I doing this week?', against the week before. stats: win rate, average win and loss, drawdown and habits over a period, and howSure: the chance they gave a trade before it against how often it worked. " +
 				"trades: single round trips with their notes and the id propose_note needs. early true means under 20 trades: too few to judge, so say so. Paper and real are separate accounts: never add them up.",
 			Schema: schema(map[string]any{
 				"view":      pick("Which part.", "week", "stats", "trades"),
@@ -752,11 +752,15 @@ type journalTrade struct {
 	Feeling  string     `json:"feeling,omitempty"`
 	Mistakes []string   `json:"mistakes,omitempty"`
 	Note     string     `json:"note,omitempty"`
+	Sure     *int       `json:"saidChancePct,omitempty"` // before the result was known
 }
 
 func viewTrade(t journal.Trade, cut *bool) journalTrade {
 	x := journalTrade{ID: t.ID, Account: t.Account, Symbol: clip(t.Symbol, 24), Side: t.Side, Status: t.Status, Opened: t.OpenedAt, Closed: t.ClosedAt, Entry: sig(t.Entry), Exit: sigP(t.Exit),
 		Notional: round2(t.Notional), Leverage: t.Leverage, Pnl: round2(t.Pnl), R: round2P(t.R), Stop: sigP(t.Stop), StopSeen: t.StopsKnown, Flags: t.Flags}
+	if t.Sure != nil {
+		x.Sure = &t.Sure.Pct
+	}
 	if n := t.Note; n != nil {
 		x.Setup, x.Rating, x.Feeling, x.Mistakes = readText(n.Setup, 40, cut), n.Rating, n.Feeling, n.Mistakes
 		x.Note = readText(strings.TrimSpace(n.Text+map[bool]string{true: "\nWrong if: " + n.Invalidation}[n.Invalidation != ""]), 300, cut)
@@ -884,6 +888,7 @@ func (a *agentRun) readJournal(ctx context.Context, input json.RawMessage) (stri
 			groups[g.By] = rows
 		}
 		out["summary"], out["open"], out["by"], out["habits"] = viewSummary(s.Summary), s.Open, groups, viewPatterns(s.Patterns)
+		out["howSure"] = viewSure(s.Sure)
 		if in.Account == journal.Paper {
 			out["reading"] = "Since the paper account's last reset."
 		}

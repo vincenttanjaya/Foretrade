@@ -211,6 +211,10 @@ func (s *Service) load(ctx context.Context, userID, account string) (*history, e
 	if err != nil {
 		return nil, err
 	}
+	sure, err := readSure(ctx, s.d.DB, userID)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	for i := range h.trades {
 		t := &h.trades[i]
@@ -227,6 +231,7 @@ func (s *Service) load(ctx context.Context, userID, account string) (*history, e
 			}
 		}
 		t.Note = notes[t.noteID]
+		t.setSure(sure, now)
 		t.planRisk()
 		t.setExcursion(seen[t.ID])
 	}

@@ -1208,6 +1208,8 @@ confirmable (and read `open`) again. A client may send its own random UUID with 
 an order sent again because its answer never arrived then can't fill twice. `POST /api/alerts` takes `proposalId` the
 same way ("This alert was already set.").
 
+Optional `"sure"?: 30 | 40 | 50 | 60 | 70 | 80 | 90` (else 400): the chance the user gives the trade of working (§3 "How sure you were").
+
 Optional `"accept"?: string[]`: the user's own reminders they ticked to go past; an order that breaks a rule is
 `409 rule_blocked` or `409 rule_reminder` (§3 "My rules").
 
@@ -1577,7 +1579,7 @@ real are labelled and never added up. Text a person or a site wrote (notes, titl
 | `check_hold(symbol, side?, days? = 60, leverage? = 20, money? = 1000, exposure?, mode?, target?, wrong?)` | "Can it be held?" for one stock, in brief, and a `hold_plan` card |
 | `size_position(symbol, side, stop_loss?, risk_pct?, entry?, leverage?, equity?)` | `POST /api/plan/size` for the paper account, or for `equity` |
 | `get_my_desk(view, symbol?, days?)` | `view`: `attention` (Today's list), `real_positions` (read-only accounts), `rules` (and today's and this week's loss), `calendar`, `watchlists` |
-| `get_journal(view, account?, weeks_ago?, days?, symbol?, limit?)` | `view`: `week`, `stats`, `trades` (with the ids `propose_note` takes). `account` is `paper` (default) or `real` |
+| `get_journal(view, account?, weeks_ago?, days?, symbol?, limit?)` | `view`: `week`, `stats` (with how sure they were), `trades` (with the ids `propose_note` takes). `account` is `paper` (default) or `real` |
 | `get_value(symbol?, region?, perp?, limit?)` | The value ideas, or one company's case |
 
 `propose_exits`, `propose_close`, `propose_watch`, `propose_rule` and `propose_note` check a change and show it as a card.
@@ -3975,7 +3977,8 @@ type Alert = { id: string; symbol: string; // optional (empty) for general resea
                firedPrice: number | null; createdAt: string; firedAt: string | null;
                currency: string | null;   // price triggers: the level's currency when not USD (price, firedPrice in it); null is USD
                leverage?: number;         // a buy/sell in a perp account that asked for one (Paper trading, "Perp accounts")
-               exits?: ExitPlan; expiresAt?: string; group?: object } // "Exits and staged entries"
+               exits?: ExitPlan; expiresAt?: string; group?: object; // "Exits and staged entries"
+               sure?: number } // "How sure you were"
 ```
 
 `GET /api/alerts?status=active|all` (default `all`; anything else 400) → `200 { "alerts": Alert[] }`: active first, then
@@ -5444,7 +5447,8 @@ JournalTrade = { id, account: "paper" | "real", venue: string, beforeReset: bool
   fills, adds, reduces, leverage: number | null, stop: number | null, stopFrom: "order" | "later" | "plan" | "",
   stopsKnown: boolean, target: number | null, riskUsd: number | null, r: number | null,
   stopMoves: { closer, further, removed }, source, exitSource: string, flags: string[], excursion: Excursion, note: Note | null,
-  partial: boolean, feesMissing: boolean, fundingMissing: boolean }
+  partial: boolean, feesMissing: boolean, fundingMissing: boolean,
+  sure: { pct: number, at } | null, sureUntil: string | null } // "How sure you were"
 Excursion = { status: "measured" | "pending" | "unknown", reason: "" | "short" | "candles" | "symbol" | "mismatch" | "open" | "reset" | "partial",
   bar, best, worst, bestPct, worstPct, bestR, worstR, keptPct } // numbers null unless measured
 Note = { setup, planStop: number | null, planTarget: number | null, planStopLate: boolean, invalidation, feeling, mistakes: string[],
@@ -5484,6 +5488,7 @@ Note = { setup, planStop: number | null, planTarget: number | null, planStopLate
 | `GET /api/journal/trades.csv` | the same filter, every row; a free-text cell that starts like a formula gets a leading `'` |
 | `GET /api/journal/trades/{id}` | `{ trade, fills: { id, side, qty, price, fee, feeOther, at, source, stop, target, leverage, note, … }[], levels: { at, stop, target, auto }[], setups: string[] }`; its excursion is read now if it is pending or the trade is open |
 | `PATCH /api/journal/trades/{id}/note` | body: any of `setup` (≤ 40), `planStop`, `planTarget` (> 0 or null), `invalidation` (≤ 500), `feeling`, `mistakes`, `rating`, `text` (≤ 4,000), `skipped`; what is absent stays. `{ trade }` |
+| `PUT /api/journal/trades/{id}/sure` | `{ pct: 30 \| 40 \| 50 \| 60 \| 70 \| 80 \| 90 \| null }`, null takes the answer back ("How sure you were"). `{ trade }`. 409 once its time is over, the trade is not open, or it was changed 20 times |
 | `GET /api/journal/stats` | `Stats` plus `counts` and `measuring` |
 | `GET /api/journal/week` | `account`, `tz`, `start` (a Monday; default this week) → `Week` plus `measuring` |
 | `GET /api/journal/settings` | `{ settings: { setups: string[], prompt: boolean } }` |
@@ -5509,7 +5514,8 @@ Stats = Summary & { account, zone, open, cutByReset, beforeReset, skipped,
   feesMissing, fundingMissing, unverified, // of `trades`; unverified: the source gave no result of its own to hold the fills against
   accounts: { name, venue: "popdex" | "manual" | "import", since: string | null, reading: boolean, limited: boolean, problem, syncedAt }[], // [] for paper
   groups: { by, rows: { key, trades, early, winRate: Range, pnl,
-  expectancy: Range, avgR, rTrades }[] }[], patterns: Pattern[], daily: { date, pnl, trades, wins }[] }
+  expectancy: Range, avgR, rTrades }[] }[], patterns: Pattern[], daily: { date, pnl, trades, wins }[],
+  sure: Calibration } // "How sure you were"
 Pattern = { id: "size_after_loss" | "quick_reentry" | "cut_winners" | "moved_stops" | "no_stop", verdict: "early" | "clear" | "unclear",
   tone: "good" | "bad" | "neutral", title, evidence: string[], trades: string[], n }
 Week = { account, start, zone, over: boolean, summary: Summary, previous: Summary, all: Summary, trades: JournalTrade[], unrated, patterns, reviews: Review[] }
@@ -5526,6 +5532,42 @@ Review = { id, account, weekStart, zone, status: "running" | "completed" | "fail
   untrusted text. Go then checks the reply: each point must name a trade of the week, and each figure must match a measured one as
   rounded. It is sent back once; after that a point that fails is dropped, and without a sound "keep" and "change" the review fails.
   A failed review, or one a restart cut off, gives its credits back. Numbers written as words are not caught.
+
+#### How sure you were
+Before a trade the user can say how likely it is to work, and the journal later holds that against what happened. Optional
+everywhere: an order never waits for it, and it changes nothing about a fill.
+
+**It works** when the trade (one position, flat to flat) closes with a profit after fees and funding: `pnl > 0`, the same win as in every
+other figure of the journal. Exactly zero did not work. Whether the target came before the stop is not asked: many trades have
+no target, levels move, and a close by hand would have no answer.
+
+- **Where it is said.** `sure` on `POST /api/orders`, on a buy/sell at a price (`POST /api/alerts`, each order of `/oco`, else 400), and on
+  `POST /api/alerts/staged` for the whole entry. Only the fill that **opens** a position (or turns it to the other side) stores it. On a
+  fill that adds, trims or closes it is ignored, so an answer never arrives in the middle of a trade. Of a pair or a staged
+  entry that is whichever order fills first. A repeat of a `proposalId` is refused as ever and the first answer stands. Autopilots,
+  copy plans, portfolios and the agent never set it.
+- **When it is final.** An open trade's answer can be given, changed or taken back until `sureUntil`: 5 minutes after the opening fill on
+  paper; an hour on a real account, which has no ticket here to ask on. Then `sureUntil` is null. An order that still waits
+  keeps the answer it was placed with; cancel it and place it again to change that.
+- Every answer is a row of its own in `trade_sure`. The one that counts is the last one given before the close, so an answer given after
+  a real close the journal had not read yet counts for nothing. It is kept when the account is reset.
+- **Not counted:** open trades (`open`), trades cut off by a reset or with fills missing (`noResult`). `costsMissing` of the counted ones
+  don't have all their costs known, so a small win may be a loss. Paper and real are never counted together.
+
+```ts
+Calibration = { trades, need: 20, open, noResult, costsMissing, // trades: closed, with an answer
+  headline: string, detail: string, // "When you said 80%, it worked 55% of the time (11 of 20)."; "" under `need` trades
+  all: SureRow | null, levels: SureRow[], // null and [] under `need`; levels from the highest; all.said = the average answer
+  score: { brier, average, averagePct, verdict: "too_few" | "ahead" | "no_edge" | "behind", need: 50 } | null }
+SureRow = { said, trades, worked, rate: Range, verdict: "early" | "over" | "under" | "fits" | "unclear" }
+```
+
+- `rate` is in percent with its 95% Wilson range. `early`: under 10 trades. `over`: the whole range is below what was said; `under`: above. `fits`:
+  the whole range is within 15 points of it. Anything else is `unclear`.
+- `score.brier` is the mean of (chance − result)², `average` the same for saying `averagePct`, the share that worked, every time. The verdict
+  is the forecasts' own claim (`forecast.ScoreChances`): none under 50 trades, then only when a 90% range leaves out "no difference".
+- The filters of `GET /api/journal/stats` apply. The export ends with a `sure` column. `get_journal` gives the agent the same (`howSure`,
+  `saidChancePct`).
 
 ### Holding planner (auth required, 0 credits)
 What past holds of the same length came to at each leverage, what it would have taken to outlast them, what the time
@@ -6778,7 +6820,7 @@ position, and an order without it keeps them.
   from the row it reads under the account lock: a crash or a second server fills none of them twice. In a halted pair exits fill at
   its last price and move no stop; on a quote feed with a stale quote they wait.
 
-**Orders that carry exits and expire.** A buy/sell price alert also takes `exits` and `expiresAt` (ISO 8601, a minute to a year ahead;
+**Orders that carry exits and expire.** A buy/sell price alert also takes `sure` ("How sure you were"), `exits` and `expiresAt` (ISO 8601, a minute to a year ahead;
 absent = until cancelled). `r` counts from the trigger price. `Alert` gains `exits?: ExitPlan` (prices, trail measured), `expiresAt?: string`,
 `group?: { id: string; kind: "oco" | "staged"; step: number; size: number }`, and the status `expired` (then `firedAt` is when it
 ended). An order past its time never fills, not even in the pass that ends it.
@@ -6808,7 +6850,7 @@ their price now, and funding, other resting orders and exits that fire on the wa
 the user: a step after the account's liquidation (`liquidated`), a step the account can't carry (`no_margin`), a stop past the
 liquidation price, a trailing stop that would close the position before step 2.
 
-`POST /api/alerts/staged` `StagedPlan & { expiresAt?, note?, source?, proposalId? }` → `201 { "trade": Trade | null, "alerts": Alert[], "preview": StagedPreview }`:
+`POST /api/alerts/staged` `StagedPlan & { expiresAt?, note?, source?, proposalId?, sure? }` → `201 { "trade": Trade | null, "alerts": Alert[], "preview": StagedPreview }`:
 the first step's market order (`now`; note "Step 1 of 4") and the rest as resting orders, all in one transaction. Targets in `r` count
 from the average of all steps. Each fill sets the plan's stop, targets and trail on the position as it then is (note "Alert: NVDA
 below $180.00 · step 2 of 4"). Once the position the steps were building ends, however it ends, the rest are cancelled in the same transaction (`error`: "The position these steps were building was closed."); before
@@ -7748,6 +7790,10 @@ create table paper_drafts (id uuid primary key default gen_random_uuid(), token_
   user_id uuid not null references users on delete cascade, input jsonb not null, price double precision not null,
   created_at timestamptz not null default now(), expires_at timestamptz not null, trade jsonb /* once placed */); -- cleared after a day
 -- strategy_watches gains symbol text not null default '' ('' = the strategy's own market); primary key (user_id, strategy_id, symbol)
+-- 0072_how_sure.sql: §3 "How sure you were". Append-only, null = taken back; alerts gains sure smallint, on a buy or sell at a price only
+create table trade_sure (id bigint generated always as identity primary key, user_id uuid not null references users on delete cascade,
+  trade_id text not null, pct smallint check (pct in (30, 40, 50, 60, 70, 80, 90)), at timestamptz not null default clock_timestamp());
+create index trade_sure_trade on trade_sure (user_id, trade_id, id);
 -- 0068_deliveries.sql: retries, channel health and the server's own pulse (contract "Notification channels", "When Foretrade is off")
 create table notification_outbox (id uuid primary key, user_id uuid references users on delete cascade, channel text,
   device_id uuid references push_subscriptions on delete cascade /* push only */, title text, body text, path text, tag text, urgency text,

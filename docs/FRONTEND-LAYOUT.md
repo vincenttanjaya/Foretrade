@@ -170,7 +170,8 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 Each area keeps its files in its own `src/pages/<area>/` folder and imports the shared code above.
 
 The journal's client, types and words are in `src/lib/journal.ts`, its test data (used by the unit tests and the mock)
-in `src/test/journal.ts`. A Paper / Real switch is always there; what only real accounts need said (how far a history goes, what the
+in `src/test/journal.ts`. "How sure are you?" is `src/lib/sure.ts`: asked by `pages/trade/HowSure.tsx` on the ticket and answered by
+`pages/journal/HowSure.tsx` on a trade's page and in Patterns. A Paper / Real switch is always there; what only real accounts need said (how far a history goes, what the
 figures leave out) is in `Real.tsx`. `JournalPrompt` is mounted next to the shell in `App.tsx`: it asks three questions after a
 trade closes, on whatever page the user is, and shows nothing when the journal can't be reached.
 After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfolio().refresh()`.
