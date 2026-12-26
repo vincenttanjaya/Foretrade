@@ -149,14 +149,24 @@ func TestJobReadsMeasuresAndRanks(t *testing.T) {
 			t.Errorf("%s: %v", sym, err)
 		}
 	}
-	// Nothing is due until the next slot; the failed one three hours later.
+	// Nothing is due until the next slot; the failed one, never measured, half an hour later.
 	if n := e.run(t); n != 0 {
 		t.Fatalf("%d read again at once", n)
 	}
-	e.s.clock = func() time.Time { return today.Add(4 * time.Hour) }
-	e.Yahoo.SetErr("UNH", nil)
+	if at, ok := e.s.nextRetry(context.Background()); !ok || !at.Equal(today.Add(firstRetry)) {
+		t.Errorf("the next retry is at %s, %v", at, ok)
+	}
+	e.s.clock = func() time.Time { return today.Add(firstRetry) }
 	if n := e.run(t); n != 1 {
-		t.Fatalf("%d read three hours later, want the failed one", n)
+		t.Fatalf("%d read half an hour later, want the failed one", n)
+	}
+	e.Yahoo.SetErr("UNH", nil)
+	e.s.clock = func() time.Time { return today.Add(2 * firstRetry) }
+	if n := e.run(t); n != 1 {
+		t.Fatalf("%d read after the next one", n)
+	}
+	if at, ok := e.s.nextRetry(context.Background()); ok {
+		t.Errorf("nothing failed any more, yet a retry at %s", at)
 	}
 }
 
@@ -210,7 +220,7 @@ func TestDue(t *testing.T) {
 	monday := date("2026-12-21").Add(23 * time.Hour)
 	fresh := map[string]attempt{}
 	for _, a := range all {
-		fresh[a.Symbol] = attempt{statusReady, monday.Add(-24 * time.Hour)}
+		fresh[a.Symbol] = attempt{statusReady, monday.Add(-24 * time.Hour), true}
 	}
 	got := due(all, fresh, monday)
 	named, listed := 0, 0

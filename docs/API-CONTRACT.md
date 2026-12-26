@@ -5837,7 +5837,7 @@ then fewer warnings, then the larger discount to its own median P/E.
 
 **The job** runs weekdays at 22:30 UTC and at boot for whatever is missing: named companies daily, listed constituents
 once a week (a fifth each weekday), at most one company every 2.5 s, about two Yahoo requests each. Ten failures in a row
-end a run; it is tried again after three hours. No forward P/E is shown: no free source we may cite states one.
+end a run; a failed company is tried again after three hours, after half an hour when it was never measured. No forward P/E is shown: no free source we may cite states one.
 
 `GET /api/value/ideas?fit=&perp=&region=&sector=&q=&saved=&sort=&limit=&offset=` → `200`
 ```ts

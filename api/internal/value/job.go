@@ -22,8 +22,9 @@ const (
 	defaultPace          = 2500 * time.Millisecond // between companies: about one Yahoo request a second of the two the app allows itself
 	perCompany           = 90 * time.Second        // every request for one, retries and the shared pacing included
 	failRetry            = 3 * time.Hour
-	maxStrikes           = 10 // companies in a row Yahoo failed on that end a run
-	listedGroups         = 5  // listed index constituents are read once a week, a fifth each weekday
+	firstRetry           = 30 * time.Minute // for a company never measured: its page has nothing to show until then
+	maxStrikes           = 10               // companies in a row Yahoo failed on that end a run
+	listedGroups         = 5                // listed index constituents are read once a week, a fifth each weekday
 	splitsEvery          = 7 * day
 	secEvery             = 7 * day
 	accountsDaily        = 20 * time.Hour
@@ -50,6 +51,9 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		}
 		next := nextSlot(time.Now())
+		if at, ok := s.nextRetry(ctx); ok && at.Before(next) {
+			next = at
+		}
 		if err != nil {
 			slog.Warn("value: run ended early", "err", err, "companies", done)
 			if retry := time.Now().Add(failRetry); retry.Before(next) {
@@ -93,13 +97,55 @@ func lastSlot(now time.Time) time.Time {
 }
 
 type attempt struct {
-	status string
-	at     time.Time
+	status   string
+	at       time.Time
+	measured bool // ever
+}
+
+// retry is when a failed one is read again, also between two slots.
+func (a attempt) retry() time.Time {
+	if a.measured {
+		return a.at.Add(failRetry)
+	}
+	return a.at.Add(firstRetry)
+}
+
+// attempts is how the last read of each company went.
+func (s *Service) attempts(ctx context.Context) (map[string]attempt, error) {
+	last := map[string]attempt{}
+	rows, err := s.d.DB.Query(ctx, "select symbol, status, attempted_at, measured_at is not null from value_companies")
+	if err != nil {
+		return nil, err
+	}
+	var sym string
+	var a attempt
+	_, err = pgx.ForEachRow(rows, []any{&sym, &a.status, &a.at, &a.measured}, func() error { last[sym] = a; return nil })
+	return last, err
+}
+
+// nextRetry is when the first failed company is due again, a minute from now at the soonest; false when none failed.
+// Without it one that failed while a run went on waited for the next slot, over a weekend for days.
+func (s *Service) nextRetry(ctx context.Context) (time.Time, bool) {
+	last, err := s.attempts(ctx)
+	if err != nil {
+		return time.Time{}, false // the run's own error has its retry
+	}
+	all := covered()
+	var at time.Time
+	for _, a := range all[:min(len(all), s.o.Companies)] {
+		if was := last[a.Symbol]; was.status == statusFailed && (at.IsZero() || was.retry().Before(at)) {
+			at = was.retry()
+		}
+	}
+	if soonest := s.now().Add(time.Minute); at.Before(soonest) && !at.IsZero() {
+		at = soonest
+	}
+	return at, !at.IsZero()
 }
 
 // due is what a run reads now, in covered's order: companies never read, those
 // last read before the slot (listed ones only on their weekday, or after eight
-// days), and those that failed over three hours ago.
+// days), and those that failed and are due again.
 func due(all []market.AssetInfo, last map[string]attempt, now time.Time) []market.AssetInfo {
 	slot := lastSlot(now)
 	group := int(slot.Weekday()) - 1
@@ -114,7 +160,7 @@ func due(all []market.AssetInfo, last map[string]attempt, now time.Time) []marke
 		was, ok := last[a.Symbol]
 		switch {
 		case !ok,
-			was.status == statusFailed && now.Sub(was.at) >= failRetry,
+			was.status == statusFailed && !now.Before(was.retry()),
 			mine && was.at.Before(slot),
 			was.at.Before(slot.Add(-8 * day)):
 			out = append(out, a)
@@ -134,14 +180,8 @@ type run struct {
 func (s *Service) refresh(ctx context.Context) (int, error) {
 	all := covered()
 	all = all[:min(len(all), s.o.Companies)]
-	last := map[string]attempt{}
-	rows, err := s.d.DB.Query(ctx, "select symbol, status, attempted_at from value_companies")
+	last, err := s.attempts(ctx)
 	if err != nil {
-		return 0, err
-	}
-	var sym string
-	var a attempt
-	if _, err := pgx.ForEachRow(rows, []any{&sym, &a.status, &a.at}, func() error { last[sym] = a; return nil }); err != nil {
 		return 0, err
 	}
 	todo := due(all, last, s.now())
