@@ -17,11 +17,25 @@ var migrations embed.FS
 // migrateLock is an arbitrary advisory-lock key shared by everything that migrates.
 const migrateLock = 7_241_070
 
+// minPool is the least number of connections the pool may grow to, unless the
+// URL sets pool_max_conns. The driver's own default is 4 on a small server,
+// and three background jobs (the live arena, the signals board, autopilots)
+// each keep one while they wait for a model or a venue and need a second to
+// go on: one more request waiting for their lock then stopped everything.
+const minPool = 16
+
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	if url == "" {
 		return nil, fmt.Errorf("database url is empty")
 	}
-	pool, err := pgxpool.New(ctx, url)
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("open db: %w", err)
+	}
+	if !strings.Contains(url, "pool_max_conns") {
+		cfg.MaxConns = max(cfg.MaxConns, minPool)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
