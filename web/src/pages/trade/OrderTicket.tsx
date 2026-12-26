@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useState, type FormEvent, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { useToast } from '../../components/toast'
 import { Button } from '../../components/ui/Button'
 import { IconAgent, IconX } from '../../components/ui/icons'
@@ -15,6 +16,7 @@ import { fmtPct, fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
 import { maxOrder, previewOrder, usePerpRules } from '../../lib/perp'
 import { usePortfolio } from '../../lib/portfolio'
 import { alreadySent, useRetryId } from '../../lib/retryId'
+import { riskPath } from '../../lib/risk'
 import type { AlertRequest, Side } from '../../lib/types'
 import { RiskBlock } from '../plan/RiskBlock'
 import { openGate } from '../plan/RuleCheck'
@@ -445,6 +447,14 @@ export function OrderTicket({
         {amount > 0 && !trims && (perp ? terms != null && perpLev > 1 : lev > 1) && <HoldCheck symbol={symbol} side={dir > 0 ? 'long' : 'short'} leverage={perp ? perpLev : lev} size={amount} />}
         {amount > 0 && mode === 'market' && (perp ? terms != null : isStockPerp(symbol, asset?.venue)) && (
           <OrderCost symbol={symbol} side={ticket.side} notional={amount} leverage={perp ? perpLev : lev} leaving={trims} />
+        )}
+        {amount >= 1 && !trims && (!perp || terms != null) && (
+          <Link
+            to={riskPath({ book: 'paper', symbol, side: dir > 0 ? 'long' : 'short', size: Math.round(amount * 100) / 100, leverage: perp ? perpLev : lev })}
+            className="-my-2 inline-flex min-h-11 items-center self-start text-[13px] font-medium text-accent-ink hover:underline"
+          >
+            What does this do to my risk?
+          </Link>
         )}
         <RiskBlock
           key={symbol}

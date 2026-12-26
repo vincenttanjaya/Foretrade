@@ -68,6 +68,9 @@ var companies = func() map[string]company {
 	return out
 }()
 
+// SectorOf is our own coarse group of a company ("Chips"), "" when it is not sorted.
+func SectorOf(symbol string) string { return companies[symbol].Sector }
+
 // covered are the instruments with a business behind them: stocks that are not
 // funds and have a listing Yahoo knows, those with a perpetual first.
 func covered() []market.AssetInfo {

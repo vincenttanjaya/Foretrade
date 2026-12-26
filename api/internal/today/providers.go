@@ -29,6 +29,7 @@ func (s *Service) sources() []Provider {
 		{Now, "your real positions", s.realPositions},
 		{Now, "your paper positions", s.paperPositions},
 		{Now, "your position watch", s.watched},
+		{Now, "how your positions did on past days", s.pastDays},
 		{Now, "your rules", s.rules},
 		{Now, "your alerts", s.fired},
 		{Now, "your notification channels", s.delivery}, // health.go

@@ -277,6 +277,13 @@ export const IconHold = (p: IconProps) => (
   </Svg>
 )
 
+export const IconRisk = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3.5 5.5l5 4 3.5-2 3 7.5 5.5 3.5" />
+    <path d="M20.5 14.2v4.3h-4.3M3.5 20.5h9" />
+  </Svg>
+)
+
 export const IconRules = (p: IconProps) => (
   <Svg {...p}>
     <path d="M12 3.2l7 2.6v5.4c0 4.4-2.9 7.7-7 9.4-4.1-1.7-7-5-7-9.4V5.8z" />

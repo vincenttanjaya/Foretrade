@@ -207,5 +207,6 @@ export function registerLive(on: On, Fail: Failure): (s: object) => LiveAccount[
     a.positions = open(a.id)
     return { account: total(a), added: fresh.length, known: fills.length - fresh.length, skipped: errors.length }
   })
-  return (s) => of(s).accounts
+  /** The accounts of a session, for the routes that read them (mock-risk.ts). */
+  return (s: object) => of(s).accounts
 }

@@ -23,6 +23,7 @@ import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './ac
 import { valueRoutes } from './mock-value'
 import { registerLive } from './mock-live'
 import { registerPositionWatch } from './mock-position-watch'
+import { registerRisk } from './mock-risk'
 import { registerToday } from './mock-today'
 import { registerWatch } from './mock-watch'
 import type {
@@ -2202,7 +2203,9 @@ on('POST', '/api/script-alerts/test', ({ s, body }): Res<'testScriptAlert'> => {
   return { signal: keepScriptAlert(s, body.message.replace(/\{\{([^{}]+)\}\}/g, (all: string, name: string) => values[name] ?? all), true) }
 }, 201)
 
-registerPositionWatch(on, Fail, registerLive(on, Fail), (s) => portfolioOf(s as State))
+const realAccounts = registerLive(on, Fail)
+registerPositionWatch(on, Fail, realAccounts, (s) => portfolioOf(s as State))
+registerRisk(on, { paper: portfolioOf, real: realAccounts, tradable, refuse: (status, code, message) => new Fail(status, code, message) })
 registerToday(on, Fail)
 registerWatch(on, Fail)
 registerCalendar(on, (status, code, message) => new Fail(status, code, message))

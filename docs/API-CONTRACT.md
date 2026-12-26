@@ -5875,6 +5875,96 @@ read is left out and listed by its number, without its text. A fill keeps its id
 else the row's content), so importing again adds nothing twice and corrects what changed, for example the time zone.
 Coin-margined contracts are refused. A realized profit that does not fit the entry worked out from the file sets `partial`.
 
+### Risk of everything together (auth required, 0 credits)
+What past days would have done to all open positions at once, how many separate bets they are, and what a move or one more
+trade would change. The paper account and each real account are books of their own: nothing is added up across them, and
+nothing here can order. Arithmetic on the instruments' daily history: no model, no row stored. Package `internal/stress`; the page is `/risk`.
+
+`GET /api/risk` → `200 { "at": string, "books": RiskBook[] }`, the paper account first
+`GET /api/risk/what-if?book=&chips=&stocks=&coins=&other=&symbol=&side=&size=&leverage=` → `200 RiskTrial`
+
+| Parameter | Default | |
+|---|---|---|
+| `book` | `paper` | a `RiskBook.id`; another user's or an unknown one is `404` |
+| `chips`, `stocks`, `coins`, `other` | none | a move of that group in percent, -90..100; a group left out stands still |
+| `symbol` | none | a trade on top: an instrument of the market list. `400` without a move and a symbol, and for one the paper account's rules can't hold |
+| `side` | `long` | `long` or `short` |
+| `size` | required with `symbol` | exposure in USD, 1..100,000,000 |
+| `leverage` | 20, or the cap | the setting, 1..200; at most the contract's cap in the paper account |
+
+```ts
+type RiskBook = RiskSummary & {
+  id: string; account: "paper" | "real"; label: string
+  liquidates: boolean              // false: the paper account on standard rules
+  estimated: boolean               // equity and margin worked out here, not read from the exchange
+  syncedAt: string | null; problem: string // of a followed real account, as in "My trades"
+  answer: string[]                 // the result in one or two sentences; [] with nothing open
+  positions: RiskPosition[]        // the largest first
+  leftOutPct: number               // share of the exposure no past day could be played for
+  cut: RiskCut | null              // the half-close that takes most off the worst day per dollar closed; null with one position, or when none helps
+  cuts: RiskCut[]                  // every measured position, the best first
+  notes: string[]                  // what the figures rest on, to show as they are
+}
+type RiskSummary = {
+  gross: number; net: number; equity: number | null // null = unknown
+  past: {
+    days: number; from: string; to: string // single days played; "" without one
+    liquidated: number             // of them, how many end with a liquidation
+    maybe: number                  // how many more could have had one within the day
+    need: number                   // more collateral that would have outlasted all of them at their end, USD
+    worstDays: RiskPast[]; worstWeeks: RiskPast[]; worstGaps: RiskPast[] // at most 5, 3 and 3, losses only, the dearest first; weeks never overlap
+  }
+  roomPct: number | null; roomOf: string; roomKnown: boolean // every price this far against the account at once liquidates it (roomOf: that isolated position first); null: no move does, or, with roomKnown false, unknown
+  bets: { effective: number; positions: number; days: number; usualDay: number
+    clusters: { symbols: string[]; riskPct: number; exposurePct: number; rho: number }[]
+    hedges: { a: string; b: string; rho: number }[] } | null // null under 60 shared weekdays
+  market: { usd: number; corr: number; days: number } | null // it moves with the S&P 500 like this many dollars of it, < 0 = short
+}
+type RiskPast = {
+  kind: "day" | "week" | "gap" | "shock"; from: string; to: string // YYYY-MM-DD
+  weekend: boolean                 // a gap across a weekend; from is its Saturday
+  pnl: number; equityPct: number | null
+  fate: "liquidated" | "maybe" | "kept" | "unknown" | "none" // none: this account has no liquidation
+  on: string                       // the day of the liquidation, "" without one
+  lost: string[]                   // isolated positions liquidated on their own margin
+  need: number; needLow: number    // collateral short at a day's end; with every position at its worst price of the day at once
+  moves: { symbol: string; movePct: number; pnl: number }[]
+  missing: string[]; missingPct: number // not listed then, counted as unmoved
+}
+type RiskPosition = {
+  symbol: string; name: string; known: boolean; side: "long" | "short"
+  value: number | null             // null without a price
+  isolated: boolean; group: "chips" | "stocks" | "coins" | "other"
+  sharePct: number | null; riskPct: number | null // riskPct < 0 takes risk away from the rest
+  source: string; from: string; sessions: number
+  estimated: boolean               // the listing's history stands in for the perp's
+  leftOut: "" | "short" | "none" | "unread" | "unpriced" | "small" // under 250 daily bars; no history; not readable now; no price; past the 40 largest
+}
+type RiskCut = { symbol: string; close: number; saves: number; perDollar: number; worst: number; worstOn: string }
+type RiskTrial = { book: string; account: "paper" | "real"; before: RiskCompared
+  after: (RiskCompared & { trade: { symbol: string; side: "long" | "short"; size: number; leverage: number; fee: number; fits: boolean | null } }) | null }
+type RiskCompared = RiskSummary & { leftOut: string[]; shock: RiskPast | null }
+```
+
+- **One clock.** A day ends at midnight UTC. A coin is then at its bar's close, a stock in New York or Europe at that date's
+  close, and a stock in Asia at the **open of its next session**, up to two hours later: its close of the same date is from
+  before New York opened, and close to close would put one fall on two days. On a Friday that open is Monday's; before a
+  closure of more than three days the last close stands until the evening before it opens. An open a fifth away from the
+  close on both sides is taken as a misprint.
+- **Past days.** Up to ten years of dates, each position moved by its own change on that same date, on its size now. A date counts
+  when at least 80% of the measured exposure had a price; what was not listed is held still and named in `missing`. A stock
+  perp uses its listing's history (`hold.ReadDaily`), an ESTIMATE; a perp without a listing its own bars.
+- **Weeks** are seven calendar days, checked at each day's end. **Gaps** are the last close to the next open of each market; those
+  across one weekend are added up even when the markets opened on different days. Coins count in weekends only.
+- **Liquidation.** The shared margin is used up when the maintenance margin of the positions at that day's prices reaches the
+  equity; an isolated position stands on its margin and open result alone, which is taken off the shared equity. Margin is `paper.PerpMargin`: the terms the paper
+  account trades each symbol on, and for a real position the ones "My trades" estimates with. Funding, fees and stops are not counted.
+- **Bets** are measured on up to two years of weekdays that all measured positions share, a weekend inside its Monday. `effective` is
+  (Σλ)²/Σλ² over the eigenvalues of the positions' covariance in dollars. A cluster has an average correlation of at least 0.6
+  in the direction held; a hedge is a pair at -0.6 or below. `riskPct` is a position's part of the variance; they add up to 100.
+- **Moves.** Every position of a group moves by the same percentage at once, funds with a daily multiple (SOXL, TQQQ) by that multiple.
+- Histories are read once every 3 hours. One that cannot be read leaves its position out (`unread`), never the page.
+
 ### Today (auth required, 0 credits)
 The page a person opens in the morning and before bed. Everything on it is measured from what other features keep: no AI, no
 order. Real money and paper are never mixed: every item that is about an account says which.
@@ -5895,7 +5985,7 @@ type TodaySection = {
 }
 type TodayItem = {
   key: string         // the same thing keeps its key between reads
-  kind: string        // liquidation | stop | margin | unknown | stale | rule | order_failed | break | funding | result | brief | alert_near | schedule | earnings | macro | forecast | idea | backup, or a Notification kind
+  kind: string        // liquidation | stop | margin | unknown | stale | rule | past_day | order_failed | break | funding | result | brief | alert_near | schedule | earnings | macro | forecast | idea | backup, or a Notification kind
   level: 'danger' | 'careful' | 'info'
   account: 'real' | 'paper' | ''; symbol: string // '' = none, or one without a page here
   text: string; detail: string; value: string    // one sentence, the rest of it, the number behind it
@@ -5915,7 +6005,8 @@ then what is closest to happening; then the newest.
   account's margin ratio is said from 50% (`danger` from 80%) when no single position tells of it. An account the exchange has
   not answered for is `stale` (over 5 minutes with something open). **The position watch** adds what only it knows: a market
   closing for a weekend or holiday (`break`, one line per real or paper) and `funding`, both `careful`. **Rules**: the day's or week's loss limit once 70% is used
-  (`danger` when reached), and a running break. **Alerts** of the last 24 hours that ask for a decision (price, drawdown, odds,
+  (`danger` when reached), and a running break. **Past days**: `past_day`, `danger`, one line per account when a day that has
+  happened would have liquidated what is held now ("Risk of everything together"). **Alerts** of the last 24 hours that ask for a decision (price, drawdown, odds,
   script, followed strategy) and orders that were not filled; of one kind about one symbol only the newest, with how often it came.
 - `happened`, the last 24 hours: what the real positions stand at (left out when one of them has no price), the real trades, the
   paper account since the user's day began, everything else the notifications bell got (but for the position watch's: `now` says those), and the newest market brief.

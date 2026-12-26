@@ -3,6 +3,8 @@ package paper
 import (
 	"math"
 	"testing"
+
+	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 )
 
 // The exported terms are the engine's own arithmetic, with the fee as a parameter.
@@ -42,5 +44,36 @@ func TestPerpMargin(t *testing.T) {
 	}
 	if m, _ := PopdexMargin("GME"); m.MaxLeverage != 5 {
 		t.Errorf("GME cap %d, want 5", m.MaxLeverage)
+	}
+}
+
+// The terms handed to other packages give the engine's own margins, on either venue's rules.
+func TestMarginOfTheEnginesTerms(t *testing.T) {
+	info, _ := market.Lookup("NVDA")
+	at := info
+	at.Symbol, at.Venue, at.Pair = "NVDA@BINANCE", market.BinanceFuturesVenue, "binance-futures:NVDAUSDT"
+	unlisted, _ := market.Lookup("TSM")
+	for _, a := range []market.AssetInfo{info, at, unlisted} {
+		terms, _ := perpTermsOf(a)
+		m := terms.margin()
+		for _, value := range []float64{1000, 60_000, 260_000, 3e6} {
+			if got, want := m.Maintenance(value), terms.maintenance(value); math.Abs(got-want) > 1e-9*want {
+				t.Errorf("%s maintenance of %v = %v, want %v", a.Symbol, value, got, want)
+			}
+			if got, want := m.Initial(value, 20), terms.initial(value, 20); got != want {
+				t.Errorf("%s initial of %v = %v, want %v", a.Symbol, value, got, want)
+			}
+			equity := value / 10
+			got, want := m.LiquidationPrice(equity, value/100, 100), liquidationPrice(equity, terms.maintenance(value), value/100, 100, terms)
+			if (got == nil) != (want == nil) || got != nil && math.Abs(*got-*want) > 1e-9 {
+				t.Errorf("%s liquidation of %v = %v, want %v", a.Symbol, value, got, want)
+			}
+		}
+	}
+	if m, ok := TradedMargin("TSM"); !ok || m.MaxLeverage != 5 {
+		t.Errorf("a stock PopDEX doesn't list: %+v", m)
+	}
+	if m := (PerpHolding{Symbol: "NVDAUSDT", Leverage: 50}).Terms(); math.Abs(m.Maintenance(10_000)-10_000*(0.6/50+PerpFeeRate)) > 1e-9 {
+		t.Errorf("50× elsewhere asks %v", m.Maintenance(10_000))
 	}
 }

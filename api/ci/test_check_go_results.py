@@ -79,6 +79,7 @@ NAMES = (
     "TestIntegrationScriptAlerts",
     "TestIntegrationPerpAccount",
     "TestIntegrationHold",
+    "TestIntegrationRisk",
     "TestIntegrationPlan",
     "TestIntegrationCalendar",
 )

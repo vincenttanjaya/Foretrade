@@ -122,6 +122,7 @@ src/components/ui/Tabs.tsx           segmented Tabs<T extends string>({value, on
 src/components/ui/Input.tsx          Input, Textarea (auto-grow), Select, Label (mono micro-label)
 src/components/ui/Spinner.tsx        Spinner, Skeleton
 src/components/ui/EmptyState.tsx
+src/components/ui/Fields.tsx         Slider, NumberField, Choice, Chip, SymbolField: 44 px controls of the pages that answer while you type
 src/components/ui/Stat.tsx           Stat({label, value, sub, tone})
 src/components/ui/PriceChange.tsx    ▲ 2.31% / ▼ 1.02% coloured
 src/components/ui/ProbabilityBars.tsx  horizontal outcome bars: label · bar · % (highlight top outcome in accent);
@@ -161,6 +162,7 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 | `/calendar` (`?show=mine\|earnings\|macro\|holidays&from=`, defaults left out) | `CalendarPage` (`src/pages/calendar/CalendarPage.tsx`) |
 | `/board` (`?q=&region=us\|asia&venue=popdex\|binance-futures&open=1&mine=1&sort=&order=high\|low`, defaults left out) | `BoardPage` (`src/pages/board/BoardPage.tsx`) |
 | `/hold` (`?symbol=&side=&days=&money=&lev=&times=&mode=&target=&wrong=&steps=&down=`, defaults left out) | `HoldPage` (`src/pages/hold/HoldPage.tsx`) |
+| `/risk` (`?book=&chips=&stocks=&coins=&other=&symbol=&side=&size=&lev=`, defaults left out) | `RiskPage` (`src/pages/risk/RiskPage.tsx`) |
 | `/strategies/arena/:id` (one AI backtest arena run) | `ArenaRunPage` (`src/pages/arena/ArenaRunPage.tsx`) |
 
 Each area keeps its files in its own `src/pages/<area>/` folder and imports the shared code above.
@@ -219,6 +221,12 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   change), the same idea put on in five or six ways, what it took to last and what the time costs. "Use this plan on
   paper" opens the ticket filled in (`ticket.ts`). `HoldCheck.tsx` (`<HoldCheck symbol side leverage days size>`) is the
   one-line version, in the trade ticket once a leveraged order has a size and for any other page to mount.
+- **Risk** — `GET /api/risk` and `/api/risk/what-if` (client `src/lib/risk.ts`, wording `src/pages/risk/words.ts`, mock
+  `e2e/mock-risk.ts`): one account at a time, paper or real, never added up. The answer in two sentences, the worst past days,
+  weeks and closures as bars that open into what moved (`PastDays.tsx`), each position's share of the size beside its share of
+  the risk, the one half-close that changes the worst day most, what had too little history. `WhatIf.tsx` moves a group by
+  slider and adds a trade, sent 350 ms after the last change; nothing is ordered there. The trade ticket links to it with the
+  order filled in, and then the question stands above the answer on a phone. An unknown is always written "Unknown".
 - **Event calendar** (contract "Event calendar"; types, client, days and wording in `src/lib/calendar.ts`; mock
   `e2e/mock-calendar.ts`, whose recorded events start on 2027-01-04, so a test sets the clock) — two weeks at a time from a
   Monday: an agenda by the reader's own day below 1024 px (`EventRow.tsx`), a Monday-to-Sunday grid from there

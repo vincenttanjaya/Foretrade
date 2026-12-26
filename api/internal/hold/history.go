@@ -41,6 +41,7 @@ type series struct {
 	symbol, name string
 	perp         bool // an instrument here with a perpetual, else a stock only Yahoo prices
 	instrument   bool
+	early        bool    // Daily.Early
 	day          []int32 // days since 1970, the session's own date
 	o, h, l, c   []float64
 	night        []float64 // each day's extra swing, a fraction of the price (nightShare)
@@ -105,6 +106,8 @@ func loadSeries(ctx context.Context, d *app.Deps, symbol string) (*series, error
 		}
 	}
 	loc := ch.Meta.Location()
+	_, east := time.Unix(0, 0).In(loc).Zone()
+	s.early = east >= 5*3600
 	for _, b := range bars {
 		y, m, dd := b.T.In(loc).Date()
 		s.add(int32(time.Date(y, m, dd, 0, 0, 0, 0, time.UTC).Unix()/86400), b.O, b.H, b.L, b.C)
@@ -115,6 +118,38 @@ func loadSeries(ctx context.Context, d *app.Deps, symbol string) (*series, error
 	}
 	s.info = History{Source: "Yahoo Finance daily bars (" + exchange + ticker + ")" + note, Currency: ccy, Nights: true}
 	return s, s.finish()
+}
+
+// Day is one daily bar: the session's own date in days since 1970, prices in Daily's currency.
+type Day struct {
+	Day        int32
+	O, H, L, C float64
+}
+
+// Daily is one instrument's whole daily history, oldest first.
+type Daily struct {
+	Symbol, Name string
+	Days         []Day
+	History      History
+	// Early: the exchange has closed before New York opens (Asia), so the day
+	// New York has next is only in its next session's open.
+	Early bool
+	// Shuts: the bars are an exchange's sessions. False for bars of 24 hours a day.
+	Shuts bool
+}
+
+// ReadDaily is the history the planner plays, for whoever plays something else
+// on it: the listing's Yahoo bars in USD, or the venue's own.
+func ReadDaily(ctx context.Context, d *app.Deps, symbol string) (Daily, error) {
+	s, err := loadSeries(ctx, d, symbol)
+	if err != nil {
+		return Daily{}, err
+	}
+	out := Daily{Symbol: s.symbol, Name: s.name, History: s.info, Early: s.early, Shuts: s.info.Nights, Days: make([]Day, len(s.day))}
+	for i := range s.day {
+		out.Days[i] = Day{s.day[i], s.o[i], s.h[i], s.l[i], s.c[i]}
+	}
+	return out, nil
 }
 
 var errUnknown = &app.BadRequest{Msg: "Unknown symbol. Use one from the market list, or a US stock ticker such as ADBE."}
