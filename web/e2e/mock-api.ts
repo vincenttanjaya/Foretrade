@@ -19,6 +19,7 @@ import { exitsView, mountExits, resolveExits, trailRefusal, type MockExits } fro
 import { registerScan } from './mock-scan'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
 import { valueRoutes } from './mock-value'
+import { registerReasons } from './mock-reasons'
 import { registerLive } from './mock-live'
 import { registerToday } from './mock-today'
 import { registerWatch } from './mock-watch'
@@ -3613,5 +3614,6 @@ export function seedAccountFixture(s: State, scenario: 'ledger' | 'references' |
   if (scenario === 'unavailable') accountUnavailable.add(s)
 }
 valueRoutes(on, { fail: (status, code, message) => new Fail(status, code, message), spend })
+registerReasons(on, { fail: (status, code, message) => new Fail(status, code, message), spend })
 on('POST', '/__e2e/account-fixture', ({ s, body }) => { seedAccountFixture(s, body.scenario); return { revision: s.revision } })
 // ── Prediction-market odds triggers ── end

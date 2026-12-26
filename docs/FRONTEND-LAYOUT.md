@@ -155,6 +155,7 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 | `/journal` (`?tab=patterns` or `reviews`, `?account=real`), `/journal/trades/:id` | `JournalPage`, `JournalTradePage` (`src/pages/journal/*.tsx`) |
 | `/live` ("My trades": real positions, the closest to liquidation first; its client and types are `src/lib/live.ts`, its mock `e2e/mock-live.ts`) | `LivePage` (`src/pages/live/LivePage.tsx`) |
 | `/screener` (`?filter=&market=&q=&sort=`) | `ScreenerPage` (`src/pages/screener/ScreenerPage.tsx`) |
+| `/ideas/reasons` (`?show=closed`), `/ideas/reasons/:id` (my reasons: the list, one then and now) | `ReasonsPage`, `ReasonPage` (`src/pages/ideas/reasons/*.tsx`) |
 | `/ideas` (`?show=&region=&sector=&q=&sort=&perp=`), `/ideas/:symbol` (conviction ideas: the ranked list, one company in full) | `IdeasPage`, `IdeaPage` (`src/pages/ideas/*.tsx`) |
 | `/news` (the market wire and brief, by region) | `NewsPage` (`src/pages/news/NewsPage.tsx`) |
 | `/signals` (the shared signals board, a momentum screen: its exits and track record; `?tab=alerts` shows the user's script alerts, `ScriptAlerts.tsx`) | `SignalsPage` (`src/pages/signals/SignalsPage.tsx`) |
@@ -244,6 +245,12 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   `HoldCheck`); P/E and price history; reports; every number with its date and source.
   `<Fundamentals symbol>` (`Fundamentals.tsx`) is the same company in one card for the trade page: it loads itself and shows
   nothing for a coin, fund or index. The page is not in the navigation of `AppShell.tsx` yet.
+- **My reasons** (contract "My reasons"; types and client in `src/lib/reasons.ts`, mock `e2e/mock-reasons.ts`) — the second tab of
+  Ideas. The list says the state first (Broken / Weakening / Can't tell / Still true), then why; closed ones are a record with how
+  often the reason was right. A reason's page sets each figure then beside now, says how each "I'm wrong if" stands, and has
+  "I looked at it", the AI's words about the change (1 credit) and Close. `<SaveReason symbol side? origin />`
+  (`src/pages/ideas/reasons/SaveReason.tsx`) is the button with its dialog: on an idea's page, on real position cards, under Manage in the paper
+  positions table and, without a symbol, on the list. A reason from a position carries the Paper or Real badge.
 - **Account** — in this order: equity hero, open positions and predictions, performance, health, plans, fills, and the settings
   forms last (the header's Settings link jumps to them). Replayed performance and P&L by source, open cash-asset positions,
   prediction positions/stakes, active and recent copy plans, every simulated fill and confirmed Reset portfolio.

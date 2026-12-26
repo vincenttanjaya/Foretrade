@@ -1,0 +1,2486 @@
+{
+ "choices": {
+  "BTC": {
+   "company": false,
+   "conditions": [
+    {
+     "keys": [],
+     "kind": "price_below",
+     "label": "The price closes below",
+     "now": "USD 87,250",
+     "suggest": 70000,
+     "unit": "USD",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "date",
+     "label": "This day passes",
+     "now": "",
+     "suggest": null,
+     "unit": "date",
+     "why": ""
+    }
+   ],
+   "facts": [
+    {
+     "filed": "",
+     "key": "price",
+     "label": "Price",
+     "source": "Binance",
+     "text": "USD 87,250",
+     "to": "2026-12-24",
+     "unit": "USD",
+     "value": 87250,
+     "why": ""
+    }
+   ],
+   "name": "Bitcoin",
+   "open": [],
+   "symbol": "BTC"
+  },
+  "META": {
+   "company": true,
+   "conditions": [
+    {
+     "keys": [],
+     "kind": "price_below",
+     "label": "The price closes below",
+     "now": "USD 593.70",
+     "suggest": 470,
+     "unit": "USD",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "earnings_fall",
+     "label": "Earnings per share fall by more than",
+     "now": "USD 27.7",
+     "suggest": 10,
+     "unit": "%",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "margin_fall",
+     "label": "Operating margin falls by more than",
+     "now": "38%",
+     "suggest": 3,
+     "unit": "points",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "debt_rise",
+     "label": "It owes more than it holds in cash",
+     "now": "USD 12 billion more cash than debt",
+     "suggest": null,
+     "unit": "",
+     "why": ""
+    },
+    {
+     "keys": [
+      {
+       "key": "margins",
+       "label": "Margins are shrinking"
+      },
+      {
+       "key": "dilution",
+       "label": "New shares dilute owners"
+      },
+      {
+       "key": "debt",
+       "label": "Debt is heavy"
+      }
+     ],
+     "kind": "warning",
+     "label": "A warning appears",
+     "now": "",
+     "suggest": null,
+     "unit": "",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "business_worse",
+     "label": "“Is the business still good?” gets a worse answer",
+     "now": "yes",
+     "suggest": null,
+     "unit": "",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "date",
+     "label": "This day passes",
+     "now": "",
+     "suggest": null,
+     "unit": "date",
+     "why": ""
+    }
+   ],
+   "facts": [
+    {
+     "filed": "",
+     "key": "price",
+     "label": "Price",
+     "source": "Yahoo Finance",
+     "text": "USD 593.70",
+     "to": "2026-12-23",
+     "unit": "USD",
+     "value": 593.7,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "from52w",
+     "label": "From its 52-week high",
+     "source": "Yahoo Finance",
+     "text": "−25%",
+     "to": "2026-12-23",
+     "unit": "%",
+     "value": -25,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "pe",
+     "label": "P/E, last twelve months",
+     "source": "Yahoo Finance",
+     "text": "21.4×",
+     "to": "2026-12-23",
+     "unit": "x",
+     "value": 21.4,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "eps",
+     "label": "Earnings per share, twelve months",
+     "source": "Yahoo Finance",
+     "text": "USD 27.7",
+     "to": "2026-09-30",
+     "unit": "USD",
+     "value": 27.7,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "revenue",
+     "label": "Revenue, twelve months",
+     "source": "Yahoo Finance",
+     "text": "USD 209 billion",
+     "to": "2026-09-30",
+     "unit": "USD",
+     "value": 209000000000,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "margin",
+     "label": "Operating margin",
+     "source": "Yahoo Finance",
+     "text": "38%",
+     "to": "2026-09-30",
+     "unit": "%",
+     "value": 38.4,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "fcf",
+     "label": "Free cash flow, twelve months",
+     "source": "Yahoo Finance",
+     "text": "USD 41 billion",
+     "to": "2026-09-30",
+     "unit": "USD",
+     "value": 41000000000,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "netDebt",
+     "label": "Net debt",
+     "source": "Yahoo Finance",
+     "text": "USD 12 billion more cash than debt",
+     "to": "2026-09-30",
+     "unit": "USD",
+     "value": -12000000000,
+     "why": ""
+    }
+   ],
+   "name": "Meta",
+   "open": [],
+   "symbol": "META"
+  },
+  "MSFT": {
+   "company": true,
+   "conditions": [
+    {
+     "keys": [],
+     "kind": "price_below",
+     "label": "The price closes below",
+     "now": "USD 512.00",
+     "suggest": 410,
+     "unit": "USD",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "earnings_fall",
+     "label": "Earnings per share fall by more than",
+     "now": "",
+     "suggest": 10,
+     "unit": "%",
+     "why": "Its shares split on 18 Dec 2026, so per-share figures wait for the source to catch up."
+    },
+    {
+     "keys": [],
+     "kind": "margin_fall",
+     "label": "Operating margin falls by more than",
+     "now": "46%",
+     "suggest": 3,
+     "unit": "points",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "debt_rise",
+     "label": "Net debt rises by more than",
+     "now": "USD 28 billion",
+     "suggest": 25,
+     "unit": "%",
+     "why": ""
+    },
+    {
+     "keys": [
+      {
+       "key": "margins",
+       "label": "Margins are shrinking"
+      },
+      {
+       "key": "dilution",
+       "label": "New shares dilute owners"
+      },
+      {
+       "key": "debt",
+       "label": "Debt is heavy"
+      }
+     ],
+     "kind": "warning",
+     "label": "A warning appears",
+     "now": "",
+     "suggest": null,
+     "unit": "",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "business_worse",
+     "label": "“Is the business still good?” gets a worse answer",
+     "now": "yes",
+     "suggest": null,
+     "unit": "",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "date",
+     "label": "This day passes",
+     "now": "",
+     "suggest": null,
+     "unit": "date",
+     "why": ""
+    }
+   ],
+   "facts": [
+    {
+     "filed": "",
+     "key": "price",
+     "label": "Price",
+     "source": "Yahoo Finance",
+     "text": "USD 512.00",
+     "to": "2026-12-23",
+     "unit": "USD",
+     "value": 512,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "from52w",
+     "label": "From its 52-week high",
+     "source": "Yahoo Finance",
+     "text": "−4%",
+     "to": "2026-12-23",
+     "unit": "%",
+     "value": -4,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "pe",
+     "label": "P/E, last twelve months",
+     "source": "Yahoo Finance",
+     "text": "31×",
+     "to": "2026-12-23",
+     "unit": "x",
+     "value": 31,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "eps",
+     "label": "Earnings per share, twelve months",
+     "source": "Yahoo Finance",
+     "text": "",
+     "to": "",
+     "unit": "USD",
+     "value": null,
+     "why": "Its shares split on 18 Dec 2026, so per-share figures wait for the source to catch up."
+    },
+    {
+     "filed": "",
+     "key": "revenue",
+     "label": "Revenue, twelve months",
+     "source": "Yahoo Finance",
+     "text": "USD 311 billion",
+     "to": "2026-09-30",
+     "unit": "USD",
+     "value": 311000000000,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "margin",
+     "label": "Operating margin",
+     "source": "Yahoo Finance",
+     "text": "46%",
+     "to": "2026-09-30",
+     "unit": "%",
+     "value": 45.6,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "fcf",
+     "label": "Free cash flow, twelve months",
+     "source": "Yahoo Finance",
+     "text": "USD 72 billion",
+     "to": "2026-09-30",
+     "unit": "USD",
+     "value": 72000000000,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "netDebt",
+     "label": "Net debt",
+     "source": "Yahoo Finance",
+     "text": "USD 28 billion",
+     "to": "2026-09-30",
+     "unit": "USD",
+     "value": 28000000000,
+     "why": ""
+    }
+   ],
+   "name": "Microsoft",
+   "open": [],
+   "symbol": "MSFT"
+  },
+  "NVDA": {
+   "company": true,
+   "conditions": [
+    {
+     "keys": [],
+     "kind": "price_below",
+     "label": "The price closes below",
+     "now": "USD 164.20",
+     "suggest": 130,
+     "unit": "USD",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "earnings_fall",
+     "label": "Earnings per share fall by more than",
+     "now": "USD 5.57",
+     "suggest": 10,
+     "unit": "%",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "margin_fall",
+     "label": "Operating margin falls by more than",
+     "now": "62%",
+     "suggest": 3,
+     "unit": "points",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "debt_rise",
+     "label": "It owes more than it holds in cash",
+     "now": "USD 57 billion more cash than debt",
+     "suggest": null,
+     "unit": "",
+     "why": ""
+    },
+    {
+     "keys": [
+      {
+       "key": "margins",
+       "label": "Margins are shrinking"
+      },
+      {
+       "key": "dilution",
+       "label": "New shares dilute owners"
+      },
+      {
+       "key": "debt",
+       "label": "Debt is heavy"
+      }
+     ],
+     "kind": "warning",
+     "label": "A warning appears",
+     "now": "",
+     "suggest": null,
+     "unit": "",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "business_worse",
+     "label": "“Is the business still good?” gets a worse answer",
+     "now": "yes",
+     "suggest": null,
+     "unit": "",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "date",
+     "label": "This day passes",
+     "now": "",
+     "suggest": null,
+     "unit": "date",
+     "why": ""
+    }
+   ],
+   "facts": [
+    {
+     "filed": "",
+     "key": "price",
+     "label": "Price",
+     "source": "Yahoo Finance",
+     "text": "USD 164.20",
+     "to": "2026-12-23",
+     "unit": "USD",
+     "value": 164.2,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "from52w",
+     "label": "From its 52-week high",
+     "source": "Yahoo Finance",
+     "text": "−21%",
+     "to": "2026-12-23",
+     "unit": "%",
+     "value": -21,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "pe",
+     "label": "P/E, last twelve months",
+     "source": "Yahoo Finance",
+     "text": "29.5×",
+     "to": "2026-12-23",
+     "unit": "x",
+     "value": 29.5,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "eps",
+     "label": "Earnings per share, twelve months",
+     "source": "Yahoo Finance",
+     "text": "USD 5.57",
+     "to": "2026-10-25",
+     "unit": "USD",
+     "value": 5.57,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "revenue",
+     "label": "Revenue, twelve months",
+     "source": "Yahoo Finance",
+     "text": "USD 262 billion",
+     "to": "2026-10-25",
+     "unit": "USD",
+     "value": 262000000000,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "margin",
+     "label": "Operating margin",
+     "source": "Yahoo Finance",
+     "text": "62%",
+     "to": "2026-10-25",
+     "unit": "%",
+     "value": 62.4,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "fcf",
+     "label": "Free cash flow, twelve months",
+     "source": "Yahoo Finance",
+     "text": "USD 101 billion",
+     "to": "2026-10-25",
+     "unit": "USD",
+     "value": 101000000000,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "netDebt",
+     "label": "Net debt",
+     "source": "Yahoo Finance",
+     "text": "USD 57 billion more cash than debt",
+     "to": "2026-10-25",
+     "unit": "USD",
+     "value": -57000000000,
+     "why": ""
+    }
+   ],
+   "name": "NVIDIA",
+   "open": [],
+   "symbol": "NVDA"
+  },
+  "PFE": {
+   "company": true,
+   "conditions": [
+    {
+     "keys": [],
+     "kind": "price_below",
+     "label": "The price closes below",
+     "now": "USD 21.20",
+     "suggest": 17,
+     "unit": "USD",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "earnings_fall",
+     "label": "Earnings per share fall by more than",
+     "now": "USD 2.21",
+     "suggest": 10,
+     "unit": "%",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "margin_fall",
+     "label": "Operating margin falls by more than",
+     "now": "21%",
+     "suggest": 3,
+     "unit": "points",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "debt_rise",
+     "label": "Net debt rises by more than",
+     "now": "USD 51 billion",
+     "suggest": 25,
+     "unit": "%",
+     "why": ""
+    },
+    {
+     "keys": [
+      {
+       "key": "dilution",
+       "label": "New shares dilute owners"
+      },
+      {
+       "key": "debt",
+       "label": "Debt is heavy"
+      }
+     ],
+     "kind": "warning",
+     "label": "A warning appears",
+     "now": "",
+     "suggest": null,
+     "unit": "",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "business_worse",
+     "label": "“Is the business still good?” gets a worse answer",
+     "now": "yes",
+     "suggest": null,
+     "unit": "",
+     "why": ""
+    },
+    {
+     "keys": [],
+     "kind": "date",
+     "label": "This day passes",
+     "now": "",
+     "suggest": null,
+     "unit": "date",
+     "why": ""
+    }
+   ],
+   "facts": [
+    {
+     "filed": "",
+     "key": "price",
+     "label": "Price",
+     "source": "Yahoo Finance",
+     "text": "USD 21.20",
+     "to": "2026-12-23",
+     "unit": "USD",
+     "value": 21.2,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "from52w",
+     "label": "From its 52-week high",
+     "source": "Yahoo Finance",
+     "text": "−39%",
+     "to": "2026-12-23",
+     "unit": "%",
+     "value": -39,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "pe",
+     "label": "P/E, last twelve months",
+     "source": "Yahoo Finance",
+     "text": "9.6×",
+     "to": "2026-12-23",
+     "unit": "x",
+     "value": 9.6,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "eps",
+     "label": "Earnings per share, twelve months",
+     "source": "Yahoo Finance",
+     "text": "USD 2.21",
+     "to": "2026-09-30",
+     "unit": "USD",
+     "value": 2.21,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "revenue",
+     "label": "Revenue, twelve months",
+     "source": "Yahoo Finance",
+     "text": "USD 61.9 billion",
+     "to": "2026-09-30",
+     "unit": "USD",
+     "value": 61900000000,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "margin",
+     "label": "Operating margin",
+     "source": "Yahoo Finance",
+     "text": "21%",
+     "to": "2026-09-30",
+     "unit": "%",
+     "value": 20.8,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "fcf",
+     "label": "Free cash flow, twelve months",
+     "source": "Yahoo Finance",
+     "text": "USD 9.1 billion",
+     "to": "2026-09-30",
+     "unit": "USD",
+     "value": 9100000000,
+     "why": ""
+    },
+    {
+     "filed": "",
+     "key": "netDebt",
+     "label": "Net debt",
+     "source": "Yahoo Finance",
+     "text": "USD 51 billion",
+     "to": "2026-09-30",
+     "unit": "USD",
+     "value": 51000000000,
+     "why": ""
+    }
+   ],
+   "name": "Pfizer",
+   "open": [],
+   "symbol": "PFE"
+  }
+ },
+ "closed": [
+  {
+   "canNote": true,
+   "check": {
+    "answers": [
+     {
+      "key": "business",
+      "now": {
+       "made": 7,
+       "passed": 4,
+       "verdict": "mixed"
+      },
+      "then": {
+       "made": 7,
+       "passed": 6,
+       "verdict": "pass"
+      }
+     },
+     {
+      "key": "cheap",
+      "now": {
+       "made": 5,
+       "passed": 4,
+       "verdict": "pass"
+      },
+      "then": {
+       "made": 5,
+       "passed": 4,
+       "verdict": "pass"
+      }
+     },
+     {
+      "key": "pressure",
+      "now": {
+       "made": 3,
+       "passed": 3,
+       "verdict": "pass"
+      },
+      "then": {
+       "made": 3,
+       "passed": 3,
+       "verdict": "pass"
+      }
+     }
+    ],
+    "conditions": [
+     {
+      "brokenAs": "Operating margin: 6.1% then, 4.8% now (to 30 Sep 2026), −1.3 points.",
+      "brokenOn": "2026-11-05",
+      "id": "c1",
+      "kind": "margin_fall",
+      "label": "Operating margin falls by more than 1 point from 6.1%",
+      "state": "broken",
+      "text": "Operating margin: 6.1% then, 4.8% now (to 30 Sep 2026), −1.3 points.",
+      "value": 1
+     }
+    ],
+    "facts": [
+     {
+      "change": -8.064516129032262,
+      "changeText": "−8.1%",
+      "key": "price",
+      "label": "Price",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "price",
+       "label": "Price",
+       "source": "Yahoo Finance",
+       "text": "USD 285.00",
+       "to": "2026-11-04",
+       "unit": "USD",
+       "value": 285,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "price",
+       "label": "Price",
+       "source": "Yahoo Finance",
+       "text": "USD 310.00",
+       "to": "2026-08-19",
+       "unit": "USD",
+       "value": 310,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": -4,
+      "changeText": "−4 points",
+      "key": "from52w",
+      "label": "From its 52-week high",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "from52w",
+       "label": "From its 52-week high",
+       "source": "Yahoo Finance",
+       "text": "−49%",
+       "to": "2026-11-04",
+       "unit": "%",
+       "value": -49,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "from52w",
+       "label": "From its 52-week high",
+       "source": "Yahoo Finance",
+       "text": "−45%",
+       "to": "2026-08-19",
+       "unit": "%",
+       "value": -45,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": 5.714285714285716,
+      "changeText": "+5.7%",
+      "key": "pe",
+      "label": "P/E, last twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "pe",
+       "label": "P/E, last twelve months",
+       "source": "Yahoo Finance",
+       "text": "14.8×",
+       "to": "2026-11-04",
+       "unit": "x",
+       "value": 14.8,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "pe",
+       "label": "P/E, last twelve months",
+       "source": "Yahoo Finance",
+       "text": "14×",
+       "to": "2026-08-19",
+       "unit": "x",
+       "value": 14,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": -13.122171945701366,
+      "changeText": "−13%",
+      "key": "eps",
+      "label": "Earnings per share, twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "eps",
+       "label": "Earnings per share, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 19.2",
+       "to": "2026-09-30",
+       "unit": "USD",
+       "value": 19.2,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "eps",
+       "label": "Earnings per share, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 22.1",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": 22.1,
+       "why": ""
+      },
+      "way": "worse"
+     },
+     {
+      "change": 1.3636363636363669,
+      "changeText": "+1.4%",
+      "key": "revenue",
+      "label": "Revenue, twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "revenue",
+       "label": "Revenue, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 446 billion",
+       "to": "2026-09-30",
+       "unit": "USD",
+       "value": 446000000000,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "revenue",
+       "label": "Revenue, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 440 billion",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": 440000000000,
+       "why": ""
+      },
+      "way": "better"
+     },
+     {
+      "change": -1.2999999999999998,
+      "changeText": "−1.3 points",
+      "key": "margin",
+      "label": "Operating margin",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "margin",
+       "label": "Operating margin",
+       "source": "Yahoo Finance",
+       "text": "4.8%",
+       "to": "2026-09-30",
+       "unit": "%",
+       "value": 4.8,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "margin",
+       "label": "Operating margin",
+       "source": "Yahoo Finance",
+       "text": "6.1%",
+       "to": "2026-06-30",
+       "unit": "%",
+       "value": 6.1,
+       "why": ""
+      },
+      "way": "worse"
+     },
+     {
+      "change": -15.000000000000002,
+      "changeText": "−15%",
+      "key": "fcf",
+      "label": "Free cash flow, twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "fcf",
+       "label": "Free cash flow, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 17 billion",
+       "to": "2026-09-30",
+       "unit": "USD",
+       "value": 17000000000,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "fcf",
+       "label": "Free cash flow, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 20 billion",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": 20000000000,
+       "why": ""
+      },
+      "way": "worse"
+     },
+     {
+      "change": 5.454545454545445,
+      "changeText": "+5.5%",
+      "key": "netDebt",
+      "label": "Net debt",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "netDebt",
+       "label": "Net debt",
+       "source": "Yahoo Finance",
+       "text": "USD 58 billion",
+       "to": "2026-09-30",
+       "unit": "USD",
+       "value": 58000000000,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "netDebt",
+       "label": "Net debt",
+       "source": "Yahoo Finance",
+       "text": "USD 55 billion",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": 55000000000,
+       "why": ""
+      },
+      "way": "worse"
+     }
+    ],
+    "headline": "What you said would prove you wrong has happened: Operating margin falls by more than 1 point from 6.1%.",
+    "newReport": true,
+    "onlyPrice": false,
+    "priceDate": "2026-11-04",
+    "signs": [],
+    "split": 1,
+    "state": "broken",
+    "why": [
+     "Earnings per share, twelve months: USD 22.1 then, USD 19.2 now.",
+     "“Is the business still good?” went from yes to partly."
+    ]
+   },
+   "closedAt": "2026-11-05T09:00:00Z",
+   "company": true,
+   "due": false,
+   "happened": "Costs rose faster than prices for another year. I sold in November.",
+   "id": "9e1ed949-3116-4589-b313-4d57f0a61e27",
+   "known": true,
+   "name": "UnitedHealth Group",
+   "note": null,
+   "noteCost": 1,
+   "origin": "idea",
+   "outcome": "wrong",
+   "reviewOn": "2026-12-01",
+   "reviewedAt": null,
+   "savedAt": "2026-08-26T21:00:00Z",
+   "side": "long",
+   "symbol": "UNH",
+   "words": "Margins recover once prices reset in January."
+  }
+ ],
+ "open": [
+  {
+   "canNote": true,
+   "check": {
+    "answers": [
+     {
+      "key": "business",
+      "now": {
+       "made": 7,
+       "passed": 6,
+       "verdict": "pass"
+      },
+      "then": {
+       "made": 7,
+       "passed": 6,
+       "verdict": "pass"
+      }
+     },
+     {
+      "key": "cheap",
+      "now": {
+       "made": 5,
+       "passed": 4,
+       "verdict": "pass"
+      },
+      "then": {
+       "made": 5,
+       "passed": 4,
+       "verdict": "pass"
+      }
+     },
+     {
+      "key": "pressure",
+      "now": {
+       "made": 3,
+       "passed": 3,
+       "verdict": "pass"
+      },
+      "then": {
+       "made": 3,
+       "passed": 3,
+       "verdict": "pass"
+      }
+     }
+    ],
+    "conditions": [
+     {
+      "brokenAs": "USD 21.20 on 23 Dec 2026.",
+      "brokenOn": "2026-12-24",
+      "id": "c1",
+      "kind": "price_below",
+      "label": "The price closes below USD 22.00",
+      "state": "broken",
+      "text": "USD 21.20 on 23 Dec 2026.",
+      "value": 22
+     },
+     {
+      "brokenAs": "Earnings per share: USD 2.54 then, USD 2.21 now (to 30 Sep 2026), −13%.",
+      "brokenOn": "2026-12-24",
+      "id": "c2",
+      "kind": "earnings_fall",
+      "label": "Earnings per share fall by more than 10% from USD 2.54",
+      "state": "broken",
+      "text": "Earnings per share: USD 2.54 then, USD 2.21 now (to 30 Sep 2026), −13%.",
+      "value": 10
+     },
+     {
+      "brokenAs": "Operating margin went from 24% to 21% in a year.",
+      "brokenOn": "2026-12-24",
+      "id": "c3",
+      "key": "margins",
+      "kind": "warning",
+      "label": "This warning appears: Margins are shrinking",
+      "state": "broken",
+      "text": "Operating margin went from 24% to 21% in a year."
+     }
+    ],
+    "facts": [
+     {
+      "change": -25.352112676056336,
+      "changeText": "−25%",
+      "key": "price",
+      "label": "Price",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "price",
+       "label": "Price",
+       "source": "Yahoo Finance",
+       "text": "USD 21.20",
+       "to": "2026-12-23",
+       "unit": "USD",
+       "value": 21.2,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "price",
+       "label": "Price",
+       "source": "Yahoo Finance",
+       "text": "USD 28.40",
+       "to": "2026-08-19",
+       "unit": "USD",
+       "value": 28.4,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": -21,
+      "changeText": "−21 points",
+      "key": "from52w",
+      "label": "From its 52-week high",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "from52w",
+       "label": "From its 52-week high",
+       "source": "Yahoo Finance",
+       "text": "−39%",
+       "to": "2026-12-23",
+       "unit": "%",
+       "value": -39,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "from52w",
+       "label": "From its 52-week high",
+       "source": "Yahoo Finance",
+       "text": "−18%",
+       "to": "2026-08-19",
+       "unit": "%",
+       "value": -18,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": -14.28571428571428,
+      "changeText": "−14%",
+      "key": "pe",
+      "label": "P/E, last twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "pe",
+       "label": "P/E, last twelve months",
+       "source": "Yahoo Finance",
+       "text": "9.6×",
+       "to": "2026-12-23",
+       "unit": "x",
+       "value": 9.6,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "pe",
+       "label": "P/E, last twelve months",
+       "source": "Yahoo Finance",
+       "text": "11.2×",
+       "to": "2026-08-19",
+       "unit": "x",
+       "value": 11.2,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": -12.992125984251967,
+      "changeText": "−13%",
+      "key": "eps",
+      "label": "Earnings per share, twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "eps",
+       "label": "Earnings per share, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 2.21",
+       "to": "2026-09-30",
+       "unit": "USD",
+       "value": 2.21,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "eps",
+       "label": "Earnings per share, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 2.54",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": 2.54,
+       "why": ""
+      },
+      "way": "worse"
+     },
+     {
+      "change": -2.6729559748427723,
+      "changeText": "−2.7%",
+      "key": "revenue",
+      "label": "Revenue, twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "revenue",
+       "label": "Revenue, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 61.9 billion",
+       "to": "2026-09-30",
+       "unit": "USD",
+       "value": 61900000000,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "revenue",
+       "label": "Revenue, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 63.6 billion",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": 63600000000,
+       "why": ""
+      },
+      "way": "worse"
+     },
+     {
+      "change": -3.3000000000000007,
+      "changeText": "−3.3 points",
+      "key": "margin",
+      "label": "Operating margin",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "margin",
+       "label": "Operating margin",
+       "source": "Yahoo Finance",
+       "text": "21%",
+       "to": "2026-09-30",
+       "unit": "%",
+       "value": 20.8,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "margin",
+       "label": "Operating margin",
+       "source": "Yahoo Finance",
+       "text": "24%",
+       "to": "2026-06-30",
+       "unit": "%",
+       "value": 24.1,
+       "why": ""
+      },
+      "way": "worse"
+     },
+     {
+      "change": -12.5,
+      "changeText": "−12%",
+      "key": "fcf",
+      "label": "Free cash flow, twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "fcf",
+       "label": "Free cash flow, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 9.1 billion",
+       "to": "2026-09-30",
+       "unit": "USD",
+       "value": 9100000000,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "fcf",
+       "label": "Free cash flow, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 10.4 billion",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": 10400000000,
+       "why": ""
+      },
+      "way": "worse"
+     },
+     {
+      "change": 4.081632653061229,
+      "changeText": "+4.1%",
+      "key": "netDebt",
+      "label": "Net debt",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "netDebt",
+       "label": "Net debt",
+       "source": "Yahoo Finance",
+       "text": "USD 51 billion",
+       "to": "2026-09-30",
+       "unit": "USD",
+       "value": 51000000000,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "netDebt",
+       "label": "Net debt",
+       "source": "Yahoo Finance",
+       "text": "USD 49 billion",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": 49000000000,
+       "why": ""
+      },
+      "way": "worse"
+     }
+    ],
+    "headline": "What you said would prove you wrong has happened: The price closes below USD 22.00; Earnings per share fall by more than 10% from USD 2.54; This warning appears: Margins are shrinking.",
+    "newReport": true,
+    "onlyPrice": false,
+    "priceDate": "2026-12-23",
+    "signs": [
+     {
+      "key": "margins",
+      "label": "Margins are shrinking",
+      "now": "raised",
+      "text": "Operating margin went from 24% to 21% in a year.",
+      "then": "clear"
+     }
+    ],
+    "split": 1,
+    "state": "broken",
+    "why": [
+     "Earnings per share, twelve months: USD 2.54 then, USD 2.21 now.",
+     "Operating margin: 24% then, 21% now.",
+     "New warning: Margins are shrinking."
+    ]
+   },
+   "closedAt": null,
+   "company": true,
+   "due": false,
+   "happened": "",
+   "id": "12b8d26d-fff3-47ef-91a7-04539dfd1dd9",
+   "known": true,
+   "name": "Pfizer",
+   "note": null,
+   "noteCost": 1,
+   "origin": "idea",
+   "outcome": "",
+   "reviewOn": "2027-02-20",
+   "reviewedAt": null,
+   "savedAt": "2026-08-21T11:00:00Z",
+   "side": "long",
+   "symbol": "PFE",
+   "words": "The dividend is covered and new cancer drugs replace what loses its patents. The market prices it as if nothing works."
+  },
+  {
+   "canNote": true,
+   "check": {
+    "answers": [
+     {
+      "key": "business",
+      "now": {
+       "made": 7,
+       "passed": 6,
+       "verdict": "pass"
+      },
+      "then": {
+       "made": 7,
+       "passed": 6,
+       "verdict": "pass"
+      }
+     },
+     {
+      "key": "cheap",
+      "now": {
+       "made": 5,
+       "passed": 4,
+       "verdict": "pass"
+      },
+      "then": {
+       "made": 5,
+       "passed": 4,
+       "verdict": "pass"
+      }
+     },
+     {
+      "key": "pressure",
+      "now": {
+       "made": 3,
+       "passed": 3,
+       "verdict": "pass"
+      },
+      "then": {
+       "made": 3,
+       "passed": 3,
+       "verdict": "pass"
+      }
+     }
+    ],
+    "conditions": [
+     {
+      "id": "c1",
+      "kind": "margin_fall",
+      "label": "Operating margin falls by more than 5 points from 41%",
+      "state": "holding",
+      "text": "Operating margin: 41% then, 38% now (to 30 Sep 2026), −2.6 points.",
+      "value": 5
+     },
+     {
+      "id": "c2",
+      "kind": "business_worse",
+      "label": "“Is the business still good?” gets a worse answer than “yes”",
+      "state": "holding",
+      "text": "The answer is yes, 6 of 7 checks passed. When you saved it: yes, 6 of 7."
+     }
+    ],
+    "facts": [
+     {
+      "change": -7.234374999999993,
+      "changeText": "−7.2%",
+      "key": "price",
+      "label": "Price",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "price",
+       "label": "Price",
+       "source": "Yahoo Finance",
+       "text": "USD 593.70",
+       "to": "2026-12-23",
+       "unit": "USD",
+       "value": 593.7,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "price",
+       "label": "Price",
+       "source": "Yahoo Finance",
+       "text": "USD 640.00",
+       "to": "2026-08-19",
+       "unit": "USD",
+       "value": 640,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": -9,
+      "changeText": "−9 points",
+      "key": "from52w",
+      "label": "From its 52-week high",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "from52w",
+       "label": "From its 52-week high",
+       "source": "Yahoo Finance",
+       "text": "−25%",
+       "to": "2026-12-23",
+       "unit": "%",
+       "value": -25,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "from52w",
+       "label": "From its 52-week high",
+       "source": "Yahoo Finance",
+       "text": "−16%",
+       "to": "2026-08-19",
+       "unit": "%",
+       "value": -16,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": -4.46428571428571,
+      "changeText": "−4.5%",
+      "key": "pe",
+      "label": "P/E, last twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "pe",
+       "label": "P/E, last twelve months",
+       "source": "Yahoo Finance",
+       "text": "21.4×",
+       "to": "2026-12-23",
+       "unit": "x",
+       "value": 21.4,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "pe",
+       "label": "P/E, last twelve months",
+       "source": "Yahoo Finance",
+       "text": "22.4×",
+       "to": "2026-08-19",
+       "unit": "x",
+       "value": 22.4,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": -3.045152257612882,
+      "changeText": "−3%",
+      "key": "eps",
+      "label": "Earnings per share, twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "eps",
+       "label": "Earnings per share, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 27.7",
+       "to": "2026-09-30",
+       "unit": "USD",
+       "value": 27.7,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "eps",
+       "label": "Earnings per share, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 28.6",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": 28.57,
+       "why": ""
+      },
+      "way": "worse"
+     },
+     {
+      "change": 3.9800995024875663,
+      "changeText": "+4%",
+      "key": "revenue",
+      "label": "Revenue, twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "revenue",
+       "label": "Revenue, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 209 billion",
+       "to": "2026-09-30",
+       "unit": "USD",
+       "value": 209000000000,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "revenue",
+       "label": "Revenue, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 201 billion",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": 201000000000,
+       "why": ""
+      },
+      "way": "better"
+     },
+     {
+      "change": -2.6000000000000014,
+      "changeText": "−2.6 points",
+      "key": "margin",
+      "label": "Operating margin",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "margin",
+       "label": "Operating margin",
+       "source": "Yahoo Finance",
+       "text": "38%",
+       "to": "2026-09-30",
+       "unit": "%",
+       "value": 38.4,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "margin",
+       "label": "Operating margin",
+       "source": "Yahoo Finance",
+       "text": "41%",
+       "to": "2026-06-30",
+       "unit": "%",
+       "value": 41,
+       "why": ""
+      },
+      "way": "worse"
+     },
+     {
+      "change": -14.583333333333337,
+      "changeText": "−15%",
+      "key": "fcf",
+      "label": "Free cash flow, twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "fcf",
+       "label": "Free cash flow, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 41 billion",
+       "to": "2026-09-30",
+       "unit": "USD",
+       "value": 41000000000,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "fcf",
+       "label": "Free cash flow, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 48 billion",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": 48000000000,
+       "why": ""
+      },
+      "way": "worse"
+     },
+     {
+      "change": null,
+      "changeText": "less cash",
+      "key": "netDebt",
+      "label": "Net debt",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "netDebt",
+       "label": "Net debt",
+       "source": "Yahoo Finance",
+       "text": "USD 12 billion more cash than debt",
+       "to": "2026-09-30",
+       "unit": "USD",
+       "value": -12000000000,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "netDebt",
+       "label": "Net debt",
+       "source": "Yahoo Finance",
+       "text": "USD 20 billion more cash than debt",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": -20000000000,
+       "why": ""
+      },
+      "way": "worse"
+     }
+    ],
+    "headline": "Not broken, but the business is not where it was.",
+    "newReport": true,
+    "onlyPrice": false,
+    "priceDate": "2026-12-23",
+    "signs": [],
+    "split": 1,
+    "state": "weakening",
+    "why": [
+     "Operating margin: 41% then, 38% now.",
+     "The price fell 7.2%. A price against you is not by itself a broken reason, unless you said so."
+    ]
+   },
+   "closedAt": null,
+   "company": true,
+   "due": true,
+   "happened": "",
+   "id": "7b9010f5-5912-4d37-b314-58f813bebb06",
+   "known": true,
+   "name": "Meta",
+   "note": null,
+   "noteCost": 1,
+   "origin": "real",
+   "outcome": "",
+   "reviewOn": "2026-12-20",
+   "reviewedAt": null,
+   "savedAt": "2026-08-22T13:00:00Z",
+   "side": "long",
+   "symbol": "META",
+   "words": "Advertising keeps growing while the spending on data centres peaks next year."
+  },
+  {
+   "canNote": true,
+   "check": {
+    "answers": [
+     {
+      "key": "business",
+      "now": {
+       "made": 7,
+       "passed": 6,
+       "verdict": "pass"
+      },
+      "then": {
+       "made": 7,
+       "passed": 6,
+       "verdict": "pass"
+      }
+     },
+     {
+      "key": "cheap",
+      "now": {
+       "made": 5,
+       "passed": 4,
+       "verdict": "pass"
+      },
+      "then": {
+       "made": 5,
+       "passed": 4,
+       "verdict": "pass"
+      }
+     },
+     {
+      "key": "pressure",
+      "now": {
+       "made": 3,
+       "passed": 3,
+       "verdict": "pass"
+      },
+      "then": {
+       "made": 3,
+       "passed": 3,
+       "verdict": "pass"
+      }
+     }
+    ],
+    "conditions": [
+     {
+      "id": "c1",
+      "kind": "earnings_fall",
+      "label": "Earnings per share fall by more than 10% from USD 15.7",
+      "state": "unknown",
+      "text": "Earnings per share is missing now. Its shares split on 18 Dec 2026, so per-share figures wait for the source to catch up.",
+      "value": 10
+     }
+    ],
+    "facts": [
+     {
+      "change": 8.936170212765958,
+      "changeText": "+8.9%",
+      "key": "price",
+      "label": "Price",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "price",
+       "label": "Price",
+       "source": "Yahoo Finance",
+       "text": "USD 512.00",
+       "to": "2026-12-23",
+       "unit": "USD",
+       "value": 512,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "price",
+       "label": "Price",
+       "source": "Yahoo Finance",
+       "text": "USD 470.00",
+       "to": "2026-08-19",
+       "unit": "USD",
+       "value": 470,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": 8,
+      "changeText": "+8 points",
+      "key": "from52w",
+      "label": "From its 52-week high",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "from52w",
+       "label": "From its 52-week high",
+       "source": "Yahoo Finance",
+       "text": "−4%",
+       "to": "2026-12-23",
+       "unit": "%",
+       "value": -4,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "from52w",
+       "label": "From its 52-week high",
+       "source": "Yahoo Finance",
+       "text": "−12%",
+       "to": "2026-08-19",
+       "unit": "%",
+       "value": -12,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": 3.3333333333333437,
+      "changeText": "+3.3%",
+      "key": "pe",
+      "label": "P/E, last twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "pe",
+       "label": "P/E, last twelve months",
+       "source": "Yahoo Finance",
+       "text": "31×",
+       "to": "2026-12-23",
+       "unit": "x",
+       "value": 31,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "pe",
+       "label": "P/E, last twelve months",
+       "source": "Yahoo Finance",
+       "text": "30×",
+       "to": "2026-08-19",
+       "unit": "x",
+       "value": 30,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": null,
+      "changeText": "",
+      "key": "eps",
+      "label": "Earnings per share, twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "eps",
+       "label": "Earnings per share, twelve months",
+       "source": "Yahoo Finance",
+       "text": "",
+       "to": "",
+       "unit": "USD",
+       "value": null,
+       "why": "Its shares split on 18 Dec 2026, so per-share figures wait for the source to catch up."
+      },
+      "then": {
+       "filed": "",
+       "key": "eps",
+       "label": "Earnings per share, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 15.7",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": 15.67,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": 3.6666666666666625,
+      "changeText": "+3.7%",
+      "key": "revenue",
+      "label": "Revenue, twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "revenue",
+       "label": "Revenue, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 311 billion",
+       "to": "2026-09-30",
+       "unit": "USD",
+       "value": 311000000000,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "revenue",
+       "label": "Revenue, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 300 billion",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": 300000000000,
+       "why": ""
+      },
+      "way": "better"
+     },
+     {
+      "change": 0.6000000000000014,
+      "changeText": "+0.6 points",
+      "key": "margin",
+      "label": "Operating margin",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "margin",
+       "label": "Operating margin",
+       "source": "Yahoo Finance",
+       "text": "46%",
+       "to": "2026-09-30",
+       "unit": "%",
+       "value": 45.6,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "margin",
+       "label": "Operating margin",
+       "source": "Yahoo Finance",
+       "text": "45%",
+       "to": "2026-06-30",
+       "unit": "%",
+       "value": 45,
+       "why": ""
+      },
+      "way": "better"
+     },
+     {
+      "change": 2.857142857142847,
+      "changeText": "+2.9%",
+      "key": "fcf",
+      "label": "Free cash flow, twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "fcf",
+       "label": "Free cash flow, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 72 billion",
+       "to": "2026-09-30",
+       "unit": "USD",
+       "value": 72000000000,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "fcf",
+       "label": "Free cash flow, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 70 billion",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": 70000000000,
+       "why": ""
+      },
+      "way": "better"
+     },
+     {
+      "change": -6.666666666666665,
+      "changeText": "−6.7%",
+      "key": "netDebt",
+      "label": "Net debt",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "netDebt",
+       "label": "Net debt",
+       "source": "Yahoo Finance",
+       "text": "USD 28 billion",
+       "to": "2026-09-30",
+       "unit": "USD",
+       "value": 28000000000,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "netDebt",
+       "label": "Net debt",
+       "source": "Yahoo Finance",
+       "text": "USD 30 billion",
+       "to": "2026-06-30",
+       "unit": "USD",
+       "value": 30000000000,
+       "why": ""
+      },
+      "way": "better"
+     }
+    ],
+    "headline": "Can't tell right now. Earnings per share is missing now. Its shares split on 18 Dec 2026, so per-share figures wait for the source to catch up.",
+    "newReport": true,
+    "onlyPrice": false,
+    "priceDate": "2026-12-23",
+    "signs": [],
+    "split": 1,
+    "state": "unknown",
+    "why": []
+   },
+   "closedAt": null,
+   "company": true,
+   "due": false,
+   "happened": "",
+   "id": "a3629b71-3c70-47a3-9ad1-e68dd0c04154",
+   "known": true,
+   "name": "Microsoft",
+   "note": null,
+   "noteCost": 1,
+   "origin": "paper",
+   "outcome": "",
+   "reviewOn": "2027-03-01",
+   "reviewedAt": null,
+   "savedAt": "2026-08-23T15:00:00Z",
+   "side": "long",
+   "symbol": "MSFT",
+   "words": "Cloud growth above 25% for years."
+  },
+  {
+   "canNote": true,
+   "check": {
+    "answers": [],
+    "conditions": [
+     {
+      "id": "c1",
+      "kind": "price_below",
+      "label": "The price closes below USD 50,000",
+      "state": "holding",
+      "text": "USD 87,250 on 24 Dec 2026, 75% away from your line.",
+      "value": 50000
+     }
+    ],
+    "facts": [
+     {
+      "change": 36.328125,
+      "changeText": "+36%",
+      "key": "price",
+      "label": "Price",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "price",
+       "label": "Price",
+       "source": "Binance",
+       "text": "USD 87,250",
+       "to": "2026-12-24",
+       "unit": "USD",
+       "value": 87250,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "price",
+       "label": "Price",
+       "source": "Binance",
+       "text": "USD 64,000",
+       "to": "2026-08-25",
+       "unit": "USD",
+       "value": 64000,
+       "why": ""
+      },
+      "way": ""
+     }
+    ],
+    "headline": "Nothing you said would prove you wrong has happened.",
+    "newReport": false,
+    "onlyPrice": false,
+    "priceDate": "2026-12-24",
+    "signs": [],
+    "split": 1,
+    "state": "true",
+    "why": []
+   },
+   "closedAt": null,
+   "company": false,
+   "due": false,
+   "happened": "",
+   "id": "b42b733e-98ac-4f18-90ac-069b7f3115fa",
+   "known": true,
+   "name": "Bitcoin",
+   "note": null,
+   "noteCost": 1,
+   "origin": "free",
+   "outcome": "",
+   "reviewOn": "2027-06-30",
+   "reviewedAt": null,
+   "savedAt": "2026-08-25T19:00:00Z",
+   "side": "long",
+   "symbol": "BTC",
+   "words": "A small part of my savings that no one can print more of."
+  },
+  {
+   "canNote": true,
+   "check": {
+    "answers": [
+     {
+      "key": "business",
+      "now": {
+       "made": 7,
+       "passed": 6,
+       "verdict": "pass"
+      },
+      "then": {
+       "made": 7,
+       "passed": 6,
+       "verdict": "pass"
+      }
+     },
+     {
+      "key": "cheap",
+      "now": {
+       "made": 5,
+       "passed": 4,
+       "verdict": "pass"
+      },
+      "then": {
+       "made": 5,
+       "passed": 4,
+       "verdict": "pass"
+      }
+     },
+     {
+      "key": "pressure",
+      "now": {
+       "made": 3,
+       "passed": 3,
+       "verdict": "pass"
+      },
+      "then": {
+       "made": 3,
+       "passed": 3,
+       "verdict": "pass"
+      }
+     }
+    ],
+    "conditions": [
+     {
+      "id": "c1",
+      "kind": "price_below",
+      "label": "The price closes below USD 140.00",
+      "state": "holding",
+      "text": "USD 164.20 on 23 Dec 2026, 17% away from your line.",
+      "value": 140
+     },
+     {
+      "id": "c2",
+      "kind": "debt_rise",
+      "label": "It owes more than it holds in cash",
+      "state": "holding",
+      "text": "Net debt: USD 48 billion more cash than debt then, USD 57 billion more cash than debt now (to 25 Oct 2026), more cash.",
+      "value": 0
+     }
+    ],
+    "facts": [
+     {
+      "change": -9.78021978021979,
+      "changeText": "−9.8%",
+      "key": "price",
+      "label": "Price",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "price",
+       "label": "Price",
+       "source": "Yahoo Finance",
+       "text": "USD 164.20",
+       "to": "2026-12-23",
+       "unit": "USD",
+       "value": 164.2,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "price",
+       "label": "Price",
+       "source": "Yahoo Finance",
+       "text": "USD 182.00",
+       "to": "2026-08-19",
+       "unit": "USD",
+       "value": 182,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": -12,
+      "changeText": "−12 points",
+      "key": "from52w",
+      "label": "From its 52-week high",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "from52w",
+       "label": "From its 52-week high",
+       "source": "Yahoo Finance",
+       "text": "−21%",
+       "to": "2026-12-23",
+       "unit": "%",
+       "value": -21,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "from52w",
+       "label": "From its 52-week high",
+       "source": "Yahoo Finance",
+       "text": "−9%",
+       "to": "2026-08-19",
+       "unit": "%",
+       "value": -9,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": -22.368421052631582,
+      "changeText": "−22%",
+      "key": "pe",
+      "label": "P/E, last twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "pe",
+       "label": "P/E, last twelve months",
+       "source": "Yahoo Finance",
+       "text": "29.5×",
+       "to": "2026-12-23",
+       "unit": "x",
+       "value": 29.5,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "pe",
+       "label": "P/E, last twelve months",
+       "source": "Yahoo Finance",
+       "text": "38×",
+       "to": "2026-08-19",
+       "unit": "x",
+       "value": 38,
+       "why": ""
+      },
+      "way": ""
+     },
+     {
+      "change": 16.283924843423804,
+      "changeText": "+16%",
+      "key": "eps",
+      "label": "Earnings per share, twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "eps",
+       "label": "Earnings per share, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 5.57",
+       "to": "2026-10-25",
+       "unit": "USD",
+       "value": 5.57,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "eps",
+       "label": "Earnings per share, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 4.79",
+       "to": "2026-07-26",
+       "unit": "USD",
+       "value": 4.79,
+       "why": ""
+      },
+      "way": "better"
+     },
+     {
+      "change": 13.913043478260878,
+      "changeText": "+14%",
+      "key": "revenue",
+      "label": "Revenue, twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "revenue",
+       "label": "Revenue, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 262 billion",
+       "to": "2026-10-25",
+       "unit": "USD",
+       "value": 262000000000,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "revenue",
+       "label": "Revenue, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 230 billion",
+       "to": "2026-07-26",
+       "unit": "USD",
+       "value": 230000000000,
+       "why": ""
+      },
+      "way": "better"
+     },
+     {
+      "change": 1.3999999999999986,
+      "changeText": "+1.4 points",
+      "key": "margin",
+      "label": "Operating margin",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "margin",
+       "label": "Operating margin",
+       "source": "Yahoo Finance",
+       "text": "62%",
+       "to": "2026-10-25",
+       "unit": "%",
+       "value": 62.4,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "margin",
+       "label": "Operating margin",
+       "source": "Yahoo Finance",
+       "text": "61%",
+       "to": "2026-07-26",
+       "unit": "%",
+       "value": 61,
+       "why": ""
+      },
+      "way": "better"
+     },
+     {
+      "change": 12.222222222222223,
+      "changeText": "+12%",
+      "key": "fcf",
+      "label": "Free cash flow, twelve months",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "fcf",
+       "label": "Free cash flow, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 101 billion",
+       "to": "2026-10-25",
+       "unit": "USD",
+       "value": 101000000000,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "fcf",
+       "label": "Free cash flow, twelve months",
+       "source": "Yahoo Finance",
+       "text": "USD 90 billion",
+       "to": "2026-07-26",
+       "unit": "USD",
+       "value": 90000000000,
+       "why": ""
+      },
+      "way": "better"
+     },
+     {
+      "change": null,
+      "changeText": "more cash",
+      "key": "netDebt",
+      "label": "Net debt",
+      "note": "",
+      "now": {
+       "filed": "",
+       "key": "netDebt",
+       "label": "Net debt",
+       "source": "Yahoo Finance",
+       "text": "USD 57 billion more cash than debt",
+       "to": "2026-10-25",
+       "unit": "USD",
+       "value": -57000000000,
+       "why": ""
+      },
+      "then": {
+       "filed": "",
+       "key": "netDebt",
+       "label": "Net debt",
+       "source": "Yahoo Finance",
+       "text": "USD 48 billion more cash than debt",
+       "to": "2026-07-26",
+       "unit": "USD",
+       "value": -48000000000,
+       "why": ""
+      },
+      "way": "better"
+     }
+    ],
+    "headline": "It has reported since, and the figures behind your reason hold up.",
+    "newReport": true,
+    "onlyPrice": false,
+    "priceDate": "2026-12-23",
+    "signs": [],
+    "split": 1,
+    "state": "true",
+    "why": [
+     "The price fell 9.8%. A price against you is not by itself a broken reason, unless you said so."
+    ]
+   },
+   "closedAt": null,
+   "company": true,
+   "due": false,
+   "happened": "",
+   "id": "77d20724-0111-4557-8b8f-0426b5f3bd71",
+   "known": true,
+   "name": "NVIDIA",
+   "note": null,
+   "noteCost": 1,
+   "origin": "idea",
+   "outcome": "",
+   "reviewOn": "2027-01-31",
+   "reviewedAt": null,
+   "savedAt": "2026-08-24T17:00:00Z",
+   "side": "long",
+   "symbol": "NVDA",
+   "words": "Orders for the new chips are booked for a year."
+  }
+ ]
+}
