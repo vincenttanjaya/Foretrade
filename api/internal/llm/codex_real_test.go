@@ -122,8 +122,10 @@ func (f *openAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // askedOnly fails for any request not in want.
 func (f *openAI) askedOnly(want ...string) {
 	f.t.Helper()
-	slices.Sort(f.paths)
-	if got := slices.Compact(f.paths); !slices.Equal(got, want) {
+	f.mu.Lock() // a child that was ended may have left a request behind
+	got := slices.Compact(slices.Sorted(slices.Values(f.paths)))
+	f.mu.Unlock()
+	if !slices.Equal(got, want) {
 		f.t.Errorf("asked for %q, want only %q", got, want)
 	}
 }
