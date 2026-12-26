@@ -3,7 +3,9 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"slices"
@@ -51,6 +53,23 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 // Migrate applies each migrations/*.sql file once, in name order, each in its
 // own transaction, recording it in schema_migrations.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error { return migrate(ctx, pool, migrations) }
+
+// MigrationsHash changes when any migration does; tests name the migrated database they copy by it.
+func MigrationsHash() (string, error) {
+	files, err := fs.Glob(migrations, "migrations/*.sql")
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	for _, file := range files {
+		body, err := fs.ReadFile(migrations, file)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(h, "%s %d\n%s", file, len(body), body)
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8]), nil
+}
 
 // Pending compares the database with this build and changes nothing: the
 // migrations still to apply, and applied ones this build doesn't know (it is

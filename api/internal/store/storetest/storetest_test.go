@@ -22,7 +22,7 @@ func TestPoolAndUser(t *testing.T) {
 	}
 }
 
-// A test schema holds the whole schema, sees none of the shared rows and is
+// A test's own database holds the whole schema, sees none of the shared rows and is
 // gone after the test.
 func TestSchema(t *testing.T) {
 	ctx := context.Background()
@@ -30,8 +30,8 @@ func TestSchema(t *testing.T) {
 	var name string
 	t.Run("schema", func(t *testing.T) {
 		pool := Schema(t)
-		if err := pool.QueryRow(ctx, "select current_schema()").Scan(&name); err != nil || !strings.HasPrefix(name, "test_") {
-			t.Fatalf("schema %q %v", name, err)
+		if err := pool.QueryRow(ctx, "select current_database()").Scan(&name); err != nil || !strings.HasPrefix(name, "test_") {
+			t.Fatalf("database %q %v", name, err)
 		}
 		if _, err := pool.Exec(ctx, "insert into news_items (url, title, source) values ('https://isolated.example', 't', 's')"); err != nil {
 			t.Fatal(err)
@@ -39,12 +39,12 @@ func TestSchema(t *testing.T) {
 		var n int
 		shared.QueryRow(ctx, "select count(*) from news_items where url = 'https://isolated.example'").Scan(&n)
 		if n != 0 {
-			t.Fatal("a test schema's rows leaked into the shared schema")
+			t.Fatal("a test database's rows leaked into the shared one")
 		}
 		User(t, pool)
 	})
 	var n int
-	if err := shared.QueryRow(ctx, "select count(*) from information_schema.schemata where schema_name = $1", name).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("schema %s must be dropped after its test: %d %v", name, n, err)
+	if err := shared.QueryRow(ctx, "select count(*) from pg_database where datname = $1", name).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("database %s must be dropped after its test: %d %v", name, n, err)
 	}
 }

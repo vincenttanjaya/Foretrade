@@ -564,7 +564,8 @@ func (s *Service) Crawler(ctx context.Context) CrawlerStatus      // {base, conf
 ## Testing
 
 DB tests read `DATABASE_URL_TEST` (a Postgres URL, e.g. `postgres://trade:trade@127.0.0.1:5432/trade_test?sslmode=disable`)
-and skip when it is unset. Compose and CI run Postgres 18. Pure logic (indicators, outlook, backtest, accounting,
+and skip when it is unset. Its user must be allowed to create databases: `storetest.Schema` copies a migrated template
+per test. Compose and CI run Postgres 18. Pure logic (indicators, outlook, backtest, accounting,
 validation, JSON extraction) gets plain `go test` tests. Tests never touch the network. Shared fakes:
 `internal/llm/llmtest` (a Bedrock Converse/ConverseStream server the real SDK client talks to via
 `aws.Config.BaseEndpoint`; `Request.AfterTools` marks a call after a tool round in either mode,
@@ -572,7 +573,7 @@ validation, JSON extraction) gets plain `go test` tests. Tests never touch the n
 `*_test.go` files), `internal/market/markettest` (Binance ticker + klines, Hyperliquid and PopDEX; `SetPrice` moves a ticker
 price) and `internal/app/apptest` (a full `app.Deps` on a throwaway schema from `storetest.Schema`, a signed-in user,
 request helpers) for handler tests. CI (`.github/workflows/ci.yml`, job "API unit tests"): gofmt, `go vet`,
-`go test -race` with coverage on Postgres 18, failing under 75% total.
+`go test -race`, and in a job of its own coverage, failing under 75% total, on Postgres 18.
 
 Integration suite (`cmd/api/integration_test.go` harness, `integration_flows_test.go` tests): each `TestIntegration*`
 sets the environment, calls `config.Load` and `run` like `main`, on a 127.0.0.1:0 listener and a fresh schema of

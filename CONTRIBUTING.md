@@ -58,8 +58,8 @@ source line.
 - Deliberate simplifications carry a `// ponytail:` comment that names the limit and when to change it, for example
   `// ponytail: no compression; put a proxy in front or precompress when bandwidth matters`.
 - Tests make no network calls. Use the existing fakes: `internal/llm/llmtest`, `internal/yahoo/yahootest`,
-  `internal/market/rtquote/rtquotetest`, and `httptest` servers. Database tests read `DATABASE_URL_TEST` and run in
-  a throwaway schema.
+  `internal/market/rtquote/rtquotetest`, and `httptest` servers. Database tests read `DATABASE_URL_TEST`, whose
+  user must be allowed to create databases, and run in a throwaway one.
 
 **TypeScript (`web/`, `admin/`)**
 
