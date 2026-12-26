@@ -303,3 +303,10 @@ export const IconPractice = (p: IconProps) => (
     <path d="M10.5 9.2v5.6l4.5-2.8z" />
   </Svg>
 )
+
+export const IconBoard = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+    <path d="M3.5 9.5h17M3.5 14.5h17M10 4.5v15" />
+  </Svg>
+)

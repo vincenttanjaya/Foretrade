@@ -4,6 +4,7 @@ import type { ComponentType } from 'react'
 import {
   IconAccount,
   IconAgent,
+  IconBoard,
   IconBolt,
   IconCalendar,
   IconEye,
@@ -43,6 +44,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     group: 'Trade',
     items: [
       { to: '/trade/BTC', label: 'Trade', title: 'Trade', icon: IconTrade, at: ['/trade'] },
+      { to: '/board', label: 'Perps', title: 'Stock perps', icon: IconBoard, money: 'both' },
       { to: '/live', label: 'My trades', title: 'My trades', icon: IconEye, money: 'real' },
       { to: '/hold', label: 'Hold', title: 'Holding planner', icon: IconHold },
       // { to: '/practice', label: 'Practice', title: 'Practice', icon: IconPractice },
