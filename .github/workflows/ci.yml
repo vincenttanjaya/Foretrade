@@ -56,6 +56,13 @@ jobs:
         with:
           go-version-file: api/go.mod
           cache-dependency-path: api/go.sum
+      - name: Don't make the throwaway database wait for the disk
+        # Most tests write a few rows and many create every table; waiting for the disk took the unit job past its limit.
+        run: |
+          for set in "fsync = off" "synchronous_commit = off" "full_page_writes = off"; do
+            docker exec "${{ job.services.postgres.id }}" psql -U trade -d trade_test -c "alter system set $set"
+          done
+          docker exec "${{ job.services.postgres.id }}" psql -U trade -d trade_test -c "select pg_reload_conf()"
       - name: Check formatting
         if: matrix.suite == 'unit'
         run: |

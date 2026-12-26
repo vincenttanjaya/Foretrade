@@ -107,14 +107,17 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, set fs.FS) error {
 	if err != nil {
 		return err
 	}
+	rows, err := conn.Query(ctx, "select version from schema_migrations")
+	if err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	applied, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
 	for _, file := range files {
 		version := strings.TrimSuffix(strings.TrimPrefix(file, "migrations/"), ".sql")
-		var applied bool
-		if err := conn.QueryRow(ctx, "select exists(select 1 from schema_migrations where version = $1)",
-			version).Scan(&applied); err != nil {
-			return fmt.Errorf("migrate %s: %w", version, err)
-		}
-		if applied {
+		if slices.Contains(applied, version) {
 			continue
 		}
 		body, err := fs.ReadFile(set, file)
