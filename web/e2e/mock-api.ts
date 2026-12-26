@@ -20,6 +20,7 @@ import { registerScan } from './mock-scan'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
 import { valueRoutes } from './mock-value'
 import { registerLive } from './mock-live'
+import { registerRisk } from './mock-risk'
 import { registerToday } from './mock-today'
 import { registerWatch } from './mock-watch'
 import type {
@@ -2197,7 +2198,8 @@ on('POST', '/api/script-alerts/test', ({ s, body }): Res<'testScriptAlert'> => {
   return { signal: keepScriptAlert(s, body.message.replace(/\{\{([^{}]+)\}\}/g, (all: string, name: string) => values[name] ?? all), true) }
 }, 201)
 
-registerLive(on, Fail)
+const realAccounts = registerLive(on, Fail)
+registerRisk(on, { paper: portfolioOf, real: realAccounts, tradable, refuse: (status, code, message) => new Fail(status, code, message) })
 registerToday(on, Fail)
 registerWatch(on, Fail)
 registerCalendar(on, (status, code, message) => new Fail(status, code, message))

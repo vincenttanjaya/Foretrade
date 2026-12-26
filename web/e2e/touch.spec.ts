@@ -32,7 +32,7 @@ const misses = (page: Page) =>
 const PAGES = [
   '/today', '/', `/chat/${SEED.chat}`, '/news', '/signals', '/signals?tab=alerts', '/screener', '/forecasts', '/forecasts?tab=markets',
   '/forecasts/new', '/strategies', '/strategies?tab=top', '/strategies?tab=arena', `/strategies/${LEGACY_STRATEGY}`, '/portfolios',
-  `/portfolios/${SEED.portfolio}`, '/automations',
+  `/portfolios/${SEED.portfolio}`, '/automations', '/risk',
 ]
 
 for (const path of PAGES) {
