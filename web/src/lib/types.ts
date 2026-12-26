@@ -1961,6 +1961,7 @@ export type NotificationKind =
   | 'strategy_signal' // a followed strategy turned long, short or flat
   | 'delivery_failed' // something was not delivered on a channel
   | 'delivery_stopped' // a channel or device was turned off
+  | 'exchange_key' // an exchange key can do more than read, or nobody can tell
   | 'server_gap' // Foretrade was off, or not checking
   | 'alive' // the daily "still running" message
 

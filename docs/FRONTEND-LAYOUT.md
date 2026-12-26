@@ -154,7 +154,7 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 | `/portfolios`, `/portfolios/:id` | `PortfoliosPage`, `PortfolioDetailPage` (`src/pages/portfolios/*.tsx`) |
 | `/automations` (`?symbol=SOL` preselects; `?create=drawdown&symbol=SOL` opens the Drawdown form) | `AutomationsPage` (`src/pages/automations/AutomationsPage.tsx`) |
 | `/journal` (`?tab=patterns` or `reviews`, `?account=real`), `/journal/trades/:id` | `JournalPage`, `JournalTradePage` (`src/pages/journal/*.tsx`) |
-| `/live` ("My trades": real positions, the closest to liquidation first; its client and types are `src/lib/live.ts`, its mock `e2e/mock-live.ts`) | `LivePage` (`src/pages/live/LivePage.tsx`) |
+| `/live` ("My trades": real positions, the closest to liquidation first; its client and types are `src/lib/live.ts`, its mock `e2e/mock-live.ts`; `KeyForm.tsx` takes a Binance or Bitget key that can only read, mock `e2e/mock-exchanges.ts`) | `LivePage` (`src/pages/live/LivePage.tsx`) |
 | `/screener` (`?filter=&market=&q=&sort=`) | `ScreenerPage` (`src/pages/screener/ScreenerPage.tsx`) |
 | `/ideas` (`?show=&region=&sector=&q=&sort=&perp=`), `/ideas/:symbol` (conviction ideas: the ranked list, one company in full) | `IdeasPage`, `IdeaPage` (`src/pages/ideas/*.tsx`) |
 | `/news` (the market wire and brief, by region) | `NewsPage` (`src/pages/news/NewsPage.tsx`) |
