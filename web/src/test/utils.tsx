@@ -11,6 +11,7 @@ import { AuthProvider, useAuth } from '../lib/auth'
 import { InstrumentsProvider } from '../lib/instruments'
 import { PortfolioProvider } from '../lib/portfolio'
 import { ThemeProvider } from '../lib/theme'
+import { tokensApi } from '../lib/tokens'
 import * as fx from './fixtures'
 
 export { FakeWebSocket } from './socket'
@@ -30,6 +31,7 @@ export function stubSession(over: { portfolio?: typeof fx.portfolio; listed?: bo
     assets: vi.spyOn(api, 'assets').mockImplementation(async (scope) => ({ assets: scope === 'listed' ? fx.listedAssets : fx.assets })),
     instruments,
     notificationChannels: vi.spyOn(api, 'notificationChannels').mockResolvedValue({ channels: fx.notificationChannels() }),
+    accessTokens: vi.spyOn(tokensApi, 'list').mockResolvedValue({ tokens: [], max: 10 }),
   }
 }
 

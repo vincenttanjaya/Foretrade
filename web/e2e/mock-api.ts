@@ -16,6 +16,7 @@ import { registerHold } from './mock-hold'
 import { leveraged } from './mock-leverage'
 import { mockPlan } from './mock-plan'
 import { endOtherDevices, registerPush } from './mock-push'
+import { dropTokens, registerTokens } from './mock-tokens'
 import { exitsView, mountExits, resolveExits, trailRefusal, type MockExits } from './mock-exits'
 import { registerScan } from './mock-scan'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
@@ -1056,6 +1057,7 @@ on('POST', '/api/me/password', ({ s, body }): Res<'changePassword'> => {
   if (++s.passwordTries > 10) throw new Fail(429, 'rate_limited', 'Too many attempts to change the password. Try again in a few minutes.')
   if (current !== s.password) throw new Fail(400, 'wrong_password', 'The current password is wrong.')
   s.password = next
+  dropTokens(s)
   return revokeOthers(s, body.keepDevice)
 })
 on('POST', '/api/me/sessions/revoke', ({ s, body }): Res<'revokeOtherSessions'> => revokeOthers(s, body?.keepDevice))
@@ -2466,6 +2468,7 @@ on('GET', '/api/notifications', ({ s, q }): Res<'notifications'> => {
 on('POST', '/api/notifications/seen', ({ s }) => void bellSeen.add(s), 204)
 
 registerPush(on, Fail) // notification channels: mock-push.ts
+registerTokens(on, Fail) // access tokens: mock-tokens.ts
 registerChart(on, Fail, myAlerts, (symbol, ccy) => (ccy ? tradable.find((a) => a.symbol === symbol)!.quoteFeed!.localPrice : mark(symbol))) // drawings, a moved alert: mock-chart.ts
 
 // ── All-time-high drawdown triggers. The mock high is a fixed 1.6 × the fixture price on Jan 19, 2025 (test

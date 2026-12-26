@@ -281,7 +281,10 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   **Security** (`src/pages/account/Security.tsx`), below the notification settings: current/new/confirm password with
   inline errors and a show/hide button each, and "Sign out other sessions" behind a confirm dialog. A wrong current
   password is a 400 on its field, never a sign-out. For a `managed` account the card says the server's environment
-  sets the password instead of showing the form; signing out other sessions still works.
+  sets the password instead of showing the form; signing out other sessions still works. Below them **Access tokens**
+  (`AccessTokens.tsx`, client and wording in `src/lib/tokens.ts`): the tokens a terminal assistant uses at `/mcp` (docs/CODEX.md),
+  with name, scope, end and last use, removed after a yes; a new one is shown once, beside the address to connect to.
+  A password change ends them all, so the list is read again.
 - **My rules** (`src/pages/plan/`, client and wording in `src/lib/plan.ts`) — `/account/rules`, reached from a card on
   Account (`RulesCard.tsx`) and the ticket's Risk block. Where the account stands today, then the twelve rules
   (`RulesForm.tsx`): Off / Remind me / Stop me with one number each, all off until the user turns one on, one time zone

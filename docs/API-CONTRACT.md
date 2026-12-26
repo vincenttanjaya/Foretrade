@@ -804,11 +804,78 @@ from a session that ended is refused (401).
 | `currentPassword` is wrong | `400 wrong_password` |
 | an admin reset the password or disabled the account while the request ran | `409 conflict` |
 
+The change also ends every access token of the account ("Access tokens"), as every other change of the password does.
+
 A wrong `currentPassword` never ends the session. Neither password is logged, and the change writes no `admin_audit` row
 (that log holds admins' actions).
 
 `POST /api/me/sessions/revoke` `{ "keepDevice"?: string }` → `200 { "revoked": number, "devices": number }`. Deletes every session
 of the caller except this one, and removes the devices as above. Works for managed accounts too.
+
+### Access tokens (auth required, 0 credits)
+
+A token lets a program the user trusts, such as the Codex CLI, use `POST /mcp` below in their name (docs/CODEX.md). It opens
+only `/mcp`, never a route under `/api`; a session cookie opens `/api` and never `/mcp`.
+
+```ts
+type AccessToken = {
+  id: string
+  name: string // 1..60 characters
+  scope: "read" | "paper" // paper: read, and change the paper account, alerts, watchlists and journal notes
+  hint: string // the token's last four characters
+  createdAt: string; expiresAt: string
+  lastUsedAt: string | null // to the minute; null = never
+  expired: boolean
+}
+```
+
+`GET /api/me/tokens` → `200 { "tokens": AccessToken[], "max": number }`, newest first. Tokens expired for more than 30 days are
+cleared when the next one is made.
+
+`POST /api/me/tokens` `{ "name": string, "scope": "read" | "paper", "days"?: number }` → `200 { "token": AccessToken, "secret": string }`
+`days` is 1..366 (default 90). `secret` (`foretrade_` and 43 characters) is in this answer and nowhere else: only its SHA-256 is
+stored. `400 bad_request`; `409 conflict` past 10 tokens; `429 rate_limited` past 10 new ones in 10 minutes.
+
+`DELETE /api/me/tokens/{id}` → `204`, and the next request with it is a 401. `404 not_found` for one that isn't the caller's.
+
+A token ends at `expiresAt`, when it is removed, and with whatever it was made under: **any** change of the password (by the user,
+an admin, or the environment at boot) and disabling the account delete all of the user's tokens in the same transaction (a trigger
+on `users`), and enabling the account doesn't bring them back. "Sign out other sessions" leaves them: they are not sessions.
+
+### POST /mcp (access token, 0 credits)
+
+A [Model Context Protocol](https://modelcontextprotocol.io) server in its streamable HTTP form, without a stream or a session:
+one JSON-RPC 2.0 message per POST, `Content-Type: application/json`, `Authorization: Bearer <token>`, one JSON answer. A notification
+gets `202` and no body. Protocol versions `2025-11-25` and `2025-06-18`; `initialize` with another is answered with the newest, and an
+`MCP-Protocol-Version` header naming another is a `400`. Methods: `initialize`, `ping`, `tools/list`, `tools/call`. `GET` and `DELETE`
+answer `405`. A request whose `Origin` is not in ALLOWED_ORIGINS is a `403`, as for every write under `/api`.
+
+Refused before the protocol, with this contract's error body: `401 unauthorized` (with `WWW-Authenticate: Bearer`) and
+`429 rate_limited` with `Retry-After` (300 requests a minute per client network, 120 per user). Refused by it, as a JSON-RPC error:
+`-32700` not JSON and `-32600` not one message (both `400`), over 64 KiB (`413`), `-32601` and `-32602` (`200`). What goes wrong inside a
+tool is a result with `isError: true` and a sentence the model can act on.
+
+Every result is one object, as `structuredContent` and as the same JSON in `content[0].text`. Numbers carry where they come from:
+`account` is `paper` or `real` and the two never share a list or a sum; `basis` is `measured`, `estimate` or `unknown`; `null` is unknown,
+never zero. Text others wrote (news, scripts, notes) comes inside `<untrusted_web_content>`.
+
+| Tools of every token (read-only) | |
+|---|---|
+| `today`, `positions`, `rules`, `alerts` | what needs attention; paper and real positions; the user's rules and where the account stands; active alerts and watchlists |
+| `quote`, `company`, `ideas`, `calendar`, `news` | one market; one company; beaten-down companies; coming events; the brief and headlines |
+| `position_size`, `hold_survival` | the size a stop allows, with the rules' verdict; whether a leveraged hold would have survived |
+| `journal`, `strategies` | the record of past trades, one account kind at a time; saved strategies with their stored backtest |
+
+| Tools of a `paper` token | |
+|---|---|
+| `preview_paper_order` | fills the order in the paper engine and takes it back, so the fill, fee, margin, liquidation and rules shown are the engine's. Returns `draft_id` for 5 minutes, or `can_be_placed: false` and why |
+| `place_paper_order` | places the draft in the size shown, once: the trade carries the draft's id, so a repeated or parallel call answers `already_placed: true` with the same trade. Only the token that drafted it can. Refused when expired, when the fill would be over 1% off the one shown, or when it breaks a "remind me" rule not named in `accept_rules`. A rule that blocks can't be gone past |
+| `set_paper_exits`, `close_paper_position` | the stop and final target; a close, refused unless `qty_now` is still the position's size |
+| `add_alert`, `add_to_watchlist`, `add_journal_note` | a price alert that only notifies; the first watchlist; text under a paper trade's note |
+
+There is no tool for a real order, a password, a token, a key or anything of the console, and none that spends AI credits.
+`api mcp` is the same server for a program that only starts commands: it reads messages from standard input, one per line, and posts
+them to `FORETRADE_URL` with `FORETRADE_TOKEN`, both from the environment.
 
 ### Owned personalization (auth required, 0 credits)
 
@@ -7194,6 +7261,13 @@ create table strategy_scans (id uuid primary key default gen_random_uuid(), user
   beat_at timestamptz not null default now(), finished_at timestamptz);  -- a running scan without a beat for 2 minutes was interrupted
 create unique index strategy_scans_running on strategy_scans (user_id) where status = 'running';
 create index strategy_scans_user on strategy_scans (user_id, strategy_id, created_at desc);
+-- 0060_access_tokens.sql: §3 "Access tokens" and "POST /mcp". A trigger on users deletes a user's tokens when password_hash changes or disabled_at is set
+create table access_tokens (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
+  name text not null, token_hash bytea not null unique, hint text not null, scope text not null check (scope in ('read', 'paper')),
+  created_at timestamptz not null default now(), expires_at timestamptz not null, last_used_at timestamptz); -- index (user_id, created_at)
+create table paper_drafts (id uuid primary key default gen_random_uuid(), token_id uuid not null references access_tokens on delete cascade,
+  user_id uuid not null references users on delete cascade, input jsonb not null, price double precision not null,
+  created_at timestamptz not null default now(), expires_at timestamptz not null, trade jsonb /* once placed */); -- cleared after a day
 -- strategy_watches gains symbol text not null default '' ('' = the strategy's own market); primary key (user_id, strategy_id, symbol)
 -- 0068_deliveries.sql: retries, channel health and the server's own pulse (contract "Notification channels", "When Foretrade is off")
 create table notification_outbox (id uuid primary key, user_id uuid references users on delete cascade, channel text,
