@@ -53,7 +53,12 @@ func TestConcurrentWritersKeepTheLedger(t *testing.T) {
 						return err
 					})
 				case k < 18:
-					err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return SettleTx(ctx, tx, forecasts, []string{"Nvidia", "Apple"}[r.IntN(2)]) })
+					err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+						if _, err := e.LockTx(ctx, tx, user, nil); err != nil { // as every caller does: a stake can't slip in while this settles
+							return err
+						}
+						return SettleTx(ctx, tx, forecasts, []string{"Nvidia", "Apple"}[r.IntN(2)])
+					})
 				case k < 19 && r.IntN(4) == 0:
 					_, err = e.Reset(ctx, user)
 				default:
