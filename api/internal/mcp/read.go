@@ -298,7 +298,7 @@ func realAccount(a live.Account) m {
 	out := m{"label": a.Label, "venue": a.Venue, "read_at": a.SyncedAt, "equity": m{"usd": a.Equity, "basis": basisOf(a.Equity, a.Estimated)}, "free_margin": a.FreeMargin, "margin_ratio_pct": a.MarginRatioPct,
 		"effective_leverage": a.EffectiveLeverage, "unrealized_pnl": a.UnrealizedPnl, "positions": list}
 	if a.Problem != "" {
-		out["problem"] = "The last read failed, so this may be out of date: " + map[string]string{"unreachable": "the exchange could not be reached.", "no_account": "the exchange knows no such account."}[a.Problem]
+		out["problem"] = "The last read failed, so this may be out of date. " + a.ProblemText()
 	}
 	return out
 }

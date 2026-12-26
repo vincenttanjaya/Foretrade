@@ -53,6 +53,7 @@ const ICONS: Record<NotificationKind, [ComponentType<{ size?: number }>, string]
   strategy_signal: [IconSignal, 'text-accent-ink'],
   delivery_failed: [IconAlert, 'text-down'],
   delivery_stopped: [IconAlert, 'text-down'],
+  exchange_key: [IconAlert, 'text-down'],
   server_gap: [IconAlert, 'text-down'],
   alive: [IconCheck, 'text-muted'],
   exchange_position: [IconAlert, 'text-accent-ink'],

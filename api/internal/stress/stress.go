@@ -208,7 +208,8 @@ type Book struct {
 	Cuts       []Cut      `json:"cuts"`       // all of them, the best first
 	Notes      []string   `json:"notes"`
 
-	h holding
+	h         holding
+	elsewhere string // the exchange of a real account whose margin table isn't known here
 }
 
 // Books is every account of the user, the paper one first.
@@ -267,6 +268,9 @@ func paperBook(p paper.Portfolio) Book {
 
 func realBook(a live.Account) Book {
 	b := Book{ID: a.ID, Account: Real, Label: a.Label, Liquidates: true, Estimated: a.Estimated, SyncedAt: a.SyncedAt, Problem: a.Problem}
+	if a.Venue == live.VenueBinance || a.Venue == live.VenueBitget {
+		b.elsewhere = a.VenueName()
+	}
 	if a.Equity != nil {
 		b.h.equity = new(*a.Equity)
 	}
@@ -534,6 +538,8 @@ func (b *Book) notes() []string {
 		out = append(out, "Margin is the paper account's own: the published margin table of the exchange each position is priced at.")
 	case b.Estimated:
 		out = append(out, "Margin is an estimate on PopDEX's published table, from the balance and leverage you entered.")
+	case b.elsewhere != "":
+		out = append(out, "Equity is as "+b.elsewhere+" states it. The margin on a past day is an estimate on PopDEX's published table, not on "+b.elsewhere+"'s own.")
 	default:
 		out = append(out, "Equity is as the exchange states it. The margin on a past day is an estimate on its published table.")
 	}

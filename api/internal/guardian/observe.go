@@ -60,8 +60,10 @@ func realPositions(snap live.Snapshot, halted map[string]bool, now time.Time) []
 				x.Covers = !x.StopBeyond && p.Stop.CoversPct > 99.9
 			}
 			switch {
-			case !byHand && a.Problem == "no_account":
+			case !byHand && a.Problem == "no_account" && a.Venue == live.VenuePopdex:
 				x.Blind, x.Stale = noAccount, true
+			case !byHand && a.Stopped():
+				x.Blind, x.Stale = a.ProblemText()+" What is shown is old.", true
 			case !byHand && (a.SyncedAt == nil || now.Sub(*a.SyncedAt) > stale):
 				x.Blind, x.Stale = noAnswer, true
 			case p.Mark == nil:

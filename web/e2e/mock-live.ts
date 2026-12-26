@@ -2,6 +2,7 @@
 // one that ends in 0000. Positions entered by hand and imported files are kept; their maths is the server's, simplified.
 import { randomUUID } from 'node:crypto'
 import type { LiveAccount, LiveExit, LiveFill, LivePosition, LiveSnapshot } from '../src/lib/live'
+import { checkKey, EXCHANGES, needsKey } from './mock-exchange-keys'
 
 type Ctx = { s: object; body: any; q: URLSearchParams; id: string }
 type On = (method: string, path: string, handler: (c: Ctx) => unknown, status?: number) => unknown
@@ -35,25 +36,25 @@ function position(accountId: string, equity: number | null, x: Seed & { stopAt?:
   }
 }
 
-/** An account on PopDEX: one position in danger without a stop, one with a stop, one whose stop is useless. */
-export function followed(address: string, label: string): LiveAccount {
+/** An account at an exchange: one position in danger without a stop, one with a stop, one whose stop is useless. */
+export function followed(address: string, label: string, venue: keyof typeof EXCHANGES = 'popdex'): LiveAccount {
   const id = randomUUID()
   const equity = 6_200
   return total({
-    ...blank(id, 'popdex', label || 'PopDEX', address), estimated: false, syncedAt: ago(0.6), equity, freeMargin: 2_900, marginRatioPct: 31.4,
+    ...blank(id, venue, label || EXCHANGES[venue], address), estimated: false, syncedAt: ago(0.6), equity, freeMargin: 2_900, marginRatioPct: 31.4,
     positions: [
       position(id, equity, { symbol: 'TSLA', side: 'short', qty: 20, entry: 391.4, leverage: 10, liquidationPrice: 455.2, stopAt: 470, fundingPaid: 3.1, fees: 4.7 }),
       position(id, equity, { symbol: 'SMSN', venueSymbol: 'SAMSUNGUSDT', side: 'long', qty: 640, entry: 66.1, leverage: 20, liquidationPrice: 59.7, fundingPaid: -41.62, fees: 25.4 }),
       position(id, equity, { symbol: 'NVDA', side: 'long', qty: 55, entry: 171.5, leverage: 20, liquidationPrice: 118.4, stopAt: 165, targetAt: 210, fundingPaid: -6.2, fees: 5.66 }),
       position(id, equity, { symbol: 'NEWCO', side: 'long', qty: 12, entry: 20, mark: 21, leverage: 5, liquidationPrice: null }),
-    ],
+    ].map((p) => ({ ...p, markSource: EXCHANGES[venue] })),
     history: { fills: 214, first: ago(60 * 24 * 80), last: ago(90), complete: true, limited: false },
   })
 }
 
 function blank(id: string, venue: LiveAccount['venue'], label: string, address = ''): LiveAccount {
   return {
-    id, venue, label, address, createdAt: ago(0), estimated: venue !== 'popdex', syncedAt: null, problem: '', balance: null, balanceAt: null, equity: null, freeMargin: null, marginRatioPct: null,
+    id, venue, label, address, createdAt: ago(0), estimated: !(venue in EXCHANGES), key: null, syncedAt: null, problem: '', balance: null, balanceAt: null, equity: null, freeMargin: null, marginRatioPct: null,
     notional: 0, effectiveLeverage: null, unrealizedPnl: null, fundingPerDay: null, positions: [], history: { fills: 0, first: null, last: null, complete: true, limited: false },
   }
 }
@@ -113,6 +114,10 @@ export function registerLive(on: On, Fail: Failure): (s: object) => LiveAccount[
   on('GET', '/api/live', ({ s }): LiveSnapshot => ({ at: ago(0), accounts: of(s).accounts }))
   on('GET', '/api/live/fills', ({ s, q }) => ({ fills: of(s).fills.slice(0, Number(q.get('limit') ?? 50)) }))
   on('POST', '/api/live/accounts', ({ s, body }) => {
+    if (needsKey(body.venue)) {
+      const key = checkKey(Fail, body.venue, body)
+      return { account: make(s, { ...followed('', body.label, body.venue), key }), subaccounts: [] }
+    }
     if (body.venue !== 'popdex') return { account: make(s, total({ ...blank(randomUUID(), body.venue, body.label || 'By hand'), balance: body.balance ?? null })), subaccounts: [] }
     const address = String(body.address).toLowerCase()
     if (!/^0x[0-9a-f]{40}$/.test(address)) throw bad('A wallet address is 0x followed by 40 characters, 0 to 9 and a to f. Copy it from the exchange or your wallet.')
@@ -129,6 +134,11 @@ export function registerLive(on: On, Fail: Failure): (s: object) => LiveAccount[
     if (body.label) a.label = body.label
     if ('balance' in body) Object.assign(a, { balance: body.balance, balanceAt: body.balance == null ? null : ago(0), equity: null })
     return { account: total(a) }
+  })
+  on('PUT', '/api/live/accounts/:id/key', ({ s, id, body }) => {
+    const a = account(s, id)
+    if (!needsKey(a.venue)) throw bad('This account is read without a key.')
+    return { account: Object.assign(a, { key: checkKey(Fail, a.venue, body), problem: '', syncedAt: ago(0) }) }
   })
   on('DELETE', '/api/live/accounts/:id', ({ s, id }) => {
     const book = of(s)

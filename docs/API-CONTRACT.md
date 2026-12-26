@@ -4151,7 +4151,7 @@ type Notification = { id: string; // "<kind>:<row id>"
                           | "stop_loss" | "take_profit" | "liquidation" | "autopilot" | "copy_order" | "copy_stopped"
                           | "forecast_completed" | "forecast_failed" | "forecast_resolved"
                           | "script_alert" | "script_alert_unread" | "script_alert_more" | "strategy_signal"
-                          | "delivery_failed" | "delivery_stopped" | "server_gap" | "alive"
+                          | "delivery_failed" | "delivery_stopped" | "server_gap" | "alive" | "exchange_key"
                           | "exchange_position" | "exchange_watched"
                           | string; // a posted item's own kind: show it like any other
                       title: string; body: string; symbol: string | null; link: string; at: string;
@@ -4186,6 +4186,7 @@ type Notification = { id: string; // "<kind>:<row id>"
 | `strategy_signal` (a followed strategy) | "Signal: NVDA is now long" | "NVDA SuperTrend · was flat · last 1h close $180.50 · nothing is ordered" | `/strategies/<id>` |
 | `delivery_failed` (one per channel and UTC day) | "Some notifications did not reach you on Telegram" | the first one's title, and why | `/account#notifications` |
 | `delivery_stopped` | "Telegram notifications were turned off" / "Notifications stopped on iPhone" | what the service said and what to do | `/account#notifications` |
+| `exchange_key` (§ "My trades") | "Real: your Binance key can now do more than read" / "Foretrade stopped reading Bitget" | what to change, and that the key was deleted here | `/live` |
 | `server_gap` (§ "When Foretrade is off") | "Foretrade was off from 14:05 to 17:20" / "Foretrade was not checking from …" | what was not checked, and what the charts say was missed | `/today` |
 | `alive` (one a day, on request) | "Foretrade is running, watching 3 real positions, 2 alerts" | what it can't read or check just now, if anything | `/today` |
 | `exchange_position` (an exchange changed what the user holds) | "Paper NVDA long: PopDEX's new terms bring liquidation closer" / "Real AAPL short: PopDEX no longer lists it" | "Estimated liquidation $212.40 before, $217.10 now; the price is $235.00. Maximum leverage 20× → 10×. …" | `/account` or `/live` |
@@ -4193,7 +4194,7 @@ type Notification = { id: string; // "<kind>:<row id>"
 
 `POST /api/notifications/seen` `{}` → `204`; sets `users.notifications_seen_at = now()`.
 
-**Urgency and topic.** `urgent` is what may wake someone: `liquidation`, `stop_loss`, `watch_liquidation`, and an `exchange_position` that brings liquidation closer or puts the leverage above the cap. Low: finished forecasts,
+**Urgency and topic.** `urgent` is what may wake someone: `liquidation`, `stop_loss`, `watch_liquidation`, an `exchange_key` that was deleted, and an `exchange_position` that brings liquidation closer or puts the leverage above the cap. Low: finished forecasts,
 briefs, scheduled research, `reason_due`, `copy_stopped`, `script_alert_unread`, `script_alert_more` and `exchange_watched`. The rest is `normal`. A topic is what
 the user picks per channel (below): `positions` (stops, targets, liquidations, the position watch, autopilot and copied fills, `exchange_position`), `alerts` (price, odds
 and drawdown alerts, scheduled orders, a broken reason), `signals` (followed strategies, script alerts), `reviews` (briefs, research, forecasts, reasons due).
@@ -6023,17 +6024,30 @@ condition and `reason_due` once per review date (§3 "Notifications"); Today sho
 
 ### My trades (real accounts, read-only)
 What the user really holds on an exchange, beside the paper account and never mixed with it. Foretrade reads; there is
-no code that places, changes or cancels an order, and no field that takes a key. Three kinds of account, 5 in all per user:
+no code that places, changes or cancels an order, and it keeps no key that could. Five kinds of account, 5 in all per user:
 
 | `venue` | where its positions come from |
 |---|---|
 | `popdex` | PopDEX's public account API, by wallet address. The address is public information (the exchange shows any account to anyone who knows it); the server sends it to PopDEX |
+| `binance` | Binance USDⓈ-M futures, with the user's API key that can only read |
+| `bitget` | Bitget USDT-M futures, classic or unified account, with such a key and its passphrase |
 | `manual` | positions the user enters, from any exchange |
 | `import` | worked out from a CSV file of fills |
 
-**Keys are refused.** Any text field that holds a run of 48 or more letters and digits (a private key, an API secret) or 11
+**Secrets are refused** everywhere but in the three fields for an exchange key. Any other text field that holds a run of 48 or more letters and digits (a private key, an API secret) or 11
 or more short words (a seed phrase) is a 400 that says so and advises to treat the key as exposed if it was shared. It is
 not stored, logged or repeated in the answer. The web app makes the same check before anything is sent.
+
+**Exchange keys** (`binance`, `bitget`). A key is stored only after the exchange said that it can read and do nothing else:
+Binance `/sapi/v1/account/apiRestrictions` (Enable Reading and no other box), Bitget `/api/v2/spot/account/info` (only
+read codes, futures orders and holdings among them) or, for a unified account, `/api/v3/account/info` (`permType` read-only). A key
+that can trade, transfer or withdraw is a 400 that names the boxes to untick; an answer that can't be had is a 409, one with a
+right or a spelling this version does not know a 400. In each case nothing is stored. Then the futures account is read once: a
+key the exchange does not show it to is a 400 too. The key is sealed under `SECRET_KEY` (none set: 409) with the account id
+bound to it, follows a `SECRET_KEY_PREVIOUS` rotation, is never in an answer (only `key.hint`, the API key's last 4 characters), an error
+or a log, and goes with the account. Its rights are asked again every hour. A key that gained one is deleted, the account stops
+(`key_rights`) and an urgent `exchange_key` item goes to the bell. An answer that is not understood stops the reading (`key_unclear`)
+until a later one is. While the exchange can't be asked, the last good answer counts for 24 hours.
 
 **Routes.** A resource of another user is a 404.
 
@@ -6041,8 +6055,9 @@ not stored, logged or repeated in the answer. The web app makes the same check b
 |---|---|
 | `GET /api/live` | → `LiveSnapshot`. Never waits for an exchange. Tells the background reader that the user is looking |
 | `GET /api/live/fills?account=&limit=` | → `{ "fills": LiveFill[] }`, the newest first, 1..200 (default 50) |
-| `POST /api/live/accounts` | `{ "venue", "address"?, "label"?, "balance"? }` → 201 `{ "account": LiveAccount, "subaccounts": string[] }`. PopDEX: 400 when it has no such account, 409 when it does not answer; the positions are read before the answer, the past afterwards. `subaccounts`: the wallet's own, each an address to add by itself. `balance`: manual and import only |
-| `PATCH /api/live/accounts/{id}` | `{ "label"?, "balance"? }` → `{ "account" }`. `balance: null` forgets it; 400 for a PopDEX account |
+| `POST /api/live/accounts` | `{ "venue", "address"?, "label"?, "balance"?, "key"?, "secret"?, "passphrase"? }` → 201 `{ "account": LiveAccount, "subaccounts": string[] }`. PopDEX: 400 when it has no such account, 409 when it does not answer; the positions are read before the answer, the past afterwards. `subaccounts`: the wallet's own, each an address to add by itself. `balance`: manual and import only. `key` and `secret`: Binance and Bitget only, `passphrase`: Bitget only; 409 for an account read already |
+| `PUT /api/live/accounts/{id}/key` | `{ "key", "secret", "passphrase"? }` → `{ "account" }`. Another key for the same account, checked as a new one; its history stays. 400 for an account without a key, and for a key of another Bitget account |
+| `PATCH /api/live/accounts/{id}` | `{ "label"?, "balance"? }` → `{ "account" }`. `balance: null` forgets it; 400 for an account read from an exchange |
 | `DELETE /api/live/accounts/{id}` | → 204. Deletes everything stored for it |
 | `POST /api/live/positions` | `PositionInput` → 201 `{ "account", "positionId" }` |
 | `PUT /api/live/positions/{id}` | `PositionInput`, whole → `{ "account" }`. Once part of it is closed, its symbol, side, entry and opening time are fixed (409) |
@@ -6051,7 +6066,7 @@ not stored, logged or repeated in the answer. The web app makes the same check b
 | `POST /api/live/import/preview` | `ImportInput` → what importing would do, storing nothing: `{ "rows", "fills", "known", "errorCount", "errors": [{ "row", "message" }] (20 at most), "timeZone", "first", "last", "symbols": [{ "venueSymbol", "symbol", "fills" }], "sample": LiveFill[], "open": LivePosition[] }` |
 | `POST /api/live/import` | `ImportInput` → `{ "account", "added", "known", "skipped" }` |
 
-409 `conflict`: a sixth account, an address followed already, more than 10 PopDEX accounts added in a minute, a closed
+409 `conflict`: a sixth account, an address followed already, more than 10 accounts or keys tried in a minute, a closed
 position, 200 positions by hand or 100,000 fills in one account.
 
 `PositionInput` = `{ "accountId"?, "label"?, "symbol", "side": "long"|"short", "qty", "entry", "leverage" (1..200), "stop"?, "target"?,
@@ -6061,9 +6076,11 @@ makes a new account; without either, the user's first account of that kind is us
 ```ts
 type LiveSnapshot = { at: string; accounts: LiveAccount[] } // the account with the position closest to liquidation first
 type LiveAccount = {
-  id: string; venue: 'popdex' | 'manual' | 'import'; label: string; address: string; createdAt: string
+  id: string; venue: 'popdex' | 'binance' | 'bitget' | 'manual' | 'import'; label: string; address: string; createdAt: string
   estimated: boolean // equity, margin and liquidation are worked out by Foretrade, not read from the venue
-  syncedAt: string | null; problem: '' | 'unreachable' | 'no_account' // the last whole read, and why a later one failed
+  key: { hint: string; ipBound: boolean | null; checkedAt: string } | null // Binance, Bitget; null once it was deleted. ipBound null: not told
+  syncedAt: string | null // the last whole read, and why a later one failed:
+  problem: '' | 'unreachable' | 'no_account' | 'restricted' /* not from this location */ | 'key_refused' | 'key_rights' | 'key_unclear' | 'key_unreadable' /* SECRET_KEY changed */
   balance: number | null; balanceAt: string | null
   equity: number | null; freeMargin: number | null
   marginRatioPct: number | null // maintenance margin / equity of the cross margin; liquidation at 100. Null with no cross position
@@ -6106,6 +6123,24 @@ pages, a few with each read; then fills are read when a position changed or 10 m
 account with 100,000 fills is no longer read for more (`limited`). *Unverified:* the shape of a resting stop order, isolated
 positions and hedge mode follow PopDEX's documentation and were not seen on a live account. A resting order that does not
 read as documented makes `stops` "unknown", never "none".
+
+**Reading Binance and Bitget.** *From documentation, not seen live:* neither could be reached from where this was written. The
+same task reads them, in windows of 7 days. All requests go through `internal/live/readonly`: signed `GET`s to fixed hosts and a
+fixed list of paths, 8 seconds each, no redirect followed, the clock taken from the exchange when it refuses ours, at most 600 of Binance's
+2,400 weight a minute and 8 requests a second to Bitget. HTTP 451 is `restricted` and asked again after an hour. What they do not say is null:
+
+- Binance (`/fapi/v3/account`, `accountConfig`, `v3/positionRisk`, `symbolConfig`, `openOrders`, `openAlgoOrders`, `userTrades`, `income`): no
+  funding or fees since a position opened, and no opening time; a funding payment has no rate or size (0). `cause` is never told. `userTrades` wants
+  a symbol, so the income names the ones traded: a trade with no fee and no result in a contract no longer held is missed. Without multi-assets
+  mode the equity is the dollar assets' (USDT, USDC, …), and `marginRatioPct` the worse asset's.
+- Bitget classic (`/api/v2/mix/…`: accounts, all-position, orders-plan-pending, fills, bill) and unified (`/api/v3/…`: account/assets,
+  current-position, unfilled-strategy-orders, fills, financial-records). A code 40085 says that the account is unified. In the classic hedge
+  mode an order's `side` is the position's, so closing a long is a "buy" there and a "sell" here. Funding and fees since opening are null for a
+  classic account, the free margin for a unified one, the funding rate for both. A resting limit order that takes a profit is not read.
+- Portfolio margin, coin-margined and (Bitget) USDC-margined contracts are not read. A trailing stop, a trigger order whose effect is not told
+  and an order of an unknown type make `stops` "unknown".
+- `symbol`: Binance's stock contracts are Foretrade's own rows for them (`NVDA@BINANCE`), coins the coin. At Bitget the stocks its own guides
+  name (`bitgetStocks`) and coins; every other contract keeps the exchange's name.
 
 **Estimates.** For `manual` and `import`, the price is Foretrade's own mark for the symbol (`markSource`), else PopDEX's
 contract of that name; margin and liquidation use PopDEX's published tiers, or a flat 60% of the initial margin where the
@@ -7818,6 +7853,10 @@ alter table notification_deliveries drop column error;
 create table notification_alive (user_id uuid primary key references users on delete cascade, since timestamptz); -- a row: on
 create table server_pulse (id int primary key check (id = 1), at timestamptz); -- when all the checks had last worked
 create table backup_runs (id bigint primary key, at timestamptz, ok boolean, nightly boolean, bytes bigint); -- written by scripts/backup.sh
+-- 0070_exchange_keys.sql: §3 "My trades", exchange keys. live_accounts.venue gains 'binance' and 'bitget'
+create table live_keys (account_id uuid primary key, user_id uuid not null, venue text check (venue in ('binance','bitget')), sealed bytea /* null: deleted */,
+  hint text not null, ref text not null /* which exchange account */, unified boolean, ip_bound boolean, checked_at timestamptz not null,
+  unique (user_id, venue, ref), foreign key (account_id, user_id) references live_accounts (id, user_id) on delete cascade);
 ```
 
 ## 5. Configuration (env)

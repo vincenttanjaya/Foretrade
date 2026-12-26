@@ -1,7 +1,11 @@
 # Foretrade from the Codex CLI
 
 Your Foretrade server speaks the Model Context Protocol at `/mcp`, so Codex can read your desk and, if you let it, trade on
-paper. It never places a real order: there is no tool for one, and Foretrade holds no key that could.
+paper. It never places a real order: there is no tool for one, and Foretrade keeps no key that could.
+
+What you really hold is in there too, marked `real` with its exchange: accounts you added under **My trades**, such as PopDEX by
+its public address, or Binance and Bitget futures with a key that can only read. Codex sees their positions, stops and margin,
+never the key.
 
 ## 1. Make a token
 

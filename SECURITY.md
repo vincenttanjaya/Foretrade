@@ -39,10 +39,11 @@ Out of scope:
 Foretrade only trades on paper. No code path can place a real order or move real money, so a finding cannot lead to a
 real trade.
 
-It can read a real exchange account, if a user adds one under My trades: by its public wallet address, which gives no
-control over the account. No key is asked for, and a private key or seed phrase typed there is refused, not stored and
-not logged. What is stored (the address, positions, trades and funding) shows what a person owns, so a way to read
-another user's is a serious finding. Removing the account deletes it.
+It can read a real exchange account, if a user adds one under My trades: a PopDEX account by its public wallet address,
+which gives no control over it, or a Binance or Bitget account with an API key that can only read (see "Exchange keys"
+below). A wallet's private key or seed phrase typed there is refused, not stored and not logged. What is stored (the
+address, positions, trades and funding) shows what a person owns, so a way to read another user's is a serious finding.
+Removing the account deletes it.
 
 ## Deploying safely
 
@@ -86,6 +87,17 @@ The settings API returns only whether a key is set and a hint: the last 4 charac
 characters long. The audit log records which fields changed, never their values. If `SECRET_KEY` changes, the stored
 secrets can no longer be decrypted and must be entered again, unless you rotate it as below.
 
+**Exchange keys can only read.** For Binance and Bitget a user enters an API key. Before it is stored, the server asks the
+exchange what the key may do, and refuses one that can trade, transfer or withdraw. It also refuses when the exchange does not
+answer, or answers with a right this version does not know. The question is asked again every hour: a key that gained a right is
+deleted here and its owner gets an urgent notification; while the exchange can't be asked, the last good answer counts for a day.
+Until the next check a key that was widened at the exchange is still stored, so a leak in that time would be of a key that can trade.
+Keys are encrypted under `SECRET_KEY`, bound to their account, never returned (the last 4 characters of the API key are), never logged,
+and deleted with the account. All requests that use one go through one small package, `api/internal/live/readonly`: it can send
+`GET` only, to `api.binance.com`, `fapi.binance.com` and `api.bitget.com`, on a fixed list of paths that read, follows no redirect,
+and its tests fail if any other request could leave. Limit the key to your server's IP address at the exchange: then a stolen one
+is of no use elsewhere. A way to make Foretrade store or use a key that can do more is a serious finding.
+
 **Notifications outside the app.** The server's push key pair and each user's Telegram bot token are encrypted under
 `SECRET_KEY` too. A token is never returned or logged (it is part of Telegram's URLs, so errors are stripped of them), and
 a bot answers only the chat its owner connected: the one that sent a one-time code, or one the owner picked. The server
@@ -105,8 +117,8 @@ whoever knows it can keep the alarm silent.
 **Rotating `SECRET_KEY`.** In `.env`, move the old value to `SECRET_KEY_PREVIOUS`, set `SECRET_KEY` to a new one
 (`openssl rand -hex 32`) and run `docker compose up -d`. At start the API stores every secret that only the old key
 opens again under the new one, in one transaction, and logs which. Then remove `SECRET_KEY_PREVIOUS` and run the
-command again. Old database backups still open with the old key: if it leaked, also replace the provider keys and sign
-in to ChatGPT again. To restore such a backup, set `SECRET_KEY_PREVIOUS` to the key it was made under.
+command again. Old database backups still open with the old key: if it leaked, also replace the provider and exchange keys and
+sign in to ChatGPT again. To restore such a backup, set `SECRET_KEY_PREVIOUS` to the key it was made under.
 
 **Keys in the environment.** When `AI_PROVIDER` is set, the AI key comes from `.env`, and the console shows it
 read-only, with the same hint. Anyone who can read `.env` or the container's environment can read those keys.

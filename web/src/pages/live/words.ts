@@ -1,6 +1,6 @@
 // The page's wording for numbers that matter: how far the liquidation is, whether a stop is set, how old a reading is.
 import { fmtPct, fmtPrice, fmtUsd } from '../../lib/format'
-import type { LiveAccount, LivePosition } from '../../lib/live'
+import { EXCHANGES, isRead, type LiveAccount, type LivePosition } from '../../lib/live'
 
 /** "40 s", "5 min", "3 h", "2 days" */
 export function span(ms: number) {
@@ -15,15 +15,31 @@ const STALE_MS = 4 * 60_000 // a watched account is read every 30 s to 1 min
 
 export type Freshness = { text: string; stale: boolean }
 
+/** Why the last read failed, as the server says it too (keys.go ProblemText). */
+const PROBLEMS: Record<Exclude<LiveAccount['problem'], ''>, (name: string) => string> = {
+  unreachable: (name) => `${name} is not answering.`,
+  no_account: (name) => `${name} no longer finds this account.`,
+  restricted: (name) => `${name} doesn't serve this server's location.`,
+  key_refused: (name) => `${name} no longer accepts the key. It may have been deleted, have run out, or work from other addresses only.`,
+  key_rights: () => 'The key could do more than read, so Foretrade deleted its copy. Enter a key that can only read.',
+  key_unclear: (name) => `${name} did not say clearly what the key may do, so Foretrade does not use it.`,
+  key_unreadable: () => "The stored key can't be opened because this server's SECRET_KEY changed. Enter the key again.",
+}
+
+/** What is known of the account's key: "Key …x7Qp can only read, checked 12 min ago." */
+export function keyText(a: LiveAccount, age: number) {
+  if (!a.key) return ''
+  const open = a.key.ipBound === false ? ` It works from any address. Limit it to your server's at ${EXCHANGES[a.venue as 'binance' | 'bitget']}.` : ''
+  return `Key …${a.key.hint} could only read when checked ${span(age)} ago.${open}`
+}
+
 /** How old an account's numbers are; age is by the server's clock. */
 export function freshness(a: LiveAccount, age: number): Freshness | null {
-  if (a.venue !== 'popdex') return null // entered by hand or imported: priced now, never read
-  if (!a.syncedAt)
-    return a.problem
-      ? { text: "PopDEX is not answering, so nothing has been read yet. Foretrade keeps trying.", stale: true }
-      : { text: 'Reading the account…', stale: false }
-  if (a.problem === 'no_account') return { text: `PopDEX no longer finds this account. These numbers are ${span(age)} old.`, stale: true }
-  if (a.problem) return { text: `PopDEX is not answering. These numbers are ${span(age)} old.`, stale: true }
+  if (!isRead(a.venue)) return null // entered by hand or imported: priced now, never read
+  const name = EXCHANGES[a.venue]
+  if (!a.syncedAt && a.problem === 'unreachable') return { text: `${name} is not answering, so nothing has been read yet. Foretrade keeps trying.`, stale: true }
+  if (a.problem) return { text: `${PROBLEMS[a.problem](name)} ${a.syncedAt ? `These numbers are ${span(age)} old.` : 'Nothing has been read yet.'}`, stale: true }
+  if (!a.syncedAt) return { text: 'Reading the account…', stale: false }
   return { text: `Updated ${span(age)} ago`, stale: age > STALE_MS }
 }
 

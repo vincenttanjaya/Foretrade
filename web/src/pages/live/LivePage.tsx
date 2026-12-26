@@ -10,7 +10,7 @@ import { Tabs } from '../../components/ui/Tabs'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
 import { fmtPct, fmtUsd } from '../../lib/format'
-import { live, SECRET_REFUSAL, secretLike, type LiveAccount, type LivePosition, type LiveSnapshot } from '../../lib/live'
+import { EXCHANGES, isRead, live, needsKey, SECRET_REFUSAL, secretLike, type LiveAccount, type LivePosition, type LiveSnapshot } from '../../lib/live'
 import { usePoll } from '../../lib/usePoll'
 import { watchedReal } from '../../lib/positionWatch'
 import { usePositionWatch } from '../watch/usePositionWatch'
@@ -19,10 +19,11 @@ import { AccountCard } from './AccountCard'
 import { AddressForm } from './AddressForm'
 import { Confirm, Dialog, Problem } from './Dialog'
 import { ImportForm } from './ImportForm'
+import { KeyForm } from './KeyForm'
 import { PositionCard, RealBadge } from './PositionCard'
 import { Amount, CloseForm, Field, PositionForm } from './PositionForm'
 import { RecentFills } from './RecentFills'
-import { byDanger, freshness, type Freshness, typed } from './words'
+import { byDanger, freshness, keyText, type Freshness, typed } from './words'
 
 const POLL_MS = 15_000
 const MAX_ACCOUNTS = 5
@@ -30,7 +31,7 @@ const MAX_ACCOUNTS = 5
 type Modal =
   | { kind: 'add' }
   | { kind: 'edit' | 'close' | 'delete'; p: LivePosition }
-  | { kind: 'manage' | 'remove'; account: LiveAccount }
+  | { kind: 'manage' | 'key' | 'remove'; account: LiveAccount }
 
 /** "/live": what the user really holds, read from an exchange, entered by hand or imported. Read-only. */
 export function LivePage() {
@@ -66,8 +67,8 @@ export function LivePage() {
   const accounts = data?.snap.accounts ?? []
   const positions = byDanger(accounts)
   // Ages are by the server's clock, plus the time since its answer.
-  const age = (a: LiveAccount) => (a.syncedAt ? new Date(data!.snap.at).getTime() - new Date(a.syncedAt).getTime() + now - data!.got : 0)
-  const fresh = new Map(accounts.map((a) => [a.id, freshness(a, age(a))]))
+  const age = (at?: string | null) => (at ? new Date(data!.snap.at).getTime() - new Date(at).getTime() + now - data!.got : 0)
+  const fresh = new Map(accounts.map((a) => [a.id, freshness(a, age(a.syncedAt))]))
   const unprotected = positions.filter(({ p }) => p.stops === 'none').length
   const full = accounts.length >= MAX_ACCOUNTS
 
@@ -141,8 +142,8 @@ export function LivePage() {
               </div>
             ) : (
               <EmptyState
-                title={accounts.some((a) => a.venue === 'popdex' && !a.syncedAt) ? 'Not read yet' : 'Nothing open'}
-                description={accounts.some((a) => a.venue === 'popdex' && !a.syncedAt) ? 'Your positions appear here once the exchange has answered.' : 'Your next position appears here by itself if the account is followed by its address.'}
+                title={accounts.some((a) => isRead(a.venue) && !a.syncedAt) ? 'Not read yet' : 'Nothing open'}
+                description={accounts.some((a) => isRead(a.venue) && !a.syncedAt) ? 'Your positions appear here once the exchange has answered.' : 'Your next position appears here by itself if Foretrade reads the account from the exchange.'}
               />
             )}
             <RecentFills accounts={accounts} />
@@ -153,7 +154,15 @@ export function LivePage() {
             </h2>
             <div className="space-y-4">
               {accounts.map((a) => (
-                <AccountCard key={a.id} a={a} fresh={fresh.get(a.id) ?? null} onManage={() => setModal({ kind: 'manage', account: a })} onRemove={() => setModal({ kind: 'remove', account: a })} />
+                <AccountCard
+                  key={a.id}
+                  a={a}
+                  fresh={fresh.get(a.id) ?? null}
+                  keyNote={keyText(a, age(a.key?.checkedAt))}
+                  onManage={() => setModal({ kind: 'manage', account: a })}
+                  onKey={() => setModal({ kind: 'key', account: a })}
+                  onRemove={() => setModal({ kind: 'remove', account: a })}
+                />
               ))}
             </div>
           </section>
@@ -189,10 +198,15 @@ export function LivePage() {
           <AccountForm a={modal.account} onDone={done} />
         </Dialog>
       )}
+      {modal?.kind === 'key' && needsKey(modal.account.venue) && (
+        <Dialog title={`A new key for ${modal.account.label}`} onClose={() => setModal(null)}>
+          <KeyForm venue={modal.account.venue} account={modal.account} onDone={done} />
+        </Dialog>
+      )}
       {modal?.kind === 'remove' && (
         <Confirm
           title={`Remove ${modal.account.label}?`}
-          body="Foretrade deletes everything it stored for this account: its positions, trades and funding. Your account on the exchange is not touched. This can't be undone."
+          body={`Foretrade deletes everything it stored for this account: its positions, trades and funding${needsKey(modal.account.venue) ? ', and the key' : ''}. Your account on the exchange is not touched. This can't be undone.`}
           action="Remove account"
           run={() => live.remove(modal.account.id).then(load)}
           onClose={() => setModal(null)}
@@ -246,7 +260,7 @@ function Start({ done }: { done: () => void }) {
         </ul>
         <h2 className="mt-6 font-display text-xl font-medium">What Foretrade can't do</h2>
         <p className="mt-2 text-muted">
-          Place, change or close an order, or move money. It holds no key to any exchange. Everything on this page carries <RealBadge />, so you never mistake it for your paper account.
+          Place, change or close an order, or move money. For Binance and Bitget it takes only a key that can read, and refuses any other. Everything on this page carries <RealBadge />, so you never mistake it for your paper account.
         </p>
       </div>
     </div>
@@ -255,21 +269,31 @@ function Start({ done }: { done: () => void }) {
 
 /** The three ways to add real trades. */
 function Ways({ accounts, full, done }: { accounts: LiveAccount[]; full: boolean; done: () => void }) {
-  const [way, setWay] = useState<'address' | 'hand' | 'file'>('address')
-  const blocked = full && (way === 'address' || !accounts.some((a) => a.venue === (way === 'hand' ? 'manual' : 'import')))
+  const [way, setWay] = useState<'exchange' | 'hand' | 'file'>('exchange')
+  const [venue, setVenue] = useState<keyof typeof EXCHANGES>('popdex')
+  const blocked = full && (way === 'exchange' || !accounts.some((a) => a.venue === (way === 'hand' ? 'manual' : 'import')))
   return (
     <>
       <Tabs
         aria-label="How to add them"
         value={way}
         onChange={setWay}
-        items={[{ value: 'address', label: 'PopDEX' }, { value: 'hand', label: 'By hand' }, { value: 'file', label: 'From a file' }]}
+        items={[{ value: 'exchange', label: 'Exchange' }, { value: 'hand', label: 'By hand' }, { value: 'file', label: 'From a file' }]}
         className="mb-5 w-full [&>button]:h-11 [&>button]:flex-1 [&>button]:px-1"
       />
       {blocked ? (
         <p className="text-sm leading-relaxed">You have {MAX_ACCOUNTS} accounts here, the most Foretrade keeps. Remove one first.</p>
-      ) : way === 'address' ? (
-        <AddressForm onDone={done} />
+      ) : way === 'exchange' ? (
+        <>
+          <Tabs
+            aria-label="Which exchange"
+            value={venue}
+            onChange={setVenue}
+            items={[{ value: 'popdex', label: 'PopDEX' }, { value: 'binance', label: 'Binance' }, { value: 'bitget', label: 'Bitget' }]}
+            className="mb-5 w-full [&>button]:h-11 [&>button]:flex-1 [&>button]:px-1"
+          />
+          {venue === 'popdex' ? <AddressForm onDone={done} /> : <KeyForm key={venue} venue={venue} onDone={done} />}
+        </>
       ) : way === 'hand' ? (
         <PositionForm accounts={accounts} onDone={done} />
       ) : (
@@ -314,7 +338,7 @@ function AccountForm({ a, onDone }: { a: LiveAccount; onDone: () => void }) {
           />
         )}
       </Field>
-      {a.venue !== 'popdex' && (
+      {!isRead(a.venue) && (
         <>
           <Field label="Balance now, without open profit (optional)">{(id) => <Amount id={id} value={balance} set={setBalance} />}</Field>
           <p className="text-[13px] leading-relaxed text-muted">
