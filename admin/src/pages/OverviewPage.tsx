@@ -251,12 +251,32 @@ function SystemCard({ s }: { s: SystemStatus }) {
         <Row label="Crawler" tone={crawler[0]}>
           {crawler[1]} <span className="block truncate font-mono text-[12px] text-muted">{s.crawler.base}</span>
         </Row>
+        <BackupRow b={s.backup} />
         <Row label="Jobs">
           {fmtNum(s.jobs.forecastsRunning)} forecasts · {fmtNum(s.jobs.arenaRunsRunning)} arena runs running
         </Row>
       </dl>
       <LiveDeskStatus live={s.jobs.liveArena} />
     </Card>
+  )
+}
+
+const BACKUP_PROBLEMS = {
+  never: 'Run scripts/backup.sh, or turn on the nightly backup service.',
+  failed: "The last try failed: look at the backup's log.",
+  old: 'Old: run scripts/backup.sh, or look at the backup service.',
+}
+
+/** The last backup the server heard of. It can't see the files, so a missing one is not noticed here. */
+function BackupRow({ b }: { b: SystemStatus['backup'] }) {
+  return (
+    <Row label="Backup" tone={b.problem ? 'warn' : b.lastAt ? 'ok' : 'off'}>
+      {b.lastAt ? <>Last one {timeAgo(b.lastAt)}</> : 'None known'}
+      {b.lastAt && b.bytes != null && <span className="text-muted"> · {(b.bytes / 1e6).toFixed(1)} MB</span>}
+      {b.nightly && <span className="text-muted"> · nightly</span>}
+      {b.problem && <span className="block text-accent-ink">{BACKUP_PROBLEMS[b.problem]}</span>}
+      <span className="block text-muted">Copy .env by hand: no backup has it.</span>
+    </Row>
   )
 }
 

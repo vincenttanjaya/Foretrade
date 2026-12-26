@@ -15,7 +15,7 @@ not add modules.
 ```
 cmd/api/main.go             wiring: config → pgx pool → migrate → demo user + bootstrap admin → llm client (off) →
                             research → aiconfig.Load (AI provider and search keys) → app.Deps → background tasks →
-                            routes → server. Tasks: paper (TP/SL watcher), alerts, research (news loop),
+                            routes → server. Tasks: paper (TP/SL watcher), alerts, watchdog, research (news loop),
                             scheduled_research, signals, forecast_recovery, arena_recovery, live_arena, autopilot,
                             screener, value, quote_feeds, realtime_quotes. main → start (config.Load; listens on PORT and,
                             when set, ADMIN_PORT) → runWithOptions; run(ctx, cfg, listener) is the seam the
@@ -45,18 +45,19 @@ internal/httpx/             HTTP plumbing: JSON, Error, Decode, the request user
 internal/auth/              users, password login, cookie sessions (only the token's SHA-256 is stored), roles,
                             disabled accounts, login rate limit; /api/auth/*, /api/me; Require and RequireAdmin;
                             EnsureUser (boot bootstrap); password.go: POST /api/me/password and
-                            /api/me/sessions/revoke, the password rule and session revoking the admin console shares
+                            /api/me/sessions/revoke, the password rule and SignOut (sessions and push devices), which the admin console shares
 internal/usage/             AI credits per user per UTC day (users.credit_limit, else AI_DAILY_CREDITS), spent before
                             each model call; while OwnerOnly holds, non-admins get ErrOwnerOnly (403 ai_owner_only)
 internal/app/               Deps (what feature packages receive), WriteError (package errors → contract error codes),
-                            Tasks (background task admission and drain); apptest builds a full Deps for handler tests
+                            Tasks (background task admission and drain), Pulse (when each check last worked); apptest builds a full Deps for handler tests
 internal/profile/           explicit user preferences and confirmed memories, /api/me/profile*; independent of app and auth
 internal/attach/            validates files and images attached to a chat message or a forecast: bounded base64,
                             header sniffing, mediaType/extension agreement, one process-wide budget for upload-sized
                             bodies; attachtest builds synthetic fixtures
 internal/notify/            delivers one bell item outside the app: email through Amazon SES (off unless
                             NOTIFY_EMAIL_FROM is set), the user's own Lark or Telegram bot, or Web Push (webpush.go:
-                            RFC 8291 encryption and VAPID on the standard library); notifytest fakes the last two
+                            RFC 8291 encryption and VAPID on the standard library); failure.go: Judge says whether an
+                            error is worth another try, and what to tell the user; notifytest fakes the last two
 internal/bell/              Post: how any feature puts an item in the notifications bell, with an urgency and a topic;
                             the defaults of the bell's own kinds
 internal/secretbox/         AES-256-GCM under SECRET_KEY, and SECRET_KEY_PREVIOUS while it is rotated
@@ -156,7 +157,11 @@ internal/autopilot/         /api/autopilots*: runs a saved or built-in strategy 
 internal/alerts/            Automations: /api/alerts*, /api/notifications*. Price, schedule, odds and drawdown triggers
                             checked every 15 s (no model call, no credits), orders that expire, pair up or build a
                             position in steps (entries.go), the notifications bell's feed, delivery channels (deliver.go;
-                            prefs.go: topics, digests, quiet hours; push.go, telegram.go), and scheduled research
+                            prefs.go: topics, digests, quiet hours; push.go, telegram.go; outbox.go: the queue, retries
+                            and expiry; alive.go: the daily message's switch), and scheduled research
+internal/watchdog/          Foretrade watching itself, once a minute: the server_gap item after an outage, the daily
+                            "still running" message, HEARTBEAT_URL. Checks lists what must work for it to say so
+internal/backups/           how old the last database backup is, from the lines scripts/backup.sh leaves in backup_runs
 internal/scriptalerts/      Script alerts: the public POST /api/hooks/alerts/{token} and /api/script-alerts*. Reads a
                             message from OpenMarket or TradingView into a buy/sell/close signal (parse.go), maps its
                             symbol (symbols.go) and feeds the bell (bell.go); no model or market call, never an order
@@ -167,7 +172,7 @@ internal/live/              My trades: /api/live*, the user's real positions, re
 internal/today/             The Today page: GET /api/today and /api/today/{section}. providers.go lists its sources, each one
                             line and one function that returns items (add a feature there); positions.go says what is
                             dangerous about a position or a limit; today.go reads the sources at once, skips what is
-                            slow or broken, and ranks (compare). No AI. watch.go is the watchlists: /api/watchlists*
+                            slow or broken, and ranks (compare); health.go: channels that fail and old backups. No AI. watch.go is the watchlists: /api/watchlists*
 internal/signals/           GET /api/signals: the shared momentum board, rebuilt every 4 h; one low-effort model call
                             writes the new picks' descriptions (at most 12 a UTC day); no user credits. Register + Run
 internal/venues/            keeps Binance's stock perps in force: the stored list at boot, a fresh one daily. Restore + Run

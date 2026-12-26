@@ -99,7 +99,7 @@ export function UserDetailPage() {
       body: (
         <p>
           <span className="break-all">{u.email}</span> is signed out of every session and can't sign in until an admin
-          enables the account. A running forecast or arena run still finishes.
+          enables the account. Notifications to their phones and browsers end too. A running forecast or arena run still finishes.
         </p>
       ),
       label: 'Disable account',
@@ -114,6 +114,7 @@ export function UserDetailPage() {
         <p>
           Signs <span className="break-all">{u.email}</span> out of {plural(u.sessions, 'live session')}
           {self ? ', except this one' : ''}. They can sign in again with their password.
+          Notifications to their phones and browsers end until they turn them on again.
         </p>
       ),
       label: 'Revoke sessions',
@@ -716,7 +717,7 @@ function PasswordForm({
   return (
     <form onSubmit={submit} className="mt-3">
       <p className="text-sm leading-relaxed text-muted">
-        Signs <span className="break-all">{u.email}</span> out of every session{self ? ' except this one' : ''}. A disabled
+        Signs <span className="break-all">{u.email}</span> out of every session{self ? ' except this one' : ''}, and ends notifications to their phones and browsers. A disabled
         account stays disabled.
       </p>
       <fieldset className="mt-5 space-y-2">

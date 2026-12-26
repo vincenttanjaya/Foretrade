@@ -328,6 +328,28 @@ type Channels struct {
 	Alive  Alive                    `json:"alive"`
 }
 
+// StuckChannel is a channel with messages that failed and wait for another try.
+type StuckChannel struct {
+	Channel  string
+	Where    string // "by email", "on Telegram"
+	Waiting  int
+	Error    string // "" when it is not known
+	FailedAt *time.Time
+}
+
+// Stuck are the user's channels that failed last and still hold messages.
+func Stuck(ctx context.Context, db querier, userID string) ([]StuckChannel, error) {
+	rows, _ := db.Query(ctx, `select o.channel, count(*), coalesce(h.error, ''), h.failed_at from notification_outbox o
+		join notification_health h on h.user_id = o.user_id and h.channel = o.channel
+		where o.user_id = $1 and o.state in ('queued', 'sending') and o.attempts > 0 and o.error is not null
+		group by o.channel, h.error, h.failed_at order by o.channel`, userID)
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (c StuckChannel, err error) {
+		err = r.Scan(&c.Channel, &c.Waiting, &c.Error, &c.FailedAt)
+		c.Where = reached[c.Channel]
+		return c, err
+	})
+}
+
 // ChannelHealth is how a channel is doing (contract ChannelHealth).
 type ChannelHealth struct {
 	SentAt      *time.Time `json:"sentAt"`      // the last message its service took

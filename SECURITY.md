@@ -94,8 +94,13 @@ sends to `api.telegram.org`, `open.larksuite.com` / `open.feishu.cn`, and the br
 without following redirects; a subscription that points anywhere else is refused. A push is encrypted for its device
 (RFC 8291), so the push service sees only when it was sent and how large it is. Telegram and Lark can read their messages.
 A lock screen can show them: signing out on a device ends its notifications, and any device can be removed under
-Account > Notifications. A password change or *Sign out other sessions* does not remove devices, so look at that list when a
-phone is lost. The app's service worker shows notifications and an offline page and stores nothing.
+Account > Notifications. A password change, *Sign out other sessions* and an admin disabling the account or resetting its password
+end notifications on every other phone and browser too, and drop what was still waiting for them. They do not touch Telegram,
+Lark and email: when a phone with Telegram on it is lost, sign that phone out of Telegram as well. The app's service worker shows notifications and an offline page and stores nothing.
+
+**The heartbeat.** With `HEARTBEAT_URL` set, the server fetches that address every five minutes while its checks work. The request
+carries nothing about users or accounts, but its host learns your server's address and when it is up. The address is never logged:
+whoever knows it can keep the alarm silent.
 
 **Rotating `SECRET_KEY`.** In `.env`, move the old value to `SECRET_KEY_PREVIOUS`, set `SECRET_KEY` to a new one
 (`openssl rand -hex 32`) and run `docker compose up -d`. At start the API stores every secret that only the old key
@@ -146,7 +151,8 @@ non-public addresses. A `CRAWL_TOKEN` from the environment is sent only to `CRAW
 **Database and backups.** `compose.yaml` does not publish the Postgres port. Keep it that way. A dump from
 `scripts/backup.sh` is readable by its owner only (mode 600) but is not encrypted as a whole: it holds every user's
 email, password hash, chats and portfolio, and notification webhooks, in the clear. Encrypt it before it leaves your
-machines. Provider keys, the ChatGPT sign-in, Telegram bot tokens and the push key inside it stay encrypted under `SECRET_KEY`, so back up `.env` too,
+machines. Provider keys, the ChatGPT sign-in, Telegram bot tokens and the push key inside it stay encrypted under `SECRET_KEY`, so back up `.env` too
+(no backup script copies it, the nightly service included),
 and store the two apart: together they open everything. Restoring also brings back the passwords, accounts and
 sessions of the time of the backup, so disable again anyone you have removed since.
 

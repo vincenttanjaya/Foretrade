@@ -52,6 +52,7 @@ describe('OverviewPage', () => {
     expect(row('News')).not.toHaveTextContent('Stale')
     expect(screen.getByRole('meter', { name: 'Brave calls used today' })).toHaveAttribute('aria-valuenow', '126')
     expect(row('Crawler')).toHaveTextContent('Reachable')
+    expect(row('Backup')).toHaveTextContent('Last one 5h ago · 48.4 MB · nightlyCopy .env by hand')
     expect(row('Jobs')).toHaveTextContent('1 forecasts · 0 arena runs running')
   })
 
@@ -122,6 +123,18 @@ describe('OverviewPage', () => {
     expect(within(row('Model')).getByRole('link', { name: 'choose a provider' })).toHaveAttribute('href', '/settings')
     expect(row('News')).toHaveTextContent('Disabled: no Brave API key configured.')
     expect(row('Crawler')).toHaveTextContent('Not configured')
+  })
+
+  it.each([
+    [{ lastAt: null, bytes: null, nightly: false, problem: '' as const }, 'None knownCopy .env'],
+    [{ lastAt: null, bytes: null, nightly: false, problem: 'never' as const }, 'None knownRun scripts/backup.sh'],
+    [{ lastAt: new Date(Date.now() - 3 * 86400_000).toISOString(), bytes: null, nightly: true, problem: 'failed' as const }, 'Last one 3d ago · nightlyThe last try failed'],
+    [{ lastAt: new Date(Date.now() - 5 * 86400_000).toISOString(), bytes: 1e6, nightly: true, problem: 'old' as const }, 'Last one 5d ago · 1.0 MB · nightlyOld:'],
+  ])('says how the backups are (%#)', async (backup, text) => {
+    vi.spyOn(api, 'overview').mockResolvedValue({ overview: fx.overview({ system: fx.system({ backup }) }) })
+    open()
+    await screen.findByRole('heading', { name: 'System status' })
+    expect(row('Backup')).toHaveTextContent(text)
   })
 
   it('flags stale news and an unreachable crawler', async () => {

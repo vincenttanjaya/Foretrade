@@ -134,10 +134,17 @@ git pull && docker compose up -d --build --wait --wait-timeout 180   # update (m
 ```
 
 The backup is one consistent, compressed snapshot, taken while the app runs, readable by you only, and read back in
-full before it gets its name: a dump that was cut short fails and leaves no file. For a nightly one, add a cron line
-such as `0 3 * * * /path/to/Foretrade/scripts/backup.sh > /dev/null`; old files are yours to delete.
+full before it gets its name: a dump that was cut short fails and leaves no file. Files made this way are yours to delete.
 
-**Keep a copy of `.env` with it**, on another machine. The dump holds the saved API keys and the ChatGPT sign-in
+**A backup every night.** Add `COMPOSE_PROFILES=backup` to `.env` and run `docker compose up -d`. A small service then writes
+one at 03:00 UTC, into `backups/daily` (the last 7 are kept) and `backups/weekly` (the last 4). `BACKUP_AT`,
+`BACKUP_KEEP_DAILY`, `BACKUP_KEEP_WEEKLY` and `BACKUP_DIR` change that; another disk is better than the one the database is
+on. `docker compose run --rm backup --once` makes one now, and `docker compose logs backup` says how it went.
+
+The admin console's Overview shows when the last backup was made, and Today warns admins when it failed or is old. Foretrade
+only knows of backups made by these scripts, and cannot see whether the files are still there.
+
+**Keep a copy of `.env` with it**, on another machine. No backup copies that file: do it by hand. The dump holds the saved API keys and the ChatGPT sign-in
 encrypted under `SECRET_KEY`: restored next to a different key, they cannot be read and must be entered again.
 Everything else comes back either way.
 
@@ -289,7 +296,22 @@ Apple or Microsoft), encrypted so that only your device can read them.
 **Telegram.** Works over plain HTTP too. Make a bot with [@BotFather](https://t.me/BotFather), paste its token, press Start
 in the bot, then *Find my chat*. Telegram can read what a bot sends.
 
-Both need `SECRET_KEY`, which `setup.sh` sets, and links that open on your phone need `APP_URL`. Notifications about fills
+**When something does not arrive.** A message that fails is tried again for hours, and says so when it comes late. What is
+given up is told in the bell and on your other channels. Account > Notifications shows for each channel when it last worked and
+what went wrong, and *Send a test* tells you what really happened. "Sent" means Google, Apple, Telegram or your mail service took
+it: whether your phone showed it, only you can see.
+
+**When Foretrade itself is down** it cannot tell you. Two things help:
+
+- *Tell me every day that Foretrade is running* (same page, off at first) sends one quiet message each morning. If it
+  doesn't come, look.
+- `HEARTBEAT_URL` in `.env` is the address of a check at a service such as [healthchecks.io](https://healthchecks.io). Foretrade
+  fetches it every five minutes while alerts and stops are really being checked, and that service writes to you when it stops.
+  Set its period to 5 minutes and its grace time to 10.
+
+Once it is back, the bell says from when to when nothing was checked, and which price alerts were reached in that time.
+
+Push and Telegram need `SECRET_KEY`, which `setup.sh` sets, and links that open on your phone need `APP_URL`. Notifications about fills
 are about the paper account and say so.
 
 ## Configuration
@@ -310,6 +332,8 @@ are about the paper account and say so.
 | `ALLOWED_ORIGINS` | localhost and 127.0.0.1 on `WEB_PORT` and `ADMIN_PORT` | Browser origins the API accepts. Set it when you open the app at any other host than localhost. |
 | `ADMIN_ORIGINS` | localhost and 127.0.0.1 on `ADMIN_PORT` | The only origins the admin API answers. |
 | `APP_URL` | `http://localhost:<WEB_PORT>` | Public URL of the web app. Built into the admin image: run `docker compose up -d --build` after changing it or `WEB_PORT`. |
+| `HEARTBEAT_URL` | unset (off) | Fetched every five minutes while alerts and stops are being checked, so an outside service can tell you when Foretrade is down. |
+| `COMPOSE_PROFILES` | unset | `backup` turns on the nightly backup (see above). |
 | `COOKIE_SECURE` | `false` | Set `true` once the app is served over HTTPS. |
 | `TRUSTED_PROXIES` | unset (loopback only) | Your reverse proxy's address as the container sees it, so sign-in limits apply per client. `172.16.0.0/12` for a proxy on the Docker host. |
 | `AI_DAILY_CREDITS` | `500` | AI credits per user per day. The admin can override it per user. `0` turns AI off for users without their own limit. |
@@ -426,13 +450,14 @@ api/
                         hold, plan, value
   internal/bell/        posting an item to the notifications bell from any feature
   internal/notify/      email, Lark, Telegram and Web Push
+  internal/watchdog/    says when Foretrade itself was not watching
   internal/store/       Postgres pool and embedded migrations
   ci/                   CI's Go test-result checker (REQUIRED_TESTS)
   scripts/              smoke.sh, seed-demo.py, eval-outlook.sh
 web/                    the trading app
 admin/                  the admin console
 docs/                   API contract and code layout
-scripts/                setup.sh writes .env for Docker Compose; backup.sh and restore.sh
+scripts/                setup.sh writes .env for Docker Compose; backup.sh, backup-nightly.sh and restore.sh
 Dockerfile, compose.yaml
 .github/workflows/      CI, and a release workflow that publishes ghcr.io/vincenttanjaya/foretrade on v* tags
 ```

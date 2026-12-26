@@ -73,6 +73,7 @@ export const system = (over: Partial<SystemStatus> = {}): SystemStatus => ({
   news: { enabled: true, lastIngestAt: new Date(Date.now() - 3600_000).toISOString(), items: 412, briefAt: null, briefAgeMin: 60 },
   brave: { used: 126, limit: 1500 },
   crawler: { base: 'https://crawl.example.com', configured: true, reachable: true },
+  backup: { lastAt: new Date(Date.now() - 5 * 3600_000).toISOString(), bytes: 48_400_000, nightly: true, problem: '' },
   jobs: { forecastsRunning: 1, arenaRunsRunning: 0, liveArena: liveArena() },
   ...over,
 })

@@ -55,6 +55,13 @@ drop_new # left by a restore that was killed
 db createdb -U trade --template=template0 "$new"
 db pg_restore -U trade --dbname="$new" --no-owner --no-privileges --single-transaction --exit-on-error < "$file" ||
 	die "the dump did not load (above). Your data is as it was."
+# The time since the dump was not an outage, and what waited to be sent then is no news now. An older dump has neither.
+db psql -U trade -d "$new" -qX -v ON_ERROR_STOP=1 -c "do \$\$ begin
+	if to_regclass('server_pulse') is not null then
+		delete from server_pulse;
+		delete from notification_outbox where state in ('queued', 'sending');
+	end if;
+end \$\$" || die "could not tidy up the restored data (above). Your data is as it was."
 
 if [ -z "${DB_EXEC:-}" ]; then
 	stopped=1

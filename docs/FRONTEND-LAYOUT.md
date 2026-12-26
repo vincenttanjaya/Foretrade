@@ -266,7 +266,9 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   backtest and detail error/Retry while withholding unqualified overlap. Caller facts stay response-local.
   **Notifications** (`NotificationSettings.tsx`): this device (`PushSettings.tsx`: turn on, what stands in the way, the
   iPhone's Home Screen steps, the devices with Test and Remove), Telegram in three steps (`TelegramSettings.tsx`), email,
-  Lark; under each channel that is on, what it sends, and quiet hours for all of them (`DeliverySettings.tsx`).
+  Lark; under each channel that is on, what it sends, and quiet hours for all of them (`DeliverySettings.tsx`); how
+  the channel is doing, what a test came to and the daily "still running" switch (`DeliveryHealth.tsx`).
+  `/account#notifications` opens there.
   **Security** (`src/pages/account/Security.tsx`), below the notification settings: current/new/confirm password with
   inline errors and a show/hide button each, and "Sign out other sessions" behind a confirm dialog. A wrong current
   password is a 400 on its field, never a sign-out. For a `managed` account the card says the server's environment

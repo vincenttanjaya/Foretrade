@@ -13,6 +13,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/alerts"
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/app/apptest"
+	"github.com/vincenttanjaya/Foretrade/api/internal/backups"
 	"github.com/vincenttanjaya/Foretrade/api/internal/calendar"
 	"github.com/vincenttanjaya/Foretrade/api/internal/live"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
@@ -535,5 +536,55 @@ func TestHours(t *testing.T) {
 	}
 	if len(got.Markets) != len(venues) || !slices.Contains(off, market.HKEX) || !slices.Contains(off, market.KRX) || slices.Contains(off, market.TSE) {
 		t.Errorf("Christmas day in Asia: %+v", got.Markets)
+	}
+}
+
+// What is wrong with the watching itself is Now's business, and no account's.
+func TestWatchingItems(t *testing.T) {
+	at := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
+	gap := bellItems([]alerts.Notification{{ID: "server_gap:1", Kind: "server_gap", Title: "Foretrade was off", Body: "b", Link: "/today", At: at}}, at, true)
+	if len(gap) != 1 || gap[0].Kind != "server_gap" || gap[0].Level != Careful || gap[0].Account != "" {
+		t.Fatalf("%+v", gap)
+	}
+	if items := backupItems(backups.Status{LastAt: &at}, at); items != nil {
+		t.Fatalf("a good backup is no item: %+v", items)
+	}
+	old := at.Add(-9 * day)
+	for problem, want := range map[string]string{backups.Never: "No backup of this server is known", backups.Failed: "The last backup of this server failed",
+		backups.Old: "The last backup of this server is 9 days old"} {
+		items := backupItems(backups.Status{LastAt: &old, Problem: problem}, at)
+		if len(items) != 1 || items[0].Text != want || items[0].Level != Careful || !strings.Contains(items[0].Detail, ".env") {
+			t.Errorf("%s: %+v", problem, items)
+		}
+	}
+}
+
+func TestHealthProviders(t *testing.T) {
+	e := apptest.New(t, Register, apptest.Options{})
+	s, ctx := New(e.Deps), context.Background()
+	other := storetest.User(t, e.DB)
+	for _, sql := range []string{"update users set created_at = now() - interval '30 days'",
+		`insert into notification_health (user_id, channel, failed_at, error, fails) values ('` + e.User + `', 'email', now(), 'The email service is busy.', 2)`,
+		`insert into notification_outbox (user_id, channel, title, body, path, tag, urgency, happened_at, due_at, next_at, attempts, error)
+			values ('` + e.User + `', 'email', 't', 'b', '/', 'x:1', 'normal', now(), now(), now(), 2, 'throttled')`} {
+		if _, err := e.DB.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f, err := s.delivery(ctx, e.User, time.Now()); err != nil || len(f.Items) != 1 || f.Items[0].Text != "Notifications are not getting through by email" ||
+		f.Items[0].Detail != "The email service is busy. 1 message is waiting and will be tried again." {
+		t.Fatalf("%+v %v", f, err)
+	}
+	if f, err := s.delivery(ctx, other, time.Now()); err != nil || len(f.Items) != 0 {
+		t.Fatalf("another's: %+v %v", f, err)
+	}
+	if f, err := s.backup(ctx, e.User, time.Now()); err != nil || len(f.Items) != 0 {
+		t.Fatalf("not an admin: %+v %v", f, err)
+	}
+	if _, err := e.DB.Exec(ctx, "update users set role = 'admin' where id = $1", e.User); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := s.backup(ctx, e.User, time.Now()); err != nil || len(f.Items) != 1 {
+		t.Fatalf("admin: %+v %v", f, err)
 	}
 }

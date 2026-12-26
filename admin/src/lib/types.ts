@@ -91,6 +91,8 @@ export type SystemStatus = {
   }
   brave: { used: number; limit: number }
   crawler: { base: string; configured: boolean; reachable: boolean | null }
+  /** What scripts/backup.sh noted down: a copy made any other way is not known. */
+  backup: { lastAt: string | null; bytes: number | null; nightly: boolean; problem: '' | 'never' | 'failed' | 'old' }
   jobs: {
     forecastsRunning: number
     arenaRunsRunning: number
