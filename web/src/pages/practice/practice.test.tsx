@@ -82,6 +82,18 @@ describe('a round', () => {
     expect(steps()).toEqual([])
   })
 
+  it('says when the account is gone before the stop', async () => {
+    const { user } = await open()
+    fireEvent.change(screen.getByLabelText(/^Leverage/), { target: { value: '20' } })
+    await user.click(screen.getByRole('button', { name: 'Margin' }))
+    for (const [label, value] of [['Margin', '100'], ['Stop, away', '10']]) {
+      await user.clear(screen.getByRole('textbox', { name: label }))
+      await user.type(screen.getByRole('textbox', { name: label }), value)
+    }
+    expect(screen.getAllByText(/before the stop at .* it would not protect you/)).toHaveLength(2)
+    expect(screen.queryByText(/which costs about/)).toBeNull()
+  })
+
   it('warns before a stop is moved further away, and saves both levels', async () => {
     const { user } = await open()
     await user.click(move('Sell'))
