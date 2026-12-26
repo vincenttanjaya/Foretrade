@@ -6,6 +6,7 @@ import { Input, Label, Select } from '../../components/ui/Input'
 import { errorMessage } from '../../lib/errors'
 import { fmtDate, timeAgo } from '../../lib/format'
 import { connectAddress, SCOPES, tokensApi, type AccessToken, type TokenScope } from '../../lib/tokens'
+import { useArrive } from '../../lib/useArrive'
 
 const LIFETIMES = [
   [30, '30 days'],
@@ -45,9 +46,7 @@ export function AccessTokens() {
   // "/account#access-tokens", from the message about a new one: the page is long and loads late.
   const { hash } = useLocation()
   const loaded = data != null
-  useEffect(() => {
-    if (loaded && hash === '#access-tokens') section.current?.scrollIntoView?.({ block: 'start' })
-  }, [loaded, hash])
+  useArrive(section, loaded && hash === '#access-tokens')
 
   async function create(e: FormEvent) {
     e.preventDefault()

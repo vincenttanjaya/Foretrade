@@ -52,6 +52,18 @@ test('says how each channel is doing and what a test came to', { tag: '@mobile' 
   await expectNoHorizontalScroll(page)
 })
 
+test('a link to the settings stays with them while the card above still loads', { tag: '@mobile' }, async ({ page }) => {
+  await page.route(`${API_URL}/api/position-watch`, async (route) => {
+    await new Promise((done) => setTimeout(done, 1500))
+    await route.fallback()
+  })
+  await page.goto('/account#notifications')
+  const heading = card(page).getByRole('heading', { name: 'Alerts outside the app' })
+  await expect(heading).toBeInViewport()
+  await expect(page.getByText('Getting close to liquidation')).toBeAttached()
+  await expect(heading).toBeInViewport()
+})
+
 test('the daily message is off until it is turned on, and stays on', { tag: '@mobile' }, async ({ page }) => {
   await page.goto('/account')
   const daily = card(page).getByRole('checkbox', { name: 'Tell me every day that Foretrade is running' })

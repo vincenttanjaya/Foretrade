@@ -6,6 +6,7 @@ import { Card } from '../../components/ui/Card'
 import { Skeleton } from '../../components/ui/Spinner'
 import { errorMessage } from '../../lib/errors'
 import { changedWhen, exchangeChanges, type ExchangeChange, type ExchangeTerms } from '../../lib/exchanges'
+import { useArrive } from '../../lib/useArrive'
 
 const FEW = 6
 
@@ -25,9 +26,7 @@ export function ExchangeChanges() {
     })
     return () => ctrl.abort()
   }, [attempt])
-  useEffect(() => {
-    if (asked) section.current?.scrollIntoView?.({ block: 'start' })
-  }, [asked, data])
+  useArrive(section, asked)
 
   const changes = data?.changes ?? []
   const shown = all ? changes : changes.slice(0, FEW)

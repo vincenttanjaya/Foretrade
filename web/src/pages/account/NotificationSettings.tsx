@@ -10,6 +10,7 @@ import { AliveSwitch, ChannelStatus, TestResult } from './DeliveryHealth'
 import { ChannelChoices, QuietHours } from './DeliverySettings'
 import { PushSettings } from './PushSettings'
 import { TelegramSettings } from './TelegramSettings'
+import { useArrive } from '../../lib/useArrive'
 
 const LARK_HOOK = /^https:\/\/open\.(larksuite\.com|feishu\.cn)\/open-apis\/bot\/v2\/hook\/[^/?#\s]+$/
 
@@ -97,9 +98,7 @@ export function NotificationSettings() {
   const { hash } = useLocation()
   const top = useRef<HTMLDivElement>(null)
   const loaded = channels != null
-  useEffect(() => {
-    if (loaded && hash === '#notifications') top.current?.scrollIntoView?.({ block: 'start' })
-  }, [loaded, hash])
+  useArrive(top, loaded && hash === '#notifications')
 
   if (hidden) return null
   const lark = channels?.lark

@@ -8,6 +8,7 @@ import { cx } from '../../lib/cx'
 import { ApiError } from '../../lib/api'
 import { errorMessage } from '../../lib/errors'
 import { positionWatch, watchErrors, type PositionWatch, type WatchedPosition, type WatchSettings } from '../../lib/positionWatch'
+import { useArrive } from '../../lib/useArrive'
 
 const same = (a: WatchSettings, b: WatchSettings) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -54,9 +55,7 @@ export function WatchCard() {
     return () => ctl.abort()
   }, [turn])
   const loaded = data != null
-  useEffect(() => {
-    if (loaded && hash === '#position-watch') card.current?.scrollIntoView?.({ block: 'start' })
-  }, [loaded, hash])
+  useArrive(card, loaded && hash === '#position-watch')
 
   if (hidden) return null
   const wrong = draft ? watchErrors(draft) : {}
