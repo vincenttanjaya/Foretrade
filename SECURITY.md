@@ -123,6 +123,9 @@ only Foretrade's own functions, which the API runs itself:
 - It starts in an empty folder with a short list of environment variables (its own home, proxy and CA settings): never
   `SECRET_KEY`, `DATABASE_URL` or a provider key. It reads its own configuration in `<CODEX_HOME>/foretrade`, not your
   `config.toml`, rules, skills or MCP servers.
+- Each process serves one call and one conversation, then ends. While the AI is working through several steps, the next
+  process may be started early, without any conversation, to save time; it is dropped after a minute, or when the sign-in
+  changes.
 - Of your Codex folder it uses only `auth.json`, and writes to it when it refreshes the sign-in.
 
 What remains: Codex runs under the same user as the API, so the operating system does not keep the program itself from

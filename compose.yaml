@@ -47,7 +47,7 @@ services:
     extra_hosts:
       - host.docker.internal:host-gateway # Ollama / LM Studio on this machine; on Linux they must listen beyond 127.0.0.1 (.env.example)
     ports:
-      - ${WEB_PORT:-8080}:8080
+      - ${WEB_BIND:+${WEB_BIND}:}${WEB_PORT:-8080}:8080 # every interface, or only WEB_BIND's
       - 127.0.0.1:${ADMIN_PORT:-8081}:8081 # the admin console and the ChatGPT sign-in callback: loopback only
 
 volumes:
