@@ -21,7 +21,7 @@ const stale = 5 * time.Minute
 // Why a position's distance to its liquidation can't be told.
 const (
 	noPrice    = "There is no live price for it."
-	oldPrice   = "Its price has stopped moving, so it may be wrong."
+	oldPrice   = live.OldPrice
 	noAnswer   = "The exchange is not answering, so what is shown is old."
 	noAccount  = "The exchange no longer finds this account, so what is shown is old. Check its address on My trades."
 	noLeverage = "Its leverage is not known. State the account's balance on My trades to have it estimated."

@@ -248,6 +248,12 @@ func paperPosition(x paper.Position) m {
 	if x.StopLoss != nil {
 		out["stop_move_pct"] = pct(x.MarkPrice, *x.StopLoss)
 	}
+	if stopTooLate(x) {
+		out["stop_note"] = "Liquidation comes before this stop, so it would not protect the account."
+	}
+	if x.Stopped {
+		out["price_note"] = live.OldPrice
+	}
 	if e := x.Exits; e != nil {
 		steps := []m{}
 		for _, t := range e.Targets {
@@ -264,6 +270,15 @@ func paperPosition(x paper.Position) m {
 		}
 	}
 	return out
+}
+
+// stopTooLate reports a stop that sits beyond the position's liquidation.
+func stopTooLate(x paper.Position) bool {
+	if x.StopLoss == nil || x.Perp == nil || x.Perp.LiquidationPrice == nil {
+		return false
+	}
+	at := *x.Perp.LiquidationPrice
+	return x.Qty > 0 && *x.StopLoss <= at || x.Qty < 0 && *x.StopLoss >= at
 }
 
 // basisOf says how a figure of a real account was come by.
@@ -289,6 +304,9 @@ func realAccount(a live.Account) m {
 		p := m{"account": "real", "symbol": x.Symbol, "side": x.Side, "qty": x.Qty, "entry": x.Entry, "price": x.Mark, "price_from": x.MarkSource, "value": x.Notional, "pnl": x.UnrealizedPnl,
 			"leverage": x.Leverage, "margin_mode": x.MarginMode, "funding_per_day": x.FundingPerDay,
 			"liquidation": liquidation}
+		if x.Stopped {
+			p["price_note"] = live.OldPrice
+		}
 		switch {
 		case x.Stop != nil:
 			p["stop"] = m{"price": x.Stop.Price, "covers_pct": x.Stop.CoversPct, "past_liquidation": x.Stop.PastLiquidation}

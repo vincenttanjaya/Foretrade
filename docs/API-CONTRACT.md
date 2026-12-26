@@ -862,7 +862,8 @@ tool is a result with `isError: true` and a sentence the model can act on.
 
 Every result is one object, as `structuredContent` and as the same JSON in `content[0].text`. Numbers carry where they come from:
 `account` is `paper` or `real` and the two never share a list or a sum; `basis` is `measured`, `estimate` or `unknown`; `null` is unknown,
-never zero. Text others wrote (news, scripts, notes) comes inside `<untrusted_web_content>`.
+never zero. A position whose price has stopped moving has a `price_note`, a paper stop beyond the liquidation a `stop_note` and no result at the
+stop, and a journal a `missing` list of what its figures leave out. Text others wrote (news, scripts, notes) comes inside `<untrusted_web_content>`.
 
 | Tools of every token (read-only) | |
 |---|---|

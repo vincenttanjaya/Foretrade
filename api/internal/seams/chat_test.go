@@ -276,3 +276,26 @@ func TestOneFunding(t *testing.T) {
 	e.same("the journal's funding", st.Funding, &paid, 1e-6)
 	e.same("the journal's result in the chat", e.ask("get_journal", map[string]any{"view": "stats"})["summary"].(map[string]any)["pnl"], &folio.TotalPnl, 0.0051)
 }
+
+// A price that has stopped moving is said to be old wherever a position is told of, and only there.
+func TestAStoppedPriceIsSaid(t *testing.T) {
+	e := setup(t)
+	e.Binance.Halt("TONUSDT", true)
+	e.enter("by hand", 500, position("TON", "long", 100, 4, 5), position("NVDA", "long", 5, 100, 5))
+	snap, err := e.live.Snapshot(t.Context(), e.User)
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := e.ask("get_my_desk", map[string]any{"view": "real_positions"})["accounts"].([]any)[0].(map[string]any)["positions"].([]any)
+	told := e.tool("positions", nil)["real"].(map[string]any)["accounts"].([]any)[0].(map[string]any)["positions"].([]any)
+	for i, p := range snap.Accounts[0].Positions {
+		if p.Stopped != (p.Symbol == "TON") {
+			t.Errorf("%s stopped: %v", p.Symbol, p.Stopped)
+		}
+		for who, x := range map[string]any{"the chat": said[i].(map[string]any)["priceNote"], "MCP": told[i].(map[string]any)["price_note"]} {
+			if note, _ := x.(string); strings.Contains(note, "stopped moving") != p.Stopped {
+				t.Errorf("%s says of %s's price: %q", who, p.Symbol, note)
+			}
+		}
+	}
+}
