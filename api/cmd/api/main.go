@@ -31,6 +31,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/arena"
 	"github.com/vincenttanjaya/Foretrade/api/internal/auth"
 	"github.com/vincenttanjaya/Foretrade/api/internal/autopilot"
+	"github.com/vincenttanjaya/Foretrade/api/internal/board"
 	"github.com/vincenttanjaya/Foretrade/api/internal/calendar"
 	"github.com/vincenttanjaya/Foretrade/api/internal/chartnotes"
 	"github.com/vincenttanjaya/Foretrade/api/internal/chat"
@@ -229,6 +230,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	launch("value", func() { value.Of(deps).Run(ctx) })
 	launch("calendar", func() { events.Run(ctx) })
 	launch("calendar_reminders", func() { events.RunReminders(ctx) })
+	launch("board", func() { board.Of(deps).Run(ctx) })
 	launch("venues", func() { venues.Run(ctx, pool, mkt) })
 	launch("quote_feeds", func() { mkt.RunFeeds(ctx) })
 	launch("realtime_quotes", func() { mkt.RunRealtime(ctx) })
@@ -421,6 +423,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	journal.Register(mux, d)
 	value.Register(mux, d)
 	calendar.Register(mux, d)
+	board.Register(mux, d)
 	admin.Register(mux, d)
 	return httpx.Log(httpx.Recover(httpx.BodyDeadline(httpx.Gzip(httpx.CORS(allowedOrigins, public)))))
 }

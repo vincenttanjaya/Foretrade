@@ -5992,6 +5992,63 @@ type VenueStatus = { venue: "binance-futures"; name: string;
   also: { of: string; symbol: string; contract: string }[] } // {of: "NVDA", symbol: "NVDA@BINANCE", contract: "NVDAUSDT"}
 ```
 
+### Order cost and the board of stock perps (auth required, 0 credits)
+
+What a trade would cost and which perp to pick, from the exchanges' public data. Read-only: nothing is stored and nothing
+can be ordered. Package `internal/board`; the page is `/board`, the ticket's block `OrderCost`. A number that couldn't be
+read is `null` with a reason, never 0.
+
+`GET /api/market/order-cost?symbol=&side=buy|sell&notional=&leverage=` → `200 OrderCost`
+
+`notional` is dollars, above 0 and at most 1e9; `leverage` a whole number from 1; else `400 bad_request`, as for an unknown
+symbol. The book is Binance's for its own rows ("NVDA@BINANCE", "KO"), else PopDEX's contract, whichever venue prices the
+symbol here. It is at most 5 seconds old and shared by everyone who asks; PopDEX is asked for at most 60 books a minute.
+
+```
+OrderCost { symbol, side, notional, leverage   // leverage: the exchange's cap where that is lower
+  venue, contract                              // "PopDEX" | "Binance"; "" when neither lists it
+  reason                                       // why a part is null; "" when everything is known
+  book: { bid, ask, mid, spreadUsd, spreadPct, asOf, ageSeconds } | null
+  fits: bool|null, fitsUsd, truncated          // fitsUsd: how much of it fits when it doesn't all; truncated: more prices exist than were read
+  entry: { avg, slippagePct, slippageUsd, levels } | null    // against mid
+  feeRatePct, feeUsd, feeEstimated             // the taker fee to get in
+  roundTrip: { usd, pct, feesUsd, margin, ofMarginPct, breakEvenPct } | null
+  smallestUsd }                                // the exchange's smallest order, when this one is below it
+```
+
+The size is `notional / mid`, walked through one side of the book to get in and through the other to get out, plus both
+fees. `breakEvenPct` is how far the price must move in the order's favour, the whole book moving with it. Funding is not
+in it. An empty side, a crossed book, or a book too thin leaves the cost unknown. The paper engine does not use any of
+this: its fill stays the mark ± 0.02%.
+
+PopDEX's order book (its `market/orderbook` path) is read as documentation for its family of APIs describes it. It was
+never seen live; an answer of another shape is refused, so the cost reads unknown.
+
+`GET /api/board` → `200 { rows: BoardRow[], venues: [{venue, name, ok, message}], at, reading }`
+
+Every stock, fund and index perp on PopDEX, then every one Binance lists now. A venue that can't be read keeps its known
+rows without numbers. `reading` counts the rows whose past days are still to be read after a restart.
+
+```
+BoardRow { symbol, name, kind: stock|etf|index, region: us|asia|"", exchange, venue: popdex|binance-futures, contract, confirmed
+  price, changePct, volumeUsd, openInterestUsd              // the listing exchange's own; 24 hours
+  fundingDayPct, fundingYearPct, fundingHours, nextFundingAt // above zero a long pays; a year is 365 such days
+  maxLeverage, maxLeverageUsd, termsEstimated
+  liquidationPct                       // below the entry: a $1,000 long at maxLeverage on its own margin
+  normalDayPct, normalDayOf: stock|perp, sessions, sessionsPast
+  basisPct, basisDay                   // price against the stock's last finished session, at the exchange rate now
+  session: open|closed|unknown, changesAt
+  paper, real, watched                 // the caller's own: paper by symbol; real and watched by stock, on either exchange
+  why: { field: reason } }             // for every null; funding covers both funding fields
+```
+
+`normalDayPct` is the median move from close to close over the last 60 sessions (at least 20), and `sessionsPast` how many
+of them fell `liquidationPct` or more below the close before. They come from Yahoo Finance's daily chart, or from the
+perp's own weekdays where no stock is known (`normalDayOf: "perp"`), read in the background once a session and kept in
+memory. `basisPct` is null without a stock, with a close older than 12 days, and when the two are over 30% apart, which
+means different scales. Binance gives open interest one contract at a time; it is read while somebody has the board open
+and is at most 15 minutes old.
+
 ### Leveraged backtests (auth required, 0 credits)
 A backtest under a perp exchange's rules: the same spec and bars, traded with borrowed money. Optional on two existing
 routes, never saved. Without `perp` both answer exactly as before (a golden test pins the plain engine).
