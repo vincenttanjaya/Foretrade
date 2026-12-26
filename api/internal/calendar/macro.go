@@ -73,8 +73,8 @@ const (
 // ECB: the Governing Council's calendars; the decision has come out at 14:15
 // in Frankfurt since July 2022 (from memory, not from an extract).
 // BOJ: the meeting schedules; it gives no time (it has come around noon).
-// BOK: the 2026 schedule. The 2027 one was published on 2026-10-29, but not in
-// a form we could read, and press reports disagree on two dates: left out.
+// BOK: the 2026 schedule. 2027 as the press reported it on 2026-10-29 (Seoul
+// Economic Daily, Edaily and others agree); the bank's own page was not read.
 // PBoC: the loan prime rate comes out at 09:00 on the 20th, or the next working
 // day. 2026 as published; 2027 by that rule on the State Council's 2027
 // holiday and make-up working days.
@@ -153,7 +153,8 @@ var macro = []series{
 	{key: "bok", title: "Bank of Korea decision", region: "KR", zone: seoul, who: "the Bank of Korea",
 		source: "https://www.bok.or.kr/portal/singl/crncyPolicyDrcMtg/listYear.do?menuNo=200755",
 		about:  "Interest rates for the won, in the morning in Seoul.",
-		days:   []string{"2026-01-15", "2026-02-26", "2026-04-10", "2026-05-28", "2026-07-16", "2026-08-27", "2026-10-22", "2026-11-26"}},
+		days: []string{"2026-01-15", "2026-02-26", "2026-04-10", "2026-05-28", "2026-07-16", "2026-08-27", "2026-10-22", "2026-11-26",
+			"2027-01-14", "2027-02-25", "2027-04-09", "2027-05-27", "2027-07-15", "2027-08-26", "2027-10-15", "2027-11-25"}},
 	{key: "lpr", title: "China loan prime rate (LPR)", region: "CN", zone: shanghai, clock: "09:00", who: "China's interbank market",
 		source: "https://www.chinamoney.com.cn/english/bmklpr/",
 		about:  "The rate Chinese banks price loans from. It seldom changes; a cut lifts property and bank shares.",

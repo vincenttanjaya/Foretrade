@@ -27,7 +27,7 @@ func instant(s string) time.Time {
 
 func TestMacroTable(t *testing.T) {
 	weekday := map[string]time.Weekday{"fomc": time.Wednesday, "ecb": time.Thursday}
-	count := map[string]int{"fomc": 15, "cpi": 24, "jobs": 24, "ppi": 25, "pce": 25, "gdp": 25, "ecb": 16, "boj": 16, "bok": 8, "lpr": 24, "fomcMinutes": 15}
+	count := map[string]int{"fomc": 15, "cpi": 24, "jobs": 24, "ppi": 25, "pce": 25, "gdp": 25, "ecb": 16, "boj": 16, "bok": 16, "lpr": 24, "fomcMinutes": 15}
 	for i := range macro {
 		s := &macro[i]
 		rs := s.releases()
@@ -131,7 +131,7 @@ func TestHorizons(t *testing.T) {
 		}
 		return strings.Join(out, " ")
 	}
-	if got := keys(Horizons(date("2026-12-25"))); got != "bok" {
+	if got := keys(Horizons(date("2026-12-25"))); got != "" {
 		t.Errorf("end of 2026: %q", got)
 	}
 	// The one strategy meeting is no schedule; everything else is due by the end of 2027.

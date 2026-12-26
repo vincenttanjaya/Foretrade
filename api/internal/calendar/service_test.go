@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -153,8 +154,13 @@ func TestEarningsJobAndPage(t *testing.T) {
 	if why := states["MSFT"].Why; why != "No source Foretrade reads lists the next report." {
 		t.Errorf("MSFT: %q", why)
 	}
-	if len(c.Missing) != 1 || c.Missing[0].Title != "Bank of Korea decision" {
+	if len(c.Missing) != 0 {
 		t.Errorf("missing %+v", c.Missing)
+	}
+	// Past the last known meeting the page names what it can't show.
+	far := e.get(t, "/api/calendar?from=2028-01-10&to=2028-02-10&symbols=")
+	if !slices.ContainsFunc(far.Missing, func(m Gap) bool { return m.Title == "Bank of Korea decision" }) {
+		t.Errorf("missing in 2028: %+v", far.Missing)
 	}
 
 	// Yahoo drops the date it listed: the calendar falls back to the estimate.

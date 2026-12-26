@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -268,7 +269,9 @@ func TestPortfolioWithoutPrices(t *testing.T) {
 	if _, _, err := e.Order(t.Context(), user, OrderRequest{Symbol: "NVDA", Side: "buy", Qty: ptr(1)}); err != nil {
 		t.Fatal(err)
 	}
-	e.market = testMarketClient("")
+	down := httptest.NewServer(http.NotFoundHandler())
+	defer down.Close()
+	e.market = testMarketClient(down.URL) // "" would be the exchange itself
 	if p, err := e.Portfolio(t.Context(), empty); err != nil || p.Equity != StartingBalance || p.Cash != StartingBalance || len(p.Positions) != 0 {
 		t.Errorf("no positions: %+v %v", p, err)
 	}

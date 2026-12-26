@@ -15,8 +15,8 @@ Codex CLI. It plans with you, watches the position, speaks up, and reviews after
 - Never seen live, because this project's machines can't reach them: Binance futures, Yahoo's earnings dates, SEC filings,
   PopDEX's order book and margin list. Compare each with the source on first use.
 - The company's accounts beside the chart on the trade page.
-- Calendar: Asian report dates the company itself confirmed. Bank of Korea's 2027 meetings, once it
-  publishes them: the list ends in November 2026.
+- Calendar: Asian report dates the company itself confirmed. Bank of Korea's 2027 meetings come from
+  press reports: compare them once with its own page.
 - A reason saved while Yahoo can't be reached is kept without the company's figures. Fill them in when they arrive.
 - The first price read after a restart or a quiet spell can take 5 seconds.
 - *Needs you:* a real alert from OpenMarket. Its message format is not published, so the reader was written from the
