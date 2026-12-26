@@ -197,20 +197,12 @@ func BarFunding(candles []market.Candle, sec int64, rate func(hour int64) float6
 // short's high) reaches the price where its margin falls to the maintenance
 // margin, before a target of the same bar and before a stop that lies beyond it.
 func PerpBacktest(s Spec, candles []market.Candle, o PerpOptions, terms paper.PerpMargin, listed bool, rates Rates) (Result, error) {
-	return perpBacktest(s, candles, o, terms, listed, rates, leverageLevels)
+	return perpBacktest(s, candles, nil, o, terms, listed, rates, leverageLevels)
 }
 
-// perpBacktest is PerpBacktest with its table at levels; none leaves out the table and the text.
-func perpBacktest(s Spec, candles []market.Candle, o PerpOptions, terms paper.PerpMargin, listed bool, rates Rates, levels []int) (Result, error) {
-	if err := o.validate(); err != nil {
-		return Result{}, err
-	}
-	ev := newEvaluator(candles)
-	sig := ev.signals(s)
-	start, err := ev.start(s, 0)
-	if err != nil {
-		return Result{}, err
-	}
+// perpRules are o as the venue applies it to a run over candles[start:]: the
+// engine's rules, and the report they are described in.
+func perpRules(s Spec, candles []market.Candle, start int, o PerpOptions, terms paper.PerpMargin, listed bool, rates Rates) (perp, *PerpReport) {
 	rep := &PerpReport{Leverage: min(o.Leverage, terms.MaxLeverage), MaxLeverage: terms.MaxLeverage, MarginPct: o.MarginPct, Mode: o.Mode,
 		FeePct: terms.FeeRate * 100, SlippageBps: paper.Slippage * 10_000, AccountUSD: o.AccountUSD,
 		Venue: terms.Venue, TermsListed: listed, TermsAsOf: terms.AsOf}
@@ -241,6 +233,22 @@ func perpBacktest(s Spec, candles []market.Candle, o PerpOptions, terms paper.Pe
 		}
 	}
 
+	return p, rep
+}
+
+// perpBacktest is PerpBacktest with its table at levels; none leaves out the table and the text.
+func perpBacktest(s Spec, candles []market.Candle, others Others, o PerpOptions, terms paper.PerpMargin, listed bool, rates Rates, levels []int) (Result, error) {
+	if err := o.validate(); err != nil {
+		return Result{}, err
+	}
+	ev := newEvaluatorWith(s, candles, others)
+	sig := ev.signals(s)
+	start, err := ev.start(s, 0)
+	if err != nil {
+		return Result{}, err
+	}
+	p, rep := perpRules(s, candles, start, o, terms, listed, rates)
+	terms = p.terms
 	run := simulate(s, candles, sig, start, &p)
 	res := run.result(s, candles[start:])
 	end := run.equity[len(run.equity)-1]
@@ -372,13 +380,13 @@ func thousands(x float64) string {
 }
 
 // perpEngine is what backtests s's market under o on candles: at levels, or without their table.
-func (h *handler) perpEngine(ctx context.Context, symbol, interval string, candles []market.Candle, o PerpOptions) (func(s Spec, levels []int) (Result, error), error) {
+func (h *handler) perpEngine(ctx context.Context, symbol, interval string, candles []market.Candle, others Others, o PerpOptions) (func(s Spec, levels []int) (Result, error), error) {
 	var rates Rates
 	if n := len(candles); n > 0 {
 		rates = h.funding.read(ctx, h.d.Market, symbol, time.Unix(candles[0].T, 0), time.Unix(candles[n-1].T+market.BarSeconds(interval), 0))
 	}
 	terms, listed := paper.PopdexMargin(symbol)
 	return func(s Spec, levels []int) (Result, error) {
-		return perpBacktest(s, candles, o, terms, listed, rates, levels)
+		return perpBacktest(s, candles, others, o, terms, listed, rates, levels)
 	}, ctx.Err()
 }

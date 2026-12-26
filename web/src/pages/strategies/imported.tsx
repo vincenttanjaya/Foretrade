@@ -36,7 +36,8 @@ export function ScriptHelp() {
         <ul className="list-disc space-y-1.5 pl-4">
           <li>The buy and sell signals, with the script's default settings, as rules you can read. The result lists what was simplified.</li>
           <li>Rules read finished bars and fill at the next open, so a mark that appears and vanishes inside a bar is not copied.</li>
-          <li>Drawings, order flow, order books and other timeframes cannot be carried over. If the signals need them, the import says so and costs nothing.</li>
+          <li>A filter on the 1h, 4h or daily chart, or on a stock index, is kept when it is longer than your bars.</li>
+          <li>Drawings, order flow, order books and weekly bars cannot be carried over. If the signals need them, the import says so and costs nothing.</li>
           <li>The script is read, never run. Only its title, author and licence line are kept, and only you see them.</li>
         </ul>
       </div>

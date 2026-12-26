@@ -16,6 +16,7 @@ import { registerJournal } from './mock-journal'
 import { registerBoard } from './mock-board'
 import { registerHold } from './mock-hold'
 import { registerPractice } from './mock-practice'
+import { registerCheck } from './mock-check'
 import { leveraged } from './mock-leverage'
 import { mockPlan } from './mock-plan'
 import { endOtherDevices, registerPush } from './mock-push'
@@ -1818,6 +1819,7 @@ on('POST', '/api/strategies/backtest', ({ body }): Res<'backtest'> => {
   const plain = { metrics: cell ? { ...metrics, sharpe: cell.sharpe, totalReturnPct: cell.totalReturnPct } : metrics, equity, benchmark, trades }
   return body.perp ? leveraged(body.spec, body.perp, plain, (message) => new Fail(400, 'bad_request', message)) : plain
 })
+registerCheck(on, (message) => new Fail(400, 'bad_request', message))
 on('POST', '/api/strategies/optimize', ({ body }): Res<'optimize'> => {
   if (!body.spec) throw new Fail(400, 'bad_request', 'spec is required.')
   if (!body.perp) return fx.optimizeResult

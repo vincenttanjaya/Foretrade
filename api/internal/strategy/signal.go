@@ -19,16 +19,16 @@ type Signal struct {
 // signalOf reads the signal off a backtest over closed: the position still
 // open at its end, moved on by what the last bar's close decides, which no
 // bar has filled yet. Nil when the history is too short to say.
-func signalOf(s Spec, closed []market.Candle) *Signal {
-	res, err := Backtest(s, closed)
+func signalOf(s Spec, closed []market.Candle, o Others) *Signal {
+	res, err := BacktestWith(s, closed, o)
 	if err != nil {
 		return nil
 	}
-	return signalFrom(res, s, closed)
+	return signalFrom(res, s, closed, o)
 }
 
 // signalFrom is signalOf for the backtest already run over closed.
-func signalFrom(res Result, s Spec, closed []market.Candle) *Signal {
+func signalFrom(res Result, s Spec, closed []market.Candle, o Others) *Signal {
 	at := func(t int64) *time.Time { u := time.Unix(t, 0).UTC(); return &u }
 	sig := &Signal{Side: "flat", AsOf: *at(closed[len(closed)-1].T + market.BarSeconds(s.Interval))}
 	if n := len(res.Trades); n > 0 {
@@ -38,7 +38,7 @@ func signalFrom(res Result, s Spec, closed []market.Candle) *Signal {
 			sig.Side, sig.Since = t.Side, at(t.EntryT)
 		}
 	}
-	if next := Decide(s, closed, sig.Side); next != sig.Side {
+	if next := DecideWith(s, closed, o, sig.Side, len(closed)-1); next != sig.Side {
 		sig.Side, sig.Since = next, &sig.AsOf
 	}
 	return sig
@@ -49,10 +49,10 @@ func signalFrom(res Result, s Spec, closed []market.Candle) *Signal {
 func (h *handler) signal(ctx context.Context, s Spec) *Signal {
 	ctx, cancel := context.WithTimeout(ctx, forwardBudget)
 	defer cancel()
-	closed, err := h.closed(ctx, s)
+	closed, others, err := h.bars(ctx, s)
 	if err != nil {
 		slog.Warn("strategy signal", "symbol", s.Symbol, "interval", s.Interval, "err", err)
 		return nil
 	}
-	return signalOf(s, closed)
+	return signalOf(s, closed, others)
 }

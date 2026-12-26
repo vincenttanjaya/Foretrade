@@ -365,7 +365,26 @@ export function compareForward(a: ForwardSummary | null | undefined, b: ForwardS
 const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x.toLocaleString('en-US', { maximumFractionDigits: 4 }) : '?')
 
 /** Mid-sentence name of an indicator: "EMA(20)", "price", "the prior 20-bar high". */
+const INDEXES: Record<string, string> = {
+  SPX: 'the S&P 500',
+  NDX: 'the Nasdaq 100',
+  N225: 'the Nikkei 225',
+  KOSPI: 'the KOSPI',
+  HSI: 'the Hang Seng',
+  TWII: 'the Taiwan index',
+  STI: 'the Straits Times index',
+}
+const BARS: Record<string, string> = { '1h': 'hourly', '1d': 'daily' }
+
+/** An indicator with the bars it reads: "the S&P 500’s daily SMA(200)", "the daily price", "ETH’s RSI(14)". */
 export function describeIndicator(ind: Indicator): string {
+  const what = describeKind(ind)
+  if (!ind?.symbol && !ind?.interval) return what
+  const of = ind.symbol ? `${INDEXES[ind.symbol] ?? ind.symbol}’s` : 'the'
+  return [of, ind.interval && (BARS[ind.interval] ?? ind.interval), what.replace(/^the /, '')].filter(Boolean).join(' ')
+}
+
+function describeKind(ind: Indicator): string {
   switch (ind?.kind) {
     case 'price':
       return 'price'

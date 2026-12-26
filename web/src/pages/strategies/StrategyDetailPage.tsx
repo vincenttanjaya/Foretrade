@@ -20,6 +20,7 @@ import { optimizePerp, type PerpOptions } from '../../lib/perpBacktest'
 import type { Autopilot, BacktestResult, Metrics, OptimizeCell, Strategy, StrategySpec } from '../../lib/types'
 import { AutopilotCard, DeployButton } from './autopilot'
 import { byline, CopiedFrom, CopyButton, PublishControl, StarButton } from './Community'
+import { CheckCard } from './check'
 import { BackLink, LoadError, useLoad } from './parts'
 import { ForwardCard } from './forward'
 import { ImportCard, SignalLine } from './imported'
@@ -198,6 +199,8 @@ function Loaded({ s: initial }: { s: Strategy }) {
           <p className="grid h-[300px] place-items-center rounded-lg bg-surface-2/60 text-sm text-muted">No equity curve for this backtest.</p>
         )}
       </Card>
+
+      {(shown.metrics?.trades ?? 0) > 0 && <CheckCard spec={shown.spec} endT={shown.metrics?.endT} />}
 
       <LeverageCard spec={shown.spec} onRules={setPerp} />
 

@@ -344,7 +344,10 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   chart of the top 8 + table: rank, name, author, symbol·interval, Ann. return, Total, Sharpe, Max DD, Trades).
   **Detail**: metrics row, equity vs buy-and-hold LineChart, spec rendered as readable rules ("Enter long when
   EMA(20) crosses above EMA(50)…"), editable params (stop/take-profit/position %) with Re-run backtest (free),
-  trades table, explanation.
+  trades table, explanation. Under the chart "Could this be luck?" (`src/pages/strategies/check.tsx`, `src/lib/check.ts`): the verdict
+  in one sentence, then random dates on a line, the earlier and later part side by side, the best trades left out, a 5×5 grid of
+  nearby settings and doubled costs; asked again for every run shown, and folded inside the leverage card for a leveraged one.
+  The scan marks what goes "beyond luck" for that many markets.
 - **Portfolios** — prompt ("Describe a portfolio… e.g. 'Layer-1s with less drawdown than BTC'"), example chips;
   result/detail card: name, thesis, prompt as a quote bubble, donut or stacked bar of weights with AssetIcons,
   holdings with rationale, backtest LineChart vs saved BTC/SP500 with 1M/3M/6M tabs (slice client-side only within

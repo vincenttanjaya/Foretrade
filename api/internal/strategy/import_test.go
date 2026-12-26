@@ -40,6 +40,9 @@ func TestImportExamplesValidate(t *testing.T) {
 				t.Errorf("%.40q: %v", e.script, err)
 			}
 			n := len(g.Left)
+			if len(g.Spec.sources()) > 0 {
+				n++ // when another bar counts is always said
+			}
 			if src.notes(g, script); len(src.Carried) != len(g.Signals) || len(src.Left) != n {
 				t.Errorf("%.40q: notes %+v", e.script, src) // nothing dropped, and nothing added that the reply forgot
 			}
@@ -139,6 +142,18 @@ func TestImportNotes(t *testing.T) {
 		len(src.Left) != 1 || !strings.Contains(src.Left[0], "another timeframe or symbol") {
 		t.Errorf("pine: %+v", src)
 	}
+	var carried generated // the daily filter is in the rules: only when it counts is said
+	if err := json.Unmarshal([]byte(importExamples["pine"][0].reply), &carried); err != nil {
+		t.Fatal(err)
+	}
+	script, src = read(importExamples["pine"][0].script)
+	if src.notes(carried, script); len(src.Left) != 1 || !strings.Contains(src.Left[0], "once its bar has closed") {
+		t.Errorf("a filter that was carried over: %q", src.Left)
+	}
+	script, src = read(importExamples["pine"][0].script + "\nweek = request.security(syminfo.tickerid, \"W\", close)")
+	if src.notes(carried, script); len(src.Left) != 2 || !strings.Contains(src.Left[0], "do not read all of it") {
+		t.Errorf("one of two: %q", src.Left)
+	}
 	script, src = read(importExamples["wrun"][0].script) // reads buy and sell volume
 	src.notes(g, script)
 	if len(src.Left) != 1 || !strings.Contains(src.Left[0], "order flow") {
@@ -178,7 +193,8 @@ func TestImportScripts(t *testing.T) {
 		t.Fatalf("pine on NVDA: %d %s", code, body)
 	}
 	if s.Prompt != "Pine script “Trend Flip Demo”" || s.Imported == nil || s.Imported.Title != "Trend Flip Demo" || s.Imported.Language != "pine" ||
-		len(s.Imported.Carried) != 2 || len(s.Imported.Left) != 1 || !strings.Contains(s.Imported.Left[0], "daily 50 EMA") {
+		len(s.Imported.Carried) != 2 || len(s.Imported.Left) != 1 || !strings.Contains(s.Imported.Left[0], "once its bar has closed") ||
+		s.Spec.LongEntry.All[1].Right.source() != (BarSource{"", "1d"}) {
 		t.Fatalf("notes: %q %+v", s.Prompt, s.Imported)
 	}
 	if s.Signal == nil || s.Signal.Side == "flat" || s.Signal.Since == nil { // always in the market after the first flip
@@ -280,7 +296,8 @@ func TestImportStaysPrivate(t *testing.T) {
 	if err := json.Unmarshal([]byte(importExamples["pine"][0].reply), &g); err != nil {
 		t.Fatal(err)
 	}
-	g.Description = "Trades " + marker + " = ta.ema(close, 20) // the secret smoothing line" // a model that parrots the code
+	g.Spec.LongEntry.All, g.Spec.ShortEntry.All = g.Spec.LongEntry.All[:1], g.Spec.ShortEntry.All[:1] // without its filter: enough trades to publish
+	g.Description = "Trades " + marker + " = ta.ema(close, 20) // the secret smoothing line"          // a model that parrots the code
 	reply, _ := json.Marshal(g)
 	e := apptest.New(t, Register, apptest.Options{Reply: llmtest.Queue(t, llmtest.Reply{Text: string(reply)}, llmtest.Reply{Text: "Trend rules."})})
 	code, body, s := post(t, e, script, "NVDA", "4h")
@@ -300,7 +317,7 @@ func TestImportStaysPrivate(t *testing.T) {
 		if w.Code/100 != 2 || !strings.Contains(w.Body.String(), "SuperTrend 14 / 2.5 Flip") {
 			t.Fatalf("%v: %d %s", r, w.Code, w.Body)
 		}
-		for _, private := range []string{marker, "Their Own Title", "Original_Author", "daily 50 EMA"} {
+		for _, private := range []string{marker, "Their Own Title", "Original_Author", "do not read all of it"} {
 			if strings.Contains(w.Body.String(), private) {
 				t.Errorf("%v shows another user %q", r, private)
 			}

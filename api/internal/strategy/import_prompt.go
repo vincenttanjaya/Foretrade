@@ -23,7 +23,7 @@ turnedDown = ta.change(dir) > 0
 plot(trail, "Trail", dir < 0 ? color.teal : color.maroon)
 plotshape(turnedUp and (not useDaily or close > daily), "Buy", shape.labelup, location.belowbar, text = "BUY")
 plotshape(turnedDown and (not useDaily or close < daily), "Sell", shape.labeldown, location.abovebar, text = "SELL")`,
-			`{"signals":[{"what":"BUY label when the SuperTrend turns up","rule":"longEntry"},{"what":"SELL label when the SuperTrend turns down","rule":"shortEntry"}],"left":["The filter by the daily 50 EMA is dropped, because the rules read one interval: expect more signals than the script shows"],"name":"SuperTrend 14 / 2.5 Flip","description":"Goes long when the SuperTrend (14, 2.5) turns up and reverses to short when it turns down.","spec":{"name":"SuperTrend 14 / 2.5 Flip","symbol":"BTC","interval":"4h","bars":1000,"longEntry":{"all":[{"left":{"kind":"price"},"op":"crosses_above","right":{"kind":"supertrend","period":14,"multiplier":2.5}}]},"shortEntry":{"all":[{"left":{"kind":"price"},"op":"crosses_below","right":{"kind":"supertrend","period":14,"multiplier":2.5}}]},"positionPct":100,"feePct":0.05}}`},
+			`{"signals":[{"what":"BUY label when the SuperTrend turns up while the close is above the daily 50 EMA","rule":"longEntry"},{"what":"SELL label when the SuperTrend turns down while the close is below the daily 50 EMA","rule":"shortEntry"}],"left":[],"name":"SuperTrend 14 / 2.5 Flip","description":"Goes long when the SuperTrend (14, 2.5) turns up above the daily 50 EMA and reverses to short when it turns down below it.","spec":{"name":"SuperTrend 14 / 2.5 Flip","symbol":"BTC","interval":"4h","bars":1000,"longEntry":{"all":[{"left":{"kind":"price"},"op":"crosses_above","right":{"kind":"supertrend","period":14,"multiplier":2.5}},{"left":{"kind":"price"},"op":">","right":{"kind":"ema","period":50,"interval":"1d"}}]},"shortEntry":{"all":[{"left":{"kind":"price"},"op":"crosses_below","right":{"kind":"supertrend","period":14,"multiplier":2.5}},{"left":{"kind":"price"},"op":"<","right":{"kind":"ema","period":50,"interval":"1d"}}]},"positionPct":100,"feePct":0.05}}`},
 		{`//@version=5
 strategy("Trailing line demo", overlay=true, default_qty_type=strategy.percent_of_equity, default_qty_value=50)
 k = input.float(1.5, title="Sensitivity")
@@ -136,7 +136,8 @@ var scriptNotes = map[string]string{
 - An ATR trailing stop written out by hand (a stop of close -/+ multiplier * atr that keeps its previous value while price stays on its side) is "atr_stop" when it follows the close.
 - ta.rma(close, N) equals an ema of period 2N-1. ta.sma/ema/wma/hma/rsi/atr/roc map by name; ta.highest(high, N)[1] is highest(N).
 - ta.stoch(close, high, low, N) smoothed by ta.sma(…, S) is stoch_k(N, S); its ta.sma(…, G) is stoch_d(N, S, G). ta.dmi's ADX is adx when both its lengths are equal.
-- Averages here use the close: if the script's default source is hl2, hlc3 or ohlc4, use the close and say so in left. A Heikin Ashi or request.* series cannot be read.
+- Averages here use the close: if the script's default source is hl2, hlc3 or ohlc4, use the close and say so in left. A Heikin Ashi series cannot be read.
+- request.security(syminfo.tickerid, "D", x) or its older name security is x with "interval":"1d"; "240" is "4h" and "60" is "1h". A symbol from the list, or an index such as SP:SPX, is x with that "symbol". Weekly and monthly bars, a timeframe shorter than the selected one, other intervals and other symbols cannot be read, nor can any other request.*: they go in left.
 - barstate.isconfirmed, and calc_on_every_tick, need no note: rules only read closed bars.
 - strategy.entry(…, strategy.long) is longEntry, strategy.entry(…, strategy.short) shortEntry, strategy.close and strategy.exit the exits. default_qty_value with strategy.percent_of_equity is positionPct.`,
 	"wrun": `Reading wrun (TypeScript syntax, compiled to WebAssembly):
@@ -148,7 +149,8 @@ var scriptNotes = map[string]string{
 - new Supertrend(factor, atrPeriod): the factor comes first; .direction is 1 in an uptrend and -1 in a downtrend (the opposite of Pine), so -1 to 1 is the buy. "supertrend" is the same line.
 - Cross().update(a, b) returns 1 when a crosses above b and -1 below; PineCross has .over and .under. They are crosses_above and crosses_below.
 - strategy.long(…).send() is longEntry, strategy.short(…).send() shortEntry, strategy.exit and strategy.closeAll() the exits.
-- Order book and depth, taker buy and sell volume or delta, footprint and volume profile, liquidations, open interest, funding, options chains, and any other exchange, symbol or interval are data Foretrade does not have. They cannot be carried over: never stand in volume or price for them.`,
+- Order book and depth, taker buy and sell volume or delta, footprint and volume profile, liquidations, open interest, funding, options chains, and any other exchange are data Foretrade does not have. They cannot be carried over: never stand in volume or price for them.
+- An input of the close or volume of a longer interval (1h, 4h or 1d) or of a symbol from the list is that indicator with "interval" or "symbol". Any other interval or symbol goes in left.`,
 }
 
 // importSystem is the import prompt for each script language.
@@ -177,13 +179,13 @@ If only an extra filter, target or size cannot be expressed, translate the rest 
 Otherwise reply with exactly one JSON object, no prose and no code fences:
 {"signals": [{"what": string, "rule": string}, ...], "left": [string, ...], "name": string, "description": string, "spec": StrategySpec}
 - signals: every signal from step 1 in plain words, with its default settings, and the one field of the spec that carries it: longEntry, longExit, shortEntry, shortExit, stopLossPct, takeProfitPct or trailingStopPct. Every such field in the spec has at least one signal.
-- left: one plain sentence for each thing you simplified or left out that could change a signal or a trade: other timeframes, sources other than the close, filters, sessions and dates, position sizing, pyramiding, targets. [] when there is none. Do not list colors, tables or drawings unless they show data Foretrade lacks.
+- left: one plain sentence for each thing you simplified or left out that could change a signal or a trade: timeframes and symbols that cannot be read, sources other than the close, filters, sessions and dates, position sizing, pyramiding, targets. [] when there is none. Do not list colors, tables or drawings unless they show data Foretrade lacks.
 - name: 2 to 6 words saying what the rules do, title case. Not the script's title or its author.
 - description: one or two plain sentences saying when it enters and exits.
 - Never copy a line of the script, or its comments, into the reply.
 
 ` + specGuide + `
-Every "unless the trader asks" above means unless the script does it. "symbol" and "interval" are always the selected market.
+Every "unless the trader asks" above means unless the script does it. The spec's own "symbol" and "interval" are always the selected market.
 
 ` + notes + `
 

@@ -1,7 +1,7 @@
 // Strategy scans for the mock API (contract "Scan a strategy"). A scan reads a few more markets each time it is asked
 // for, and one market of every full group cannot be read.
 import { randomUUID } from 'node:crypto'
-import type { ScanGroup, ScanRow, StrategyScan } from '../src/lib/scan'
+import type { ScanChance, ScanGroup, ScanRow, StrategyScan } from '../src/lib/scan'
 import type { Strategy } from '../src/lib/types'
 
 type Market = { symbol: string; name: string; price: number }
@@ -19,16 +19,30 @@ function row(m: Market, i: number): ScanRow {
     movePct: side === 'flat' ? null : round(((i * 37) % 90) / 10 - 3),
     totalReturnPct: trades ? round(((i * 53) % 700) / 10 - 22) : 0, buyHoldReturnPct: round(((i * 29) % 600) / 10 - 14), maxDrawdownPct: 14.2,
     winRatePct: trades ? 45 : null, trades, shortSample: trades < 10, watching: false,
+    betterThanPct: trades < 10 ? null : (i * 41) % 100,
   }
+}
+
+// What the best of so many markets shows at random dates; the best one of a full group goes beyond it.
+function chance(rows: ScanRow[]): ScanChance | null {
+  const judged = rows.filter((r) => r.trades >= 10).sort((a, b) => b.totalReturnPct - a.totalReturnPct)
+  if (judged.length < 2) return null
+  return { runs: 400, markets: judged.length, bestPct: 31.4, highPct: 44.9, topPct: judged[0].totalReturnPct, standOut: judged.length > 5 ? [judged[0].symbol] : [] }
 }
 
 const count = (rows: ScanRow[], side: ScanRow['side']) => rows.filter((r) => r.side === side).length
 function read(rows: ScanRow[]) {
   const traded = rows.filter((r) => r.trades)
+  const luck = chance(rows)
   return [
     `Of ${rows.length} markets, the rules are long on ${count(rows, 'long')}, short on ${count(rows, 'short')} and out of ${count(rows, 'flat')}.`,
     `Over their past they beat buying and holding on ${traded.filter((r) => r.totalReturnPct > r.buyHoldReturnPct).length} of the ${traded.length} they traded, with a short record on ${traded.filter((r) => r.shortSample).length}.`,
-    `With ${traded.length} markets tried, the best one can look good by luck alone: expect less from it than its past shows.`,
+    ...(luck
+      ? [
+          `The best of ${luck.markets} markets always looks good. With the same trades at random dates the best one typically shows +${luck.bestPct}%; here it shows +${luck.topPct}%.`,
+          luck.standOut.length ? `One stands out beyond that: ${rows.find((r) => r.symbol === luck.standOut[0])!.name}.` : 'None stands out beyond what luck gives over that many markets, so don\'t pick one for its past here. A real edge with few trades can go unseen too.',
+        ]
+      : [`With ${traded.length} markets tried, the best one can look good by luck alone: expect less from it than its past shows.`]),
   ]
 }
 
@@ -48,7 +62,8 @@ export function registerScan<S extends object>(
     const rank = { long: 0, short: 1, flat: 2 }
     const rows = k.scan.rows.map((r) => ({ ...r, watching: set.has(r.symbol === k.own ? '' : r.symbol) }))
     rows.sort((a, b) => rank[a.side] - rank[b.side] || (b.since ?? '').localeCompare(a.since ?? ''))
-    return { ...k.scan, rows, read: k.scan.status === 'running' ? [] : read(rows) }
+    const over = k.scan.status !== 'running'
+    return { ...k.scan, rows, read: over ? read(rows) : [], chance: over ? chance(rows) : null }
   }
   const one = (s: S, id: string) => {
     const k = of(s).find((x) => x.scan.id === id)

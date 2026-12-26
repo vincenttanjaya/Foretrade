@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../../lib/api'
+import * as check from '../../lib/check'
 import type { Metrics, Strategy } from '../../lib/types'
 import { charts } from '../../test/chart'
 import * as fx from '../../test/fixtures'
@@ -16,6 +17,7 @@ beforeEach(() => {
   charts.length = 0
   stubSession()
   vi.spyOn(api, 'autopilots').mockResolvedValue({ autopilots: [] })
+  vi.spyOn(check, 'checkRun').mockReturnValue(new Promise(() => {})) // check.test.tsx
 })
 
 describe('StrategyDetailPage', () => {
@@ -25,6 +27,7 @@ describe('StrategyDetailPage', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'SOL EMA cross' })).toBeInTheDocument()
     expect(get).toHaveBeenCalledWith('s1', expect.any(AbortSignal))
     expect(screen.getByText('By Demo Trader')).toBeInTheDocument()
+    expect(check.checkRun).toHaveBeenCalledWith(fx.strategy().spec, fx.strategy().metrics.endT, null, expect.any(AbortSignal)) // about the run on screen
     expect(screen.getByText('Trend following on SOL 4h.')).toBeInTheDocument()
     expect(screen.getByText('You asked').parentElement).toHaveTextContent('“Buy SOL when EMA 20 crosses above EMA 50”')
     expect(screen.getByRole('button', { name: 'Deploy to autopilot' })).toBeEnabled()

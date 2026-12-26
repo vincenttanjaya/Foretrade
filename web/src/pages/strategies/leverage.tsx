@@ -8,6 +8,7 @@ import { errorMessage } from '../../lib/errors'
 import { fmtPct, fmtUsd } from '../../lib/format'
 import { BLANK_FORM, perpBacktest, readForm, type LeverageLevel, type PerpBacktest, type PerpField, type PerpForm, type PerpOptions } from '../../lib/perpBacktest'
 import type { StrategySpec } from '../../lib/types'
+import { CheckDetails } from './check'
 import { QUOTE_FEED_LISTINGS } from './quoteFeeds'
 import { fmtDD, fmtIndex, tuneText } from './strategy'
 import { TradesTable } from './trades'
@@ -191,7 +192,8 @@ function Answer({ result, stale }: { result: Result; stale: boolean }) {
         ))}
       </dl>
 
-      <details className="px-5 pt-2">
+      {(res.metrics?.trades ?? 0) > 0 && <CheckDetails spec={spec} endT={res.metrics?.endT} perp={result.options} />}
+      <details className="px-5">
         <summary className="tap inline-flex min-h-11 cursor-pointer items-center text-[13.5px] font-medium text-text">What this rests on</summary>
         <ul className="mt-1 mb-2 max-w-3xl list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed text-muted">
           {p.notes.map((n) => (

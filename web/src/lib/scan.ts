@@ -15,7 +15,18 @@ export type ScanRow = StrategySignal & {
   winRatePct: number | null
   trades: number
   shortSample: boolean
+  betterThanPct?: number | null // of the same trades at random dates; null when they are too few to tell, absent in older scans
   watching: boolean // the user hears when this one changes
+}
+
+/** What luck alone gives the best of a scan's markets. */
+export type ScanChance = {
+  runs: number
+  markets: number // with enough trades to say something
+  bestPct: number // the best market at random dates: the middle of the runs
+  highPct: number // and what one run in twenty was above
+  topPct: number // the best market under the rules
+  standOut: string[] // did better than luck gives the best of that many
 }
 
 export type StrategyScan = {
@@ -28,6 +39,7 @@ export type StrategyScan = {
   total: number
   rows: ScanRow[] // long, short, then flat; the newest signal first
   failed: { symbol: string; reason: string }[]
+  chance?: ScanChance | null // null while it runs, and with too few trades to tell
   read: string[] // plain sentences, empty while it runs
   createdAt: string
   finishedAt: string | null

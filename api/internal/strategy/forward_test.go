@@ -58,7 +58,7 @@ func TestForwardNoLookAhead(t *testing.T) {
 		"since inside bar 4: its close comes after since, so it counts":          {open(c, 4).Add(30 * time.Minute), 1, c[4].T},
 		"since at bar 6's open: the cross was known before, never traded":        {open(c, 6), 0, c[5].T},
 	} {
-		res := forwardRun(s, tc.since, c)
+		res := forwardRun(s, tc.since, c, nil)
 		if res == nil || len(res.Trades) != tc.trades || res.Metrics.StartT != tc.startT || res.Equity[0].V != 100 || res.Benchmark[0].V != 100 {
 			t.Fatalf("%s: %+v", name, res)
 		}
@@ -69,9 +69,9 @@ func TestForwardNoLookAhead(t *testing.T) {
 		}
 	}
 	// Buy & hold buys the first open at or after since too: bar 6 opens at 12, the last close is 13.
-	near(t, "buy & hold", forwardRun(s, open(c, 6), c).Metrics.BuyHoldReturnPct, (13.0/12-1)*100)
+	near(t, "buy & hold", forwardRun(s, open(c, 6), c, nil).Metrics.BuyHoldReturnPct, (13.0/12-1)*100)
 	// Too new: 3 bars from the one since falls in must have closed.
-	if forwardRun(s, open(c, 7), c) == nil || forwardRun(s, open(c, 8), c) != nil || forwardRun(s, open(c, 8).Add(time.Hour), c) != nil {
+	if forwardRun(s, open(c, 7), c, nil) == nil || forwardRun(s, open(c, 8), c, nil) != nil || forwardRun(s, open(c, 8).Add(time.Hour), c, nil) != nil {
 		t.Fatal("3 closed bars from the one since falls in are the least a run needs")
 	}
 }
@@ -82,12 +82,12 @@ func TestForwardIsCausal(t *testing.T) {
 	c := wave(300)
 	s := smaCross(10)
 	since := open(c, 150)
-	full := forwardRun(s, since, c)
+	full := forwardRun(s, since, c, nil)
 	if full == nil || len(full.Trades) < 3 {
 		t.Fatalf("full run: %+v", full)
 	}
 	for _, n := range []int{153, 180, 240, 299} {
-		part := forwardRun(s, since, c[:n])
+		part := forwardRun(s, since, c[:n], nil)
 		k := len(part.Equity) - 1 // its last bar marks the open position out, fees included
 		if !slices.Equal(part.Equity[:k], full.Equity[:k]) || !slices.Equal(part.Benchmark, full.Benchmark[:k+1]) {
 			t.Errorf("%d bars: the curve differs from the longer run's", n)
@@ -116,7 +116,7 @@ func TestForwardMatchesBacktestOverlap(t *testing.T) {
 	if x < 0 {
 		t.Fatalf("no mid-run signal exit in %+v", bt.Trades)
 	}
-	fwd := forwardRun(s, open(c, x+1), c) // since = the open after the exit bar: the run starts on the exit bar
+	fwd := forwardRun(s, open(c, x+1), c, nil) // since = the open after the exit bar: the run starts on the exit bar
 	later := slices.DeleteFunc(slices.Clone(bt.Trades), func(tr Trade) bool { return tr.EntryT <= c[x].T })
 	if fwd == nil || len(later) == 0 || !slices.Equal(fwd.Trades, later) {
 		t.Fatalf("forward trades %+v, backtest's after bar %d %+v", fwd, x, later)
@@ -284,7 +284,7 @@ func TestForwardOnReads(t *testing.T) {
 	bars, _ := e.Market.Candles(ctx, "BTC", "4h", 1000)
 	from := created.Unix() - 4*3600 - int64(warmBars(s.Spec))*4*3600
 	i := slices.IndexFunc(bars, func(c market.Candle) bool { return c.T == from })
-	if want := forwardRun(s.Spec, created, orderedClosed(bars[i:], 4*3600, time.Now().Unix())); i < 0 || !reflect.DeepEqual(*f.Metrics, want.Metrics) {
+	if want := forwardRun(s.Spec, created, orderedClosed(bars[i:], 4*3600, time.Now().Unix()), nil); i < 0 || !reflect.DeepEqual(*f.Metrics, want.Metrics) {
 		t.Fatalf("API run %+v, pure run from the anchored warm-up %+v", f.Metrics, want)
 	}
 

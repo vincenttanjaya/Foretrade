@@ -94,7 +94,9 @@ func lookback(s Spec) int {
 		}
 		for _, c := range slices.Concat(rs.All, rs.Any) {
 			for _, in := range []Indicator{c.Left, c.Right} {
-				n = max(n, reach(in))
+				if in.source() == (BarSource{}) { // another source brings its own warm-up: LoadOthers
+					n = max(n, reach(in))
+				}
 			}
 		}
 	}
@@ -119,13 +121,13 @@ func firstOpen(since time.Time, sec int64) int64 {
 // bar since falls in (or the bar ending at since) and filled at the next
 // open, the first one at or after since; buy & hold buys that same open. Nil
 // until 3 bars from that bar have closed.
-func forwardRun(s Spec, since time.Time, closed []market.Candle) *Result {
+func forwardRun(s Spec, since time.Time, closed []market.Candle, o Others) *Result {
 	sec := market.BarSeconds(s.Interval)
 	i := sort.Search(len(closed), func(k int) bool { return closed[k].T >= firstOpen(since, sec)-sec })
 	if len(closed)-i < 3 || closed[i].T != firstOpen(since, sec)-sec {
 		return nil
 	}
-	res, err := backtestFrom(s, closed, i)
+	res, err := backtestFrom(s, closed, o, i)
 	if err != nil || res.Metrics.StartT != closed[i].T { // no silently shifted signal or warm-up
 		return nil
 	}
@@ -244,7 +246,13 @@ func (h *handler) runForward(ctx context.Context, s Spec, since time.Time, basis
 		f.Reason = &reason
 		return f, next, err
 	}
-	if res := forwardRun(s, since, closed); res != nil {
+	others, err := LoadOthers(ctx, h.d, s, closed)
+	if err != nil {
+		reason := "market_unavailable"
+		f.Reason = &reason
+		return f, next, err
+	}
+	if res := forwardRun(s, since, closed, others); res != nil {
 		f.Reason = nil
 		f.Metrics, f.Early = &res.Metrics, early(&res.Metrics)
 		f.Equity, f.Benchmark, f.Trades = res.Equity, res.Benchmark, res.Trades

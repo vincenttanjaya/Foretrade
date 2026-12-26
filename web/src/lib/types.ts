@@ -1045,7 +1045,10 @@ export type TrackClaim = {
 }
 
 // ── Strategy studio ─────────────────────────────────────────────────────────
-export type Indicator =
+export type Indicator = {
+  interval?: Interval // a longer timeframe than the spec's; its bars count once closed
+  symbol?: string // another market, or an index by its daily close: SPX, NDX...
+} & (
   | { kind: 'price' } // close
   | { kind: 'sma' | 'ema' | 'wma' | 'hma' | 'rsi' | 'roc' | 'atr' | 'adx' | 'highest' | 'lowest' | 'volume_sma'; period: number }
   | { kind: 'supertrend' | 'atr_stop'; period: number; multiplier: number } // the trailing line, `multiplier` ATRs away
@@ -1055,6 +1058,7 @@ export type Indicator =
   | { kind: 'macd' | 'macd_signal'; fast: number; slow: number; signal: number }
   | { kind: 'volume' }
   | { kind: 'const'; value: number }
+)
 
 export type Condition = { left: Indicator; op: '>' | '<' | 'crosses_above' | 'crosses_below'; right: Indicator }
 export type RuleSet = { all?: Condition[]; any?: Condition[] } // both present → all AND (any)
