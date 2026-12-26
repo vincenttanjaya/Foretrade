@@ -80,6 +80,7 @@ export function PositionCard({ p, account, showAccount, stale, watch, onEdit, on
               {flag}
             </Badge>
           )}
+          {p.stopped && <span className="block text-[13px] text-muted">The price has stopped moving, so this may be wrong.</span>}
         </Line>
         <Line label="Stop">
           {p.stop ? (
@@ -119,7 +120,7 @@ export function PositionCard({ p, account, showAccount, stale, watch, onEdit, on
           <Fact label="Size" value={fmtQty(p.qty)} sub={fmtUsd(p.notional)} />
           <Fact label="Margin" value={fmtUsd(p.margin)} sub={p.marginMode && (p.marginMode === 'cross' ? 'shared (cross)' : 'its own (isolated)')} />
           <Fact label="Entry" value={fmtPrice(p.entry)} />
-          <Fact label="Price now" value={fmtPrice(p.mark)} sub={p.markSource && `from ${p.markSource}${p.stopped ? '; it has stopped moving, so it may be wrong' : ''}`} />
+          <Fact label="Price now" value={fmtPrice(p.mark)} sub={p.markSource && `from ${p.markSource}`} />
           <Fact label="Profit, % of equity" value={fmtPct(p.unrealizedPctEquity, { sign: true })} />
           <Fact
             label={account.estimated ? 'Funding a day, about' : 'Funding a day, now'}
