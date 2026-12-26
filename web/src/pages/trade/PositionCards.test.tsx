@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Position } from '../../lib/types'
+import * as fx from '../../test/fixtures'
 import { renderPage, stubSession } from '../../test/utils'
 import { PositionsTable } from './tables'
 
@@ -42,6 +43,28 @@ describe('a position on a phone', () => {
   it('never calls an unknown liquidation safe, only that this price alone does not cause it', async () => {
     show(perp({}, { liquidationPrice: null }))
     expect(await screen.findByRole('listitem')).toHaveTextContent('No NVDA price alone liquidates the account.')
+  })
+
+  it('says the liquidation is not known while a price of the account is missing, on a wide screen too', async () => {
+    const held = perp()
+    const session = () => stubSession({ portfolio: { ...fx.portfolio, positions: [held], perp: { ...fx.perpPortfolio.perp!, liquidationPaused: { symbols: ['TSLA'], since: null }, unpriced: ['TSLA'] } } })
+    phone()
+    session()
+    const card = renderPage(<PositionsTable positions={[held]} closing={null} onClose={vi.fn()} empty="none" under={() => 'said below'} />)
+    expect(await screen.findByText(/Where it would be liquidated is not known/)).toBeInTheDocument()
+    expect(screen.getByRole('listitem')).not.toHaveTextContent('$172.00')
+    expect(screen.getByText('said below')).toBeInTheDocument()
+    card.unmount()
+
+    vi.unstubAllGlobals()
+    renderPage(<PositionsTable positions={[held]} closing={null} onClose={vi.fn()} empty="none" />)
+    expect(await screen.findByText('unknown')).toBeInTheDocument()
+    expect(screen.queryByText('$172.00')).toBeNull()
+  })
+
+  it('says so when its price has stopped moving', async () => {
+    show(perp({ stopped: true }))
+    expect(await screen.findByRole('listitem')).toHaveTextContent('This price has stopped moving, so the figures here may be wrong.')
   })
 
   it('closes on the second tap only', async () => {

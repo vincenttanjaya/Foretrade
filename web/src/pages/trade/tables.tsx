@@ -145,10 +145,11 @@ export function PositionsTable({
 }) {
   const navigate = useNavigate()
   const phone = usePhone()
+  const paused = usePortfolio().portfolio?.perp?.liquidationPaused != null // then a price the liquidation depends on is missing or old
   const quotes = useAssetsIfAny()?.bySymbol // a quote feed's mark says how fresh it is, as the Trade page does
   if (positions && positions.length === 0) return <div className="p-4">{empty}</div>
   const perp = positions?.some((p) => p.perp)
-  if (phone) return <PositionCards positions={positions} quotes={quotes} closing={closing} onClose={onClose} active={active} onChanged={onChanged} />
+  if (phone) return <PositionCards positions={positions} quotes={quotes} closing={closing} onClose={onClose} active={active} onChanged={onChanged} under={under} paused={paused} />
   return (
     <div className="@container relative overflow-x-auto">
       {/* Beside the chart there are about 680 px: tighter cells there, or Stop and Close stand off the edge. */}
@@ -185,6 +186,7 @@ export function PositionsTable({
                   <span className="block text-[11.5px] text-muted" title={quotes?.[p.symbol]?.quoteFeed ? `Mark: ${feedPriceLine(quotes[p.symbol]!.quoteFeed!)}` : undefined}>
                     {fmtPrice(p.markPrice)}
                   </span>
+                  {p.stopped && <span className="block text-[11.5px] text-accent-ink" title="This price has stopped moving, so the figures here may be wrong.">not moving</span>}
                 </td>
                 <td className={cx(td, 'text-right')}>
                   <PriceChange value={p.unrealizedPnl} kind="usd" className="text-[13px]" />
@@ -194,8 +196,8 @@ export function PositionsTable({
                 </td>
                 {perp && (
                   <td className={cx(td, num)}>
-                    <span className="block" title={p.perp?.liquidationPrice == null ? `No ${p.symbol} price alone liquidates the account` : `The account is liquidated at this ${p.symbol} price if your other prices don’t move`}>
-                      {fmtPrice(p.perp?.liquidationPrice)}
+                    <span className="block" title={paused ? 'A price in this account is missing or old, so where it would be liquidated is not known' : p.perp?.liquidationPrice == null ? `No ${p.symbol} price alone liquidates the account` : `The account is liquidated at this ${p.symbol} price if your other prices don’t move`}>
+                      {paused ? 'unknown' : fmtPrice(p.perp?.liquidationPrice)}
                     </span>
                     <span className="block text-[11.5px] text-muted" title="Funding since the position opened">
                       {fmtUsd(p.perp?.funding, { sign: true })}

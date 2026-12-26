@@ -1,6 +1,6 @@
 // The open positions on a phone: a card each, the result first, then how far the liquidation is, then the stop. Closing
 // is the last thing on the card and asks once more, so a thumb that slips while scrolling closes nothing.
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { AssetIcon } from '../../components/ui/AssetIcon'
 import { Button } from '../../components/ui/Button'
@@ -20,9 +20,11 @@ type Props = {
   onClose: (symbol: string) => void
   active?: string
   onChanged?: () => void
+  under?: (p: Position) => ReactNode // said right below a position's numbers
+  paused?: boolean // a price the account's liquidation depends on is missing or old
 }
 
-export function PositionCards({ positions, quotes, closing, onClose, active, onChanged }: Props) {
+export function PositionCards({ positions, quotes, closing, onClose, active, onChanged, under, paused }: Props) {
   if (!positions)
     return (
       <div role="status" aria-label="Loading positions" className="space-y-3 p-4">
@@ -33,13 +35,13 @@ export function PositionCards({ positions, quotes, closing, onClose, active, onC
   return (
     <ul aria-label="Open positions" className="divide-y divide-border">
       {positions.map((p) => (
-        <PositionCard key={p.symbol} p={p} quote={quotes?.[p.symbol]?.quoteFeed} closing={closing} onClose={onClose} active={p.symbol === active} onChanged={onChanged} />
+        <PositionCard key={p.symbol} p={p} quote={quotes?.[p.symbol]?.quoteFeed} closing={closing} onClose={onClose} active={p.symbol === active} onChanged={onChanged} under={under} paused={paused} />
       ))}
     </ul>
   )
 }
 
-function PositionCard({ p, quote, closing, onClose, active, onChanged }: Omit<Props, 'positions' | 'quotes' | 'active'> & { p: Position; quote?: Asset['quoteFeed']; active: boolean }) {
+function PositionCard({ p, quote, closing, onClose, active, onChanged, under, paused }: Omit<Props, 'positions' | 'quotes' | 'active'> & { p: Position; quote?: Asset['quoteFeed']; active: boolean }) {
   const [asking, setAsking] = useState(false)
   const side = p.qty > 0 ? 'Long' : 'Short'
   const size = `${fmtQty(Math.abs(p.qty))} ${p.symbol}`
@@ -68,8 +70,10 @@ function PositionCard({ p, quote, closing, onClose, active, onChanged }: Omit<Pr
         <span className="font-mono text-text tabular-nums">{size}</span> from <span className="font-mono text-text tabular-nums">{fmtPrice(p.avgPrice)}</span>, now{' '}
         <span className="font-mono text-text tabular-nums">{fmtPrice(p.markPrice)}</span>
         {quote && ` (${feedPriceLine(quote)})`}
-        {p.perp && <Liquidation p={p} />}
+        {p.stopped && <span className="mt-1 block text-accent-ink">This price has stopped moving, so the figures here may be wrong.</span>}
+        {p.perp && <Liquidation p={p} paused={paused} />}
       </p>
+      {under?.(p)}
 
       <div className="grid grid-cols-2 gap-2">
         <LevelEdit position={p} level="stopLoss" tile />
@@ -101,10 +105,11 @@ function PositionCard({ p, quote, closing, onClose, active, onChanged }: Omit<Pr
 const CLOSE_PCT = 5 // as the followed real positions flag it
 
 /** How far the price can move before the account is liquidated, and whether the stop comes first. */
-function Liquidation({ p }: { p: Position }) {
+function Liquidation({ p, paused }: { p: Position; paused?: boolean }) {
   const at = p.perp!.liquidationPrice
   const funding = p.perp!.funding
   const paid = funding !== 0 && ` Funding so far ${fmtUsd(funding, { sign: true })}.`
+  if (paused) return <span className="mt-1 block text-accent-ink">Where it would be liquidated is not known: a price in this account is missing or old.{paid}</span>
   if (at == null) return <span className="mt-1 block">No {p.symbol} price alone liquidates the account.{paid}</span>
   const away = (Math.abs(p.markPrice - at) / p.markPrice) * 100
   const late = p.stopLoss != null && (p.qty > 0 ? p.stopLoss <= at : p.stopLoss >= at)
