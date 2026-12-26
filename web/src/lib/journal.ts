@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { qs, request, send } from './api'
 import { errorMessage } from './errors'
+import type { LiveVenue } from './live'
 import type { Credits } from './types'
 
 export type Account = 'paper' | 'real'
@@ -124,7 +125,7 @@ export type Stats = Summary & {
   measuring: number
 }
 /** A real account the journal read, and how far its history goes. */
-export type RealAccount = { name: string; venue: 'popdex' | 'manual' | 'import'; since: string | null; reading: boolean; limited: boolean; problem: string; syncedAt: string | null }
+export type RealAccount = { name: string; venue: LiveVenue; since: string | null; reading: boolean; limited: boolean; problem: string; syncedAt: string | null }
 export type Point = { kind?: 'good' | 'bad' | 'watch'; text: string; trades: string[] }
 export type Review = {
   id: string

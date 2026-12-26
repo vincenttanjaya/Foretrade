@@ -9,6 +9,8 @@ export type LiveVenue = 'popdex' | KeyVenue | 'manual' | 'import'
 export const EXCHANGES = { popdex: 'PopDEX', binance: 'Binance', bitget: 'Bitget' }
 /** Whether the account is read from an exchange, not entered or imported. */
 export const isRead = (venue: LiveVenue): venue is 'popdex' | KeyVenue => venue in EXCHANGES
+/** Where an account comes from: the exchange's name, or how it got here. */
+export const sourceOf = (venue: LiveVenue) => (isRead(venue) ? EXCHANGES[venue] : venue === 'import' ? 'from a file' : 'typed in by you')
 export const needsKey = (venue: LiveVenue): venue is KeyVenue => venue === 'binance' || venue === 'bitget'
 
 /** A stop or a target, before fees and slippage. */
