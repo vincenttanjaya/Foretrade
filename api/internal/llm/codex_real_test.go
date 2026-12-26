@@ -48,13 +48,26 @@ type openAI struct {
 	mu       sync.Mutex
 	answers  []string // of /responses: SSE, or "<status> <body>"
 	requests []map[string]any
-	paths    []string // everything asked, in order: "POST host/path"
-	origin   string   // where the account's requests go, as the account check says
-	refresh  string   // the token endpoint's answer; "" refuses
+	paths    []string          // everything asked, in order: "POST host/path"
+	origin   string            // where the account's requests go, as the account check says
+	refresh  string            // the token endpoint's answer; "" refuses
+	catalog  string            // the account's models; "" lists none
+	usage    string            // the plan's limits; "" is a 404
+	headers  map[string]string // of a /responses answer
+	cut      bool              // ends a /responses stream before its last event
+	hang     bool              // answers /responses with nothing until the client leaves
+	lag      time.Duration     // before each answer, as over a network
 }
 
 func (f *openAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
+	time.Sleep(f.lag)
+	if f.hang && strings.HasSuffix(r.URL.Path, "/responses") {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.paths = append(f.paths, r.Method+" "+r.Host+r.URL.Path)
@@ -63,7 +76,10 @@ func (f *openAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"accounts":[{"id":"acc-1","account_id":"acc-1","name":null,"plan_type":"plus","structure":"personal","profile_picture_url":null,`+
 			`"is_deactivated":false,"account_routing_override":"NO_CONSTRAINT","workspace_backend_origin":%q}],"default_account_id":"acc-1","account_ordering":["acc-1"]}`, f.origin)
 	case strings.HasSuffix(r.URL.Path, "/models"):
-		io.WriteString(w, `{"models":[]}`)
+		io.WriteString(w, cmp.Or(f.catalog, `{"models":[]}`))
+	case strings.HasSuffix(r.URL.Path, "/wham/usage") && f.usage != "":
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, f.usage)
 	case r.URL.Path == "/oauth/token":
 		w.Header().Set("Content-Type", "application/json")
 		if f.refresh == "" {
@@ -78,6 +94,9 @@ func (f *openAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.t.Errorf("request body: %v", err)
 		}
 		f.requests = append(f.requests, req)
+		for k, v := range f.headers {
+			w.Header().Set(k, v)
+		}
 		answer := sseItems(`{"type":"message","id":"msg_9","role":"assistant","content":[{"type":"output_text","text":"Done.","annotations":[]}]}`)
 		if len(f.answers) > 0 {
 			answer, f.answers = f.answers[0], f.answers[1:]
@@ -91,6 +110,9 @@ func (f *openAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
+		if f.cut {
+			answer = answer[:strings.Index(answer, "event: response.completed")]
+		}
 		io.WriteString(w, answer)
 	default:
 		w.WriteHeader(http.StatusNotFound)
@@ -277,7 +299,7 @@ func TestRealCodexOffersOnlyOurTools(t *testing.T) {
 	if err != nil || len(models) == 0 {
 		t.Fatalf("models %v: %v", models, err)
 	}
-	if st := cli.Status(t.Context()); st != (CodexStatus{Found: true, SignedIn: true}) {
+	if st := cli.Status(t.Context()); st != (CodexStatus{Found: true, Version: "0.180.0", SignedIn: true}) {
 		t.Errorf("status %+v", st)
 	}
 	if _, text, err := cli.output(t.Context(), "app-server", "--strict-config"); err != nil { // with no input it only starts
@@ -400,7 +422,7 @@ args = ["%[1]s/mcp"]
 		name := fmt.Sprint(item["type"], " ", item["namespace"], " ", item["name"])
 		f.answers, f.requests = []string{sseItems(dump(item))}, nil
 
-		p, err := cli.start(t.Context(), 0)
+		p, _, err := cli.start(t.Context(), 0, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -451,12 +473,11 @@ func TestRealCodexControl(t *testing.T) {
 	defer func() { codexOff = off }()
 	cli.test.env = append(cli.test.env, "PATH=/usr/bin:/bin")
 	f.answers = []string{sseItems(dump(obj{"type": "function_call", "call_id": "call_f", "name": "exec_command", "arguments": dump(obj{"cmd": "/usr/bin/touch " + mark})}))}
-	p, err := cli.start(t.Context(), 0)
+	p, _, err := cli.start(t.Context(), 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.stop()
-	p.send("1", "initialize", obj{"clientInfo": obj{"name": "foretrade", "version": "1"}, "capabilities": obj{"experimentalApi": true}})
 	p.send("", "initialized", nil)
 	p.send("2", "thread/start", obj{"ephemeral": true, "sandbox": "danger-full-access", "approvalPolicy": "never", "model": "gpt-5.5"})
 	for {
@@ -531,4 +552,112 @@ func TestRealCodexHosts(t *testing.T) {
 		}
 		f.askedOnly(tc.want...)
 	}
+}
+
+// How much of the plan is used, the account's own model list, and a reached
+// limit with the time it opens again.
+func TestRealCodexAccount(t *testing.T) {
+	f, cli := realCodex(t, planLogin(jwt(time.Now().Add(time.Hour))))
+	out, _, err := cli.output(t.Context(), "debug", "models", "--bundled")
+	var catalog struct {
+		Models []map[string]any `json:"models"`
+	}
+	if err != nil || json.Unmarshal(out, &catalog) != nil || len(catalog.Models) < 2 {
+		t.Fatalf("bundled models: %v", err)
+	}
+	catalog.Models = catalog.Models[:2]
+	catalog.Models[1]["slug"] = "gpt-only-here"
+	f.catalog = dump(catalog)
+	if models, err := ListModels(t.Context(), Settings{Provider: "codex", Codex: cli}); err != nil || len(models) != 2 || models[1].ID != "gpt-only-here" || !slices.Contains(models[1].Efforts, "low") {
+		t.Errorf("models %s %v", dump(models), err)
+	}
+	f.usage = `{"plan_type":"plus","rate_limit":{"allowed":true,"limit_reached":false,"primary_window":{"used_percent":42,"limit_window_seconds":18000,"reset_after_seconds":600,"reset_at":1900000000},` +
+		`"secondary_window":{"used_percent":7,"limit_window_seconds":604800,"reset_after_seconds":9000,"reset_at":1900009000}}}`
+	if got := cli.Limits(t.Context()); !got.Known || got.Plan != "plus" || got.Account != "owner@example.com" ||
+		dump(got.Windows) != `[{"name":"","minutes":300,"usedPercent":42,"resetsAt":"2030-03-17T17:46:40Z"},{"name":"","minutes":10080,"usedPercent":7,"resetsAt":"2030-03-17T20:16:40Z"}]` {
+		t.Errorf("limits %s", dump(got))
+	}
+	f.usage = ""
+	if got := cli.Limits(t.Context()); got.Known {
+		t.Errorf("limits without an answer: %s", dump(got))
+	}
+	f.headers = map[string]string{"x-codex-primary-used-percent": "100", "x-codex-primary-window-minutes": "300", "x-codex-primary-reset-at": "1900000000"}
+	f.answers = []string{`429 {"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","plan_type":"plus","resets_at":1900000000}}`}
+	err = f.client(cli, "").Test(t.Context())
+	if p, at := ProblemOf(err); p != ProblemLimit || at.Unix() != 1900000000 {
+		t.Errorf("limit reached: %q %v: %v", p, at, err)
+	}
+	f.headers["x-codex-primary-used-percent"] = "12"
+	if err := f.client(cli, "").Test(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	idleCodex(t)
+	if got := cli.Limits(t.Context()); !got.Known || len(got.Windows) != 1 || got.Windows[0].UsedPercent != 12 { // it came after the answer
+		t.Errorf("limits from the call: %s", dump(got))
+	}
+}
+
+// A sign-in that is refused and can't be refreshed, a stream cut short, one
+// that falls silent, and a cancelled call, which leaves nothing behind.
+func TestRealCodexTrouble(t *testing.T) {
+	f, cli := realCodex(t, planLogin(jwt(time.Now().Add(-time.Hour))))
+	refused := `401 {"error":{"message":"Provided authentication token is expired.","code":"token_expired"}}`
+	f.answers = []string{refused, refused, refused}
+	err := f.client(cli, "").Test(t.Context())
+	if p, _ := ProblemOf(err); p != ProblemSignIn {
+		t.Errorf("revoked: %q: %v", p, err)
+	}
+	if st := cli.Status(t.Context()); !strings.Contains(st.Error, "OpenAI refused this sign-in") {
+		t.Errorf("status %+v", st)
+	}
+	if err := os.WriteFile(filepath.Join(cli.Home, "auth.json"), []byte(planLogin(jwt(time.Now().Add(time.Hour)))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.answers, f.cut = nil, true
+	if err := f.client(cli, "").Test(t.Context()); err == nil || !strings.Contains(err.Error(), "lost its connection to OpenAI") {
+		t.Errorf("cut: %v", err)
+	}
+	f.cut, f.hang = false, true
+	conf := cli.test.provider
+	cli.test.provider = conf + "stream_idle_timeout_ms = 300\n"
+	if err := f.client(cli, "").Test(t.Context()); err == nil || !strings.Contains(err.Error(), "lost its connection to OpenAI") {
+		t.Errorf("silent: %v", err)
+	}
+	cli.test.provider = conf
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := f.client(cli, "").Complete(ctx, "", "x", ""); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 2*time.Second {
+		t.Errorf("cancelled after %s: %v", time.Since(start), err)
+	}
+	idleCodex(t) // fails while a child is left
+	if took := time.Since(start); took > 500*time.Millisecond+codexGrace {
+		t.Errorf("the child stayed for %s", took)
+	}
+}
+
+// What a call costs before OpenAI is asked, on a slow network: the steps of a
+// tool loop after the first find their child started.
+func TestRealCodexSpare(t *testing.T) {
+	f, cli := realCodex(t, planLogin(jwt(time.Now().Add(time.Hour))))
+	f.lag = 150 * time.Millisecond
+	call := sseItems(`{"type":"function_call","id":"fc_1","call_id":"call_1","name":"quote","arguments":"{}"}`)
+	f.answers = []string{call, call, call}
+	const thinks = 600 * time.Millisecond
+	quote := Tool{Name: "quote", Description: "Looks up a quote.", Schema: map[string]any{"type": "object"},
+		Run: func(context.Context, json.RawMessage) (string, error) { time.Sleep(thinks); return "1", nil }}
+	var steps []time.Duration
+	last := time.Now()
+	if _, err := f.client(cli, "").Agent(t.Context(), AgentRequest{Messages: []Message{{Role: "user", Text: "x"}}, Tools: []Tool{quote},
+		OnRequestDone: func(RequestOutcome) { steps, last = append(steps, time.Since(last)), time.Now() }}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for i := range steps[1:] {
+		steps[i+1] -= thinks
+	}
+	t.Logf("answers took %v, %s of it the fake's", steps, f.lag)
+	if len(steps) != 4 || min(steps[1], steps[2], steps[3]) >= steps[0] {
+		t.Errorf("no step was quicker than the first: %v", steps)
+	}
+	f.askedFake()
 }

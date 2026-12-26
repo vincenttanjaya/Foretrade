@@ -37,6 +37,7 @@ type codexTest struct {
 // CodexStatus is what the admin console shows about the CLI on the server.
 type CodexStatus struct {
 	Found    bool   `json:"found"`
+	Version  string `json:"version"` // "0.180.0"; "" when it doesn't say
 	SignedIn bool   `json:"signedIn"`
 	Error    string `json:"error"` // what to do next, "" when ready
 }
@@ -61,15 +62,18 @@ type CodexStatus struct {
 //     the sandbox is read-only (codexConfig);
 //   - the child's environment is a short list without Foretrade's secrets, its
 //     PATH holds no programs, its working folder is empty and its Codex home
-//     is a private one without the owner's config, rules, skills or servers.
+//     is a private one without the owner's config, rules, skills or servers;
+//   - a child sees one conversation and is stopped. One may be started before
+//     it is needed (spare), but none is used twice.
 type codexWire struct {
 	cli   CodexCLI
 	model string // "" → Codex's own default
 }
 
 var ( // tests shorten them
-	codexReady = 30 * time.Second // for each answer before the model is asked
-	codexIdle  = 6 * time.Minute  // without a message during the model call: Codex gives up on a silent stream after 5
+	codexReady = 30 * time.Second       // for each answer before the model is asked
+	codexIdle  = 6 * time.Minute        // without a message during the model call: Codex gives up on a silent stream after 5
+	codexTail  = 250 * time.Millisecond // after an answer, for the plan's limits, which Codex reports last
 )
 
 const (
@@ -78,10 +82,6 @@ const (
 	maxCodexOut = 32 << 20 // bytes read from one child, besides the conversation it echoes
 	maxCodexErr = 4 << 10  // bytes kept of its stderr
 )
-
-// codexSlots caps the children running at once.
-// ponytail: one fixed cap for the process, about 20 MB each; a setting if a bigger server needs more.
-var codexSlots = make(chan struct{}, 4)
 
 // codexConfig is the private home's config.toml. Unknown keys and features are
 // only warned about, so a newer CLI that renames one still starts; what keeps
@@ -147,7 +147,7 @@ var (
 		"CODEX_BIN to its full path; with Docker, add compose.codex.yaml (README, \"Codex CLI\")"}
 	errCodexLauncher = &ProviderError{Msg: "the codex command on this server is a launcher script. Set CODEX_BIN to the native program " +
 		"it starts (…/vendor/<platform>/bin/codex in the @openai/codex package)"}
-	errCodexSignedOut = &ProviderError{Msg: "Codex isn't signed in. " + codexSignIn}
+	errCodexSignedOut = &ProviderError{Problem: ProblemSignIn, Msg: "Codex isn't signed in. " + codexSignIn}
 	errCodexOld       = &ProviderError{Msg: "this Codex CLI is too old to run without its own tools, so Foretrade won't use it. " +
 		"Update it to 0.180.0 or newer (npm install -g @openai/codex@latest)"}
 )
@@ -173,14 +173,31 @@ func (w *codexWire) run(ctx context.Context, c *call, onEvent func(Event) error,
 	if err != nil {
 		return reply{}, err
 	}
-	p, err := w.cli.start(ctx, 4*int64(len(items))) // the echo repeats the items, and may escape them
+	note, auth, background := w.cli.note(), w.cli.signedInAt(), priorityOf(ctx).background
+	if background {
+		if err := note.paused(); err != nil {
+			return reply{}, err // nothing is started only to be refused
+		}
+	}
+	echo := 4 * int64(len(items)) // the echo repeats the items, and may escape them
+	p, spared, err := w.cli.start(ctx, echo, background)
 	if err != nil {
 		return reply{}, err
 	}
-	defer p.stop()
+	defer func() { p.stop() }()
 	thread, err := p.open(ctx, w.thread(c, p.cmd.Dir))
+	if err != nil && spared && ctx.Err() == nil { // it went bad while it waited, and was given nothing yet
+		p.stop()
+		if p, err = w.cli.startNew(ctx, echo, background); err != nil {
+			return reply{}, err
+		}
+		thread, err = p.open(ctx, w.thread(c, p.cmd.Dir))
+	}
 	if err != nil {
 		return reply{}, err
+	}
+	if len(c.tools) > 0 { // a tool loop: the next step comes as soon as this one's tools have run
+		w.cli.warmUp()
 	}
 	// From here on errors never quote Codex's own wording of a refusal to parse
 	// or its stderr: both may hold parts of the conversation.
@@ -193,7 +210,8 @@ func (w *codexWire) run(ctx context.Context, c *call, onEvent func(Event) error,
 		start["effort"] = c.effort
 	}
 	p.send("4", "turn/start", start)
-	r, err := p.reply(ctx, onEvent, onRaw)
+	r, err := p.reply(ctx, onEvent, onRaw, note.limits)
+	note.outcome(err, auth)
 	return r, private(err, "the request")
 }
 
@@ -216,10 +234,14 @@ func (w *codexWire) thread(c *call, dir string) obj {
 	return thread
 }
 
-// open starts the session and the isolated thread, and returns the thread's id.
-func (p *codexChild) open(ctx context.Context, thread obj) (string, error) {
+// hello starts the session. Its answer is read later (answer "1").
+func (p *codexChild) hello() {
 	p.send("1", "initialize", obj{"clientInfo": obj{"name": "foretrade", "title": "Foretrade", "version": "1"},
 		"capabilities": obj{"experimentalApi": true}})
+}
+
+// open starts the isolated thread, and returns its id.
+func (p *codexChild) open(ctx context.Context, thread obj) (string, error) {
 	if _, err := p.answer(ctx, "1"); err != nil {
 		return "", err
 	}
@@ -243,8 +265,9 @@ func (p *codexChild) open(ctx context.Context, thread obj) (string, error) {
 
 // reply reads one model response: text as it streams, then the raw output
 // items when the response is complete. Codex would go on to wait for tool
-// results; the caller stops it instead.
-func (p *codexChild) reply(ctx context.Context, onEvent func(Event) error, onRaw func()) (reply, error) {
+// results; the caller stops it instead. onLimits gets each report of how much of
+// the plan is used.
+func (p *codexChild) reply(ctx context.Context, onEvent func(Event) error, onRaw func(), onLimits func(json.RawMessage)) (reply, error) {
 	raw := func() {
 		if onRaw != nil {
 			onRaw()
@@ -271,6 +294,9 @@ func (p *codexChild) reply(ctx context.Context, onEvent func(Event) error, onRaw
 			} `json:"turn"`
 		}
 		switch m.Method {
+		case "account/rateLimits/updated":
+			onLimits(m.Params)
+			continue
 		case "turn/started", "turn/completed", "error", "item/started", "item/agentMessage/delta", "rawResponseItem/completed", "rawResponse/completed":
 			if json.Unmarshal(m.Params, &ev) != nil {
 				return reply{}, errors.New("Codex sent a message Foretrade can't read")
@@ -319,6 +345,7 @@ func (p *codexChild) reply(ctx context.Context, onEvent func(Event) error, onRaw
 					return reply{}, err
 				}
 			}
+			p.tail(onLimits)
 			return s.reply()
 		case "error": // also one it would retry: that would repeat what was streamed
 			return reply{}, ev.Error.err()
@@ -326,6 +353,25 @@ func (p *codexChild) reply(ctx context.Context, onEvent func(Event) error, onRaw
 			return reply{}, ev.Turn.Error.err()
 		}
 	}
+}
+
+// tail reads on for the report of the plan's limits, which follows an answer
+// within a millisecond, on its own time: the answer doesn't wait for it.
+func (p *codexChild) tail(onLimits func(json.RawMessage)) {
+	p.lingers = true
+	go func() {
+		defer p.end()
+		for end := time.Now().Add(codexTail); time.Now().Before(end); {
+			m, err := p.next(context.Background(), time.Until(end))
+			if err != nil || m.Method == "turn/completed" {
+				return
+			}
+			if m.Method == "account/rateLimits/updated" {
+				onLimits(m.Params)
+				return
+			}
+		}
+	}()
 }
 
 // outputText is the text of the message items.
@@ -380,11 +426,11 @@ func (f *codexFailure) err() error {
 	msg = clip(msg)
 	switch {
 	case code == "unauthorized" || status == 401:
-		return &ProviderError{Status: 401, Msg: "OpenAI refused Codex's sign-in. " + codexSignIn}
+		return &ProviderError{Status: 401, Problem: ProblemSignIn, Msg: "OpenAI refused Codex's sign-in. " + codexSignIn}
 	case strings.HasSuffix(code, "LimitExceeded"):
-		return &ProviderError{Status: status, Code: code, Msg: "the account Codex is signed in with has reached its limit: " + msg}
+		return &ProviderError{Status: status, Code: code, Problem: ProblemLimit, Msg: "the account Codex is signed in with has reached its limit: " + msg}
 	case code == "modelNotFound" || strings.Contains(msg, "model is not supported"):
-		return &ProviderError{Status: status, Code: "modelNotFound", Msg: strings.TrimSuffix(msg, ".") + ". Choose another model, or leave it empty for Codex's own default."}
+		return &ProviderError{Status: status, Code: "modelNotFound", Problem: ProblemModel, Msg: strings.TrimSuffix(msg, ".") + ". Choose another model, or leave it empty for Codex's own default."}
 	case rejected || code != "" && code != "other" && !strings.HasPrefix(code, "http") && !strings.HasPrefix(code, "response"):
 		return &ProviderError{Status: status, Code: strings.TrimPrefix(code, "other"), Msg: msg}
 	}
@@ -393,8 +439,67 @@ func (f *codexFailure) err() error {
 
 func upperFirst(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
 
-// models lists the catalogue built into the CLI, without a network call.
+// models lists what the signed-in account may use, as the CLI's own picker
+// does, its default first; without an answer, the catalogue built into the CLI.
 func (w *codexWire) models(ctx context.Context) ([]ModelInfo, error) {
+	models, err := w.accountModels(ctx)
+	if err == nil && len(models) > 0 {
+		return models, nil
+	}
+	var pe *ProviderError
+	if ctx.Err() != nil || errors.As(err, &pe) && !errors.As(err, new(*codexRefusal)) { // missing, signed out: no use in asking again
+		return nil, upstream("codex", err)
+	}
+	return w.bundledModels(ctx)
+}
+
+func (w *codexWire) accountModels(ctx context.Context) ([]ModelInfo, error) {
+	p, _, err := w.cli.start(ctx, 0, false)
+	if err != nil {
+		return nil, err
+	}
+	defer p.stop()
+	if _, err := p.answer(ctx, "1"); err != nil {
+		return nil, err
+	}
+	p.send("", "initialized", nil)
+	p.send("2", "model/list", obj{"modelProvider": "foretrade", "limit": 100})
+	res, err := p.answer(ctx, "2")
+	if err != nil {
+		return nil, err
+	}
+	var list struct {
+		Data []struct {
+			Model, DisplayName, Description string
+			Hidden, IsDefault               bool
+			SupportedReasoningEfforts       []struct{ ReasoningEffort string }
+		}
+	}
+	if err := json.Unmarshal(res, &list); err != nil {
+		return nil, err
+	}
+	var models []ModelInfo
+	for _, m := range list.Data {
+		if m.Hidden || m.Model == "" {
+			continue
+		}
+		info := ModelInfo{ID: m.Model, Label: cmp.Or(m.DisplayName, m.Model)}
+		if m.Description != "" {
+			info.Label += ": " + strings.TrimSuffix(clip(m.Description), ".")
+		}
+		if m.IsDefault {
+			info.Label += " (Codex's default)"
+		}
+		for _, e := range m.SupportedReasoningEfforts {
+			info.Efforts = append(info.Efforts, e.ReasoningEffort)
+		}
+		models = append(models, info)
+	}
+	return models, nil
+}
+
+// bundledModels lists the catalogue built into the CLI, without a network call.
+func (w *codexWire) bundledModels(ctx context.Context) ([]ModelInfo, error) {
 	out, _, err := w.cli.output(ctx, "debug", "models", "--bundled")
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
@@ -420,19 +525,32 @@ func (w *codexWire) models(ctx context.Context) ([]ModelInfo, error) {
 }
 
 // Status looks for the CLI and its sign-in. It runs `codex login status`, which
-// needs no network, only when both are there.
+// needs no network and only looks at the file, when both are there; a refusal
+// by OpenAI since then is told too.
 func (cli CodexCLI) Status(ctx context.Context) CodexStatus {
-	if _, err := cli.path(); err != nil {
+	path, err := cli.path()
+	if err != nil {
 		return CodexStatus{Error: sentence(err)}
 	}
 	st := CodexStatus{Found: true}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	version := exec.Command(path, "--version") // without a home: there is none before the sign-in
+	version.Dir, version.Env = "/", []string{"CODEX_HOME=/nonexistent", "HOME=/nonexistent", "PATH=/nonexistent"}
+	ownGroup(version)
+	if out, _, err := printed(ctx, version); err == nil { // "codex-cli 0.180.0"
+		if f := strings.Fields(string(out)); len(f) > 1 {
+			st.Version = clip(f[1])
+		}
+	}
 	_, text, err := cli.output(ctx, "login", "status")
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
 		st.SignedIn = true
+		if at := cli.note().refusal(cli.signedInAt()); !at.IsZero() {
+			st.Error = "OpenAI refused this sign-in on " + at.UTC().Format("2 Jan at 15:04 UTC") + ". " + codexSignIn + "."
+		}
 	case !errors.As(err, &exit) || strings.Contains(text, "Not logged in"):
 		if exit != nil {
 			err = errCodexSignedOut
@@ -484,14 +602,8 @@ func (cli CodexCLI) path() (string, error) {
 	return path, nil
 }
 
-var codexHomeMu sync.Mutex // one goroutine at a time writes the private home
-
-// home prepares the Codex home a child gets: a private folder inside the
-// owner's, holding codexConfig and a link to the owner's auth.json. The
-// owner's own config, AGENTS.md, rules, skills and MCP servers stay out, and a
-// sign-in Codex refreshes is written through the link, so `codex` on the
-// command line and Foretrade share it.
-func (cli CodexCLI) home() (string, error) {
+// owner is the owner's Codex home.
+func (cli CodexCLI) owner() (string, error) {
 	owner := cli.Home
 	if owner == "" {
 		user, err := os.UserHomeDir()
@@ -500,7 +612,18 @@ func (cli CodexCLI) home() (string, error) {
 		}
 		owner = filepath.Join(user, ".codex")
 	}
-	owner, err := filepath.Abs(owner)
+	return filepath.Abs(owner)
+}
+
+var codexHomeMu sync.Mutex // one goroutine at a time writes the private home
+
+// home prepares the Codex home a child gets: a private folder inside the
+// owner's, holding codexConfig and a link to the owner's auth.json. The
+// owner's own config, AGENTS.md, rules, skills and MCP servers stay out, and a
+// sign-in Codex refreshes is written through the link, so `codex` on the
+// command line and Foretrade share it.
+func (cli CodexCLI) home() (string, error) {
+	owner, err := cli.owner()
 	if err != nil {
 		return "", err
 	}
@@ -583,13 +706,17 @@ func (cli CodexCLI) output(ctx context.Context, args ...string) ([]byte, string,
 	if err != nil {
 		return nil, "", err
 	}
+	return printed(ctx, cmd)
+}
+
+func printed(ctx context.Context, cmd *exec.Cmd) ([]byte, string, error) {
 	out, stderr := &head{left: maxCodexOut}, &head{left: maxCodexErr}
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = out, stderr, codexGrace
 	if err := cmd.Start(); err != nil {
 		return nil, "", notStarted(err)
 	}
 	unwatch := context.AfterFunc(ctx, func() { killGroup(cmd) })
-	err = cmd.Wait()
+	err := cmd.Wait()
 	unwatch()
 	if ctx.Err() != nil {
 		err = fmt.Errorf("Codex didn't answer in time: %w", ctx.Err())
@@ -622,25 +749,54 @@ type codexChild struct {
 	lines   chan []byte   // its messages; closed when stdout ends
 	quit    chan struct{} // closed by stop: drop what still comes
 	gone    chan struct{} // closed when the process group is dead and reaped
-	out     *io.LimitedReader
+	out     *allowance
 	stderr  *head // read only once gone
 	stopped sync.Once
+	lingers bool        // tail stops it
 	overdue *time.Timer // set by stop
 }
 
-// start waits for a free slot and runs `codex app-server` in a new empty
-// folder. echo is how much output to allow for the conversation's echo.
-func (cli CodexCLI) start(ctx context.Context, echo int64) (*codexChild, error) {
-	select {
-	case codexSlots <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
+// start waits for a free slot and gives a child that was told hello: the
+// spare (then spared), or a new `codex app-server` in an empty folder. echo is
+// how much output to allow for the conversation's echo.
+func (cli CodexCLI) start(ctx context.Context, echo int64, background bool) (p *codexChild, spared bool, err error) {
+	if err := codexSlots.acquire(ctx, background); err != nil {
+		return nil, false, err
 	}
+	if p = cli.takeSpare(echo); p == nil {
+		p, err = cli.launch(echo, background)
+		return p, false, err
+	}
+	p.holds(background)
+	return p, true, nil
+}
+
+// startNew is start without the spare.
+func (cli CodexCLI) startNew(ctx context.Context, echo int64, background bool) (*codexChild, error) {
+	if err := codexSlots.acquire(ctx, background); err != nil {
+		return nil, err
+	}
+	return cli.launch(echo, background)
+}
+
+// launch runs a new child in the slot just acquired.
+func (cli CodexCLI) launch(echo int64, background bool) (*codexChild, error) {
 	p, err := cli.spawn(echo)
 	if err != nil {
-		<-codexSlots
+		codexSlots.release(background)
+		return nil, err
 	}
-	return p, err
+	p.hello()
+	p.holds(background)
+	return p, nil
+}
+
+// holds gives the slot back once the child is gone.
+func (p *codexChild) holds(background bool) {
+	go func() {
+		<-p.gone
+		codexSlots.release(background)
+	}()
 }
 
 func (cli CodexCLI) spawn(echo int64) (p *codexChild, err error) {
@@ -668,7 +824,9 @@ func (cli CodexCLI) spawn(echo int64) (p *codexChild, err error) {
 	if err := cmd.Start(); err != nil {
 		return nil, notStarted(err)
 	}
-	p.out = &io.LimitedReader{R: stdout, N: maxCodexOut + echo}
+	p.out = &allowance{r: stdout}
+	p.out.left.Store(maxCodexOut + echo)
+	codexLive.Add(1)
 	go p.watch(stdout)
 	return p, nil
 }
@@ -690,19 +848,26 @@ read:
 		}
 	}
 	close(p.lines)
-	p.stop()
+	p.end()
 	_, _ = io.Copy(io.Discard, stdout) // until it has left: a full pipe would hold it up
 	p.overdue.Stop()
 	killGroup(p.cmd) // whatever it may have started; the group can't be another's before Wait
 	_ = p.cmd.Wait()
 	_ = os.RemoveAll(p.cmd.Dir)
-	<-codexSlots
 	close(p.gone)
+	codexLive.Add(-1)
 }
 
-// stop ends the child without waiting for it: it leaves by itself once its
-// input ends, or is killed after the grace period.
+// stop ends the child, unless tail is still reading from it and will.
 func (p *codexChild) stop() {
+	if !p.lingers {
+		p.end()
+	}
+}
+
+// end ends the child without waiting for it: it leaves by itself once its
+// input ends, or is killed after the grace period.
+func (p *codexChild) end() {
 	p.stopped.Do(func() {
 		close(p.quit)
 		p.overdue = time.AfterFunc(codexGrace, func() { killGroup(p.cmd) })
@@ -808,7 +973,7 @@ func (p *codexChild) answer(ctx context.Context, id string) (json.RawMessage, er
 
 // exited is why the child's output ended early.
 func (p *codexChild) exited() error {
-	if p.out.N <= 0 {
+	if p.out.left.Load() <= 0 {
 		return errors.New("Codex sent more output than Foretrade accepts")
 	}
 	<-p.gone // at most the grace period: its output has ended already

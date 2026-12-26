@@ -425,7 +425,7 @@ func (h *handler) start(w http.ResponseWriter, ctx context.Context, user string,
 		app.WriteError(w, &app.BadRequest{Msg: fmt.Sprintf("A forecast can carry at most %d materials. Remove one first.", attach.Max)})
 		return
 	}
-	jctx, done, accepted := h.d.Tasks.Begin("forecast", ctx)
+	jctx, done, accepted := h.d.Tasks.Begin("forecast", llm.Background(ctx)) // minutes of calls: a chat meanwhile goes first
 	if !accepted {
 		httpx.Error(w, http.StatusServiceUnavailable, "unavailable", "Server is stopping.")
 		return
@@ -1050,7 +1050,7 @@ func runError(err error) string {
 	case errors.Is(err, llm.ErrNotConfigured):
 		return app.AIOffMsg
 	case errors.Is(err, llm.ErrUpstream):
-		return "The AI model is unavailable right now. Try again shortly."
+		return app.AIFailure(err)
 	}
 	return "The forecast could not be completed."
 }

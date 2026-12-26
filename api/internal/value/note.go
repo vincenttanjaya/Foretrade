@@ -230,7 +230,7 @@ func (s *Service) runNote(ctx context.Context, id string, snap Snapshot) {
 	var out Note
 	if err = s.d.LLM.CompleteJSON(wctx, noteSystem, notePrompt(snap, src, s.now()), llm.Medium, &out); err != nil {
 		if errors.Is(err, llm.ErrUpstream) {
-			err = errors.Join(&userError{"The AI model did not answer."}, err)
+			err = errors.Join(&userError{app.AIFailure(err)}, err)
 		}
 		return
 	}

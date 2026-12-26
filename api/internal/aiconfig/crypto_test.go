@@ -99,7 +99,7 @@ func TestMerge(t *testing.T) {
 	if _, changed, _ := merge(llm.Settings{Provider: "openai"}, false, &draft{Provider: ptr("groq")}); !slices.Equal(changed, []string{"provider"}) {
 		t.Errorf("no stored key, nothing to clear: %v", changed)
 	}
-	for _, bad := range []draft{{Effort: ptr("high")}, {KnowledgeCutoff: ptr("June")}, {BaseURL: ptr("ftp://x")}, {BaseURL: ptr("localhost:11434")},
+	for _, bad := range []draft{{Effort: ptr("max")}, {SmallModel: ptr(strings.Repeat("m", 201))}, {KnowledgeCutoff: ptr("June")}, {BaseURL: ptr("ftp://x")}, {BaseURL: ptr("localhost:11434")},
 		{Model: ptr(strings.Repeat("m", 201))}, {APIKey: strings.Repeat("k", 4097)}} {
 		var bad400 invalid
 		if _, _, err := merge(cur, true, &bad); !errors.As(err, &bad400) {

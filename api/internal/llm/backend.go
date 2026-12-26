@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // backend is one wire protocol: converse (Bedrock), chat (OpenAI Chat
@@ -71,6 +72,9 @@ type ProviderError struct {
 	Code   string // the provider's error code or type, when it sent one
 	Msg    string // the provider's message, any API key removed
 	param  string // the request field it names, when it sent one
+
+	Problem  Problem   // what it comes down to, "" when it is nothing in particular (ProblemOf)
+	ResetsAt time.Time // ProblemLimit: when the limit opens again, zero when unknown
 }
 
 func (e *ProviderError) Error() string {

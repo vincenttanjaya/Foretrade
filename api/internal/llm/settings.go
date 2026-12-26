@@ -21,7 +21,8 @@ type Settings struct {
 	Model           string      // provider model id; "" → the preset's default, if it has one
 	BaseURL         string      // "" → the preset's default base URL (bedrock: the endpoint override)
 	APIKey          string      // never log; optional for local servers (ollama, lmstudio, custom)
-	Effort          string      // "" → the preset's default | "on" | "off": send the reasoning effort or not
+	SmallModel      string      // the model for short routine jobs (Small); "" → Model
+	Effort          string      // "" → the preset's default | "on" | "off": send the reasoning effort or not | "low" … "xhigh": this one on every call
 	AWSRegion       string      // bedrock
 	KnowledgeCutoff time.Time   // zero → DefaultKnowledgeCutoff
 	ChatGPT         TokenSource // chatgpt: the signed-in plan's access tokens
@@ -52,9 +53,18 @@ type ProviderInfo struct {
 
 // ModelInfo is one entry of a provider's model list.
 type ModelInfo struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
+	ID      string   `json:"id"`
+	Label   string   `json:"label"`
+	Efforts []string `json:"efforts,omitempty"` // the reasoning efforts it takes, when the provider says
 }
+
+// ValidEffort reports whether e is a value of Settings.Effort.
+func ValidEffort(e string) bool {
+	return slices.Contains([]string{"", "on", "off", "low", "medium", "high", "xhigh"}, e)
+}
+
+// EffortValues names them for a message.
+const EffortValues = `"", "on", "off", "low", "medium", "high" or "xhigh"`
 
 // DefaultKnowledgeCutoff applies when Settings.KnowledgeCutoff is zero.
 var DefaultKnowledgeCutoff = time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)
@@ -152,7 +162,16 @@ func build(s Settings) (*active, error) {
 		return nil, fmt.Errorf("unknown AI provider %q", s.Provider)
 	}
 	s.Model, s.BaseURL, s.APIKey = strings.TrimSpace(s.Model), strings.TrimSpace(s.BaseURL), strings.TrimSpace(s.APIKey) // pasted values
+	s.SmallModel = strings.TrimSpace(s.SmallModel)
 	a := &active{id: p.ID, s: s, model: s.Model, effort: p.EffortDefault}
+	if s.SmallModel != "" && s.SmallModel != s.Model {
+		small := s
+		small.Model, small.SmallModel = s.SmallModel, ""
+		var err error
+		if a.small, err = build(small); err != nil {
+			return nil, err
+		}
+	}
 	if a.model == "" {
 		a.model = p.DefaultModel
 	}
@@ -166,7 +185,10 @@ func build(s Settings) (*active, error) {
 			a.effort = sonnetEffort(a.model) // today's gate: other Bedrock models reject the field
 		}
 	default:
-		return nil, fmt.Errorf("effort must be on or off, not %q", s.Effort)
+		if !ValidEffort(s.Effort) {
+			return nil, fmt.Errorf("effort must be %s, not %q", EffortValues, s.Effort)
+		}
+		a.effort, a.fixed = true, Effort(s.Effort)
 	}
 	if p.Wire == wireConverse {
 		var opts []func(*awsconfig.LoadOptions) error
@@ -265,12 +287,23 @@ func (c *Client) KnowledgeCutoff() time.Time {
 const testTokens = 64
 
 // Test makes one tiny completion ("Reply OK") with the configured effort and
-// no retries; a max_tokens stop passes. Its error text never holds the API key.
+// no retries, and one with the model for small jobs when it is another; a
+// max_tokens stop passes. Its error text never holds the API key.
 func (c *Client) Test(ctx context.Context) error {
 	a := c.cur.Load()
 	if a == nil {
 		return ErrNotConfigured
 	}
+	err := a.test(ctx)
+	if err == nil && a.small != nil {
+		if err = a.small.test(ctx); err != nil {
+			err = fmt.Errorf("the model for small jobs (%s): %w", a.small.model, err)
+		}
+	}
+	return err
+}
+
+func (a *active) test(ctx context.Context) error {
 	_, err := a.b.turn(ctx, &call{turns: userTurn(Message{Text: "Reply OK"}), effort: a.effortFor(Low),
 		maxTokens: testTokens, noRetries: true}, nil, nil)
 	return err

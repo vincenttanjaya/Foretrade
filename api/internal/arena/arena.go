@@ -383,7 +383,7 @@ func (h *handler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, user := r.Context(), httpx.UserID(r.Context())
-	jctx, done, accepted := h.d.Tasks.Begin("arena", ctx)
+	jctx, done, accepted := h.d.Tasks.Begin("arena", llm.Background(ctx)) // hundreds of calls: a chat meanwhile goes first
 	if !accepted {
 		httpx.Error(w, http.StatusServiceUnavailable, "unavailable", "Server is stopping.")
 		return
@@ -848,7 +848,9 @@ func runError(err error) string {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "The arena run timed out."
-	case errors.Is(err, llm.ErrUpstream), errors.Is(err, errAllBenched):
+	case errors.Is(err, llm.ErrUpstream):
+		return app.AIFailure(err)
+	case errors.Is(err, errAllBenched):
 		return "The AI model is unavailable right now."
 	}
 	return "The run could not be completed."

@@ -12,8 +12,8 @@ import { ConfirmDialog, FormError } from '../components/ui/Modal'
 import { Skeleton } from '../components/ui/Spinner'
 import { api, errorMessage } from '../lib/api'
 import { cx } from '../lib/cx'
-import { fmtNum, plural } from '../lib/format'
-import type { AIDraft, AISettings, ModelInfo, ProviderInfo, SearchDraft, SearchSettings, Secret, Settings, Source, TestResult } from '../lib/types'
+import { fmtDate, fmtNum, plural, timeAgo } from '../lib/format'
+import type { AIDraft, AISettings, CodexLimits, Effort, ModelInfo, ProviderInfo, SearchDraft, SearchSettings, Secret, Settings, Source, TestResult } from '../lib/types'
 import { useLoad } from '../lib/useLoad'
 
 const HELP = 'mt-1.5 text-[12px] leading-snug text-muted'
@@ -80,10 +80,11 @@ const GROUP_HELP: Record<Group, string> = {
   AWS: "Amazon Bedrock, with the server's AWS credentials.",
 }
 
-type Form = Pick<AISettings, 'provider' | 'model' | 'baseUrl' | 'effort' | 'awsRegion' | 'knowledgeCutoff'>
-const formOf = ({ provider, model, baseUrl, effort, awsRegion, knowledgeCutoff }: AISettings): Form => ({
+type Form = Pick<AISettings, 'provider' | 'model' | 'smallModel' | 'baseUrl' | 'effort' | 'awsRegion' | 'knowledgeCutoff'>
+const formOf = ({ provider, model, smallModel, baseUrl, effort, awsRegion, knowledgeCutoff }: AISettings): Form => ({
   provider,
   model,
+  smallModel,
   baseUrl,
   effort,
   awsRegion,
@@ -133,7 +134,7 @@ function AICard({ settings, onSaved, reload }: { settings: Settings; onSaved: (s
     setError(null)
   }
   // A sign-in, sign-out or reload changed the saved config. A new look at the server's Codex didn't: it keeps the choices made here.
-  const saved = JSON.stringify({ ...ai, codex: null })
+  const saved = JSON.stringify({ ...ai, codex: null, status: '', error: '' })
   useEffect(() => reset(ai), [saved])
 
   // Back from the sign-in tab: the callback saved the credential there, so fetch it here.
@@ -162,7 +163,7 @@ function AICard({ settings, onSaved, reload }: { settings: Settings; onSaved: (s
 
   function pickProvider(id: string) {
     // Another preset's base URL, model and effort rarely fit; going back to the saved one restores them.
-    setForm(id === ai.provider ? formOf(ai) : { ...form, provider: id, model: '', baseUrl: '', effort: '', awsRegion: '' })
+    setForm(id === ai.provider ? formOf(ai) : { ...form, provider: id, model: '', smallModel: '', baseUrl: '', effort: '', awsRegion: '' })
     setKey(KEEP)
     setModels(null)
     setModelsError(null)
@@ -234,6 +235,9 @@ function AICard({ settings, onSaved, reload }: { settings: Settings; onSaved: (s
   }
 
   const ro = ai.readOnly
+  // "on" and "off" that only repeat the preset's own default read as that default.
+  const effort = form.effort === (p?.effortDefault ? 'on' : 'off') ? '' : form.effort
+  const efforts = models?.find((m) => m.id === form.model.trim())?.efforts // what the chosen model takes, when the list says
 
   return (
     <Card>
@@ -325,19 +329,20 @@ function AICard({ settings, onSaved, reload }: { settings: Settings; onSaved: (s
         {p?.wire === 'codex' && (
           <section aria-label="Codex on the server" className="mt-5 rounded-lg border border-border bg-surface-2/50 p-4">
             <div className="flex flex-wrap items-center gap-3">
-              {ai.codex.signedIn && (
+              {ai.codex.signedIn && !ai.codex.error && (
                 <span className="grid size-6 shrink-0 place-items-center rounded-full bg-up/12 text-up">
                   <IconCheck size={14} strokeWidth={2.2} />
                 </span>
               )}
-              <p role="status" className="min-w-0 text-sm">
-                {ai.codex.signedIn ? 'Codex is installed and signed in.' : ai.codex.found ? 'Codex is installed.' : 'Codex is not installed.'}
+              <p role="status" className="min-w-0 flex-1 basis-40 text-sm">
+                {ai.codex.signedIn && !ai.codex.error ? 'Codex is installed and signed in.' : ai.codex.found ? 'Codex is installed.' : 'Codex is not installed.'}
+                {ai.codex.version && <span className="text-muted"> Version {ai.codex.version}</span>}
               </p>
               <Button variant="secondary" size="sm" className="ml-auto" onClick={reload}>
                 Check again
               </Button>
             </div>
-            {ai.codex.error && <FormError>{ai.codex.error}</FormError>}
+            {ai.codex.error ? <FormError>{ai.codex.error}</FormError> : ai.codex.signedIn && <CodexPlan look={settings} />}
           </section>
         )}
 
@@ -456,20 +461,43 @@ function AICard({ settings, onSaved, reload }: { settings: Settings; onSaved: (s
               )}
             </div>
 
+            <div className="sm:col-span-2">
+              <Label htmlFor="ai-small-model">Model for small jobs</Label>
+              <Input
+                id="ai-small-model"
+                list="ai-models"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="The model above"
+                value={form.smallModel}
+                onChange={(e) => change({ smallModel: e.target.value })}
+                aria-describedby="ai-small-model-help"
+                className="font-mono"
+              />
+              <p id="ai-small-model-help" className={HELP}>
+                Optional. A cheaper or faster one for the short texts written in the background: the news brief and the reasons
+                beside signals. Everything you ask for yourself uses the model above.
+              </p>
+            </div>
+
             <div>
-              <span className="label mb-1.5 block">Reasoning</span>
-              <label className="flex h-10 items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={form.effort === 'on' || (form.effort === '' && p.effortDefault)}
-                  onChange={(e) => change({ effort: e.target.checked ? 'on' : 'off' })}
-                  aria-describedby="ai-effort-help"
-                  className="size-4 accent-[var(--accent-ink)]"
-                />
-                Send reasoning effort
-              </label>
+              <Label htmlFor="ai-effort">Reasoning effort</Label>
+              <Select
+                id="ai-effort"
+                value={effort}
+                onChange={(e) => change({ effort: e.target.value as Effort })}
+                aria-describedby="ai-effort-help"
+              >
+                <option value={p.effortDefault ? '' : 'on'}>Each feature decides</option>
+                {LEVELS.map(([level, name]) => (
+                  <option key={level} value={level} disabled={!!efforts && !efforts.includes(level) && level !== effort}>
+                    Always {name}
+                  </option>
+                ))}
+                <option value={p.effortDefault ? 'off' : ''}>Not sent</option>
+              </Select>
               <p id="ai-effort-help" className={HELP}>
-                Lets the model think longer on hard tasks. Turn it off if the model rejects it.
+                How long the model thinks. More is slower and uses more of your plan or credit. Choose Not sent if the model rejects it.
               </p>
             </div>
 
@@ -532,6 +560,80 @@ function AICard({ settings, onSaved, reload }: { settings: Settings; onSaved: (s
         }}
       />
     </Card>
+  )
+}
+
+const LEVELS: [Effort, string][] = [
+  ['low', 'low'],
+  ['medium', 'medium'],
+  ['high', 'high'],
+  ['xhigh', 'extra high'],
+]
+
+/** "5-hour limit", "Weekly limit": a window's length in words. */
+function windowName(minutes: number) {
+  if (!minutes) return 'Limit'
+  if (minutes === 10080) return 'Weekly limit'
+  if (minutes === 1440) return 'Daily limit'
+  if (minutes % 1440 === 0) return `${minutes / 1440}-day limit`
+  return minutes % 60 === 0 ? `${minutes / 60}-hour limit` : `${minutes}-minute limit`
+}
+
+/** How much of the plan behind Codex's sign-in is used. `look` changes when the page looks at the server again. */
+function CodexPlan({ look }: { look: unknown }) {
+  const { data, error } = useLoad<CodexLimits>((signal) => api.codexLimits(signal), [look])
+  if (!data) return <p className="mt-3 text-[12.5px] text-muted">{error ? `Plan use: unknown. ${error}` : 'Asking how much of the plan is used…'}</p>
+  const plan = data.plan && data.plan.charAt(0).toUpperCase() + data.plan.slice(1)
+  return (
+    <div className="mt-4 border-t border-border pt-4">
+      {(plan || data.account) && (
+        <p className="mb-3 text-[13px] break-words">
+          {plan && <span className="font-medium">{plan} plan</span>}
+          {plan && data.account && ' · '}
+          {data.account && <span className="text-muted">{data.account}</span>}
+        </p>
+      )}
+      {data.known ? (
+        <ul aria-label="Plan limits" className="space-y-3">
+          {data.windows.map((w, i) => {
+            const name = `${w.name ? `${w.name}: ` : ''}${windowName(w.minutes)}`
+            const full = w.usedPercent >= 100
+            return (
+              <li key={i}>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-[13px]">
+                  <span>{name}</span>
+                  <span className={cx('num', full ? 'font-medium text-down' : 'text-muted')}>
+                    {full ? 'Reached' : `${fmtNum(w.usedPercent)}% used`}
+                  </span>
+                </div>
+                <div
+                  role="meter"
+                  aria-label={name}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.min(100, w.usedPercent)}
+                  className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-border"
+                >
+                  <div className={cx('h-full rounded-full', full ? 'bg-down' : 'bg-accent')} style={{ width: `${Math.min(100, w.usedPercent)}%` }} />
+                </div>
+                <p className="mt-1 text-[12px] text-muted">
+                  {w.resetsAt ? `Resets ${fmtDate(w.resetsAt, { time: true })}` : "Codex doesn't say when it resets."}
+                </p>
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <p className="text-[13px] leading-snug">
+          <span className="font-medium">Plan use: unknown.</span> <span className="text-muted">{data.reason}</span>
+        </p>
+      )}
+      {data.known && data.reason && (
+        <p className="mt-3 text-[12px] leading-snug text-muted">
+          {data.reason} That was {timeAgo(data.at)}.
+        </p>
+      )}
+    </div>
   )
 }
 

@@ -228,16 +228,17 @@ export type ProviderInfo = {
   note?: string
 }
 
-export type ModelInfo = { id: string; label: string }
+export type ModelInfo = { id: string; label: string; efforts?: string[] } // efforts: absent when the provider doesn't say
 
 /** A stored secret: never the value. `hint` is "…a1b2" for keys of 16+ characters, else "". */
 export type Secret = { set: boolean; hint: string }
 export type Source = 'db' | 'env' | ''
-export type Effort = '' | 'on' | 'off' // "" = the preset's default
+export type Effort = '' | 'on' | 'off' | 'low' | 'medium' | 'high' | 'xhigh' // "" = the preset's default; on = each feature decides; a level = every call
 
 export type AISettings = {
   provider: string // "" = AI off
   model: string
+  smallModel: string // for small background jobs; "" = model
   baseUrl: string
   effort: Effort
   awsRegion: string
@@ -246,9 +247,19 @@ export type AISettings = {
   source: 'db' | 'env' | 'none'
   readOnly: boolean // source == "env": AI_PROVIDER is set
   chatgpt: { signedIn: boolean; email: string; error: string }
-  codex: { found: boolean; signedIn: boolean; error: string } // the command-line tool on the server
+  codex: { found: boolean; version: string; signedIn: boolean; error: string } // the command-line tool on the server
   status: 'off' | 'ready' | 'error'
   error: string
+}
+
+/** How much of the plan behind Codex's sign-in is used. `known` false: `reason` says why; nobody can say, it isn't 0. */
+export type CodexLimits = {
+  known: boolean
+  reason: string // also set when this is an older reading
+  account: string
+  plan: string
+  windows: { name: string; minutes: number; usedPercent: number; resetsAt: string | null }[] // name "" = the plan's own; minutes 0 = unknown
+  at: string | null
 }
 
 export type SearchSettings = {
@@ -262,7 +273,7 @@ export type SearchSettings = {
 export type Settings = { ai: AISettings; search: SearchSettings; providers: ProviderInfo[]; secretKeySet: boolean }
 
 /** A partial AI config: PUT saves it (after a test), /test and /models merge it over the saved one. */
-export type AIDraft = Partial<Pick<AISettings, 'provider' | 'model' | 'baseUrl' | 'effort' | 'awsRegion' | 'knowledgeCutoff'>> & {
+export type AIDraft = Partial<Pick<AISettings, 'provider' | 'model' | 'smallModel' | 'baseUrl' | 'effort' | 'awsRegion' | 'knowledgeCutoff'>> & {
   apiKey?: string // absent or "" keeps the saved key, unless the provider changes
   clearKey?: boolean
 }

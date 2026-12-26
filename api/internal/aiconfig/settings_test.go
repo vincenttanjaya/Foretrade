@@ -519,7 +519,7 @@ func TestCodexSettings(t *testing.T) {
 	if v := get(); v.AI.Codex.Found || v.AI.Codex.SignedIn || !strings.Contains(v.AI.Codex.Error, "CODEX_BIN") || v.AI.Status != "off" || v.AI.Error != "" {
 		t.Fatalf("no CLI: %+v", v.AI)
 	}
-	if err := os.WriteFile(cli.Bin, []byte("#!/bin/sh\n[ \"$*\" = 'login status' ]\n"), 0o700); err != nil {
+	if err := os.WriteFile(cli.Bin, []byte("#!/bin/sh\ncase \"$*\" in --version) echo codex-cli 0.180.0;; 'login status') ;; *) exit 9;; esac\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	v := e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"provider": "codex", "baseUrl": "https://elsewhere.example/v1"}}, ""))
@@ -532,7 +532,7 @@ func TestCodexSettings(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cli.Home, "auth.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if v = get(); v.AI.Codex != (llm.CodexStatus{Found: true, SignedIn: true}) || v.AI.Status != "ready" || v.AI.Error != "" {
+	if v = get(); v.AI.Codex != (llm.CodexStatus{Found: true, Version: "0.180.0", SignedIn: true}) || v.AI.Status != "ready" || v.AI.Error != "" {
 		t.Fatalf("ready: %+v", v.AI)
 	}
 	for _, body := range []string{`{"ai":{"codex":{"bin":"/bin/sh","Bin":"/bin/sh"},"model":"m"}}`, `{"ai":{"bin":"/bin/sh","codexBin":"/bin/sh","model":"m"}}`} {
@@ -541,7 +541,24 @@ func TestCodexSettings(t *testing.T) {
 			t.Fatalf("%s chose the program: %+v", body, got)
 		}
 	}
-	e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"provider": "groq", "model": "m", "apiKey": apiKey}}, ""))
+	// What the plan has left, or why nobody can say: this program answers nothing.
+	var limits llm.CodexLimits
+	w := e.do("GET", "/api/admin/settings/codex/limits", nil, "")
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &limits) != nil || limits.Known || limits.Reason == "" || limits.At != nil || !strings.Contains(w.Body.String(), `"windows":[]`) {
+		t.Fatalf("limits: %d %s", w.Code, w.Body)
+	}
+	// A second model for small jobs, and one effort for every call.
+	v = e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"model": "big", "smallModel": " tiny ", "effort": "xhigh"}}, ""))
+	if st := e.ai.Settings(); v.AI.SmallModel != "tiny" || v.AI.Effort != "xhigh" || st.SmallModel != "tiny" || st.Effort != "xhigh" || e.ai.Model() != "big" || e.lastTested().SmallModel != "tiny" {
+		t.Fatalf("small model: %+v", v.AI)
+	}
+	if got := e.audits(); got[len(got)-1] != `settings.update {"changed": ["model", "smallModel", "effort"]}` {
+		t.Fatalf("audit %v", got)
+	}
+	v = e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"provider": "groq", "model": "m", "apiKey": apiKey}}, ""))
+	if v.AI.SmallModel != "" { // the other provider's
+		t.Fatalf("small model kept: %q", v.AI.SmallModel)
+	}
 	if e.ai.OwnerOnly() || e.ai.Settings().Codex != (llm.CodexCLI{}) {
 		t.Fatal("owner-only outlives the provider")
 	}

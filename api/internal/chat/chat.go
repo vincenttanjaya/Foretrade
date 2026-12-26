@@ -551,7 +551,7 @@ func (h handler) stream(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, llm.ErrUnreadableDoc):
 			code, msg = "unreadable_file", "The AI on this server can't read this file. Paste the text, or attach a DOCX, CSV or screenshot instead."
 		case upstream:
-			code, msg = "upstream", "The AI model is unavailable right now. Try again shortly."
+			code, msg = "upstream", app.AIFailure(err)
 		}
 		s.send("error", map[string]string{"code": code, "message": msg})
 	case saveErr != nil:

@@ -195,7 +195,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 		slog.Info("screener: watch tier", "listings", mkt.Watch(screener.QuoteWatch()))
 	}
 	tasks := app.NewTasks(ctx, o.event)
-	ctx = tasks.Context()
+	ctx = llm.Background(tasks.Context()) // the workers'; a request's AI calls go before theirs
 	deps.Tasks = tasks
 
 	if o.deps != nil {
@@ -235,7 +235,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 
 	srv := &http.Server{
 		Handler:           tasks.Handler(sites(handler(cfg.AllowedOrigins, deps), cfg, o.admin)),
-		BaseContext:       func(l net.Listener) context.Context { return listenerContext(ctx, l, o.admin) },
+		BaseContext:       func(l net.Listener) context.Context { return listenerContext(tasks.Context(), l, o.admin) },
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		// WriteTimeout stays 0: chat streams over SSE for as long as the agent runs.

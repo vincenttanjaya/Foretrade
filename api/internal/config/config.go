@@ -31,7 +31,7 @@ type Config struct {
 	BinanceBase string
 
 	// AI is the environment's AI config: AI_PROVIDER, AI_MODEL (BEDROCK_MODEL
-	// for bedrock), AI_BASE_URL, AI_API_KEY or the provider's own key variable,
+	// for bedrock), AI_SMALL_MODEL, AI_BASE_URL, AI_API_KEY or the provider's own key variable,
 	// AI_EFFORT, AWS_REGION and MODEL_KNOWLEDGE_CUTOFF (zero → the llm default).
 	// A Provider puts the whole AI config in env mode: the admin console shows
 	// it read-only. Without one the stored settings rule.
@@ -143,8 +143,8 @@ func Load() (Config, error) {
 	if v := os.Getenv("MODEL_KNOWLEDGE_CUTOFF"); v != "" && c.AI.KnowledgeCutoff.IsZero() {
 		return c, fmt.Errorf("MODEL_KNOWLEDGE_CUTOFF must be a date YYYY-MM-DD, got %q", v)
 	}
-	if e := c.AI.Effort; e != "" && e != "on" && e != "off" {
-		return c, fmt.Errorf("AI_EFFORT must be on or off, got %q", e)
+	if e := c.AI.Effort; !llm.ValidEffort(e) {
+		return c, fmt.Errorf("AI_EFFORT must be on, off, low, medium, high or xhigh, got %q", e)
 	}
 	if v := strings.TrimSpace(os.Getenv("COOKIE_SECURE")); v != "" {
 		if _, err := strconv.ParseBool(v); err != nil {
@@ -282,6 +282,7 @@ func aiFromEnv() llm.Settings {
 	s := llm.Settings{
 		Provider:        strings.ToLower(strings.TrimSpace(os.Getenv("AI_PROVIDER"))),
 		Model:           strings.TrimSpace(os.Getenv("AI_MODEL")),
+		SmallModel:      strings.TrimSpace(os.Getenv("AI_SMALL_MODEL")),
 		BaseURL:         strings.TrimSpace(os.Getenv("AI_BASE_URL")),
 		APIKey:          strings.TrimSpace(os.Getenv("AI_API_KEY")),
 		Effort:          strings.ToLower(strings.TrimSpace(os.Getenv("AI_EFFORT"))),

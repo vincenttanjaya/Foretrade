@@ -98,6 +98,22 @@ func (s *Service) Load(ctx context.Context) error {
 	return nil
 }
 
+// Inspect is what GET shows and the AI settings in force, for a process that
+// serves nothing (`api doctor`): it stores nothing and logs nothing.
+func (s *Service) Inspect(ctx context.Context) (View, llm.Settings, error) {
+	r, err := s.read(ctx)
+	if err != nil {
+		return View{}, llm.Settings{}, err
+	}
+	st := s.settings(r)
+	if err := s.llm.Configure(st); err != nil {
+		s.mu.Lock()
+		s.failure = err.Error()
+		s.mu.Unlock()
+	}
+	return s.view(ctx, r), st, nil
+}
+
 // reseal finishes a SECRET_KEY rotation: each stored secret that only the
 // previous key opens is stored again under SECRET_KEY, all in one transaction.
 // Anything else stays as it is, so a second boot changes nothing.
@@ -161,7 +177,7 @@ type row struct {
 // The columns a save of either section is merged with, as one value: a save
 // that finds its own changed was overtaken. A token refresh changes neither.
 const (
-	aiCols     = "row(provider, base_url, model, effort, aws_region, knowledge_cutoff, secret)::text"
+	aiCols     = "row(provider, base_url, model, small_model, effort, aws_region, knowledge_cutoff, secret)::text"
 	searchCols = "row(brave_api_key, crawl_base, crawl_token)::text"
 )
 
@@ -170,9 +186,9 @@ func (s *Service) read(ctx context.Context) (row, error) {
 	var cutoff *time.Time
 	var key, chat, brave, crawl []byte
 	scan := func() error {
-		return s.db.QueryRow(ctx, `select provider, base_url, model, effort, aws_region, knowledge_cutoff, secret, secret_hint, chatgpt,
+		return s.db.QueryRow(ctx, `select provider, base_url, model, small_model, effort, aws_region, knowledge_cutoff, secret, secret_hint, chatgpt,
 			host_id, brave_api_key, brave_hint, crawl_base, crawl_token, crawl_hint, `+aiCols+`, `+searchCols+` from ai_settings where id = 1`).Scan(
-			&r.ai.Provider, &r.ai.BaseURL, &r.ai.Model, &r.ai.Effort, &r.ai.AWSRegion, &cutoff, &key, &r.keyHint, &chat,
+			&r.ai.Provider, &r.ai.BaseURL, &r.ai.Model, &r.ai.SmallModel, &r.ai.Effort, &r.ai.AWSRegion, &cutoff, &key, &r.keyHint, &chat,
 			&r.hostID, &brave, &r.braveHint, &r.search.crawlBase, &crawl, &r.crawlHint, &r.aiAs, &r.searchAs)
 	}
 	err := scan()
@@ -279,6 +295,7 @@ type View struct {
 	AI struct {
 		Provider        string     `json:"provider"`
 		Model           string     `json:"model"`
+		SmallModel      string     `json:"smallModel"` // for short routine jobs; "" = model
 		BaseURL         string     `json:"baseUrl"`
 		Effort          string     `json:"effort"`
 		AWSRegion       string     `json:"awsRegion"`
@@ -311,7 +328,7 @@ const reenter = " can't be decrypted (did SECRET_KEY change?): enter it again."
 func (s *Service) view(ctx context.Context, r row) View {
 	var v View
 	st, a := s.settings(r), &v.AI
-	a.Provider, a.Model, a.BaseURL, a.Effort, a.AWSRegion = st.Provider, st.Model, st.BaseURL, st.Effort, st.AWSRegion
+	a.Provider, a.Model, a.SmallModel, a.BaseURL, a.Effort, a.AWSRegion = st.Provider, st.Model, st.SmallModel, st.BaseURL, st.Effort, st.AWSRegion
 	if !st.KnowledgeCutoff.IsZero() {
 		a.KnowledgeCutoff = st.KnowledgeCutoff.Format(time.DateOnly)
 	}
@@ -346,7 +363,7 @@ func (s *Service) view(ctx context.Context, r row) View {
 		a.Status, a.Error = "error", failure
 	case st.Provider == "chatgpt" && !a.ChatGPT.SignedIn:
 		a.Status, a.Error = "error", cmp.Or(a.ChatGPT.Error, "Sign in with ChatGPT.")
-	case st.Provider == "codex" && !a.Codex.SignedIn:
+	case st.Provider == "codex" && a.Codex.Error != "":
 		a.Status, a.Error = "error", a.Codex.Error
 	}
 

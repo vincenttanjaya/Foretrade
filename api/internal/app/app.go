@@ -165,7 +165,7 @@ func WriteError(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusServiceUnavailable, "ai_off", AIOffMsg)
 	case errors.Is(err, llm.ErrUpstream):
 		slog.Warn("upstream ai", "err", err)
-		httpx.Error(w, http.StatusBadGateway, "upstream", "The AI model is unavailable right now. Try again shortly.")
+		httpx.Error(w, http.StatusBadGateway, "upstream", AIFailure(err))
 	default:
 		slog.Error("request failed", "err", err)
 		httpx.Error(w, http.StatusInternalServerError, "internal", "Something went wrong.")
