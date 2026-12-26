@@ -869,7 +869,7 @@ never zero. Text others wrote (news, scripts, notes) comes inside `<untrusted_we
 | `today`, `positions`, `rules`, `alerts` | what needs attention; paper and real positions; the user's rules, where the paper account stands and what each real account breaks; active alerts and watchlists |
 | `quote`, `company`, `ideas`, `calendar`, `news` | one market; one company; beaten-down companies; coming events; the brief and headlines |
 | `position_size`, `hold_survival` | the size a stop allows, with the rules' verdict (risk per trade: the one given, else the user's own rule, else 1%; `risk_from` says which); whether a leveraged hold would have survived |
-| `journal`, `strategies` | the record of past trades with what the price did after the exits, one account kind at a time, paper's since its last reset, in the user's time zone; saved strategies with their stored backtest |
+| `journal`, `strategies` | the record of past trades with what the price did after the exits, one account kind at a time, paper's since its last reset, in the user's time zone, for any market the user has a trade in, listed here or not; saved strategies with their stored backtest |
 
 | Tools of a `paper` token | |
 |---|---|

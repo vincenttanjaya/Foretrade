@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/hold"
 	"github.com/vincenttanjaya/Foretrade/api/internal/journal"
 	"github.com/vincenttanjaya/Foretrade/api/internal/live"
+	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
 	"github.com/vincenttanjaya/Foretrade/api/internal/realrules"
@@ -88,7 +90,7 @@ func (s *Service) tools() []tool {
 			run: bind(s.runCalendar)},
 		{name: "journal", title: "Trading record",
 			description: "How the user's past trades did: win rate, average result, costs, habits and what the price did after the exits, with the range each figure could be off by, and the newest trades with their ids and notes. One account kind at a time.",
-			schema: object(m{"account": choice("paper when left out.", "paper", "real"), "symbol": symbolArg, "days": whole("Only trades of the last so many days.", 1, 3650),
+			schema: object(m{"account": choice("paper when left out.", "paper", "real"), "symbol": text("Ticker, such as NVDA, or any other market the user has traded."), "days": whole("Only trades of the last so many days.", 1, 3650),
 				"limit": whole("Newest trades to list. 5 when left out.", 1, 30)}),
 			run: bind(s.runJournal)},
 		{name: "news", title: "Market news", outside: true,
@@ -588,6 +590,31 @@ func (s *Service) runCalendar(ctx context.Context, c caller, in struct {
 	return m{"from": cal.From, "to": cal.To, "events": events, "left_out": max(len(cal.Events)-maxEvents, 0), "next_reports": next, "schedules_that_end": ends}, nil
 }
 
+// traded is symbol as the user's journal has it. A market Foretrade doesn't
+// list counts when they have a trade in it: a real account can hold any. note
+// says when those are in the account that wasn't asked for.
+func (s *Service) traded(ctx context.Context, user, account, symbol string) (name, note string, err error) {
+	if info, ok := market.Lookup(symbol); ok {
+		return info.Symbol, "", nil
+	}
+	name = strings.ToUpper(strings.TrimSpace(symbol))
+	for _, kind := range []string{account, map[string]string{journal.Paper: journal.Real, journal.Real: journal.Paper}[account]} {
+		trades, err := s.journal.Trades(ctx, user, journal.Filter{Account: kind, Symbol: name})
+		if err != nil {
+			return "", "", err
+		}
+		if len(trades) == 0 {
+			continue
+		}
+		if kind != account {
+			note = fmt.Sprintf("None in the %s account. The user's %s account has trades in %s: ask with account %s.", account, kind, name, kind)
+		}
+		return name, note, nil
+	}
+	_, err = known(symbol)
+	return "", "", err
+}
+
 func (s *Service) runJournal(ctx context.Context, c caller, in struct {
 	Account string `json:"account"`
 	Symbol  string `json:"symbol"`
@@ -602,12 +629,11 @@ func (s *Service) runJournal(ctx context.Context, c caller, in struct {
 	if f.Account != journal.Paper && f.Account != journal.Real {
 		return nil, bad("account must be paper or real.")
 	}
+	note := ""
 	if in.Symbol != "" {
-		info, err := known(in.Symbol)
-		if err != nil {
+		if f.Symbol, note, err = s.traded(ctx, c.user, f.Account, in.Symbol); err != nil {
 			return nil, err
 		}
-		f.Symbol = info.Symbol
 	}
 	if in.Days < 0 || in.Days > 3650 {
 		return nil, bad("days must be 1 to 3650.")
@@ -645,6 +671,12 @@ func (s *Service) runJournal(ctx context.Context, c caller, in struct {
 		list = append(list, x)
 	}
 	out := m{"account": f.Account, "zone": f.Zone.String(), "basis": measured, "record": st.Summary, "open": st.Open, "habits": habits, "exits": exits.Brief(), "newest": list}
+	if f.Symbol != "" {
+		out["symbol"] = f.Symbol
+	}
+	if note != "" {
+		out["note"] = note
+	}
 	if f.Account == journal.Paper {
 		out["reading"] = "Since the paper account's last reset."
 	}

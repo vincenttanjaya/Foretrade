@@ -39,7 +39,7 @@ func setup(t *testing.T) *env {
 	e.Env = apptest.New(t, func(mux *http.ServeMux, d *app.Deps) {
 		d.Plan = plan.New(d.DB, d.Market, d.Paper)
 		d.Paper.Guard = d.Plan
-		e.s = New(d, hold.New(d), journal.New(d))
+		e.s = New(d, hold.New(d), journal.New(d, journal.Live{Service: live.New(d)}))
 		e.s.Register(mux)
 	}, apptest.Options{})
 	return e
@@ -485,6 +485,34 @@ func TestRulesAndJournalLikeTheApp(t *testing.T) {
 	if n := out["record"].(map[string]any)["trades"]; n != 1.0 || out["zone"] != "Asia/Jakarta" || out["reading"] == nil {
 		t.Errorf("%v trades since the reset, zone %v, %v", n, out["zone"], out["reading"])
 	}
+}
+
+// A real trade can be in a market Foretrade doesn't list: the user's own record answers for it, anyone else's doesn't.
+func TestJournalOfAMarketNotListed(t *testing.T) {
+	e := setup(t)
+	live.New(e.Deps).Register(e.Mux)
+	token, _ := e.token(e.Cookie, ScopeRead)
+	add := func(cookie *http.Cookie, symbol string) {
+		t.Helper()
+		if w := e.DoAs(cookie, "POST", "/api/live/positions", map[string]any{"symbol": symbol, "side": "long", "qty": 2, "entry": 10, "leverage": 5}); w.Code != 201 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	add(e.Cookie, "MYSTERY")
+	add(e.Session(storetest.User(t, e.DB)), "SECRETCO")
+
+	out := e.ok(token, "journal", map[string]any{"symbol": " mystery ", "account": "real"})
+	if out["open"] != 1.0 || out["symbol"] != "MYSTERY" {
+		t.Errorf("%v", out)
+	}
+	if out = e.ok(token, "journal", map[string]any{"symbol": "MYSTERY"}); out["open"] != 0.0 || !strings.Contains(fmt.Sprint(out["note"]), "real") {
+		t.Errorf("asked of the paper account, which has none: %v", out)
+	}
+	if out = e.ok(token, "journal", map[string]any{"symbol": "NVDA"}); out["symbol"] != "NVDA" || out["note"] != nil {
+		t.Errorf("a listed market without a trade: %v", out)
+	}
+	e.refused(token, "journal", map[string]any{"symbol": "SECRETCO", "account": "real"}, "no market")
+	e.refused(token, "journal", map[string]any{"symbol": "NOPE"}, "no market")
 }
 
 // Paper prices that can't be read are said to be unknown, and hide neither the real accounts nor themselves behind an empty list.
