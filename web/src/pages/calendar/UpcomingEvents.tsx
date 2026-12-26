@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { IconAlert } from '../../components/ui/icons'
 import { Skeleton } from '../../components/ui/Spinner'
-import { addDays, calendarApi, daysBetween, eventDay, eventTime, localDay, relativeDay, shownDay, windowText, type Calendar, type CalendarEvent } from '../../lib/calendar'
+import { addDays, calendarApi, daysBetween, eventDay, eventTime, localDay, relativeDay, shownDay, windowText, type Calendar, type CalendarEvent, type Liquidation } from '../../lib/calendar'
 import { cx } from '../../lib/cx'
 
 /** The reader's next `days` of events: earnings of `symbols` (of what they hold or watch without it) and the big releases. */
@@ -40,6 +40,9 @@ function whenText(e: CalendarEvent, inline = false): string {
 }
 
 /** "Coming up": a short list for other pages. Mount it with the symbols that matter there, or without for what the reader holds and watches. */
+const liquidationAway = (l: Liquidation) =>
+  l.held && l.pct <= 0 ? 'your position is past its liquidation price' : `${l.held ? 'your liquidation is' : `at ${l.leverage}× liquidation is`} ${l.pct.toFixed(1)}% away`
+
 export function UpcomingEvents({ symbols, days = 7, limit = 5, className }: { symbols?: string[]; days?: number; limit?: number; className?: string }) {
   const { loading, failed, events, unknown } = useUpcoming(symbols, days)
   return (
@@ -92,7 +95,7 @@ export function EventNotice({ symbol, className }: { symbol: string; className?:
       <IconAlert size={15} className="shrink-0" />
       <span className="min-w-0">
         <span className="font-medium">{next.title}</span> {whenText(next, true)}.
-        {m && next.kind === 'earnings' && ` Usual move ${m.medianPct.toFixed(1)}%${next.liquidation ? `; ${next.liquidation.held ? 'your liquidation is' : `at ${next.liquidation.leverage}× liquidation is`} ${next.liquidation.pct.toFixed(1)}% away` : ''}.`}
+        {m && next.kind === 'earnings' && ` Usual move ${m.medianPct.toFixed(1)}%${next.liquidation ? `; ${liquidationAway(next.liquidation)}` : ''}.`}
       </span>
     </Link>
   )

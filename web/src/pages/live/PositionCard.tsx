@@ -73,13 +73,14 @@ export function PositionCard({ p, account, showAccount, stale, watch, onEdit, on
       </div>
 
       <dl className="mt-4 space-y-2.5 text-sm">
-        <Line label={account.estimated ? 'Liquidation, estimated' : 'Liquidation'}>
-          <span className={cx('font-medium', (kind === 'past' || kind === 'close') && 'text-down')}>{liquidationText(p, account.estimated)}</span>
+        <Line label={p.liquidationEstimated || p.liquidationMovePct == null ? 'Liquidation, estimated' : 'Liquidation'}>
+          <span className={cx('font-medium', (kind === 'past' || kind === 'close') && 'text-down')}>{liquidationText(p)}</span>
           {flag && (
             <Badge tone={kind === 'near' ? 'accent' : 'down'} className="ml-2 align-middle">
               {flag}
             </Badge>
           )}
+          {p.stopped && <span className="block text-[13px] text-muted">The price has stopped moving, so this may be wrong.</span>}
         </Line>
         <Line label="Stop">
           {p.stop ? (

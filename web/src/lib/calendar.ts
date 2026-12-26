@@ -171,6 +171,7 @@ export function movesText(e: CalendarEvent): string | null {
 export function dangerText(e: CalendarEvent): { text: string; past: boolean } | null {
   const { moves: m, liquidation: l } = e
   if (!l) return null
+  if (l.held && l.pct <= 0) return { text: `Your ${l.held} ${l.side} is past its liquidation price.`, past: true }
   const where = l.held ? `Your ${l.held} ${l.side} is liquidated ${pct(l.pct)} away.` : `At ${l.leverage}× a new ${l.side} is liquidated ${pct(l.pct)} away.`
   if (!m) return { text: `${where} How far it moves on a report isn't known here.`, past: false }
   const past = m.medianPct >= l.pct

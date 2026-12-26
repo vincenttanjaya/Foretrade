@@ -134,7 +134,7 @@ internal/plan/              "My rules": /api/plan/*. check.go (Check) and size.g
                             rules.go says what a rule may be and what counts from tomorrow; service.go stands guard in
                             the paper engine and keeps the reminders a trade went past; latch.go keeps a reached loss limit
                             reached until the day or week ends (Run, every 15 s); real.go (CheckReal) judges a real account
-internal/realrules/         GET /api/plan/real: the user's rules against each real account (live + journal + plan.CheckReal).
+internal/realrules/         GET /api/plan/real: the user's rules against each real account (live + journal + plan.CheckReal); told.go has it in few words for the chat and the MCP tools.
                             Reads only. Exports New, Service.Report (Today uses it)
 internal/research/          market intelligence: Brave Search, article reads (crawl4ai, else an SSRF-guarded direct
                             fetch), the stored news wire a background loop refreshes every 2 h, the AI market brief;
@@ -150,6 +150,8 @@ internal/hold/              holding planner: GET /api/hold/survival, /api/hold/p
                             holding time over the listing's own daily history under a venue's margin terms
                             (paper.PerpMargin): who was liquidated, what it took to survive, what funding costs, and the
                             same thesis put on in other ways. No model, no table. Exports New, Survival, Plan
+internal/seams/             tests only: one fixture account asked of My trades, the paper account, the ticket, the watch, Today, /risk, the
+                            calendar, the hold planner, the journal and the MCP tools, before and after a change of terms.
 internal/stress/            risk of everything together: GET /api/risk, /api/risk/what-if. Replays past days, weeks and
                             closures on each account's open positions. days.go puts markets that close at different
                             hours on one clock, replay.go says what would have been liquidated (paper.PerpMargin),

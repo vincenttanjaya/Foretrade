@@ -22,6 +22,7 @@ package calendar
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -114,10 +115,18 @@ type Move struct {
 
 // Liquidation is how far the price can go against a position.
 type Liquidation struct {
-	Held     string  `json:"held"` // "real", "paper", or "" when the user holds none: then at the most leverage PopDEX gives
-	Side     string  `json:"side"` // long | short
-	Leverage float64 `json:"leverage"`
-	Pct      float64 `json:"pct"` // the size of the move, > 0
+	Held     string  `json:"held"`     // "real", "paper", or "" when the user holds none: then at the most leverage PopDEX gives
+	Side     string  `json:"side"`     // long | short
+	Leverage float64 `json:"leverage"` // 0 = not known
+	Pct      float64 `json:"pct"`      // the size of the move; 0 or less: the price of the position held is there already
+}
+
+// Says is it for the user who holds the position.
+func (l Liquidation) Says() string {
+	if l.Pct <= 0 {
+		return fmt.Sprintf("Your %s %s is past its liquidation price.", l.Held, l.Side)
+	}
+	return fmt.Sprintf("Your %s %s is liquidated %.1f%% away.", l.Held, l.Side, l.Pct)
 }
 
 // Report is what is known of a company's next results.

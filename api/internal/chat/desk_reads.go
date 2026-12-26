@@ -21,6 +21,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
+	"github.com/vincenttanjaya/Foretrade/api/internal/realrules"
 	"github.com/vincenttanjaya/Foretrade/api/internal/today"
 	"github.com/vincenttanjaya/Foretrade/api/internal/value"
 )
@@ -489,6 +490,7 @@ func (a *agentRun) realPositions(ctx context.Context) (string, error) {
 		Liquidation *float64 `json:"liquidationPrice"`
 		LiqMove     *float64 `json:"liquidationMovePct"`
 		LiqEstimate bool     `json:"liquidationIsEstimate"`
+		LiqNote     string   `json:"liquidationNote,omitempty"`
 		Stops       string   `json:"stop"` // set | none | unknown
 		StopPrice   *float64 `json:"stopPrice"`
 		Target      *float64 `json:"targetPrice"`
@@ -528,6 +530,9 @@ func (a *agentRun) realPositions(ctx context.Context) (string, error) {
 			z := position{Symbol: clip(p.Symbol, 24), Side: p.Side, Qty: sig(p.Qty), Entry: sig(p.Entry), Mark: sigP(p.Mark), Notional: round2P(p.Notional), Leverage: p.Leverage, MarginMode: cmp.Or(p.MarginMode, "unknown"),
 				Pnl: round2P(p.UnrealizedPnl), Liquidation: sigP(p.LiquidationPrice), LiqMove: round2P(p.LiquidationMovePct), LiqEstimate: p.LiquidationEstimated, Stops: p.Stops,
 				FundingDay: round2P(p.FundingPerDay), Partial: p.Partial}
+			if p.LiquidationPrice == nil {
+				z.LiqNote = p.NoLiquidation()
+			}
 			if p.Stop != nil {
 				z.StopPrice = new(sig(p.Stop.Price))
 			}
@@ -586,7 +591,7 @@ func (a *agentRun) myRules(ctx context.Context) (string, error) {
 		}
 		waiting = append(waiting, w)
 	}
-	out := map[string]any{"account": "paper: the rules are checked on paper orders", "on": rules, "off": off, "waitsForTomorrow": waiting, "timeZone": cmp.Or(s.TimeZone, "UTC (none picked)"),
+	out := map[string]any{"account": "paper: on, off and now are about the paper account; realAccounts is each real account against the same rules, told and never enforced", "on": rules, "off": off, "waitsForTomorrow": waiting, "timeZone": cmp.Or(s.TimeZone, "UTC (none picked)"),
 		"reading": "mode stop refuses an order that breaks the rule, remind only warns. Loosening a stop rule or a loss limit waits for the user's next day."}
 	a.summary = plural(len(rules), "rule") + " on"
 	if t, err := a.d.Plan.Today(ctx, a.userID); err != nil { // the rules still stand
@@ -602,17 +607,27 @@ func (a *agentRun) myRules(ctx context.Context) (string, error) {
 			a.summary += " · loss limit reached"
 		}
 	}
+	switch r, err := realrules.New(a.d).Report(ctx, a.userID); {
+	case err != nil:
+		slog.Warn("chat tool: real accounts against the rules", "err", err)
+		out["realAccounts"] = "unknown: the real accounts could not be checked"
+	case len(r.Accounts) > 0:
+		cut := false
+		real := r.Told()
+		for i := range real {
+			if real[i].Name = readText(real[i].Name, 60, &cut); len(real[i].Broken) > 0 {
+				a.summary += " · broken with real money"
+			}
+		}
+		out["realAccounts"] = real
+	}
 	return toJSON(out)
 }
 
 // zone is the user's own day, for the week and the calendar; UTC until they pick one.
 func (a *agentRun) zone(ctx context.Context) *time.Location {
 	if a.d.Plan != nil {
-		if s, err := a.d.Plan.Settings(ctx, a.userID); err == nil && s.TimeZone != "" {
-			if loc, err := time.LoadLocation(s.TimeZone); err == nil {
-				return loc
-			}
-		}
+		return a.d.Plan.Zone(ctx, a.userID)
 	}
 	return time.UTC
 }

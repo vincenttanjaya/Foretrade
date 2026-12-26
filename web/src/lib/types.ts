@@ -285,6 +285,7 @@ export type Position = {
   qty: number // negative = short
   avgPrice: number
   markPrice: number
+  stopped?: boolean // the mark no longer moves: its market is halted or its feed late
   marketValue: number
   unrealizedPnl: number
   unrealizedPnlPct: number

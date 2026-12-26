@@ -71,6 +71,7 @@ type Position struct {
 	Qty              float64  `json:"qty"`
 	AvgPrice         float64  `json:"avgPrice"`
 	MarkPrice        float64  `json:"markPrice"`
+	Stopped          bool     `json:"stopped,omitempty"` // read alone: MarkPrice no longer moves, its market is halted or its feed late
 	MarketValue      float64  `json:"marketValue"`
 	UnrealizedPnl    float64  `json:"unrealizedPnl"`
 	UnrealizedPnlPct float64  `json:"unrealizedPnlPct"`

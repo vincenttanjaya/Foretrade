@@ -289,7 +289,7 @@ func eventItem(e calendar.Event, now time.Time) (Item, bool) {
 	}
 	if m, l := e.Moves, e.Liquidation; m != nil && l != nil && l.Held != "" && math.Abs(m.LargestPct) >= l.Pct {
 		i.Level = Careful
-		say = append(say, fmt.Sprintf("One of its last %d reports moved it by %.1f%%. Your %s %s is liquidated %.1f%% away.", m.N, math.Abs(m.LargestPct), l.Held, l.Side, l.Pct))
+		say = append(say, fmt.Sprintf("One of its last %d reports moved it by %.1f%%. %s", m.N, math.Abs(m.LargestPct), l.Says()))
 	} else if m != nil {
 		say = append(say, fmt.Sprintf("Its last %d reports moved it by %.1f%% on the median.", m.N, m.MedianPct))
 	}

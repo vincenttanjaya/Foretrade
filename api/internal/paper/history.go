@@ -148,6 +148,9 @@ func (e *Engine) history(ctx context.Context, userID string) (Portfolio, []Trade
 	}
 	p := buildPortfolio(acct, positions, marks)
 	p.halted = halted
+	for i := range p.Positions {
+		p.Positions[i].Stopped = halted[p.Positions[i].Symbol]
+	}
 	p.missingMarks = map[string]bool{}
 	for symbol, q := range positions {
 		if q.Qty != 0 && marks[symbol] <= 0 {

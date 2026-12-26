@@ -866,10 +866,10 @@ never zero. Text others wrote (news, scripts, notes) comes inside `<untrusted_we
 
 | Tools of every token (read-only) | |
 |---|---|
-| `today`, `positions`, `rules`, `alerts` | what needs attention; paper and real positions; the user's rules and where the account stands; active alerts and watchlists |
+| `today`, `positions`, `rules`, `alerts` | what needs attention; paper and real positions; the user's rules, where the paper account stands and what each real account breaks; active alerts and watchlists |
 | `quote`, `company`, `ideas`, `calendar`, `news` | one market; one company; beaten-down companies; coming events; the brief and headlines |
 | `position_size`, `hold_survival` | the size a stop allows, with the rules' verdict; whether a leveraged hold would have survived |
-| `journal`, `strategies` | the record of past trades with what the price did after the exits, one account kind at a time; saved strategies with their stored backtest |
+| `journal`, `strategies` | the record of past trades with what the price did after the exits, one account kind at a time, paper's since its last reset, in the user's time zone; saved strategies with their stored backtest |
 
 | Tools of a `paper` token | |
 |---|---|
@@ -1128,7 +1128,7 @@ Everything in this section up to here is the `standard` account mode. An account
 `GET /api/portfolio` → `200 { "portfolio": Portfolio }`
 
 ```ts
-type Position = { symbol: string; qty: number; avgPrice: number; markPrice: number; marketValue: number;
+type Position = { symbol: string; qty: number; avgPrice: number; markPrice: number; marketValue: number; stopped?: true /* in GET: the mark no longer moves */;
                   unrealizedPnl: number; unrealizedPnlPct: number; stopLoss: number | null; takeProfit: number | null;
                   exits?: PositionExits; // "Exits and staged entries"
                   perp?: PerpPosition }  // perp accounts only
@@ -1578,7 +1578,7 @@ real are labelled and never added up. Text a person or a site wrote (notes, titl
 | --- | --- |
 | `check_hold(symbol, side?, days? = 60, leverage? = 20, money? = 1000, exposure?, mode?, target?, wrong?)` | "Can it be held?" for one stock, in brief, and a `hold_plan` card |
 | `size_position(symbol, side, stop_loss?, risk_pct?, entry?, leverage?, equity?)` | `POST /api/plan/size` for the paper account, or for `equity` |
-| `get_my_desk(view, symbol?, days?)` | `view`: `attention` (Today's list), `real_positions` (read-only accounts), `rules` (and today's and this week's loss), `calendar`, `watchlists` |
+| `get_my_desk(view, symbol?, days?)` | `view`: `attention` (Today's list), `real_positions` (read-only accounts), `rules` (and today's and this week's loss, on paper and in each real account), `calendar`, `watchlists` |
 | `get_journal(view, account?, weeks_ago?, days?, symbol?, limit?)` | `view`: `week`, `stats` (with how sure they were), `trades` (with the ids `propose_note` takes), `exits` (the exit review's summary). `account` is `paper` (default) or `real` |
 | `get_value(symbol?, region?, perp?, limit?)` | The value ideas, or one company's case |
 
@@ -6173,9 +6173,11 @@ type LivePosition = {
   accountId: string; symbol: string; known: boolean; venueSymbol: string // known: /trade/{symbol} exists
   side: 'long' | 'short'; qty: number; entry: number
   mark: number | null; markSource: string; notional: number | null
+  stopped: boolean // mark no longer moves (a halted market, a late feed): what follows from it may be wrong
   leverage: number | null; marginMode: 'cross' | 'isolated' | ''; margin: number | null // leverage: the setting
   unrealizedPnl: number | null; unrealizedPctMargin: number | null; unrealizedPctEquity: number | null
   liquidationPrice: number | null; liquidationMovePct: number | null; liquidationEstimated: boolean // move from the mark, < 0 = a fall
+  liquidationUnknown: '' | 'price' | 'leverage' | 'others' // what is missing to tell where; '' with no liquidationPrice: no price does
   stops: 'set' | 'none' | 'unknown'; stop: LiveExit | null; target: LiveExit | null
   fundingPaid: number | null; fundingRatePct: number | null; fundingPerDay: number | null // paid < 0; the rate is hourly
   fees: number | null; openedAt: string | null
@@ -6227,7 +6229,9 @@ leverage or contract is not PopDEX's. With a `balance` (stated by the user witho
 afterwards, less fees in dollars, is added) all positions share it as cross margin; positions in one symbol move together
 there, a long and a short of it included. An imported file without a realized profit column has its results worked out from
 its fills. Without a balance, each stands on the margin
-its leverage implies. An imported account has no leverage, so its liquidation is unknown until a balance is stated.
+its leverage implies. With a balance and a position without a price, the liquidation of all of them is unknown (`others`).
+Where PopDEX itself answers 0 for a liquidation price, which it does when it can't tell, the same estimate on its own tables
+stands in (`liquidationEstimated`), isolated positions apart from the shared margin. An imported account has no leverage, so its liquidation is unknown until a balance is stated.
 
 **Files.** CSV split by commas, semicolons or tabs, at most 20,000 rows, with the column names in one of the first 20 lines:
 `time, symbol, side, qty, price`, and optionally `fee, fee_asset, realized_pnl, position_side, id, order_id, maker`. Common
@@ -6322,7 +6326,8 @@ type RiskCompared = RiskSummary & { leftOut: string[]; shock: RiskPast | null }
   across one weekend are added up even when the markets opened on different days. Coins count in weekends only.
 - **Liquidation.** The shared margin is used up when the maintenance margin of the positions at that day's prices reaches the
   equity; an isolated position stands on its margin and open result alone, which is taken off the shared equity. Margin is `paper.PerpMargin`: the terms the paper
-  account trades each symbol on, and for a real position the ones "My trades" estimates with. Funding, fees and stops are not counted.
+  account trades each symbol on, and for a real position the ones "My trades" estimates with: all entries of one contract on one
+  side are one position, and a long and a short of it have one price between them. Funding, fees and stops are not counted.
 - **Bets** are measured on up to two years of weekdays that all measured positions share, a weekend inside its Monday. `effective` is
   (Σλ)²/Σλ² over the eigenvalues of the positions' covariance in dollars. A cluster has an average correlation of at least 0.6
   in the direction held; a hedge is a pair at -0.6 or below. `riskPct` is a position's part of the variance; they add up to 100.
@@ -6598,7 +6603,8 @@ Yahoo sends no events, every date is `unknown` or the user's. The states, best f
 **How it moved.** The median size and the largest of the last 8 moves (fewer when fewer are known, `n`). A company: its own
 listing's close to close on the report's day (before the open), the next one (after the close) or both days (`over: 2`, hour
 unknown). A macro event: the S&P 500 on the first New York session to close after it. `liquidation` (earnings only) is the
-closest of the user's own positions in it; with none, a new long at the most leverage PopDEX gives, on isolated margin.
+closest of the user's own positions in it (`pct` 0 or less: its price is past the liquidation already; `leverage` 0: not known);
+with none, a new long at the most leverage PopDEX gives, on isolated margin.
 
 **Reminders.** With the switch on, once a minute: for the earnings of what the user holds, and for Fed decisions, CPI and the
 jobs report while they hold anything, one bell item in the last 24 hours before (`event_day`) and one in the last hour

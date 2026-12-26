@@ -184,31 +184,54 @@ func (b Book) with(symbol string, t Trade, a Ask) Book {
 	}
 	out.Equity, out.h.equity = paid(b.Equity), paid(b.h.equity)
 
-	i := slices.IndexFunc(out.h.legs, func(l leg) bool { return l.Symbol == symbol && !l.isolated })
-	if i >= 0 {
+	own := func(l leg) bool { return l.Symbol == symbol && !l.isolated }
+	if i := slices.IndexFunc(out.h.legs, func(l leg) bool { return own(l) && l.value*value > 0 }); i >= 0 {
 		l := &out.h.legs[i]
-		grows := l.value*value > 0
-		l.value += value
-		if grows && a.Leverage > 0 || l.lev == 0 {
-			l.lev = t.Leverage
+		if l.value += value; a.Leverage > 0 || l.lev == 0 {
+			for k := range out.h.legs { // an exchange has one setting for the position, however often it was entered
+				if x := &out.h.legs[k]; own(*x) && x.value*value > 0 {
+					x.lev = float64(t.Leverage)
+				}
+			}
+		}
+		out.resize(i)
+		return out.margined()
+	}
+	// Against what is held it closes that first, entry by entry; what is left of it turns the last one round.
+	for i := 0; i < len(out.h.legs) && value != 0; i++ {
+		l := &out.h.legs[i]
+		if !own(*l) {
+			continue
+		}
+		last := !slices.ContainsFunc(out.h.legs[i+1:], own)
+		took := value
+		if !last && math.Abs(value) > math.Abs(l.value) {
+			took = -l.value
+		}
+		l.value, value = l.value+took, value-took
+		if l.lev == 0 {
+			l.lev = float64(t.Leverage)
 		}
 		if math.Abs(l.value) < 0.01 {
 			out.h.legs, out.Positions = slices.Delete(out.h.legs, i, i+1), slices.Delete(out.Positions, i, i+1)
-			return out
+			i--
+		} else {
+			out.resize(i)
 		}
-		out.Positions[i].Value, out.Positions[i].Side = new(math.Abs(l.value)), live.Long
-		if l.value < 0 {
-			out.Positions[i].Side = live.Short
+		if last {
+			value = 0
 		}
-		return out
 	}
-	l := leg{Symbol: symbol, value: value, lev: t.Leverage}
+	if value == 0 {
+		return out.margined()
+	}
+	l := leg{Symbol: symbol, value: value, lev: float64(t.Leverage)}
 	switch {
 	case !b.Liquidates:
 	case b.Account == Paper:
 		l.terms, _ = paper.TradedMargin(symbol)
 	default:
-		l.terms = paper.PerpHolding{Symbol: symbol, Leverage: float64(t.Leverage)}.Terms()
+		l.terms = paper.PerpHolding{Symbol: symbol, Leverage: l.lev}.Terms(!b.Estimated)
 		if b.h.equity == nil { // nothing is known to stand behind it but its own margin
 			own := l.terms.Initial(t.Size, t.Leverage)
 			if l.terms.MaxLeverage < t.Leverage {
@@ -218,7 +241,24 @@ func (b Book) with(symbol string, t Trade, a Ask) Book {
 		}
 	}
 	out.add(l, true)
-	return out
+	return out.margined()
+}
+
+// resize puts leg i's size and side into its position.
+func (b *Book) resize(i int) {
+	x := &b.Positions[i]
+	x.Value, x.Side = new(math.Abs(b.h.legs[i].value)), live.Long
+	if b.h.legs[i].value < 0 {
+		x.Side = live.Short
+	}
+}
+
+// margined is b with its margin terms worked out anew; a paper account's go by the symbol alone.
+func (b Book) margined() Book {
+	if b.Account == Real {
+		b.margins()
+	}
+	return b
 }
 
 // fits reports whether the shared margin covers what every position asks for when it is opened.
@@ -227,15 +267,15 @@ func (b *Book) fits() *bool {
 		return nil
 	}
 	asked := 0.0
-	for _, l := range b.h.legs {
+	ratio := slices.Repeat([]float64{1}, len(b.h.legs))
+	for _, x := range b.h.sides(ratio) {
 		switch {
-		case l.isolated:
-		case l.lev == 0:
+		case x.lev == 0:
 			return nil
-		case l.terms.MaxLeverage < l.lev: // another exchange's: its table isn't known
-			asked += math.Abs(l.value) / float64(l.lev)
+		case float64(x.terms.MaxLeverage) < x.lev && x.terms.Contract == "": // another exchange's: its table isn't known
+			asked += x.value / x.lev
 		default:
-			asked += l.terms.Initial(math.Abs(l.value), l.lev)
+			asked += x.terms.Initial(x.value, int(math.Round(x.lev)))
 		}
 	}
 	return new(asked <= *b.h.equity)

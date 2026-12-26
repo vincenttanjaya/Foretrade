@@ -76,8 +76,8 @@ func TradedMargin(symbol string) (m PerpMargin, ok bool) {
 	return t.margin(), ok
 }
 
-// Terms are the margin terms EstimateMargin works h out on.
-func (h PerpHolding) Terms() PerpMargin { return h.terms(InForce(), false).margin() }
+// Terms are the margin terms EstimateMargin works h out on; there as in TermsBook.EstimateMargin.
+func (h PerpHolding) Terms(there bool) PerpMargin { return h.terms(InForce(), there).margin() }
 
 func (t perpTerms) margin() PerpMargin {
 	return PerpMargin{Venue: cmp.Or(t.Venue, "PopDEX"), Contract: t.Contract, AsOf: cmp.Or(t.AsOf, perpTermsAsOf), MaxLeverage: t.MaxLeverage,
