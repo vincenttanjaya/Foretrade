@@ -196,10 +196,14 @@ func (s *Service) runPositions(ctx context.Context, c caller, in struct {
 	out := m{"at": s.now().UTC()}
 	if which != "real" {
 		p, err := s.d.Paper.Portfolio(ctx, c.user)
-		if err != nil {
+		switch {
+		case err == nil:
+			out["paper"] = paperAccount(p)
+		case which == "paper" || errors.Is(err, context.Canceled):
 			return nil, err
+		default: // the real accounts are read from what was stored and may still be known
+			out["paper"] = "unknown: " + explain(err)
 		}
-		out["paper"] = paperAccount(p)
 	}
 	if which != "paper" {
 		snap, err := s.live.Snapshot(ctx, c.user)

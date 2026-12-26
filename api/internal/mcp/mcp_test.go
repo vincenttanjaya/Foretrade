@@ -15,6 +15,8 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/app/apptest"
 	"github.com/vincenttanjaya/Foretrade/api/internal/hold"
 	"github.com/vincenttanjaya/Foretrade/api/internal/journal"
+	"github.com/vincenttanjaya/Foretrade/api/internal/market"
+	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
 	"github.com/vincenttanjaya/Foretrade/api/internal/store/storetest"
 )
@@ -391,6 +393,25 @@ func TestReadTools(t *testing.T) {
 	if _, has := e.ok(token, "positions", map[string]any{"account": "paper"})["real"]; has {
 		t.Error("asked for paper, got real too")
 	}
+}
+
+// Paper prices that can't be read are said to be unknown, and hide neither the real accounts nor themselves behind an empty list.
+func TestPositionsWithoutPaperPrices(t *testing.T) {
+	e := setup(t)
+	token, _ := e.token(e.Cookie, ScopePaper)
+	e.ok(token, "place_paper_order", map[string]any{"draft_id": e.ok(token, "preview_paper_order",
+		map[string]any{"symbol": "BTC", "side": "long", "value_usd": 1000, "stop_loss": 95000})["draft_id"]})
+	down := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(down.Close)
+	closed := market.NewClient(down.URL)
+	closed.HyperliquidBase, closed.PopdexBase = down.URL, down.URL
+	e.Paper = paper.NewEngine(e.DB, closed)
+
+	out := e.ok(token, "positions", nil)
+	if said, _ := out["paper"].(string); !strings.HasPrefix(said, "unknown: ") || out["real"] == nil {
+		t.Errorf("positions %v", out)
+	}
+	e.refused(token, "positions", map[string]any{"account": "paper"}, "")
 }
 
 func TestOutsideTextIsMarked(t *testing.T) {
