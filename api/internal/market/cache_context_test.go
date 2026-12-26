@@ -162,7 +162,7 @@ func TestCacheFailureIsShared(t *testing.T) {
 	if _, err := entry.get(context.Background(), 0, fetch); !errors.Is(err, down) || calls.Load() != 2 { // a fresh read asks for itself
 		t.Fatalf("err %v after %d fetches, want two", err, calls.Load())
 	}
-	entry.errAt = entry.errAt.Add(-failedFor)
+	entry.errAt = entry.errAt.Add(-FailedFor)
 	if v, err := entry.get(context.Background(), time.Minute, func() (int, error) { return 7, nil }); err != nil || v != 7 {
 		t.Fatalf("after the pause: %d %v", v, err)
 	}

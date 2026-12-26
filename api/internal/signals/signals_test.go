@@ -326,14 +326,8 @@ func TestHandler(t *testing.T) {
 
 	// markettest's bars ended at markettest.End (every asset scores 9 there anyway): a board with no picks.
 	at := time.Now().UTC().Truncate(time.Second)
-	for up := time.Now().Add(10 * time.Second); ; time.Sleep(200 * time.Millisecond) { // a failed read stands for a few seconds
-		err := refresh(context.Background(), e.Deps, at)
-		if err == nil {
-			break
-		}
-		if time.Now().After(up) {
-			t.Fatal(err)
-		}
+	if err := refresh(context.Background(), e.Deps, at); err != nil {
+		t.Fatal(err)
 	}
 	Forget(e.Deps) // as Run's refresh does once the stored board validates
 	w := e.Do("GET", "/api/signals", nil)

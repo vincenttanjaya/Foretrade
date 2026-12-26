@@ -374,10 +374,11 @@ func NewClient(baseURL string) *Client {
 		candles: map[string]*cached[[]Candle]{}, historySlots: make(chan struct{}, 3)}
 }
 
-// failedFor is how long a failed fetch answers for its value: a page asks for
+// FailedFor is how long a failed fetch answers for its value: a page asks for
 // the same prices many times over, and each would otherwise wait for a source
-// that hangs until its timeout, one after the other.
-const failedFor = 3 * time.Second
+// that hangs until its timeout, one after the other. Set it only before the
+// first client: apptest does, so that a test needn't wait out an outage it ends.
+var FailedFor = 3 * time.Second
 
 // cached holds one value for a TTL. One caller owns the synchronous fetch;
 // other callers wait on loading without holding the state lock and may cancel
@@ -412,7 +413,7 @@ func (c *cached[T]) get(ctx context.Context, ttl time.Duration, fetch func() (T,
 			c.mu.Unlock()
 			return v, nil
 		}
-		if c.err != nil && ttl > 0 && now.Sub(c.errAt) < min(ttl, failedFor) {
+		if c.err != nil && ttl > 0 && now.Sub(c.errAt) < min(ttl, FailedFor) {
 			err := c.err
 			c.mu.Unlock()
 			return zero, err

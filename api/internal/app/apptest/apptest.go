@@ -29,6 +29,8 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo/yahootest"
 )
 
+func init() { market.FailedFor = 0 }
+
 type Options struct {
 	Reply   func(llmtest.Request) llmtest.Reply // Bedrock's answers; nil → any model call fails the test
 	Brave   http.HandlerFunc                    // a fake Brave Search API; nil → search disabled
