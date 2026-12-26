@@ -54,7 +54,7 @@ var kinds = map[string]struct {
 	// What an exchange changed about a contract (internal/venues). The title says Paper or Real: it is no fill.
 	"exchange_position": {Positions, Normal, false},
 	"exchange_watched":  {"", Low, false},
-	"exchange_key": {Positions, Urgent, false}, // an API key that Foretrade must not use any more (internal/live)
+	"exchange_key":      {Positions, Urgent, false}, // an API key that Foretrade must not use any more (internal/live)
 
 	"alert":           {Alerts, Normal, false},
 	"alert_order":     {Alerts, Normal, true},
