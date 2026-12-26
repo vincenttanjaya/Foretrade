@@ -29,7 +29,7 @@ export function LeverageSlider({ value, terms, onChange }: { value: number; term
         aria-valuetext={`${value}×`}
         aria-describedby="ticket-leverage-hint"
         onChange={(e) => onChange(Number(e.target.value))}
-        className="mt-1.5 block h-6 w-full cursor-pointer accent-accent"
+        className="mt-1.5 block h-6 w-full cursor-pointer accent-accent pointer-coarse:h-11"
       />
       <div id="ticket-leverage-hint" className="flex justify-between gap-3 text-[11.5px] text-muted">
         <span>1×</span>
@@ -126,7 +126,7 @@ export function PerpNotes({ rules, terms, leverage }: { rules: PerpRules; terms:
 export function PerpEstimates({ rules }: { rules: PerpRules }) {
   return (
     <details>
-      <summary className="cursor-pointer text-accent-ink hover:underline">Which figures are estimates</summary>
+      <summary className="cursor-pointer text-accent-ink hover:underline pointer-coarse:py-3">Which figures are estimates</summary>
       <ul className="mt-1.5 list-disc space-y-1 pl-4">
         {rules.estimates.map((e) => (
           <li key={e}>{e}</li>

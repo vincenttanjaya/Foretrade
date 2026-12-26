@@ -1,11 +1,11 @@
 // Positions and trade-history tables plus their data hooks, shared by the Trade and Account pages.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useToast } from '../../components/toast'
 import { AssetIcon } from '../../components/ui/AssetIcon'
 import { Badge, type BadgeTone } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
-import { IconArrowRight, IconCheck, IconX } from '../../components/ui/icons'
+import { IconArrowRight } from '../../components/ui/icons'
 import { PriceChange } from '../../components/ui/PriceChange'
 import { Skeleton } from '../../components/ui/Spinner'
 import { api } from '../../lib/api'
@@ -14,9 +14,12 @@ import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
 import { fmtDate, fmtPct, fmtPrice, fmtQty, fmtUsd, timeAgo } from '../../lib/format'
 import { useOlder, withNewest, type Paged } from '../../lib/paged'
+import { usePhone } from '../../lib/usePhone'
 import { usePortfolio } from '../../lib/portfolio'
 import type { Position, Trade, TradeRef, TradeSource } from '../../lib/types'
 import { feedPriceLine } from '../strategies/quoteFeeds'
+import { LevelEdit } from './LevelEdit'
+import { PositionCards } from './PositionCards'
 import { PositionExitsRow } from './PositionExits'
 
 const page = (r: Awaited<ReturnType<typeof api.trades>>): Paged<Trade> => ({ rows: r.trades ?? [], next: r.nextCursor ?? null })
@@ -97,7 +100,7 @@ function Market({ symbol, sub }: { symbol: string; sub?: ReactNode }) {
         <Link
           to={`/trade/${symbol}`}
           onClick={(e) => e.stopPropagation()}
-          className="font-mono text-[13px] font-medium text-text hover:text-accent-ink"
+          className="tap font-mono text-[13px] font-medium text-text hover:text-accent-ink"
         >
           {symbol}
         </Link>
@@ -121,7 +124,7 @@ function SkeletonRows({ cols, rows = 3 }: { cols: number; rows?: number }) {
 
 /**
  * Open positions. `positions` null = loading. Clicking a row opens that market; the symbol is also a
- * real link for keyboard users.
+ * real link for keyboard users. On a phone: a card each (PositionCards).
  */
 export function PositionsTable({
   positions,
@@ -139,12 +142,15 @@ export function PositionsTable({
   onChanged?: () => void // after a partial close
 }) {
   const navigate = useNavigate()
+  const phone = usePhone()
   const quotes = useAssetsIfAny()?.bySymbol // a quote feed's mark says how fresh it is, as the Trade page does
   if (positions && positions.length === 0) return <div className="p-4">{empty}</div>
   const perp = positions?.some((p) => p.perp)
+  if (phone) return <PositionCards positions={positions} quotes={quotes} closing={closing} onClose={onClose} active={active} onChanged={onChanged} />
   return (
     <div className="@container relative overflow-x-auto">
-      <table className="w-full min-w-[600px] text-[13px]">
+      {/* Beside the chart there are about 680 px: tighter cells there, or Stop and Close stand off the edge. */}
+      <table className="w-full min-w-[600px] text-[13px] @max-3xl:[&_:is(td,th):not(:first-child,:last-child)]:px-1.5 @max-3xl:[&_th]:whitespace-normal">
         <thead className="bg-surface-2 text-left">
           <tr>
             <th className={th}>Market</th>
@@ -223,99 +229,6 @@ export function PositionsTable({
   )
 }
 
-type Level = 'stopLoss' | 'takeProfit'
-const LEVEL_NAME: Record<Level, string> = { stopLoss: 'stop', takeProfit: 'target' }
-
-/**
- * One protective level of a position: a button ("Add" when unset) that opens an inline price editor. Enter or ✓ saves
- * through PATCH /api/portfolio/positions/:symbol, Esc cancels, × clears; the API's 400 shows under the cell.
- */
-function LevelEdit({ position: p, level, className }: { position: Position; level: Level; className?: string }) {
-  const { setPortfolio } = usePortfolio()
-  const value = p[level]
-  const name = LEVEL_NAME[level]
-  const [text, setText] = useState<string | null>(null) // null = not editing
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const input = useRef<HTMLInputElement>(null)
-  // A refused save hands focus back to the field (the disabled ✓ dropped it), so the user can fix it or press Esc:
-  // before the message paints, or an Esc right after it would go nowhere.
-  useLayoutEffect(() => {
-    if (error && !busy) input.current?.focus()
-  }, [error, busy])
-
-  async function save(next: number | null) {
-    if (next !== null && !(next > 0)) return setError('Enter a price above $0.')
-    setBusy(true)
-    setError('')
-    try {
-      const { portfolio } = await api.setProtection(p.symbol, { [level]: next })
-      setPortfolio(portfolio)
-      setText(null)
-    } catch (err) {
-      setError(errorMessage(err, `Could not update the ${name}.`))
-    } finally {
-      setBusy(false)
-    }
-  }
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    void save(Number(text!.replace(/[$,\s]/g, ''))) // '' → 0, refused like any non-positive price
-  }
-  const cancel = () => {
-    setText(null)
-    setError('')
-  }
-
-  if (text === null)
-    return (
-      <span className={cx('block', className)}>
-        <button
-          type="button"
-          aria-label={`Edit ${name} for ${p.symbol}`}
-          onClick={(e) => {
-            e.stopPropagation()
-            setText(value == null ? '' : String(value))
-          }}
-          className="rounded-sm underline decoration-border decoration-dotted underline-offset-[3px] transition-colors hover:text-accent-ink hover:decoration-accent"
-        >
-          {value == null ? 'Add' : fmtPrice(value)}
-        </button>
-      </span>
-    )
-  return (
-    <span className={cx('block py-0.5', className)} onClick={(e) => e.stopPropagation()}>
-      <form onSubmit={submit} onKeyDown={(e) => e.key === 'Escape' && cancel()} className="inline-flex items-center gap-1">
-        <input
-          ref={input}
-          autoFocus
-          aria-label={`${name === 'stop' ? 'Stop' : 'Target'} for ${p.symbol}`}
-          inputMode="decimal"
-          autoComplete="off"
-          value={text}
-          disabled={busy}
-          aria-invalid={!!error || undefined}
-          onChange={(e) => setText(e.target.value)}
-          className="h-7 w-24 rounded-md border border-border bg-surface px-2 text-right font-mono text-[12.5px] text-text outline-none focus:border-accent"
-        />
-        <button type="submit" disabled={busy} aria-label={`Save ${name} for ${p.symbol}`} className="grid size-7 place-items-center rounded-md text-up hover:bg-up/10 disabled:opacity-50">
-          <IconCheck size={14} strokeWidth={2.4} />
-        </button>
-        {value != null && (
-          <button type="button" disabled={busy} aria-label={`Clear ${name} for ${p.symbol}`} onClick={() => void save(null)} className="grid size-7 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-down disabled:opacity-50">
-            <IconX size={14} />
-          </button>
-        )}
-      </form>
-      {error && (
-        <span role="alert" className="mt-1 block max-w-[240px] text-left text-[11.5px] leading-snug whitespace-normal text-down">
-          {error}
-        </span>
-      )}
-    </span>
-  )
-}
-
 const SOURCES: Record<TradeSource | 'prediction' | 'funding' | 'insurance', [label: string, tone: BadgeTone]> = {
   manual: ['Manual', 'neutral'],
   copilot: ['Copilot', 'accent'],
@@ -347,7 +260,7 @@ function Origin({ trade: t }: { trade: Trade }) {
     <Link
       to={t.ref.kind === 'alert' || t.ref.kind === 'copy' ? to : to + encodeURIComponent(t.ref.id)}
       title={t.ref.label}
-      className="group inline-flex items-center gap-1 rounded-md"
+      className="tap group inline-flex items-center gap-1 rounded-md"
     >
       <SourceBadge source={t.source} />
       <IconArrowRight size={12} className="text-muted transition-colors group-hover:text-accent-ink" />
@@ -379,8 +292,8 @@ export function TradesTable({
   if (trades && trades.length === 0) return <div className="p-4">{empty}</div>
   return (
     <div className="relative overflow-x-auto">
-      <table className="w-full min-w-[620px] text-[13px]">
-        <thead className="bg-surface-2 text-left">
+      <table className="phone-cards w-full text-[13px] md:min-w-[620px]">
+        <thead className="bg-surface-2 text-left max-md:sr-only">
           <tr>
             <th className={th}>Time</th>
             <th className={th}>Market</th>
@@ -397,34 +310,34 @@ export function TradesTable({
           ) : (
             trades.map((t) => (
               <tr key={t.id}>
-                <td className={cx(td, 'text-muted')} title={fmtDate(t.createdAt, { time: true })}>
+                <td className={cx(td, 'text-muted max-md:order-2')} title={fmtDate(t.createdAt, { time: true })}>
                   {timeAgo(t.createdAt)}
                 </td>
                 <td className={td}>
                   <Market symbol={t.symbol} />
                 </td>
-                <td className={td}>
+                <td className={cx(td, 'max-md:order-1 max-md:text-right!')}>
                   <Direction long={t.side === 'buy'}>{t.side === 'buy' ? 'Buy' : 'Sell'}</Direction>
                 </td>
-                <td className={cx(td, num)}>
+                <td data-label="Size and price" className={cx(td, num, 'max-md:order-4')}>
                   <span className="block">{fmtQty(t.qty)}</span>
                   <span className="block text-[11.5px] text-muted">@ {fmtPrice(t.price)}</span>
                 </td>
-                <td className={cx(td, num)}>
+                <td data-label="Value and fee" className={cx(td, num, 'max-md:order-5')}>
                   <span className="block">{fmtUsd(t.notional)}</span>
                   <span className="block text-[11.5px] text-muted">{fmtUsd(t.fee)}</span>
                 </td>
-                <td className={cx(td, 'text-right')}>
+                <td className={cx(td, 'text-right max-md:order-3 max-md:text-right!')}>
                   {t.realizedPnl ? (
                     <PriceChange value={t.realizedPnl} kind="usd" className="text-[13px]" />
                   ) : (
-                    <span className="text-muted">—</span>
+                    <span className="text-muted max-md:hidden">—</span>
                   )}
                 </td>
-                <td className={td}>
+                <td className={cx(td, 'max-md:order-6 max-md:col-span-2')}>
                   <Origin trade={t} />
                   {t.note && (
-                    <span className="mt-0.5 block max-w-[150px] truncate text-[11.5px] text-muted" title={t.note}>
+                    <span className="mt-0.5 block truncate text-[11.5px] text-muted max-md:whitespace-normal md:max-w-[150px]" title={t.note}>
                       {t.note}
                     </span>
                   )}

@@ -259,7 +259,7 @@ function AlertForm({ id, symbol, given, initialKind, dialog }: { id: string; sym
         </p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <Link to={`/automations?symbol=${encodeURIComponent(symbol)}`} onClick={close} className="text-[12.5px] text-accent-ink hover:underline">
+        <Link to={`/automations?symbol=${encodeURIComponent(symbol)}`} onClick={close} className="tap text-[12.5px] text-accent-ink hover:underline">
           Orders and schedules in Automations
         </Link>
         <div className="flex gap-2">

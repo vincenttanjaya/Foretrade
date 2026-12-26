@@ -16,60 +16,67 @@ import type { Position } from '../../lib/types'
 import { Affix, ExitsFields, useFeeRate } from './ExitsFields'
 
 /** One table row across every column; its content keeps to the visible width of the scrolling table (its `@container`). */
-export function PositionExitsRow({ position: p, cols, onChanged }: { position: Position; cols: number; onChanged?: () => void }) {
-  const [open, setOpen] = useState(false)
-  const id = useId()
-  const rungs = rungsOf(p, useFeeRate(p.symbol))
+export function PositionExitsRow({ position, cols, onChanged }: { position: Position; cols: number; onChanged?: () => void }) {
   return (
     <tr>
       <td colSpan={cols} className="p-0">
         <div className="sticky left-0 w-[100cqw] px-4 pb-3 whitespace-normal">
-          <div className="rounded-lg border border-border">
-            {rungs.length > 0 && (
-              <ul aria-label={`${p.symbol} exits`} className="divide-y divide-border border-b border-border">
-                {rungs.map((r) => (
-                  <li key={r.key} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 px-3 py-1.5 text-[12.5px] sm:grid-cols-[140px_minmax(0,1fr)_auto_92px]">
-                    <span className={cx('flex items-center gap-1 font-medium', r.filled ? 'text-muted' : 'text-text')}>
-                      {r.label}
-                      {r.filled && <IconCheck size={13} strokeWidth={2.4} className="text-up" />}
-                    </span>
-                    <span className="order-last col-span-3 text-[12px] text-muted sm:order-none sm:col-span-1">{r.detail}</span>
-                    <span className="text-right font-mono text-text tabular-nums">
-                      {fmtPrice(r.price)}
-                      {!r.filled && <span className="ml-1.5 text-[11.5px] text-muted">{away(r.price, p.markPrice)}</span>}
-                    </span>
-                    <span className="min-w-16 text-right">{r.pnl != null && <PriceChange value={r.pnl} kind="usd" className="text-[12.5px]" />}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <button
-              type="button"
-              aria-expanded={open}
-              aria-controls={id}
-              aria-label={`Manage ${p.symbol} position`}
-              onClick={() => setOpen(!open)}
-              className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 text-left text-[12.5px] transition-colors hover:bg-surface-2"
-            >
-              <span className="text-muted">
-                {rungs.length ? 'P&L at each level is an estimate, with the fee and slippage.' : p.stopLoss == null ? 'No stop set. Nothing closes this but you.' : 'No targets or trailing stop.'}
-              </span>
-              <span className="flex shrink-0 items-center gap-1.5 font-medium text-text">
-                Manage
-                <IconChevron size={14} className={cx('text-muted transition-transform duration-150', open ? '-rotate-90' : 'rotate-90')} />
-              </span>
-            </button>
-            {open && (
-              // A fill in the meantime changes what the shares mean, so the forms start again from the new size.
-              <div id={id} key={p.qty} className="grid gap-6 border-t border-border p-3 @3xl:grid-cols-2">
-                <ClosePart position={p} onClosed={onChanged} />
-                <ExitsEditor position={p} />
-              </div>
-            )}
-          </div>
+          <PositionExits position={position} onChanged={onChanged} />
         </div>
       </td>
     </tr>
+  )
+}
+
+/** The ladder and "Manage" of one position: under its table row, or on its phone card. */
+export function PositionExits({ position: p, onChanged }: { position: Position; onChanged?: () => void }) {
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  const rungs = rungsOf(p, useFeeRate(p.symbol))
+  return (
+    <div className="rounded-lg border border-border">
+      {rungs.length > 0 && (
+        <ul aria-label={`${p.symbol} exits`} className="divide-y divide-border border-b border-border">
+          {rungs.map((r) => (
+            <li key={r.key} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 px-3 py-1.5 text-[12.5px] sm:grid-cols-[140px_minmax(0,1fr)_auto_92px]">
+              <span className={cx('flex items-center gap-1 font-medium', r.filled ? 'text-muted' : 'text-text')}>
+                {r.label}
+                {r.filled && <IconCheck size={13} strokeWidth={2.4} className="text-up" />}
+              </span>
+              <span className="order-last col-span-3 text-[12px] text-muted sm:order-none sm:col-span-1">{r.detail}</span>
+              <span className="text-right font-mono text-text tabular-nums">
+                {fmtPrice(r.price)}
+                {!r.filled && <span className="ml-1.5 text-[11.5px] text-muted">{away(r.price, p.markPrice)}</span>}
+              </span>
+              <span className="min-w-16 text-right">{r.pnl != null && <PriceChange value={r.pnl} kind="usd" className="text-[12.5px]" />}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        aria-label={`Manage ${p.symbol} position`}
+        onClick={() => setOpen(!open)}
+        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 text-left text-[12.5px] transition-colors hover:bg-surface-2"
+      >
+        <span className="text-muted">
+          {rungs.length ? 'P&L at each level is an estimate, with the fee and slippage.' : p.stopLoss == null ? (p.perp ? 'No stop set. Only you, or the liquidation, would close this.' : 'No stop set. Nothing closes this but you.') : 'No targets or trailing stop.'}
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5 font-medium text-text">
+          Manage
+          <IconChevron size={14} className={cx('text-muted transition-transform duration-150', open ? '-rotate-90' : 'rotate-90')} />
+        </span>
+      </button>
+      {open && (
+        // A fill in the meantime changes what the shares mean, so the forms start again from the new size.
+        <div id={id} key={p.qty} className="grid gap-6 border-t border-border p-3 @3xl:grid-cols-2">
+          <ClosePart position={p} onClosed={onChanged} />
+          <ExitsEditor position={p} />
+        </div>
+      )}
+    </div>
   )
 }
 
