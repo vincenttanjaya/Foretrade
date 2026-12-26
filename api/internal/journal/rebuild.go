@@ -222,8 +222,8 @@ func tradeID(f Fill) string {
 	return "p_" + f.ID
 }
 
-// dust is a remainder that only rounding left behind.
-func dust(qty float64) float64 { return max(1e-9*qty, 1e-12) }
+// dust is a remainder that only rounding left behind; the paper account calls less than 1e-9 units flat too.
+func dust(qty float64) float64 { return 1e-9 * max(qty, 1) }
 
 func (p *position) increase(f Fill, qty float64) {
 	p.avg = (p.qty*p.avg + qty*f.Price) / (p.qty + qty)
