@@ -172,7 +172,7 @@ function Answer({ book: b }: { book: RiskBook }) {
       <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3">
         {b.liquidates && (
           <>
-            <Figure label="Move that liquidates it" value={room(b)} hint={!b.roomKnown ? 'The money behind it is not known' : b.roomPct == null ? undefined : `every price against you at once${b.roomOf ? `; ${b.roomOf} first` : ''}`} />
+            <Figure label="Move that liquidates it" value={room(b)} hint={!b.roomKnown ? 'The money behind it, or a price, is missing' : b.roomPct == null ? undefined : `every price against you at once${b.roomOf ? `; ${b.roomOf} first` : ''}`} />
             <Figure label="Past days liquidated" value={liquidated(b)} hint={b.past.days ? `since ${fmtDate(b.past.from)}` : undefined} />
             <Figure label="Collateral to outlast them all" value={collateral(b)} hint={b.past.need > 0 ? 'on top of what is there' : undefined} />
           </>

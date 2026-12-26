@@ -25,7 +25,7 @@ export function ending(p: RiskPast): string {
     case 'kept':
       return p.kind === 'shock' ? 'Not liquidated.' : 'It would have lasted.'
     case 'unknown':
-      return 'Whether it lasts is unknown: the money behind it is not known.'
+      return 'Whether it lasts is unknown: the money behind it, or a price, is missing.'
     default:
       return ''
   }

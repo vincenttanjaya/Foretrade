@@ -12,7 +12,7 @@ import (
 // leg is one position as the replay needs it.
 type leg struct {
 	Symbol   string
-	value    float64 // USD at today's mark, < 0 for a short
+	value    float64 // USD at today's mark, < 0 for a short; 0 without one
 	terms    paper.PerpMargin
 	contract string  // the exchange's name for it, "" where that is Symbol
 	lev      float64 // the leverage set, 0 when unknown
@@ -52,6 +52,7 @@ func (h *holding) after(ratio []float64) stand {
 		if h.unmargined {
 			continue
 		}
+		s.unknown = s.unknown || l.value == 0
 		switch {
 		case !l.isolated:
 			any, shared = true, shared+pnl
@@ -465,6 +466,7 @@ func (h *holding) room() (room *float64, of string, ok bool) {
 		}
 	}
 	for _, l := range h.legs {
+		ok = ok && l.value != 0
 		switch {
 		case !l.isolated:
 			shared = append(shared, l)

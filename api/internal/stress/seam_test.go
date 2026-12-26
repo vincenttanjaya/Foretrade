@@ -118,3 +118,31 @@ func show(x *float64) any {
 	}
 	return *x
 }
+
+// A position without a price can take the account down unseen: how far it is
+// from liquidation, and whether a move or a trade fits, is then unknown.
+func TestAPositionWithoutAPriceLeavesTheRoomUnknown(t *testing.T) {
+	a := account(live.VenuePopdex, 5_000, at{"NVDA", 200, 20}, at{"AMD", 100, 20})
+	a.Positions[1].Mark, a.Positions[1].Notional = nil, nil
+	b := realBook(a)
+	if room, _, ok := b.h.room(); ok {
+		t.Errorf("room %v is called known", room)
+	}
+	if p := b.shock(map[string]float64{Chips: -1}); p.Fate != Unknown {
+		t.Errorf("a fall of 1%% ends %q", p.Fate)
+	}
+	if p := b.shock(map[string]float64{Chips: -50}); p.Fate != Liquidated {
+		t.Errorf("a fall of 50%% ends %q", p.Fate)
+	}
+	if fits := b.fits(); fits != nil {
+		t.Errorf("the free margin is called known: %v", *fits)
+	}
+	a.Positions[1].MarginMode = "isolated" // it stands on its own: the rest is known, it isn't
+	a.Positions[1].Margin, a.Positions[1].UnrealizedPnl = new(500.0), nil
+	if b = realBook(a); !b.h.legs[1].isolated {
+		t.Fatal("not isolated")
+	}
+	if _, _, ok := b.h.room(); ok {
+		t.Error("an isolated position without a price is left out silently")
+	}
+}

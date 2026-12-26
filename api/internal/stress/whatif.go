@@ -266,7 +266,7 @@ func (b Book) margined() Book {
 
 // fits reports whether the shared margin covers what every position asks for when it is opened.
 func (b *Book) fits() *bool {
-	if !b.Liquidates || b.h.equity == nil {
+	if !b.Liquidates || b.h.equity == nil || slices.ContainsFunc(b.h.legs, func(l leg) bool { return !l.isolated && l.value == 0 }) {
 		return nil
 	}
 	asked := 0.0
