@@ -77,6 +77,18 @@ func coin(contract string) string {
 	return ""
 }
 
+// dollarOf is the dollar a contract is settled in, "" when it is no dollar.
+// One with an end day has it after a line: BTCUSDT_270326.
+func dollarOf(contract string) (asset string) {
+	contract, _, _ = strings.Cut(contract, "_")
+	for _, d := range dollars {
+		if len(d) > len(asset) && strings.HasSuffix(contract, d) {
+			asset = d
+		}
+	}
+	return asset
+}
+
 func (b *binance) Overview(ctx context.Context) (o overview, at time.Time, err error) {
 	var config struct{ MultiAssetsMargin *bool }
 	if _, err := b.get(ctx, readonly.BinanceConfig, nil, &config); err != nil {
@@ -99,11 +111,7 @@ func (b *binance) Overview(ctx context.Context) (o overview, at time.Time, err e
 	for _, p := range d.Positions {
 		m := n.of(p.MaintMargin)
 		if n.of(p.IsolatedMargin) != 0 || n.of(p.IsolatedWallet) != 0 {
-			for _, asset := range dollars {
-				if asset != "" && strings.HasSuffix(p.Symbol, asset) {
-					apart[asset] += m
-				}
-			}
+			apart[dollarOf(p.Symbol)] += m
 			continue
 		}
 		all += m
@@ -241,7 +249,7 @@ type binanceOrder struct {
 }
 
 func (b *binance) Stops(ctx context.Context) ([]exit, error) {
-	symbols := b.symbols()
+	symbols := symbolsHeld(b.seen)
 	if len(symbols) == 0 {
 		return []exit{}, nil
 	}
@@ -271,10 +279,9 @@ func (b *binance) Stops(ctx context.Context) ([]exit, error) {
 	return out, nil
 }
 
-// symbols are the contracts held.
-func (b *binance) symbols() []string {
+func symbolsHeld(lists ...[]held) []string {
 	out := []string{}
-	for _, h := range b.seen {
+	for _, h := range slices.Concat(lists...) {
 		out = append(out, h.VenueSymbol)
 	}
 	slices.Sort(out)
@@ -361,7 +368,7 @@ type trades struct {
 // Fills can miss one kind of trade: one that cost no fee and won or lost
 // nothing, in a contract that is no longer held when its week is read.
 func (b *binance) Fills(ctx context.Context, from, to time.Time, cursor string) ([]Fill, string, error) {
-	at := trades{Income: from.UnixMilli(), Symbols: b.symbols()}
+	at := trades{Income: from.UnixMilli(), Symbols: symbolsHeld(b.seen)}
 	if cursor != "" {
 		at = trades{}
 		if err := json.Unmarshal([]byte(cursor), &at); err != nil {
@@ -411,6 +418,7 @@ func (b *binance) Fills(ctx context.Context, from, to time.Time, cursor string) 
 	var rows []struct {
 		ID, OrderID, Time                                                                int64
 		Symbol, Side, PositionSide, Price, Qty, Commission, CommissionAsset, RealizedPnl string
+		MarginAsset                                                                      string
 		Maker                                                                            *bool
 	}
 	if _, err := b.get(ctx, readonly.BinanceTrades, q, &rows); err != nil {
@@ -435,7 +443,9 @@ func (b *binance) Fills(ctx context.Context, from, to time.Time, cursor string) 
 			past = true
 			continue
 		}
-		out = append(out, f)
+		if slices.Contains(dollars, cmp.Or(r.MarginAsset, dollarOf(symbol), "none")) { // the price and result of ETHBTC are in bitcoin
+			out = append(out, f)
+		}
 	}
 	if at.From = 0; len(rows) >= binanceTrades && !past {
 		at.From = last + 1

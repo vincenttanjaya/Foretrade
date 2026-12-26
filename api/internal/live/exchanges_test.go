@@ -103,6 +103,9 @@ func TestBinanceMargin(t *testing.T) {
 	if near(t, "ratio", o.MarginRatio, 0.3); o.Equity != 1200 || *o.FreeMargin != 700 {
 		t.Errorf("single %+v", o)
 	}
+	// A contract with an end day is named after it.
+	o = overview(false, obj{"totalMarginBalance": "1000", "assets": []obj{asset("USDT", "1000", "600", "150")}, "positions": []obj{held("BTCUSDT_270326", "100", "300")}})
+	near(t, "ratio with a dated contract", o.MarginRatio, 0.05)
 	o = overview(true, obj{"totalMarginBalance": "1500", "availableBalance": "900", "totalCrossWalletBalance": "1100", "totalCrossUnPnl": "-100", "assets": []obj{asset("BNB", "5", "5", "0")},
 		"positions": []obj{held("BTCUSDT", "50", "0"), held("NVDAUSDT", "100", "300"), held("ETHUSDC", "60", "0")}})
 	if near(t, "ratio", o.MarginRatio, 0.11); o.Equity != 1500 || *o.FreeMargin != 900 {
@@ -284,6 +287,29 @@ func TestBinanceHistory(t *testing.T) {
 	reads(t, b)
 	if fills := past(t, b.Fills, from, to); len(fills) != 1 {
 		t.Errorf("%d fills of what is held", len(fills))
+	}
+}
+
+// ETHBTC is priced in bitcoin: its results are not dollars, and nothing here says what they are worth.
+func TestBinanceTradesInBitcoinAreNotCountedAsDollars(t *testing.T) {
+	x := newExchange()
+	to := time.Now().Truncate(time.Millisecond)
+	trade := func(symbol, asset string) obj {
+		o := obj{"symbol": symbol, "id": 1, "orderId": 1, "side": "BUY", "price": "0.05", "qty": "1", "realizedPnl": "0.01", "commission": "0.0001", "commissionAsset": "USDT", "time": to.Add(-time.Hour).UnixMilli(), "positionSide": "BOTH"}
+		if asset != "" {
+			o["marginAsset"] = asset
+		}
+		return o
+	}
+	for _, c := range []struct {
+		symbol, asset string
+		kept          int
+	}{{"ETHBTC", "BTC", 0}, {"ETHBTC", "", 0}, {"BTCUSDC", "USDC", 1}, {"BTCUSDT_270326", "", 1}} {
+		x.answers[pathIncome] = []obj{{"symbol": c.symbol, "incomeType": "COMMISSION", "income": "-1", "asset": "USDT", "time": to.Add(-time.Hour).UnixMilli(), "tranId": 1}}
+		x.answers[pathTrades] = []obj{trade(c.symbol, c.asset)}
+		if fills := past(t, aBinance(x).Fills, to.Add(-24*time.Hour), to); len(fills) != c.kept {
+			t.Errorf("%+v: %+v", c, fills)
+		}
 	}
 }
 

@@ -6173,7 +6173,8 @@ fixed list of paths, 8 seconds each, no redirect followed, the clock taken from 
 
 - Binance (`/fapi/v3/account`, `accountConfig`, `v3/positionRisk`, `symbolConfig`, `openOrders`, `openAlgoOrders`, `userTrades`, `income`): no
   funding or fees since a position opened, and no opening time; a funding payment has no rate or size (0). `cause` is never told. `userTrades` wants
-  a symbol, so the income names the ones traded: a trade with no fee and no result in a contract no longer held is missed. Without multi-assets
+  a symbol, so the income names the ones traded: a trade with no fee and no result in a contract no longer held is missed.
+  Trades and funding of a contract that is not in dollars (ETHBTC) are left out. Without multi-assets
   mode the equity is the dollar assets' (USDT, USDC, …), and `marginRatioPct` the worse asset's.
 - Bitget classic (`/api/v2/mix/…`: accounts, all-position, orders-plan-pending, fills, bill) and unified (`/api/v3/…`: account/assets,
   current-position, unfilled-strategy-orders, fills, financial-records). A code 40085 says that the account is unified. In the classic hedge
