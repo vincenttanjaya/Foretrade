@@ -201,3 +201,13 @@ func TestRebuildFundingWithoutASide(t *testing.T) {
 		}
 	}
 }
+
+// What Foretrade calls a contract can change while it is held: Binance's list was not read yet, or no longer has it.
+func TestRebuildFollowsTheContractNotItsName(t *testing.T) {
+	named := func(f Fill, symbol string) Fill { f.Symbol, f.Contract, f.Book = symbol, "NVDAUSDT", "b"; return f }
+	trades, _ := Rebuild([]Fill{named(fill("a", "buy", 0, 1, 100, 0), "NVDAUSDT"), named(fill("b", "sell", 100, 1, 110, 0), "NVDA@BINANCE")},
+		[]Funding{{Symbol: "NVDA@BINANCE", Contract: "NVDAUSDT", Book: "b", At: at(50), Amount: -3}}, nil)
+	if len(trades) != 1 || trades[0].Status != "closed" || trades[0].Pnl != 7 {
+		t.Errorf("%+v", trades)
+	}
+}

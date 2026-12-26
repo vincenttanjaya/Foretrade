@@ -169,17 +169,19 @@ func Rebuild(fills []Fill, funding []Funding, levels []Level) (trades []Trade, s
 	}
 	slices.SortStableFunc(events, func(a, b event) int { return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.kind, b.kind)) })
 
-	type key struct{ book, contract, symbol, side string }
+	type key struct{ book, contract, side string }
+	// The exchange's own name where there is one: what Foretrade calls the contract can change while it is held.
+	keyOf := func(book, contract, symbol, side string) key { return key{book, cmp.Or(contract, symbol), side} }
 	open := map[key]*position{}
 	var all []*position
 	for _, e := range events {
 		switch {
 		case e.funding != nil:
 			f := e.funding
-			k := key{f.Book, f.Contract, f.Symbol, f.PositionSide}
+			k := keyOf(f.Book, f.Contract, f.Symbol, f.PositionSide)
 			p := open[k]
 			if p == nil && f.PositionSide == "" { // hedge mode, and an exchange that doesn't say which side it was for
-				long, short := open[key{k.book, k.contract, k.symbol, "long"}], open[key{k.book, k.contract, k.symbol, "short"}]
+				long, short := open[key{k.book, k.contract, "long"}], open[key{k.book, k.contract, "short"}]
 				if long != nil && short != nil { // one sum for both, or one of them: nobody knows whose
 					long.FundingMissing, short.FundingMissing = true, true
 					continue
@@ -191,7 +193,7 @@ func Rebuild(fills []Fill, funding []Funding, levels []Level) (trades []Trade, s
 			}
 		case e.level != nil:
 			l := e.level
-			if p := open[key{l.Book, "", l.Symbol, l.PositionSide}]; p != nil {
+			if p := open[keyOf(l.Book, "", l.Symbol, l.PositionSide)]; p != nil {
 				p.setLevels(l.Stop, l.Target, l.At, l.Auto)
 				p.levels = append(p.levels, *l)
 			}
@@ -200,7 +202,7 @@ func Rebuild(fills []Fill, funding []Funding, levels []Level) (trades []Trade, s
 			if !(f.Qty > 0) || !(f.Price > 0) || f.Side != "buy" && f.Side != "sell" {
 				continue
 			}
-			k := key{f.Book, f.Contract, f.Symbol, f.PositionSide}
+			k := keyOf(f.Book, f.Contract, f.Symbol, f.PositionSide)
 			dir := 1.0
 			if f.Side == "sell" {
 				dir = -1
