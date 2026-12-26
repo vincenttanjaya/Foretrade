@@ -302,8 +302,9 @@ func take(ctx context.Context, d *app.Deps, l lane, urgentOnly bool) (q queued, 
 func transmit(ctx context.Context, d *app.Deps, to target, m notify.Message) error {
 	sending, cancel := context.WithTimeout(context.WithoutCancel(ctx), sendTimeout)
 	defer cancel()
+	moment := stopGrace // read here: what follows can outlive this send
 	defer context.AfterFunc(ctx, func() {
-		grace := time.AfterFunc(stopGrace, cancel)
+		grace := time.AfterFunc(moment, cancel)
 		<-sending.Done()
 		grace.Stop()
 	})()
