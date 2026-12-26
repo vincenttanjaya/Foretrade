@@ -139,11 +139,7 @@ func (l *Lark) Send(ctx context.Context, webhook, secret string, m Message) erro
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	client := l.Client
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
-	}
-	resp, err := client.Do(req)
+	resp, err := pinned(l.Client).Do(req)
 	if err != nil {
 		return fmt.Errorf("lark: %w", withoutURL(err)) // the URL holds the webhook's token
 	}

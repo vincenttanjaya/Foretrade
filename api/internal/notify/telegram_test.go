@@ -103,3 +103,16 @@ func TestLarkErrorHidesTheWebhook(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// Nor is a message carried on to another host: a 307 would repeat its body there.
+func TestLarkFollowsNoRedirect(t *testing.T) {
+	var hosts []string
+	l := &Lark{Client: &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		hosts = append(hosts, r.URL.Host)
+		return &http.Response{StatusCode: 307, Header: http.Header{"Location": {"https://evil.example/"}}, Body: http.NoBody, Request: r}, nil
+	})}}
+	err := l.Send(context.Background(), "https://open.larksuite.com/open-apis/bot/v2/hook/0a1b2c3d-4e5f", "", Message{Title: "x"})
+	if err == nil || len(hosts) != 1 {
+		t.Fatalf("%v after asking %v", err, hosts)
+	}
+}
