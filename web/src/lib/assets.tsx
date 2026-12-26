@@ -11,6 +11,8 @@ type AssetsState = {
   bySymbol: Record<string, Asset | undefined>
   /** The listed symbol the newest named answer was asked about (`with`), so a page can tell "not read yet" from "no quote". */
   answeredWith: string | null
+  /** When the newest named answer arrived, by this device's clock; null before the first. */
+  readAt: number | null
 }
 
 const AssetsContext = createContext<AssetsState | null>(null)
@@ -32,7 +34,7 @@ const LISTED_MS = 60_000 // the server re-reads a listed row about every 5 min u
  */
 export function AssetsProvider({ children }: { children: ReactNode }) {
   const catalogue = useInstruments()
-  const [named, setNamed] = useState<{ assets: Asset[]; with: string | null }>({ assets: [], with: null })
+  const [named, setNamed] = useState<{ assets: Asset[]; with: string | null; readAt: number | null }>({ assets: [], with: null, readAt: null })
   const [listed, setListed] = useState<Asset[]>([])
   const [active, setActive] = useState<string | null>(null)
   const hasListed = catalogue.listed.length > 0
@@ -49,7 +51,7 @@ export function AssetsProvider({ children }: { children: ReactNode }) {
         const { assets } = hasListed ? await api.assets('named', withSymbol ? [withSymbol] : undefined) : await api.assets()
         if (n < seq.current.namedApplied) return
         seq.current.namedApplied = n
-        setNamed({ assets, with: withSymbol })
+        setNamed({ assets, with: withSymbol, readAt: Date.now() })
       } catch {
         // keep the last prices; the next poll retries
       }
@@ -87,7 +89,7 @@ export function AssetsProvider({ children }: { children: ReactNode }) {
     const seen = new Set(listedRows.map((a) => a.symbol))
     for (const [symbol, a] of overlay) if (!seen.has(symbol)) listedRows.push(a)
     const assets = [...named.assets.filter((a) => !isListed(a.symbol)), ...listedRows]
-    return { assets, bySymbol: Object.fromEntries(assets.map((a) => [a.symbol, a])), answeredWith: named.with }
+    return { assets, bySymbol: Object.fromEntries(assets.map((a) => [a.symbol, a])), answeredWith: named.with, readAt: named.readAt }
   }, [named, listed, catalogue])
 
   return (
