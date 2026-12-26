@@ -48,6 +48,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
 	"github.com/vincenttanjaya/Foretrade/api/internal/profile"
+	"github.com/vincenttanjaya/Foretrade/api/internal/reasons"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
 	"github.com/vincenttanjaya/Foretrade/api/internal/screener"
 	"github.com/vincenttanjaya/Foretrade/api/internal/scriptalerts"
@@ -227,6 +228,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	launch("live_accounts", func() { live.New(deps).Run(ctx) })
 	launch("screener", func() { screener.Run(ctx, deps, screener.Options{MaxTickers: cfg.ScreenerMaxTickers}) })
 	launch("value", func() { value.Of(deps).Run(ctx) })
+	launch("reasons", func() { reasons.New(deps).Run(ctx) })
 	launch("calendar", func() { events.Run(ctx) })
 	launch("calendar_reminders", func() { events.RunReminders(ctx) })
 	launch("venues", func() { venues.Run(ctx, pool, mkt) })
@@ -418,6 +420,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	alerts.Register(mux, d)
 	chartnotes.Register(mux, d)
 	screener.Register(mux, d)
+	reasons.Register(mux, d)
 	journal.Register(mux, d)
 	value.Register(mux, d)
 	calendar.Register(mux, d)

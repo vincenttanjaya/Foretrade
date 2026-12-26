@@ -84,6 +84,7 @@ REQUIRED_TESTS = frozenset((
     "TestIntegrationHold",
     "TestIntegrationPlan",
     "TestIntegrationCalendar",
+    "TestIntegrationReasons",
 ))
 
 

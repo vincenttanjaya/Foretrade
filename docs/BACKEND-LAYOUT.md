@@ -17,7 +17,7 @@ cmd/api/main.go             wiring: config → pgx pool → migrate → demo use
                             research → aiconfig.Load (AI provider and search keys) → app.Deps → background tasks →
                             routes → server. Tasks: paper (TP/SL watcher), alerts, research (news loop),
                             scheduled_research, signals, forecast_recovery, arena_recovery, live_arena, autopilot,
-                            screener, value, quote_feeds, realtime_quotes. main → start (config.Load; listens on PORT and,
+                            screener, value, reasons, quote_feeds, realtime_quotes. main → start (config.Load; listens on PORT and,
                             when set, ADMIN_PORT) → runWithOptions; run(ctx, cfg, listener) is the seam the
                             integration suite boots. Mounts GET /healthz (X-Api-Commit, X-Quote-Sources) and
                             GET /auth/callback (ChatGPT sign-in), then every package's routes.
@@ -174,7 +174,10 @@ internal/venues/            keeps Binance's stock perps in force: the stored lis
 internal/value/             Conviction ideas: /api/value/*. facts.go and periods.go (accounts point in time), edgar.go (the
                             SEC reader, off without SEC_USER_AGENT), measure.go (numbers), judge.go (the three parts and
                             the trap check, applied on read), job.go (weekdays 22:30 UTC), note.go ("Why is it down?"),
-                            value.go (Of, Ideas, Snapshot and the handlers)
+                            value.go (Of, Ideas, Snapshot and the handlers), basis.go (Company: the figures to keep and compare)
+internal/reasons/           "Is my reason still true?": /api/reasons*. judge.go (then against now: plain rules), choices.go (what
+                            can be a condition today), job.go (the daily check and its bell items), note.go (the change in
+                            words), reasons.go (the rows and the handlers). Register + Run
 internal/calendar/          Event calendar: /api/calendar*. macro.go (published dates of central banks and US releases:
                             add each year's), earnings.go (what is known of a company's next report), moves.go (how prices
                             moved before), job.go (reads report dates), remind.go (bell reminders and the earnings rule),

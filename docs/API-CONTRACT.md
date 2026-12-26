@@ -4004,14 +4004,16 @@ type Notification = { id: string; // "<kind>:<row id>"
 | `script_alert` | "Script alert: buy NVDA" / "Script alert: sell a symbol not in Foretrade"; a test starts "Test · " | "Price 180.5 · interval 60 · nothing is ordered until you confirm a ticket" | `/signals?tab=alerts` |
 | `script_alert_unread` | "Script alert not understood" | "Open Signals to see what arrived" | `/signals?tab=alerts` |
 | `script_alert_more` (one per clock hour) | "More script alerts" | "They are arriving faster than Foretrade notifies one by one. Signals has them all." | `/signals?tab=alerts` |
+| `reason_broken` (a saved reason) | "NVDA: what you said would prove you wrong happened" | the condition and its numbers | `/ideas/reasons/<id>` |
+| `reason_due` (its review date came) | "Time to look at your reason for NVDA" | "You wrote: “…”" | `/ideas/reasons/<id>` |
 | `strategy_signal` (a followed strategy) | "Signal: NVDA is now long" | "NVDA SuperTrend · was flat · last 1h close $180.50 · nothing is ordered" | `/strategies/<id>` |
 
 `POST /api/notifications/seen` `{}` → `204`; sets `users.notifications_seen_at = now()`.
 
 **Urgency and topic.** `urgent` is what may wake someone: `liquidation` and `stop_loss`. Low: finished forecasts,
-briefs, scheduled research, `copy_stopped`, `script_alert_unread` and `script_alert_more`. The rest is `normal`. A topic is what
+briefs, scheduled research, `reason_due`, `copy_stopped`, `script_alert_unread` and `script_alert_more`. The rest is `normal`. A topic is what
 the user picks per channel (below): `positions` (stops, targets, liquidations, autopilot and copied fills), `alerts` (price, odds
-and drawdown alerts, scheduled orders), `signals` (followed strategies, script alerts), `reviews` (briefs, research, forecasts).
+and drawdown alerts, scheduled orders, a broken reason), `signals` (followed strategies, script alerts), `reviews` (briefs, research, forecasts, reasons due).
 
 **Posted items.** Any package puts an item in the bell with `bell.Post(ctx, db, bell.Item{UserID, Kind, Key, Title, Body, Symbol,
 Link, Urgency, Topic})` (`internal/bell`; `db` may be the caller's transaction). It returns false when that user already has the
@@ -5660,6 +5662,69 @@ measured one (a forward estimate is let through as the source's). Links in its t
 "what happened" or bear case fails. `thesis` fits a scheduled thesis review (`POST /api/alerts`, action `research`); both
 fields are empty when either could not stand.
 
+### My reasons (auth required; the words about a change cost 1 credit)
+
+"Is my reason still true?" A user writes why they hold or want a market. Foretrade keeps the figures of that moment, the user's
+words and what they said would prove them wrong, and later sets then beside now. What was written is never changed: a new view is a
+new reason, and a closed one stays as a record. The state comes from the rules below, never from a model.
+
+`GET /api/reasons?show=&symbol=&offset=` (`show`: `open` by default, or `closed`) → `200 { reasons: Reason[], open, closed: number, more: boolean,
+record: { right, partly, wrong, unclear: number } }`, 50 a page: the open ones worst state first, the closed ones newest first. In the list `check.facts` has
+the price only, and `check.answers` and `check.signs` are `[]`. `GET /api/reasons/{id}` → `200 { reason: Reason }`; another user's is `404`, here and below.
+
+`GET /api/reasons/choices?symbol=&side=` → what a reason on this market can be saved with today; `404` for an unknown symbol:
+```ts
+{ symbol, name: string; company: boolean   // false: no accounts are followed for it (a coin, a fund): price and date only
+  facts: Figure[]                          // what will be kept
+  conditions: { kind: Kind; label, unit, now, why: string; suggest: number | null; keys: { key, label: string }[] }[]
+  open: { id, side, words, state: string }[] } // the user's open reasons on it
+```
+`why` is not empty when a condition has no figure to be held against today; such a one is refused at the save. `unit` is `%`, `points`, a currency, `date`,
+or empty when there is nothing to fill in.
+
+`POST /api/reasons` `{ symbol, words, reviewOn: string, side?: 'long' | 'short', origin?: 'idea' | 'paper' | 'real' | 'free',
+conditions?: { kind: Kind, value?: number, key?: string, date?: string }[] }` → `201 { reason }`. Words: 1 to 2000 characters. `reviewOn`: after today, within three
+years. At most 8 conditions, 50 open reasons and 1000 in all (`409`). A condition that is so already is refused: it would be broken at birth.
+A dollar perpetual on a stock (`NVDA@BINANCE`) is kept as the stock.
+
+`POST /api/reasons/{id}/review` `{ reviewOn }` → `200 { reason }`: "I looked at it, ask me again on …". What broke stays broken.
+`POST /api/reasons/{id}/close` `{ outcome: 'right' | 'partly' | 'wrong' | 'unclear', happened?: string }` → `200 { reason }`: keeps how it stood that day.
+Both answer `409` for a closed one. `DELETE /api/reasons/{id}` → `204`.
+
+`POST /api/reasons/{id}/note` → `202 { reason, credits: Credits }`: the change in plain words, 1 credit, written in the background (at most 3 minutes); poll
+the reason while `note.status` is `running`. `503 ai_off` before any charge, `409` while one is being written. One that fails, or that a restart
+interrupted, gives its credit back once. The model gets the state, the figures and the user's words (inside `<untrusted_web_content>`), and may give a figure only as
+its key; the server puts the value in. A sentence with a number of its own or an unknown key is dropped; with none left the note fails.
+```ts
+type Kind = 'price_below' | 'price_above' | 'earnings_fall' | 'margin_fall' | 'debt_rise' | 'warning' | 'business_worse' | 'date'
+interface Reason { id, symbol, name: string; known, company: boolean; side: 'long' | 'short'; origin: 'idea' | 'paper' | 'real' | 'free'; words: string
+  savedAt, reviewOn: string; reviewedAt: string | null; due: boolean      // the review date has come
+  closedAt: string | null; outcome: '' | 'right' | 'partly' | 'wrong' | 'unclear'; happened: string
+  check: Check                                                          // of today; of the day it was closed once it is
+  note: { status: 'running' | 'done' | 'failed'; text, at: string } | null; noteCost: number; canNote: boolean }
+interface Check { state: 'true' | 'weakening' | 'broken' | 'unknown'; headline: string; why: string[]
+  onlyPrice, newReport: boolean; split: number                          // today's shares for one of then; 1 without a split
+  conditions: { id: string; kind: Kind; value?: number; key?, date?: string; label: string
+                state: 'holding' | 'broken' | 'unknown'; text: string; brokenOn?, brokenAs?: string }[]
+  facts: { key, label: string; then, now: Figure; change: number | null; changeText: string; way: '' | 'better' | 'worse'; note: string }[]
+  answers: { key: 'business' | 'cheap' | 'pressure'; then, now: { verdict: string; passed, made, total: number } }[]
+  signs: { key, label, then, now, text: string }[]                      // warnings whose state changed
+  priceDate: string }
+interface Figure { key, label: string; value: number | null; unit, text, to, filed, source, why: string } // null: unknown, and why
+```
+**The rules** (`internal/reasons/judge.go`). `broken`: a condition of the user's happened. One that the daily check found broken stays broken, with the day.
+`unknown`: a condition cannot be checked, or the price or the accounts are missing or too old. `weakening`: no condition broke, but earnings or
+revenue moved 5% or more the wrong way, the margin 2 points or more, "Is the business still good?" got a worse answer, or a warning appeared. Else `true`. A
+price that moved is no reason by itself: when nothing else did, `onlyPrice` says so. Kept figures are put on today's shares after a split. When the
+source has corrected an old figure since, both are said, and a condition whose answer depends on which one is used is `unknown`.
+**Conditions** are held against the last daily close and the last reported twelve months: `price_below` for a long, `price_above` for a short;
+`earnings_fall` (trailing earnings per share, 1 to 95%), `margin_fall` (0.5 to 50 points), `debt_rise` (1 to 500%; with more cash than debt: any net
+debt), `warning` (one of the ideas' warnings that is clear today), `business_worse`, `date`. A short takes the price and the date only. Expected earnings are not
+offered: no source Foretrade may use states them.
+
+**The daily check** holds each open reason once a UTC day, and again after the ideas' job has read its company. It posts `reason_broken` once per
+condition and `reason_due` once per review date (§3 "Notifications"); Today shows both until the reason was looked at.
+
 ### My trades (real accounts, read-only)
 What the user really holds on an exchange, beside the paper account and never mixed with it. Foretrade reads; there is
 no code that places, changes or cancels an order, and no field that takes a key. Three kinds of account, 5 in all per user:
@@ -5782,7 +5847,7 @@ type TodaySection = {
 }
 type TodayItem = {
   key: string         // the same thing keeps its key between reads
-  kind: string        // liquidation | stop | margin | unknown | stale | rule | order_failed | result | brief | alert_near | schedule | earnings | macro | forecast | idea, or a Notification kind
+  kind: string        // liquidation | stop | margin | unknown | stale | rule | order_failed | result | brief | alert_near | schedule | earnings | macro | forecast | idea | reason_broken | reason_due, or a Notification kind
   level: 'danger' | 'careful' | 'info'
   account: 'real' | 'paper' | ''; symbol: string // '' = none, or one without a page here
   text: string; detail: string; value: string    // one sentence, the rest of it, the number behind it
@@ -5803,6 +5868,7 @@ then what is closest to happening; then the newest.
   not answered for is `stale` (over 5 minutes with something open). **Rules**: the day's or week's loss limit once 70% is used
   (`danger` when reached), and a running break. **Alerts** of the last 24 hours that ask for a decision (price, drawdown, odds,
   script, followed strategy) and orders that were not filled; of one kind about one symbol only the newest, with how often it came.
+  **Saved reasons** whose condition broke or whose review date came, as of the last daily check, until the user has looked at them.
 - `happened`, the last 24 hours: what the real positions stand at (left out when one of them has no price), the real trades, the
   paper account since the user's day began, everything else the notifications bell got, and the newest market brief.
 - `coming`: the regular hours of New York, Tokyo, Seoul, Hong Kong and Taipei (`market` calendars; a day nobody verified is left
@@ -6959,6 +7025,15 @@ create table value_notes (id uuid primary key default gen_random_uuid(), user_id
   charged_on date not null, refunded boolean not null default false, measured jsonb not null, note jsonb,
   sources jsonb not null default '[]', error text, created_at timestamptz not null default now(), finished_at timestamptz);
 create unique index value_notes_one_running on value_notes (user_id, symbol) where status = 'running';
+-- 0059_reasons.sql: "My reasons" (§3). kept: the figures at the save; closing: how it stood when it was closed; note_*: the last words about it
+create table reasons (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
+  symbol text not null, side text not null check (side in ('long', 'short')), origin text not null check (origin in ('idea', 'paper', 'real', 'free')),
+  words text not null check (words <> '' and char_length(words) <= 2000), kept jsonb not null, conditions jsonb not null default '[]',
+  saved_at timestamptz not null default now(), review_on date not null, reviewed_at timestamptz, review_told date, checked_at timestamptz,
+  broken_at timestamptz, closed_at timestamptz, outcome text not null default '' check (outcome in ('', 'right', 'partly', 'wrong', 'unclear')),
+  happened text not null default '' check (char_length(happened) <= 2000), closing jsonb,
+  note_status text not null default '' check (note_status in ('', 'running', 'done', 'failed')), note_text text not null default '',
+  note_at timestamptz, note_charged_on date);  -- closed_at, outcome and closing are set together
 -- 0044_live.sql: §3 "My trades". Real accounts, read-only: no row holds anything that could trade or withdraw.
 -- Deleting an account deletes its rows in the other three; (account_id, user_id) references live_accounts (id, user_id).
 create table live_accounts (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,

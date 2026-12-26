@@ -81,6 +81,7 @@ NAMES = (
     "TestIntegrationHold",
     "TestIntegrationPlan",
     "TestIntegrationCalendar",
+    "TestIntegrationReasons",
 )
 
 

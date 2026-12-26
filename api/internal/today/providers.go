@@ -17,6 +17,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/calendar"
 	"github.com/vincenttanjaya/Foretrade/api/internal/live"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
+	"github.com/vincenttanjaya/Foretrade/api/internal/reasons"
 	"github.com/vincenttanjaya/Foretrade/api/internal/value"
 )
 
@@ -29,6 +30,7 @@ func (s *Service) sources() []Provider {
 		{Now, "your paper positions", s.paperPositions},
 		{Now, "your rules", s.rules},
 		{Now, "your alerts", s.fired},
+		{Now, "your saved reasons", s.reasons},
 
 		{Happened, "your real results", s.realResult},
 		{Happened, "your paper result", s.paperResult},
@@ -76,7 +78,7 @@ func bellItems(list []alerts.Notification, now time.Time, call bool) []Item {
 	times := map[int]int{}    // that place → how often it came
 	for _, n := range list {
 		level, isCall := calls[n.Kind]
-		if isCall != call || now.Sub(n.At) > day {
+		if isCall != call || now.Sub(n.At) > day || n.Kind == reasons.KindBroken || n.Kind == reasons.KindDue { // reasons are said by their own source, until looked at
 			continue
 		}
 		i := Item{Key: "bell:" + n.ID, Kind: n.Kind, Level: level, Text: n.Title, Detail: n.Body, At: &n.At, Rank: 20, Action: &Action{"Open", n.Link}}
