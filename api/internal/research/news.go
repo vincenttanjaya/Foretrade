@@ -236,10 +236,10 @@ func (s *Service) handleBrief(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if b == nil {
-		httpx.JSON(w, http.StatusOK, map[string]any{"brief": nil})
+		httpx.JSON(w, http.StatusOK, map[string]any{"on": s.Enabled(), "brief": nil})
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"brief": struct {
+	httpx.JSON(w, http.StatusOK, map[string]any{"on": s.Enabled(), "brief": struct {
 		*MarketBrief
 		Sources []BriefSource `json:"sources"`
 	}{b, citedSources(b, inputs)}})

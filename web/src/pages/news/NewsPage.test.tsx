@@ -233,6 +233,15 @@ describe('NewsPage', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Sentiment · no brief right now' })).toBeInTheDocument()
   })
 
+  it('does not promise a refresh on a server without a search key', async () => {
+    vi.spyOn(api, 'brief').mockResolvedValue({ brief: null, on: false })
+    vi.spyOn(api, 'news').mockResolvedValue({ news: [] })
+    open()
+    expect(await screen.findByRole('heading', { level: 1, name: 'News is off here.' })).toBeInTheDocument()
+    expect(screen.getByText(/no key for one.*admin console/)).toBeInTheDocument()
+    expect(screen.queryByText(/every 2 hours/i)).toBeNull()
+  })
+
   it('says there is no brief right now while the headlines keep coming, and the strip says "no brief"', async () => {
     vi.spyOn(api, 'brief').mockResolvedValue({ brief: null })
     stubWire()

@@ -1406,10 +1406,11 @@ export type BriefFixture = (typeof BRIEF_FIXTURES)[number]
 const briefFixtures = new WeakMap<State, BriefFixture>()
 export function briefFor(s: State): Res<'brief'> {
   const at = briefFixtures.get(s) ?? 'fresh'
-  if (at === 'none') return { brief: null }
+  if (at === 'none') return { on: true, brief: null }
   const n1 = NEWS()[0]
   const bok = { id: 'n-bok', title: 'Bank of Korea holds rates as the won firms', url: 'https://en.yna.co.kr/view/bok-holds', source: 'en.yna.co.kr', publishedAt: hoursAgo(30) }
   return {
+    on: true,
     brief: {
       ...fx.brief,
       bullets: at === 'stale' ? [...fx.brief.bullets, { text: 'The Bank of Korea holds as the won firms', symbols: [], sources: [bok.id] }] : fx.brief.bullets,

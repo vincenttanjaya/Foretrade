@@ -5214,7 +5214,8 @@ More data for every AI surface. Sources:
 `GET /api/news?symbol=BTC&topic=asset|macro&region=crypto|us|east_asia|southeast_asia&limit=30` →
 `200 { "news": NewsItem[] }` newest first (by publishedAt, then fetchedAt), limit ≤ 100; `region` keeps items whose
 `regions` contain it; unknown symbol, topic or region (case-sensitive) → `400 bad_request`.
-`GET /api/news/brief` → `200 { "brief": (MarketBrief & { sources: BriefSource[] }) | null }`: the newest brief that
+`GET /api/news/brief` → `200 { "on": boolean, "brief": (MarketBrief & { sources: BriefSource[] }) | null }`; `on` is false while the
+server has no search key, so that no news will come. `brief` is the newest brief that
 validates, among the newest one and those of the last 24 h, newest first (a brief that stops validating
 falls back to the previous valid one instead of none; every consumer's `LatestBrief` does the same), null when none
 does. `sources` (this endpoint only) are the stored inputs the bullets cite, in input order, as the brief was validated

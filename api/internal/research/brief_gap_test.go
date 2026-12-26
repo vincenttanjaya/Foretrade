@@ -118,12 +118,13 @@ func TestLatestBriefFallbackAndSources(t *testing.T) {
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/news/brief", nil))
 	var got struct {
+		On    bool
 		Brief *struct {
 			ID      string        `json:"id"`
 			Sources []BriefSource `json:"sources"`
 		} `json:"brief"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Brief == nil || got.Brief.ID != prev || len(got.Brief.Sources) != 3 {
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.On != s.Enabled() || got.Brief == nil || got.Brief.ID != prev || len(got.Brief.Sources) != 3 {
 		t.Fatalf("brief response %d %s", rec.Code, rec.Body)
 	}
 	for i, src := range got.Brief.Sources {
@@ -156,7 +157,7 @@ func TestLatestBriefFallbackAndSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/news/brief", nil))
-	if rec.Body.String() != `{"brief":null}`+"\n" {
+	if rec.Body.String() != `{"brief":null,"on":false}`+"\n" {
 		t.Errorf("no brief: %s", rec.Body)
 	}
 }
