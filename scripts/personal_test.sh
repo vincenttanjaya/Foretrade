@@ -115,4 +115,27 @@ env_is WEB_PORT 81
 for bad in 'A=x y' 'A=$HOME' 'a=1' 'A' 'A='; do
 	! "$tmp/app/scripts/setup.sh" "$bad" > "$tmp/out" 2>&1 || fail "setup.sh took: $bad"
 done
+
+# Secrets stay with their owner: no command line carries one, and an .env others could read is closed.
+fresh
+cat > "$tmp/bin/sed" <<FAKE
+#!/bin/sh
+echo "\$*" >> "$tmp/sed-args"
+exec $(command -v sed) "\$@"
+FAKE
+chmod +x "$tmp/bin/sed"
+: > "$tmp/sed-args"
+printf 'ADMIN_EMAIL=me@example.com\nSECRET_KEY=\n' > "$tmp/app/.env"
+chmod 644 "$tmp/app/.env"
+"$tmp/app/scripts/setup.sh" > /dev/null
+rm "$tmp/bin/sed"
+[ -s "$tmp/sed-args" ] || fail "the stand-in for sed was not used"
+for key in SECRET_KEY POSTGRES_PASSWORD ADMIN_PASSWORD; do
+	secret=$(sed -n "s/^$key=//p" "$tmp/app/.env")
+	[ -n "$secret" ] || fail "$key was not filled"
+	! grep -qF -- "$secret" "$tmp/sed-args" || fail "$key was on a command line"
+done
+chmod 644 "$tmp/app/.env"
+"$tmp/app/scripts/setup.sh" > /dev/null
+[ -z "$(find "$tmp/app/.env" -perm /077)" ] || fail "an .env that others could read was left so"
 echo "ok: personal.sh and setup.sh"
