@@ -247,6 +247,14 @@ func TestBellItems(t *testing.T) {
 	}
 }
 
+func TestPercent(t *testing.T) {
+	for in, want := range map[float64]string{0: "0%", 0.02: "under 0.1%", 0.05: "0.1%", 8: "8%", 9.94: "9.9%", 11.4: "11%"} {
+		if got := percent(in); got != want {
+			t.Errorf("%v: %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestRealItems(t *testing.T) {
 	hold := func(pnl ...*float64) (out []live.Position) {
 		for _, p := range pnl {
@@ -260,6 +268,9 @@ func TestRealItems(t *testing.T) {
 		got[0].Detail != "Not closed yet, before fees. At today's rates funding costs about $11.85 a day." ||
 		got[1].Text != "3 real trades in the last day." || got[1].Detail != "Closed trades came to +$70.00, before fees." {
 		t.Errorf("%+v", got)
+	}
+	if got := realItems(live.Snapshot{}, []live.Fill{{RealizedPnl: new(0.0), At: at}}); len(got) != 1 || got[0].Value != "" || got[0].Detail != "" {
+		t.Errorf("an order that only opened closed nothing: %+v", got)
 	}
 	one := realItems(live.Snapshot{Accounts: []live.Account{{Positions: hold(new(12.0))}}}, nil)
 	if len(one) != 1 || one[0].Text != "Your real position is up $12.00." || one[0].Detail != "Not closed yet, before fees." {
