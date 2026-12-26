@@ -4010,6 +4010,7 @@ type Notification = { id: string; // "<kind>:<row id>"
 | `script_alert` | "Script alert: buy NVDA" / "Script alert: sell a symbol not in Foretrade"; a test starts "Test · " | "Price 180.5 · interval 60 · nothing is ordered until you confirm a ticket" | `/signals?tab=alerts` |
 | `script_alert_unread` | "Script alert not understood" | "Open Signals to see what arrived" | `/signals?tab=alerts` |
 | `script_alert_more` (one per clock hour) | "More script alerts" | "They are arriving faster than Foretrade notifies one by one. Signals has them all." | `/signals?tab=alerts` |
+| `watch_*` (the position watch: `watch_liquidation`, `_no_stop`, `_stop_beyond`, `_break`, `_results`, `_funding`, `_blind`) | "Real: a 2.1% fall liquidates NVDA long 20×" | the number behind it, and one thing to do | `/live`, `/account` or `/calendar` |
 | `strategy_signal` (a followed strategy) | "Signal: NVDA is now long" | "NVDA SuperTrend · was flat · last 1h close $180.50 · nothing is ordered" | `/strategies/<id>` |
 | `delivery_failed` (one per channel and UTC day) | "Some notifications did not reach you on Telegram" | the first one's title, and why | `/account#notifications` |
 | `delivery_stopped` | "Telegram notifications were turned off" / "Notifications stopped on iPhone" | what the service said and what to do | `/account#notifications` |
@@ -4018,9 +4019,9 @@ type Notification = { id: string; // "<kind>:<row id>"
 
 `POST /api/notifications/seen` `{}` → `204`; sets `users.notifications_seen_at = now()`.
 
-**Urgency and topic.** `urgent` is what may wake someone: `liquidation` and `stop_loss`. Low: finished forecasts,
+**Urgency and topic.** `urgent` is what may wake someone: `liquidation`, `stop_loss` and `watch_liquidation`. Low: finished forecasts,
 briefs, scheduled research, `copy_stopped`, `script_alert_unread` and `script_alert_more`. The rest is `normal`. A topic is what
-the user picks per channel (below): `positions` (stops, targets, liquidations, autopilot and copied fills), `alerts` (price, odds
+the user picks per channel (below): `positions` (stops, targets, liquidations, the position watch, autopilot and copied fills), `alerts` (price, odds
 and drawdown alerts, scheduled orders), `signals` (followed strategies, script alerts), `reviews` (briefs, research, forecasts).
 
 **Posted items.** Any package puts an item in the bell with `bell.Post(ctx, db, bell.Item{UserID, Kind, Key, Title, Body, Symbol,
@@ -5827,7 +5828,7 @@ type TodaySection = {
 }
 type TodayItem = {
   key: string         // the same thing keeps its key between reads
-  kind: string        // liquidation | stop | margin | unknown | stale | rule | order_failed | result | brief | alert_near | schedule | earnings | macro | forecast | idea | backup, or a Notification kind
+  kind: string        // liquidation | stop | margin | unknown | stale | rule | order_failed | break | funding | result | brief | alert_near | schedule | earnings | macro | forecast | idea | backup, or a Notification kind
   level: 'danger' | 'careful' | 'info'
   account: 'real' | 'paper' | ''; symbol: string // '' = none, or one without a page here
   text: string; detail: string; value: string    // one sentence, the rest of it, the number behind it
@@ -5845,11 +5846,12 @@ then what is closest to happening; then the newest.
   second, and a stop beyond the liquidation is said as such. Leveraged positions without a stop share one line, as do
   those whose distance cannot be told (no price, or a leverage nobody stated: `unknown`, `careful`); a whole
   account's margin ratio is said from 50% (`danger` from 80%) when no single position tells of it. An account the exchange has
-  not answered for is `stale` (over 5 minutes with something open). **Rules**: the day's or week's loss limit once 70% is used
+  not answered for is `stale` (over 5 minutes with something open). **The position watch** adds what only it knows: a market
+  closing for a weekend or holiday (`break`, one line per real or paper) and `funding`, both `careful`. **Rules**: the day's or week's loss limit once 70% is used
   (`danger` when reached), and a running break. **Alerts** of the last 24 hours that ask for a decision (price, drawdown, odds,
   script, followed strategy) and orders that were not filled; of one kind about one symbol only the newest, with how often it came.
 - `happened`, the last 24 hours: what the real positions stand at (left out when one of them has no price), the real trades, the
-  paper account since the user's day began, everything else the notifications bell got, and the newest market brief.
+  paper account since the user's day began, everything else the notifications bell got (but for the position watch's: `now` says those), and the newest market brief.
 - `coming`: the regular hours of New York, Tokyo, Seoul, Hong Kong and Taipei (`market` calendars; a day nobody verified is left
   out), the calendar's next 7 days (reports of what the user holds or watches, and the major releases; `careful` when one of a
   company's last reports moved it further than the user's position is from its liquidation), alerts less than 2% from their
@@ -5996,6 +5998,56 @@ from now: then there is no report within any rule's reach. A user's own date is 
 
 Go: `calendar.Of(d)`; `Upcoming(ctx, symbols, from, to) ([]Event, error)` (nil symbols = every company), `For(ctx, userID, Query)
 (Calendar, error)`, `NextEarnings(ctx, symbol) (Report, error)`.
+
+### Position watch (auth required, 0 credits)
+
+Speaks up when an open position needs a look, real ("My trades", as last read from the exchange) or paper; every message starts
+with "Real:" or "Paper:". Package `api/internal/guardian`; one look every 30 seconds in the background, no model call, and never
+an order: for a real position it says "do this on the exchange".
+
+- `GET /api/position-watch` → `{ settings: WatchSettings, defaults: WatchSettings, positions: WatchedPosition[] }`, the caller's.
+- `PUT /api/position-watch/settings` `WatchSettings` (all of it) → `{settings}`. 400 outside the ranges below.
+- `PUT /api/position-watch/positions/{id}/snooze` `{hours: 0..168}` → `{position}`; 0 ends it. 404 for a position that is closed or
+  someone else's.
+
+```ts
+type WatchSettings = {
+  liquidation: { on: boolean; steps: { pct: number; days: number }[] } // exactly 3, each nearer than the one before: pct 0.2–50, days 0–10
+  noStop: { on: boolean; minutes: number }      // 1–1440
+  stopBeyond: { on: boolean }
+  break: { on: boolean; hours: number }         // 1–72
+  results: { on: boolean; days: number }        // 1–14
+  funding: { on: boolean; marginPct: number; dayPct: number } // 1–500, 0.1–100
+  blind: { on: boolean }
+}
+type WatchedPosition = {
+  id: string; account: 'real' | 'paper'; accountId: string; entryId: string // a real account's id; the entry's of a position entered by hand
+  symbol: string; contract: string; marginMode: 'cross' | 'isolated' | ''; side: 'long' | 'short'; leverage: number // 0 = unknown
+  status: 'danger' | 'careful' | 'unseen' | 'watching' // unseen: how close it is can't be told, which is never shown as fine
+  awayPct: number | null       // the move against it that liquidates it; null = unknown, or nothing liquidates it
+  normalDayPct: number | null  // that symbol's median daily move over its last 60 sessions; null = unknown
+  notes: { check: string; text: string; about: string }[] // what is true now, sent or not, the worst first
+  snoozedUntil: string | null; checkedAt: string
+}
+```
+
+| check | speaks when | default | bell kind |
+|---|---|---|---|
+| `liquidation` | the distance reaches a step: `pct` percent, or `days` of the symbol's own normal days, whichever is wider; and once past it (real only: the paper account liquidates and says so itself) | 5% / 3 days, 3% / 1.5, 1% / 0.5 | `watch_liquidation`, `urgent` |
+| `noStop` | a leveraged position has had no stop for `minutes`. Where the exchange does not say, nothing is claimed | 10 | `watch_no_stop` |
+| `stopBeyond` | the liquidation comes before the stop | on | `watch_stop_beyond` |
+| `break` | the stock's own exchange closes within `hours` for over 30 hours, with a leveraged position held. Says how many of its past closures went as far as the liquidation, from hourly prices of the perp; with fewer than 4 to measure, "unknown" | 12 | `watch_break` |
+| `results` | a held company reports within `days`, listed or announced dates only; once per report. With the calendar's own reminders on, the last day is left to those | 3 | `watch_results` |
+| `fundingPaid` | funding has taken `marginPct` of the margin; again at 2 and 4 times that | 10 | `watch_funding` |
+| `fundingDear` | holding costs `dayPct` of the margin a day at the current rate | 2 | `watch_funding` |
+| `blind` | a leveraged position's price, leverage or account can't be read for 10 minutes | on | `watch_blind` |
+
+Each speaks **once**: a check re-arms only after things have clearly recovered (for a step, a quarter further away than it, and at
+least half a point), and speaks again before that only when it gets worse. A price that can't be read changes nothing and never
+counts as recovered. A position that is closed is forgotten; one turned round is a new one. A snooze keeps a position quiet, except
+for a liquidation step nearer than the one it stood at. Only `watch_liquidation` is urgent, so only it passes quiet hours; all are in
+the topic `positions`. What was said is stored with the state in one transaction (`guardian_positions`), so a restart or two
+servers repeat nothing.
 
 ### Binance stock perps (auth required, 0 credits)
 Binance's futures market lists perpetuals on stocks and ETFs (`contractType: "TRADIFI_PERPETUAL"`). They are a second venue
@@ -7129,6 +7181,11 @@ create table watchlists (id uuid primary key default gen_random_uuid(), user_id 
   name text not null, place int not null, created_at timestamptz not null default now()); -- unique (user_id, lower(name))
 create table watchlist_items (list_id uuid not null references watchlists on delete cascade, symbol text not null, place int not null,
   note text not null default '', target double precision, added_at timestamptz not null default now(), primary key (list_id, symbol));
+-- 0057_guardian.sql: §3 "Position watch"
+create table guardian_settings (user_id uuid primary key references users on delete cascade, settings jsonb not null, updated_at timestamptz); -- no row: the defaults
+create table guardian_positions (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
+  key text not null, account text not null check (account in ('real', 'paper')), seen jsonb, state jsonb, snoozed_until timestamptz,
+  checked_at timestamptz, unique (user_id, key)); -- one per open position: what was seen, and what was said about it
 -- 0053_backtest.sql: §3 "Scan a strategy". rows and failed fill up while it runs; strategy_id has no foreign key, a built-in is not in strategies
 create table strategy_scans (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
   strategy_id uuid not null, name text not null, spec jsonb not null, market_group text not null check (market_group in ('us', 'asia', 'crypto', 'mine')),

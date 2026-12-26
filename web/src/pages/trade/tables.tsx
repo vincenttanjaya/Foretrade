@@ -130,6 +130,7 @@ export function PositionsTable({
   empty,
   active,
   onChanged,
+  under,
 }: {
   positions: Position[] | null
   closing: string | null
@@ -137,6 +138,7 @@ export function PositionsTable({
   empty: ReactNode
   active?: string
   onChanged?: () => void // after a partial close
+  under?: (p: Position) => ReactNode // said right below a position's numbers
 }) {
   const navigate = useNavigate()
   const quotes = useAssetsIfAny()?.bySymbol // a quote feed's mark says how fresh it is, as the Trade page does
@@ -214,6 +216,13 @@ export function PositionsTable({
                   </Button>
                 </td>
               </tr>,
+              under && (
+                <tr key={`${p.symbol} under`}>
+                  <td colSpan={perp ? 7 : 6} className="p-0">
+                    <div className="sticky left-0 w-[100cqw] px-4 pb-2 whitespace-normal">{under(p)}</div>
+                  </td>
+                </tr>
+              ),
               <PositionExitsRow key={`${p.symbol} exits`} position={p} cols={perp ? 7 : 6} onChanged={onChanged} />,
             ])
           )}

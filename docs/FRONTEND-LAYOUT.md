@@ -274,6 +274,10 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   Lark; under each channel that is on, what it sends, and quiet hours for all of them (`DeliverySettings.tsx`); how
   the channel is doing, what a test came to and the daily "still running" switch (`DeliveryHealth.tsx`).
   `/account#notifications` opens there.
+  **Position watch** (`src/pages/watch/`, client and limits in `src/lib/positionWatch.ts`, mock `e2e/mock-position-watch.ts`):
+  `WatchCard.tsx`, above the notifications (`/account#position-watch`), sets which checks speak up and when. `WatchChip.tsx` says
+  how the watch sees one position, with what is true of it now and "Quiet for", on My trades' cards and under the paper
+  positions on Account (`PositionsTable`'s `under`); both read `usePositionWatch.ts`. What it can't tell is said, never shown as fine.
   **Security** (`src/pages/account/Security.tsx`), below the notification settings: current/new/confirm password with
   inline errors and a show/hide button each, and "Sign out other sessions" behind a confirm dialog. A wrong current
   password is a 400 on its field, never a sign-out. For a `managed` account the card says the server's environment

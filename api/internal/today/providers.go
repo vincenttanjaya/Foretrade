@@ -15,6 +15,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/alerts"
 	"github.com/vincenttanjaya/Foretrade/api/internal/bell"
 	"github.com/vincenttanjaya/Foretrade/api/internal/calendar"
+	"github.com/vincenttanjaya/Foretrade/api/internal/guardian"
 	"github.com/vincenttanjaya/Foretrade/api/internal/live"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/value"
@@ -27,6 +28,7 @@ func (s *Service) sources() []Provider {
 	return []Provider{
 		{Now, "your real positions", s.realPositions},
 		{Now, "your paper positions", s.paperPositions},
+		{Now, "your position watch", s.watched},
 		{Now, "your rules", s.rules},
 		{Now, "your alerts", s.fired},
 		{Now, "your notification channels", s.delivery}, // health.go
@@ -81,7 +83,7 @@ func bellItems(list []alerts.Notification, now time.Time, call bool) []Item {
 		if unwatched[n.Kind] {
 			level, isCall = Careful, true
 		}
-		if isCall != call || now.Sub(n.At) > day {
+		if isCall != call || now.Sub(n.At) > day || guardian.Kind(n.Kind) { // the watch's are said by the positions, as they are now
 			continue
 		}
 		i := Item{Key: "bell:" + n.ID, Kind: n.Kind, Level: level, Text: n.Title, Detail: n.Body, At: &n.At, Rank: 20, Action: &Action{"Open", n.Link}}
