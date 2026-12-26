@@ -147,7 +147,7 @@ function AlertForm({ id, symbol, given, initialKind, dialog }: { id: string; sym
         <h2 id={`${id}-title`} className="font-display text-2xl leading-tight font-medium">
           Alert me on {symbol}
         </h2>
-        <p className="mt-1 text-[13px] text-muted">It shows in the bell, and by email or Lark if you turned them on in Account.</p>
+        <p className="mt-1 text-[13px] text-muted">It shows in the bell, and on your phone, Telegram, Lark or email if you turned those on in Account.</p>
       </div>
 
       <div role="radiogroup" aria-label="Alert type" className="flex gap-2">

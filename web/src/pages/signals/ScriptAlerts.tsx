@@ -218,7 +218,7 @@ function Setup({ data, url, setAddress, reload }: {
                 Notify me about signals
               </label>
               <p className="mt-1 pl-7 text-[13px] leading-relaxed text-muted">
-                In the bell, and by email or Lark if you turned those on in your account. Up to 10 an hour, then one summary.
+                In the bell, and on your phone, Telegram, Lark or email if you turned those on in your account. Up to 10 an hour, then one summary.
               </p>
             </div>
           </>
