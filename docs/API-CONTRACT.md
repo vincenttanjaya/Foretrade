@@ -6166,7 +6166,7 @@ type LiveAccount = {
   notional: number; effectiveLeverage: number | null // Σ |size| × mark, and that / equity
   unrealizedPnl: number | null; fundingPerDay: number | null // < 0 = pays
   positions: LivePosition[] // closest to liquidation first, unknown last
-  history: { fills: number; first: string | null; last: string | null; complete: boolean; limited: boolean }
+  history: { fills: number; first: string | null; last: string | null; complete: boolean; limited: boolean } // complete: false too while a changed position's fills, or a page that failed, are still to be read
 }
 type LivePosition = {
   id: string // of one entered by hand, else ''
