@@ -615,6 +615,10 @@ func TestWatchingItems(t *testing.T) {
 	if len(gap) != 1 || gap[0].Kind != "server_gap" || gap[0].Level != Careful || gap[0].Account != "" {
 		t.Fatalf("%+v", gap)
 	}
+	token := []alerts.Notification{{ID: "access_token:1", Kind: "access_token", Title: "New access token", Link: "/account#access-tokens", At: at}}
+	if got := bellItems(token, at, true); len(got) != 1 || got[0].Kind != "access_token" || got[0].Level != Careful || got[0].Account != "" || !got[0].Quotes() {
+		t.Fatalf("a new access token: %+v", got)
+	}
 	if items := backupItems(backups.Status{LastAt: &at}, at); items != nil {
 		t.Fatalf("a good backup is no item: %+v", items)
 	}

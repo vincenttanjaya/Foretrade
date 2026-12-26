@@ -839,13 +839,13 @@ cleared when the next one is made.
 
 `POST /api/me/tokens` `{ "name": string, "scope": "read" | "paper", "days"?: number }` → `200 { "token": AccessToken, "secret": string }`
 `days` is 1..366 (default 90). `secret` (`foretrade_` and 43 characters) is in this answer and nowhere else: only its SHA-256 is
-stored. `400 bad_request`; `409 conflict` past 10 tokens; `429 rate_limited` past 10 new ones in 10 minutes.
+stored. The user is told in the bell and on their channels (`access_token`), in the same transaction. `400 bad_request`; `409 conflict` past 10 tokens; `429 rate_limited` past 10 new ones in 10 minutes.
 
 `DELETE /api/me/tokens/{id}` → `204`, and the next request with it is a 401. `404 not_found` for one that isn't the caller's.
 
 A token ends at `expiresAt`, when it is removed, and with whatever it was made under: **any** change of the password (by the user,
 an admin, or the environment at boot) and disabling the account delete all of the user's tokens in the same transaction (a trigger
-on `users`), and enabling the account doesn't bring them back. "Sign out other sessions" leaves them: they are not sessions.
+on `users`), and enabling the account doesn't bring them back. "Sign out other sessions" leaves them: they are not sessions. An admin who revokes the user's sessions removes them too.
 
 ### POST /mcp (access token, 0 credits)
 
@@ -4151,7 +4151,7 @@ type Notification = { id: string; // "<kind>:<row id>"
                           | "stop_loss" | "take_profit" | "liquidation" | "autopilot" | "copy_order" | "copy_stopped"
                           | "forecast_completed" | "forecast_failed" | "forecast_resolved"
                           | "script_alert" | "script_alert_unread" | "script_alert_more" | "strategy_signal"
-                          | "delivery_failed" | "delivery_stopped" | "server_gap" | "alive" | "exchange_key"
+                          | "delivery_failed" | "delivery_stopped" | "server_gap" | "alive" | "exchange_key" | "access_token"
                           | "exchange_position" | "exchange_watched"
                           | string; // a posted item's own kind: show it like any other
                       title: string; body: string; symbol: string | null; link: string; at: string;
@@ -4189,12 +4189,13 @@ type Notification = { id: string; // "<kind>:<row id>"
 | `exchange_key` (§ "My trades") | "Real: your Binance key can now do more than read" / "Foretrade stopped reading Bitget" | what to change, and that the key was deleted here | `/live` |
 | `server_gap` (§ "When Foretrade is off") | "Foretrade was off from 14:05 to 17:20" / "Foretrade was not checking from …" | what was not checked, and what the charts say was missed | `/today` |
 | `alive` (one a day, on request) | "Foretrade is running, watching 3 real positions, 2 alerts" | what it can't read or check just now, if anything | `/today` |
+| `access_token` (one was made for the account) | "New access token: “Laptop”" | when it was made, what it can do and until when, and where to remove it; never the token | `/account#access-tokens` |
 | `exchange_position` (an exchange changed what the user holds) | "Paper NVDA long: PopDEX's new terms bring liquidation closer" / "Real AAPL short: PopDEX no longer lists it" | "Estimated liquidation $212.40 before, $217.10 now; the price is $235.00. Maximum leverage 20× → 10×. …" | `/account` or `/live` |
 | `exchange_watched` (what they watch) | "PopDEX changed 3 markets you watch" | "AAPL: maximum leverage 20× → 10×. …" | `/calendar#exchanges` |
 
 `POST /api/notifications/seen` `{}` → `204`; sets `users.notifications_seen_at = now()`.
 
-**Urgency and topic.** `urgent` is what may wake someone: `liquidation`, `stop_loss`, `watch_liquidation`, an `exchange_key` that was deleted, and an `exchange_position` that brings liquidation closer or puts the leverage above the cap. Low: finished forecasts,
+**Urgency and topic.** `urgent` is what may wake someone: `liquidation`, `stop_loss`, `watch_liquidation`, an `exchange_key` that was deleted, `access_token` (sent on every channel that is on, whatever its topics), and an `exchange_position` that brings liquidation closer or puts the leverage above the cap. Low: finished forecasts,
 briefs, scheduled research, `reason_due`, `copy_stopped`, `script_alert_unread`, `script_alert_more` and `exchange_watched`. The rest is `normal`. A topic is what
 the user picks per channel (below): `positions` (stops, targets, liquidations, the position watch, autopilot and copied fills, `exchange_position`), `alerts` (price, odds
 and drawdown alerts, scheduled orders, a broken reason), `signals` (followed strategies, script alerts), `reviews` (briefs, research, forecasts, reasons due).
@@ -7076,7 +7077,7 @@ type AuditEntry = { id: string; action: AuditAction;
   // user.update          { name?: { from, to }, role?: { from, to }, creditLimit?: { from, to } }  (changed fields only)
   // user.disable         { sessionsRevoked: number, devicesRemoved: number, autopilotsStopped: number, copyPlansStopped: number }      user.enable  {}
   // user.password        { generated: boolean, sessionsRevoked: number, devicesRemoved: number }
-  // user.sessions_revoke { sessionsRevoked: number, devicesRemoved: number }
+  // user.sessions_revoke { sessionsRevoked: number, devicesRemoved: number, tokensRemoved: number }
   // user.portfolio_reset {}
   // user.credits_reset   { creditsBefore: number }
   // user.delete          { name, role }
@@ -7090,7 +7091,7 @@ type AuditEntry = { id: string; action: AuditAction;
 | `GET /api/admin/users/{id}` | — | `200 AdminUserDetail` (the object itself: `{ user, defaultCreditLimit, usage, counts, portfolio, trades, activity, audit }`) | 404 |
 | `PATCH /api/admin/users/{id}` | `{ name?: string, role?: Role, creditLimit?: number \| null, disabled?: boolean }`: absent = unchanged, `creditLimit: null` = back to the default; at least one field | `200 { user: AdminUser }`. `disabled: true` sets `disabled_at = now()`, deletes all their sessions, removes the phones and browsers that take their notifications and stops their running autopilot and active copy plans (`stopReason: "account_disabled"`, positions kept, no market call) atomically in the same transaction, even while the live job is off (a running forecast or arena run still finishes; its credits were spent); `false` clears it (they sign in again). Audit: `user.disable` / `user.enable` when the status changes, `user.update` when name/role/creditLimit change | 400, 404, 409 self-disable/self-demote, last active admin |
 | `POST /api/admin/users/{id}/password` | `{ password?: string }`: omitted → generated | `200 { user: AdminUser, password?: string }` (`password` only when generated). Deletes all the target's sessions except the caller's current one (resetting your own password keeps you signed in here) and all the phones and browsers that take their notifications. A disabled account stays disabled. Audit `user.password` | 400, 404, 409 managed account |
-| `POST /api/admin/users/{id}/sessions/revoke` | `{}` | `200 { user: AdminUser, revoked: number }`. Deletes all their sessions except the caller's current one, and removes their devices as above. Audit `user.sessions_revoke` (also when 0) | 404 |
+| `POST /api/admin/users/{id}/sessions/revoke` | `{}` | `200 { user: AdminUser, revoked: number, tokens: number }`. Deletes all their sessions except the caller's current one, removes their devices as above and all their access tokens (`tokens`: how many). Audit `user.sessions_revoke` (also when 0) | 404 |
 | `POST /api/admin/users/{id}/reset-portfolio` | `{}` | `200 { user: AdminUser, portfolio: Portfolio \| null }`. Same as `POST /api/portfolio/reset` for that user (cash = starting balance; positions and trades deleted). Audit `user.portfolio_reset` | 404 |
 | `POST /api/admin/users/{id}/reset-credits` | `{}` | `200 { user: AdminUser }`. Today's (UTC) usage → 0. A running arena run's later refund floors at 0. Audit `user.credits_reset` | 404 |
 | `DELETE /api/admin/users/{id}` | `{}` (the console asks the admin to type the user's email first; the server does not) | `204`. Deletes the account and everything that cascades from it (sessions, paper account, positions, trades, usage, chats, forecasts, strategies, AI portfolios, arena runs, script alert address and signals). A running forecast or arena run stops at its next write. Audit `user.delete` | 404, 409 self, last active admin |

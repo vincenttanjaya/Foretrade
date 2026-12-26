@@ -109,19 +109,20 @@ export function UserDetailPage() {
       },
     },
     revoke: {
-      title: 'Revoke all sessions?',
+      title: 'Revoke all sessions and access tokens?',
       body: (
         <p>
           Signs <span className="break-all">{u.email}</span> out of {plural(u.sessions, 'live session')}
           {self ? ', except this one' : ''}. They can sign in again with their password.
           Notifications to their phones and browsers end until they turn them on again.
+          It also removes every access token of the account: an assistant or program that uses one stops working and has to be connected again.
         </p>
       ),
-      label: 'Revoke sessions',
+      label: 'Revoke sessions and tokens',
       run: async () => {
         const res = await api.revokeSessions(u.id)
         applied(res.user)
-        toast(`Revoked ${plural(res.revoked, 'session')}.`)
+        toast(`Revoked ${plural(res.revoked, 'session')} and removed ${plural(res.tokens, 'access token')}.`)
       },
     },
     credits: {
@@ -222,7 +223,7 @@ export function UserDetailPage() {
             </Action>
             <Action>
               <Button variant="secondary" className="w-full" onClick={() => setConfirm('revoke')}>
-                Revoke sessions
+                Revoke sessions and tokens
               </Button>
             </Action>
             <Action>

@@ -117,6 +117,7 @@ describe('Account security', () => {
     const start = await screen.findByRole('button', { name: 'Sign out other sessions' })
     await user.click(start)
     const dialog = () => screen.getByRole('dialog', { name: 'Sign out other sessions?' })
+    expect(dialog()).toHaveTextContent('Access tokens keep working') // whoever clears out a stranger must know to remove those too
     await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(revoke).not.toHaveBeenCalled()

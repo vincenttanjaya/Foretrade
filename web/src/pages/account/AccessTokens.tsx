@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useLocation } from 'react-router'
 import { useToast } from '../../components/toast'
 import { Button } from '../../components/ui/Button'
 import { Input, Label, Select } from '../../components/ui/Input'
@@ -40,6 +41,13 @@ export function AccessTokens() {
     shown.current?.focus()
     shown.current?.select()
   }, [secret])
+
+  // "/account#access-tokens", from the message about a new one: the page is long and loads late.
+  const { hash } = useLocation()
+  const loaded = data != null
+  useEffect(() => {
+    if (loaded && hash === '#access-tokens') section.current?.scrollIntoView?.({ block: 'start' })
+  }, [loaded, hash])
 
   async function create(e: FormEvent) {
     e.preventDefault()
@@ -88,7 +96,7 @@ export function AccessTokens() {
 
   const full = !!data && data.tokens.length >= data.max
   return (
-    <section ref={section} tabIndex={-1} aria-labelledby={`${id}-title`} className="space-y-4 border-t border-border pt-5 outline-none">
+    <section ref={section} tabIndex={-1} aria-labelledby={`${id}-title`} className="scroll-mt-20 space-y-4 border-t border-border pt-5 outline-none">
       <div>
         <h4 id={`${id}-title`} className="text-sm font-semibold">
           Access tokens

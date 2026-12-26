@@ -27,9 +27,9 @@ const str = (v: unknown) => (v === null || v === undefined ? '' : typeof v === '
 const limit = (v: unknown) => (v === null ? 'default' : str(v))
 const plural = (n: unknown, one: string) => `${str(n)} ${one}${n === 1 ? '' : 's'}`
 
-/** "2 sessions revoked · 1 device off notifications". */
+/** "2 sessions revoked · 1 device off notifications · 1 access token removed". */
 const signedOut = (d: AuditEntry['detail']) =>
-  `${plural(d.sessionsRevoked ?? 0, 'session')} revoked${d.devicesRemoved ? ` · ${plural(d.devicesRemoved, 'device')} off notifications` : ''}`
+  `${plural(d.sessionsRevoked ?? 0, 'session')} revoked${d.devicesRemoved ? ` · ${plural(d.devicesRemoved, 'device')} off notifications` : ''}${d.tokensRemoved ? ` · ${plural(d.tokensRemoved, 'access token')} removed` : ''}`
 
 const SEEDED: [key: string, one: string, many: string][] = [
   ['forecasts', 'forecast', 'forecasts'],

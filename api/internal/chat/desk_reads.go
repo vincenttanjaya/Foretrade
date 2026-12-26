@@ -411,10 +411,6 @@ func (a *agentRun) myDesk(ctx context.Context, input json.RawMessage) (string, e
 	return "", errors.New("view must be attention, real_positions, rules, calendar or watchlists")
 }
 
-// measuredKinds are the Today items whose words are Foretrade's own. The rest
-// can quote a headline, a note or a question, so they are marked as data.
-var measuredKinds = []string{"liquidation", "stop", "margin", "unknown", "stale", "rule", "earnings", "macro"}
-
 func (a *agentRun) attention(ctx context.Context) (string, error) {
 	all, err := today.New(a.d).All(ctx, a.userID)
 	if err != nil {
@@ -446,10 +442,10 @@ func (a *agentRun) attention(ctx context.Context) (string, error) {
 			if i.Detail != "" {
 				text += " " + i.Detail
 			}
-			if slices.Contains(measuredKinds, i.Kind) {
-				text = clip(text, 300)
-			} else {
+			if i.Quotes() {
 				text = readText(text, 300, &cut)
+			} else {
+				text = clip(text, 300)
 			}
 			x.Items = append(x.Items, item{i.Level, i.Account, i.Symbol, text, i.Value, i.At})
 		}

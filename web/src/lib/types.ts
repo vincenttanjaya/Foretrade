@@ -1976,6 +1976,7 @@ export type NotificationKind =
   | 'exchange_key' // an exchange key can do more than read, or nobody can tell
   | 'server_gap' // Foretrade was off, or not checking
   | 'alive' // the daily "still running" message
+  | 'access_token' // a new access token to the account
 
 /** One bell item, derived on read from the last 14 days. */
 export type Notification = {

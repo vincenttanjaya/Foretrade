@@ -110,6 +110,14 @@ Account > Notifications. A password change, *Sign out other sessions* and an adm
 end notifications on every other phone and browser too, and drop what was still waiting for them. They do not touch Telegram,
 Lark and email: when a phone with Telegram on it is lost, sign that phone out of Telegram as well. The app's service worker shows notifications and an offline page and stores nothing.
 
+**Access tokens.** A token made under Account > Security lets an assistant use `/mcp` as its owner, and opens nothing else: no page,
+no other route and no admin action. It is 256 random bits, kept only as a SHA-256 hash, shown once, and ends within a year. `/mcp` takes
+it from the `Authorization` header only, never a session cookie, so another site can't use a signed-in browser to call it. Whoever has
+a session can make one, so its owner is told at once, in the bell and on every notification channel that is on. Removing it, a new
+password, disabling or deleting the account and an admin revoking the user's sessions end it at once. *Sign out other sessions* does
+**not**: look through the list as well, or change the password.
+What a planted instruction could do through one is in `docs/CODEX.md`.
+
 **The heartbeat.** With `HEARTBEAT_URL` set, the server fetches that address every five minutes while its checks work. The request
 carries nothing about users or accounts, but its host learns your server's address and when it is up. The address is never logged:
 whoever knows it can keep the alarm silent.
@@ -168,8 +176,10 @@ non-public addresses. A `CRAWL_TOKEN` from the environment is sent only to `CRAW
 email, password hash, chats and portfolio, and notification webhooks, in the clear. Encrypt it before it leaves your
 machines. Provider keys, the ChatGPT sign-in, Telegram bot tokens and the push key inside it stay encrypted under `SECRET_KEY`, so back up `.env` too
 (no backup script copies it, the nightly service included),
-and store the two apart: together they open everything. Restoring also brings back the passwords, accounts and
-sessions of the time of the backup, so disable again anyone you have removed since.
+and store the two apart: together they open everything. Restoring also brings back the passwords, accounts,
+sessions and access tokens of the time of the backup, so disable again anyone, and remove again any token, you have removed
+since. Restore only a file you made and kept yourself: loading a dump runs the SQL in it as the database's superuser, so a
+planted one can do anything the database container can.
 
 **Script alerts: one public route.** `POST /api/hooks/alerts/{token}` takes alerts from OpenMarket or TradingView
 without a session, and is the only route outside the `Origin` and JSON rule above. The token in the address stands in
