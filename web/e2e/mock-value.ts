@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import type { Credits } from '../src/lib/types'
 import type { Fit, Idea, IdeaBoard, IdeaNote, IdeaSave, IdeaStock } from '../src/lib/value'
 import raw from './fixtures/value.json' with { type: 'json' }
+import { proof } from './fixtures/value-proof'
 
 const fixture = raw as unknown as { board: Omit<IdeaBoard, 'counts' | 'total'>; stocks: Record<string, IdeaStock> }
 
@@ -56,6 +57,8 @@ export function valueRoutes(on: On, { fail, spend }: Tools) {
     const from = Number(q.get('offset') ?? 0)
     return { ...fixture.board, ideas: rows.slice(from, from + Number(q.get('limit') || 50)), total: rows.length, counts }
   })
+
+  on('GET', '/api/value/record', () => proof)
 
   on('GET', '/api/value/stocks/:id', ({ s, id }): IdeaStock => {
     const stock = need(id)

@@ -24,7 +24,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(card(page, 'Meta')).toContainText('New shares dilute owners')
     await expectAccessible(page)
     await expectNoHorizontalScroll(page)
-    if (isMobile) for (const b of await page.getByRole('main').getByRole('button').all())
+    if (isMobile) for (const b of await page.getByRole('main').locator('button:not([aria-label="Which picks"] button)').all()) // a segment's target is its track, 44 px
       if (await b.isVisible()) expect((await b.boundingBox())!.height, await b.innerText()).toBeGreaterThanOrEqual(44)
     await shot(page, `ideas-${scheme}`)
 
@@ -37,6 +37,31 @@ for (const scheme of ['light', 'dark'] as const) {
     await expectAccessible(page)
     await expectNoHorizontalScroll(page)
     await shot(page, `idea-${scheme}`)
+  })
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`whether the ideas worked, for real picks and on the past (${scheme})`, { tag: '@mobile' }, async ({ page, isMobile }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.goto('/ideas')
+    const proof = page.getByRole('region', { name: 'Has this worked?' })
+    await expect(proof).toContainText('Not enough to say: no 6-month result yet.')
+    await expect(proof.getByRole('listitem', { name: 'After 1 month' })).toContainText('2 of 4 did better')
+    await proof.getByText('Every pick since', { exact: false }).or(proof.getByText('The newest 4 of 6 picks')).first().click()
+    await expect(proof.getByRole('row', { name: /Moderna/ })).toContainText('No longer trading')
+    await proof.getByText('How a verdict is tested').click()
+    await expectAccessible(page)
+    await expectNoHorizontalScroll(page)
+    await shot(page, `proof-real-${scheme}`)
+
+    await proof.getByRole('button', { name: 'Test on the past' }).click()
+    await expect(proof).toContainText('the range has both better and worse in it, so this can be luck')
+    await expect(proof.getByRole('listitem')).toHaveCount(4 + 6) // the periods, and what is wrong with the test
+    await proof.getByText('When this page claims anything').click()
+    if (isMobile) for (const b of await proof.getByRole('button').all()) expect((await b.boundingBox())!.height, await b.innerText()).toBeGreaterThanOrEqual(40)
+    await expectAccessible(page)
+    await expectNoHorizontalScroll(page)
+    await shot(page, `proof-past-${scheme}`)
   })
 }
 

@@ -236,8 +236,10 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
 - **Conviction ideas** (contract "Conviction ideas"; types, client and formatters in `src/lib/value.ts`) — a ranked list with
   views Ideas / Do not fit / Not enough data / All / Saved, filters in the URL (folded away on phones), and for each company
   three separate answers (Good business, Cheap, Under pressure: Yes / Partly / No / Unknown with the checks passed), its P/E
-  against its own usual one, and its warnings. Under it: what past ideas did next (the forward record) and how the list is
-  made, including that the rules are not backtested. A company's page (`IdeaPage.tsx`) has every check with its numbers;
+  against its own usual one, and its warnings. Under it: "Has this worked?" (`Proof.tsx`, loads itself: real picks and the
+  test on the past in two tabs, each period against the rest of the list and the home indexes with its 90% range, the server's
+  wording of what may be claimed, the test's biases beside its result, and the verdicts' score; mock numbers in
+  `e2e/fixtures/value-proof.ts` are invented) and how the list is made. A company's page (`IdeaPage.tsx`) has every check with its numbers;
   "Is it cheap for a good reason?" (the trap check, with what could not be measured under "Look these up yourself");
   "Why is it down?" (`WhyDown.tsx`: the 3-credit AI note, polled every 4 s while it is written, cited, and its thesis
   tracked in one tap as a weekly scheduled review); "Holding it with leverage" (said once, with the stock's own dips, and
