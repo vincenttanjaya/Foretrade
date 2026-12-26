@@ -85,6 +85,23 @@ text-accent bg-accent-soft text-up text-down`. Fonts (self-hosted: `src/fonts.cs
 - **Installable** (`public/manifest.json`, icons drawn from the logo). `public/sw.js` shows pushes, opens what they point to
   in the window that is there, and has an offline page; it stores nothing. It is registered only once this browser takes
   notifications or runs from the home screen (`src/lib/push.ts`, `usePush.ts`). `theme-color` follows the theme in use.
+- **Fresh numbers** (`src/components/layout/freshness.tsx`). Polls rest while the app is hidden and read at once on return.
+  A strip under the top bar says "Prices are 3 h old. Reading new ones…" whenever the last prices are over 45 s old. After
+  half an hour away the page starts over, except a conversation, an open dialog or a page with something typed on it. A pull
+  down from the top does the same by hand. A live chart price that has been silent for 30 s gives way to the polled one.
+
+## Phones
+The owner mostly uses a phone, so each page is made for 360 px first.
+- **Tables become cards.** `phone-cards` on a `<table>` shows each row as a two-column card below 768 px; a cell names itself
+  with `data-label`, and takes the whole line with `max-md:col-span-2`. The header row stays only where it sorts. Open
+  positions have their own card (`pages/trade/PositionCards.tsx`, chosen by `usePhone()`): result first, distance to the
+  liquidation, stop and target, and Close, which asks once more.
+- No text under 12 px (`index.css` lifts the smaller sizes), no field under 16 px (iOS zooms into it), no control under 40 px
+  (`tap` gives a small one a larger target), and no number cut off.
+- `dialog-foot` on the buttons of a dialog that can be taller than the screen keeps them in sight.
+- **`e2e/phone.spec.ts` measures all this** with `e2e/phone-measures.ts` on every page of `nav.ts` and every route of
+  `App.tsx`, light at 375 px and dark at 360 px, and in the dialogs named there. A new page is covered without a line; a new
+  route with a parameter needs an example address there, and the test says so.
 
 ## Shared code
 ```
@@ -113,8 +130,10 @@ src/lib/format.ts                    fmtUsd(n, opts?), fmtPrice(n) (precision by
                                      fmtDate(iso)
 src/lib/auth.tsx                     AuthProvider/useAuth(): { user, credits, setCredits, refresh, login, logout }
 src/lib/portfolio.tsx                PortfolioProvider/usePortfolio(): { portfolio, refresh } (polls 30 s)
-src/lib/assets.tsx                   AssetsProvider/useAssets(): { assets, bySymbol } (polls /api/market/assets every 10 s)
+src/lib/assets.tsx                   AssetsProvider/useAssets(): { assets, bySymbol } (polls /api/market/assets every 10 s);
+                                     readAt = when the newest prices came
 src/lib/theme.tsx                    ThemeProvider/useTheme()
+src/lib/usePhone.ts                  usePhone() (below 768 px), useMedia(query): for a layout that is another structure, not a style
 src/components/ui/Button.tsx         variants: primary (ink), secondary (outline), ghost, accent (gold), danger; sizes sm/md/lg; loading
 src/components/ui/Card.tsx           Card, CardHeader (title + optional mono label + actions)
 src/components/ui/Badge.tsx          Badge (neutral/accent/up/down/outline)
@@ -236,8 +255,7 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   A row with `tradableSymbol` offers **Set drawdown alert** (`/automations?create=drawdown&symbol=X`) and **Trade**
   ("via ADR" when through the US listing); others **View**, which opens the agent with an analysis prompt of the row's
   measured facts. Footer: not-financial-advice note, data as-of, last/next run, price and FX sources, each index list's
-  source and as-of. The table scrolls sideways inside its card on phones (sticky first column), where the market moves
-  under the ticker so the price and its distance from the average show first.
+  source and as-of. On phones each row is a card: ticker and market, price, distance from the average, direction.
 - **Conviction ideas** (contract "Conviction ideas"; types, client and formatters in `src/lib/value.ts`) — a ranked list with
   views Ideas / Do not fit / Not enough data / All / Saved, filters in the URL (folded away on phones), and for each company
   three separate answers (Good business, Cheap, Under pressure: Yes / Partly / No / Unknown with the checks passed), its P/E
