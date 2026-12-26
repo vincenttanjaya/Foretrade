@@ -74,6 +74,7 @@ type Alert struct {
 	Exits        *paper.ExitPlan        `json:"exits,omitempty"`     // price orders: set on the position once it fills
 	ExpiresAt    *time.Time             `json:"expiresAt,omitempty"` // price orders: absent = until cancelled
 	Group        *Group                 `json:"group,omitempty"`     // price orders placed together (entries.go)
+	Sure         *int                   `json:"sure,omitempty"`      // price orders: how sure the user is of the trade it opens (paper.SureLevels)
 }
 
 // RunLog is one run of a schedule (alert_runs).
@@ -117,6 +118,7 @@ type Input struct {
 	Currency     string              `json:"currency"`    // price notify: ""/USD input is converted to a quote-feed stock's native currency
 	Exits        *paper.ExitPlan     `json:"exits"`       // a price buy or sell: targets, break-even move and trailing stop of the position it opens
 	ExpiresAt    *time.Time          `json:"expiresAt"`   // a price buy or sell: when it lapses unfilled; nil = until cancelled
+	Sure         *int                `json:"sure"`        // a price buy or sell: how sure the user is that the trade it opens works (paper.SureLevels)
 	linkedMarket *forecast.LinkedMarket
 	ath          *ATH // drawdown: the resolved high (ValidateDrawdown)
 }
@@ -125,7 +127,7 @@ const (
 	columns = `id::text, symbol, trigger, op, price, every, at_minute, weekday, next_run_at, action, notional, stop_loss, take_profit,
 		note, source, proposal_id::text, status, trade_id::text, error, fired_price, created_at, fired_at, forecast_id::text, market_slug, market_id, linked_market, prompt, thesis, notify_when, quota_streak,
 		drawdown_bps, sell_pct, ath, ath_at, ath_from, ath_source, ath_ticker, ath_currency, ath_live, outcome, currency, leverage,
-		exits, expires_at, group_id::text, group_kind, group_step, group_size`
+		exits, expires_at, group_id::text, group_kind, group_step, group_size, sure`
 	maxActive = 20
 )
 
@@ -139,7 +141,7 @@ func scan(row pgx.Row, extra ...any) (Alert, error) {
 		&a.Notional, &a.StopLoss, &a.TakeProfit, &a.Note, &a.Source, &a.ProposalID, &a.Status, &a.TradeID, &a.Error, &a.FiredPrice,
 		&a.CreatedAt, &a.FiredAt, &a.ForecastID, &a.MarketSlug, &a.MarketID, &a.LinkedMarket, &a.Prompt, &a.Thesis, &a.NotifyWhen, &a.QuotaStreak,
 		&dd.bps, &dd.sellPct, &dd.ath, &dd.at, &dd.from, &dd.source, &dd.ticker, &dd.currency, &dd.live, &dd.outcome, &a.Currency, &a.Leverage,
-		&a.Exits, &a.ExpiresAt, &group, &kind, &step, &size}, extra...)...)
+		&a.Exits, &a.ExpiresAt, &group, &kind, &step, &size, &a.Sure}, extra...)...)
 	if group != nil {
 		a.Group = &Group{*group, orZero(kind), orZero(step), orZero(size)}
 	}
@@ -474,17 +476,17 @@ func insertOne(ctx context.Context, tx pgx.Tx, userID string, in draft) (Alert, 
 insert into alerts (user_id, symbol, trigger, op, price, every, at_minute, weekday, next_run_at, action, notional, stop_loss,
 			take_profit, note, source, proposal_id, forecast_id, market_slug, market_id, linked_market, market_odds, prompt, thesis, notify_when,
 			drawdown_bps, sell_pct, ath, ath_at, ath_from, ath_source, ath_ticker, ath_currency, ath_live, currency, leverage,
-			exits, expires_at, group_id, group_kind, group_step, group_size)
+			exits, expires_at, group_id, group_kind, group_step, group_size, sure)
 		select $1::uuid, $2::text, $3::text, $4::text, $5::float8, $6::text, $7::int, $8::int, $9::timestamptz, $10::text, $11::float8,
 			$12::float8, $13::float8, $14::text, $15::text, $16::uuid, $18::uuid, $19::text, $20::text, $21::jsonb, $22::jsonb, $23::text, $24::jsonb, $25::text,
 			$26::int, $27::int, $28::float8, $29::timestamptz, $30::timestamptz, $31::text, $32::text, $33::text, $34::bool, nullif($35::text, ''), $36::int,
-			$37::jsonb, $38::timestamptz, $39::uuid, $40::text, $41::int, $42::int
+			$37::jsonb, $38::timestamptz, $39::uuid, $40::text, $41::int, $42::int, $43::int
 		where (select count(*) from alerts where user_id = $1 and status = 'active') < $17
 		returning `+columns,
 		userID, in.Symbol, in.Trigger, op, level, every, minute, in.Weekday, next, in.Action, in.Notional, in.StopLoss, in.TakeProfit,
 		in.Note, in.Source, in.ProposalID, maxActive, forecastID, marketSlug, marketID, in.linkedMarket, directOdds, prompt, in.Thesis, notify,
 		dd.bps, dd.sellPct, dd.ath, dd.at, dd.from, dd.source, dd.ticker, dd.currency, dd.live, priceCurrency(in.Input), in.Leverage,
-		in.Exits, in.ExpiresAt, group, kind, step, size))
+		in.Exits, in.ExpiresAt, group, kind, step, size, in.Sure))
 	if in.odds != nil {
 		a.Market = oddsMarket(in.odds)
 	}
@@ -664,7 +666,7 @@ func fire(ctx context.Context, d *app.Deps, id string, mark float64) error {
 		}
 		t, err := ledger.Order(ctx, paper.OrderRequest{Symbol: a.Symbol, Side: a.Action, Notional: a.Notional,
 			StopLoss: a.StopLoss, TakeProfit: a.TakeProfit, Leverage: a.Leverage, Exits: a.Exits, Source: "alert",
-			Note: Label(a.Symbol, *a.Op, *a.Price) + a.Group.step(), RefID: &a.ID})
+			Note: Label(a.Symbol, *a.Op, *a.Price) + a.Group.step(), RefID: &a.ID, Sure: a.Sure})
 		switch {
 		case refused(err):
 			_, err = tx.Exec(ctx, "update alerts set status = 'failed', error = $2 where id = $1", a.ID, orderError(a.ID, err))

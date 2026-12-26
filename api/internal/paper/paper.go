@@ -39,6 +39,7 @@ type OrderRequest struct {
 	ReduceOnly bool      `json:"-"`          // server-only: refuse (ErrPositionChanged) unless the locked position still covers qty
 	Accept     []string  `json:"accept"`     // the user's own rules (guard.go) they were reminded of and go past
 	ByHand     bool      `json:"-"`          // server-only: from POST /api/orders, whatever source it names
+	Sure       *int      `json:"sure"`       // how sure the user is that the trade works, in percent (sure.go); kept only by the order that opens it
 }
 
 type Trade struct {
@@ -188,6 +189,7 @@ type order struct {
 	accept               []string
 	byHand               bool
 	guard                Guard
+	sure                 *int
 }
 
 // Order validates and fills a market order, returning the trade and the
@@ -207,7 +209,7 @@ func validateOrder(req OrderRequest) (order, error) {
 	}
 	o := order{symbol: info.Symbol, side: req.Side, stopLoss: req.StopLoss, takeProfit: req.TakeProfit, leverage: req.Leverage,
 		source: cmp.Or(req.Source, "manual"), note: strings.TrimSpace(req.Note), refID: req.RefID, reduceOnly: req.ReduceOnly, proposalID: req.ProposalID,
-		accept: req.Accept, byHand: req.ByHand}
+		accept: req.Accept, byHand: req.ByHand, sure: req.Sure}
 	if !req.Exits.empty() {
 		o.exits = new(*req.Exits)
 	}
@@ -238,6 +240,9 @@ func validateOrder(req OrderRequest) (order, error) {
 		o.qty = *req.Qty
 	} else {
 		o.notional = *req.Notional
+	}
+	if err := CheckSure(req.Sure); err != nil {
+		return order{}, err
 	}
 	return o, checkProposal(req.ProposalID)
 }
@@ -545,6 +550,9 @@ func fillOrder(ctx context.Context, tx pgx.Tx, userID string, o order, acct *acc
 		if pg := (*pgconn.PgError)(nil); errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == "trades_proposal" {
 			return Trade{}, ErrProposalFilled
 		}
+		return Trade{}, err
+	}
+	if err := keepSure(ctx, tx, userID, o.sure, t, was, f.Qty); err != nil {
 		return Trade{}, err
 	}
 	if record != nil {
