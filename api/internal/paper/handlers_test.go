@@ -126,6 +126,15 @@ func TestHandlers(t *testing.T) {
 
 	bin.Down("", true)
 	down := serve(NewEngine(pool, testMarketClient(bin.URL)))
+	// Cash needs no price, so an account without a position still reads.
+	if w := down("GET", "/api/portfolio", user, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"positions":[]`) {
+		t.Errorf("GET /api/portfolio without positions, Binance down: %d %s", w.Code, w.Body)
+	}
+	bin.Down("", false)
+	if w := do("POST", "/api/orders", user, `{"symbol":"BTC","side":"buy","notional":100}`); w.Code != 200 {
+		t.Fatalf("order: %d %s", w.Code, w.Body)
+	}
+	bin.Down("", true)
 	for _, r := range [][3]string{{"GET", "/api/portfolio", ""}, {"POST", "/api/orders", `{"symbol":"BTC","side":"buy","notional":100}`},
 		{"POST", "/api/portfolio/close", `{"symbol":"BTC"}`}} {
 		if w := down(r[0], r[1], user, r[2]); w.Code != 502 || code(t, w) != "upstream" {
