@@ -601,6 +601,7 @@ func recoverCopies(ctx context.Context, d *app.Deps, now time.Time) error {
 	}
 	for _, x := range items {
 		d.Paper.Prepare(ctx, x.uid)
+		quotes, qerr := d.Market.Assets(ctx) // before the lock, which a slow feed would hold
 		if err := pgx.BeginFunc(ctx, d.DB, func(tx pgx.Tx) error {
 			disabled, err := lockCopyUser(ctx, tx, x.uid)
 			if err != nil {
@@ -610,9 +611,8 @@ func recoverCopies(ctx context.Context, d *app.Deps, now time.Time) error {
 				_, err := StopCopiesForDisabled(ctx, tx, x.uid)
 				return err
 			}
-			quotes, err := d.Market.Assets(ctx)
-			if err != nil {
-				return err
+			if qerr != nil {
+				return qerr
 			}
 			ledger, err := d.Paper.LockTx(ctx, tx, x.uid, quotes)
 			if err != nil {
