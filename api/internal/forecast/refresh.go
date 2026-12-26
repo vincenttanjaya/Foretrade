@@ -83,8 +83,20 @@ func (h *handler) refreshMarket(ctx context.Context, user string, f *Forecast, r
 	case res.MarketCheckedAt != nil && time.Since(*res.MarketCheckedAt) < rematchGap:
 		return nil
 	default:
-		// The query writer and the judge: two low-effort calls at 0 credits (a ladder: none).
-		// ponytail: rate-limited only by marketCheckedAt (10 min); charge credits if anyone abuses it
+		// The query writer and the judge: two low-effort calls at 0 credits, still behind the
+		// credit gate (owner-only mode). A price rule and a ladder ask no model.
+		if f.PriceRule == nil && f.Shape != "ordered" {
+			if _, err := h.d.Usage.Spend(ctx, user, 0); err != nil {
+				return err
+			}
+		}
+		// Claimed before the search, so that of several requests at once one searches.
+		tag, err := h.d.DB.Exec(ctx, `update forecasts set result = jsonb_set(result, '{marketCheckedAt}', to_jsonb(now()))
+			where id = $1 and user_id = $2 and status = 'completed'
+			  and coalesce((result->>'marketCheckedAt')::timestamptz, '-infinity') <= now() - make_interval(secs => $3)`, f.ID, user, rematchGap.Seconds())
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
 		ms := h.lookupMarket(ctx, f.Draft)
 		res.Market, res.Ladder = ms.pick(res.Probabilities, res.Confidence), ms.ladder(f.Outcomes, res.Probabilities, res.Confidence)
 		res.MarketCheckedAt = ptr(time.Now().UTC())

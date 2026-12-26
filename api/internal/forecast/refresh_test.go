@@ -3,6 +3,7 @@ package forecast
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -160,5 +161,43 @@ func TestRematchGate(t *testing.T) {
 	r = apptest.JSON[forecastBody](t, e.Do("POST", "/api/forecasts/"+id+"/market", map[string]any{"rematch": true})).Forecast.Result
 	if r.Market != nil || r.MarketCheckedAt == nil || time.Since(*r.MarketCheckedAt) > time.Minute || len(e.Bedrock.Requests()) != 4 {
 		t.Fatalf("searched again after 10 minutes (the judge found none): %+v", r)
+	}
+}
+
+// Searching again is free, not ungated: while the AI runs on the owner's own
+// plan another user's search asks no model, and several at once on one report
+// are one search.
+func TestRematchIsGated(t *testing.T) {
+	e := apptest.New(t, Register, apptest.Options{Reply: func(r llmtest.Request) llmtest.Reply {
+		if strings.Contains(r.System, "search queries") {
+			return noQueries
+		}
+		return llmtest.Reply{Text: `{"index": 0, "match": "exact"}`}
+	}})
+	e.PolymarketBase, _ = gamma(t, map[string][]map[string]any{"fed-decision-in-december": {
+		gammaMarket("Fed decreases interest rates by 25 bps after December 2099 meeting?", "2099-12-10T12:00:00Z", 0.61, 1e6)}})
+	d := Draft{Shape: "binary", Question: "Will the Fed cut rates by 25 bps at its December 2099 meeting?", Outcomes: yesNo, ResolutionDate: "2099-12-10"}
+	path := "/api/forecasts/" + stored(t, e, e.User, d, Result{Probabilities: ps("Yes", 0.7, "No", 0.3), Confidence: "medium"}, "") + "/market"
+
+	owner := true
+	e.Usage.OwnerOnly = func() bool { return owner }
+	if w := e.Do("POST", path, map[string]any{}); w.Code != 403 || apptest.ErrorCode(t, w) != "ai_owner_only" || len(e.Bedrock.Requests()) != 0 {
+		t.Fatalf("owner-only mode: %d %s after %d model calls", w.Code, w.Body, len(e.Bedrock.Requests()))
+	}
+	owner = false
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Go(func() {
+			if w := e.Do("POST", path, map[string]any{}); w.Code != 200 {
+				t.Errorf("%d %s", w.Code, w.Body)
+			}
+		})
+	}
+	wg.Wait()
+	if n := len(e.Bedrock.Requests()); n != 2 {
+		t.Fatalf("five searches at once made %d model calls, want one search's 2", n)
+	}
+	if f := apptest.JSON[forecastBody](t, e.Do("GET", strings.TrimSuffix(path, "/market"), nil)).Forecast; f.Result.Market == nil {
+		t.Fatal("the search's match was not kept")
 	}
 }
