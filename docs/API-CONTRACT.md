@@ -2568,8 +2568,9 @@ body). The caller's own completed report, not a replay or archived (else 404); s
   `volumeUsd`, `endDate`, `thin` and `asOf` = now are replaced and edge/EV/signal re-priced against the desk's final P
   of `market.outcome` (binary: Yes). 5 s budget; any failure, or the market closed or gone, returns the stored values
   unchanged (logged), never 5xx.
-- With `market: null` or `rematch: true`: search again (the query writer and the judge above, at 0 credits) unless
-  `result.marketCheckedAt` is under 10 minutes old (then the stored result, no model call); `market` = the match (may
+- With `market: null` or `rematch: true`: search again (the query writer and the judge above, at 0 credits; `403
+  ai_owner_only` for a non-admin in owner-only mode) unless `result.marketCheckedAt` is under 10 minutes old or another
+  request has just started the search (then the stored result, no model call); `market` = the match (may
   stay null) and `marketCheckedAt` = now. `ForecastResult` gains `marketCheckedAt?: string` (absent until a search).
 - The web refreshes once on open when `asOf` is over 1 h old, and searches once when `market` is null on a binary or
   categorical report without `marketCheckedAt` (covers older and seeded reports).

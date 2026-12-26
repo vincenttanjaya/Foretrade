@@ -18,12 +18,14 @@ import (
 // at a fresh read, held (so the poller's interest set names it), and the
 // screener's Trade link; a research-only ticker is not an instrument.
 func TestIntegrationListed(t *testing.T) {
-	s := boot(t, options{})
 	now := time.Now().UTC().Truncate(time.Second)
 	h := yahootest.Daily("6501.T", "JPY", 4700, 4800, 4850)
 	h.Meta.PriceTime, h.Meta.Timezone, h.Meta.LongName = &now, "Asia/Tokyo", "Hitachi, Ltd."
-	s.yahoo.Set(h)
-	s.yahoo.SetFX("JPY", 0.0066)
+	// From boot: the warm loop starts there, and a row it could not read is not asked for again for 30 s.
+	s := boot(t, options{yahoo: func(y *yahootest.Fake) {
+		y.Set(h)
+		y.SetFX("JPY", 0.0066)
+	}})
 	c := s.signIn(t)
 
 	// The catalogue: every instrument, priced or not, cached by ETag.

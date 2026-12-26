@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -23,6 +24,46 @@ func TestOpenErrors(t *testing.T) {
 		if _, err := Open(ctx, url); err == nil || !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("Open(%q) = %v, want %q…", url, err, want)
 		}
+	}
+}
+
+// The background jobs that keep a connection for minutes must not leave the
+// pool without one, however few CPUs the server has; a size in the URL wins.
+func TestOpenPoolSize(t *testing.T) {
+	url := os.Getenv("DATABASE_URL_TEST")
+	if url == "" {
+		t.Skip("DATABASE_URL_TEST not set")
+	}
+	ctx := context.Background()
+	pool, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	for range 8 {
+		c, err := pool.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Release()
+		wait, cancel := context.WithTimeout(ctx, 2*time.Second)
+		err = pool.Ping(wait)
+		cancel()
+		if err != nil {
+			t.Fatalf("no connection left with %d in use: %v", pool.Stat().AcquiredConns(), err)
+		}
+	}
+	sep := "?"
+	if strings.Contains(url, "?") {
+		sep = "&"
+	}
+	small, err := Open(ctx, url+sep+"pool_max_conns=3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer small.Close()
+	if n := small.Config().MaxConns; n != 3 {
+		t.Fatalf("pool_max_conns=3 in the URL gave %d", n)
 	}
 }
 

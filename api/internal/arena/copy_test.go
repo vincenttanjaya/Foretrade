@@ -1,8 +1,14 @@
 package arena
 
 import (
+	"errors"
 	"math"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -91,6 +97,29 @@ func TestCopyValidationOwnershipAndStops(t *testing.T) {
 	bell := e.Do("GET", "/api/notifications", nil)
 	if !strings.Contains(bell.Body.String(), "copy_stopped") {
 		t.Fatalf("stop bell absent: %s", bell.Body)
+	}
+}
+
+// A copy delivery that waits for a slow quote feed holds up nobody's orders:
+// the prices are read before the account is locked.
+func TestCopyRecoveryReadsQuotesBeforeTheLock(t *testing.T) {
+	e, a := copyEnv(t)
+	newCopy(t, e, a[0], 1, 1000)
+	copyFill(t, e, a[0], 0, "buy", 100)
+	obs := sideConn(t, e)
+	upstream, _ := url.Parse(e.Binance.URL)
+	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	var asked sync.Once
+	locked := errors.New("the feed was never asked")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Do(func() { _, locked = obs.Exec(ctx, "select 1 from users where id = $1 for update nowait", e.User) })
+		proxy.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	e.Market = testMarketClient(srv.URL)
+	deliver(t, e)
+	if locked != nil {
+		t.Fatalf("the account was locked while the feed answered: %v", locked)
 	}
 }
 
@@ -294,9 +323,9 @@ func TestCopyKeepResetAndMissingQuote(t *testing.T) {
 }
 
 // sideConn is a connection to the test schema outside the app's pool. Lock
-// holders and lock observers use it: the pool has max(4, NumCPU) connections,
-// and a test that holds one while the racers it blocks take the rest cannot
-// get another to poll or to commit, so it deadlocks itself on 4-CPU hosts.
+// holders and lock observers use it: the pool is bounded, and a test that
+// holds one of its connections while the racers it blocks take the rest cannot
+// get another to poll or to commit, so it deadlocks itself.
 func sideConn(t *testing.T, e *apptest.Env) *pgx.Conn {
 	t.Helper()
 	c, err := pgx.ConnectConfig(ctx, e.DB.Config().ConnConfig)

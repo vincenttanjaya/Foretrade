@@ -8,10 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/app/apptest"
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm/llmtest"
 	"github.com/vincenttanjaya/Foretrade/api/internal/store/storetest"
+	"github.com/vincenttanjaya/Foretrade/api/internal/usage"
 )
 
 // gate holds every model call of one step (1-based) until opened, and says
@@ -334,6 +337,31 @@ func TestCancelAndRecover(t *testing.T) {
 	h2.runs.Wait()
 	if stepRows(t, e2, id) != 2 || getRun(t, e2, id).Status != "failed" {
 		t.Fatal("the orphaned runner must stop at its next save")
+	}
+}
+
+// A refund needs no connection beyond the one that settled the run: with the
+// pool in use it was given up after ten seconds, and the credits were lost.
+func TestSettleRefundsOnABusyPool(t *testing.T) {
+	g := newGate(2)
+	e, h := newEnv(t, apptest.Options{Reply: holdingModel(g)}, g)
+	create(t, e, e.Cookie, body("momentum", "contrarian"))
+	<-g.reached
+	defer h.runs.Wait()
+	defer g.open()
+	cfg := e.DB.Config()
+	cfg.MaxConns = 1
+	one, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer one.Close()
+	d := *e.Deps
+	d.DB, d.Usage = one, usage.NewMeter(one, 100)
+	before := used(t, e, e.User)
+	Recover(t.Context(), &d)
+	if after := used(t, e, e.User); before <= 1 || after != 1 {
+		t.Fatalf("credits used: %d, then %d after the run was stopped", before, after)
 	}
 }
 
