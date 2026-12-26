@@ -219,3 +219,12 @@ func (s *Service) toAsk(ctx context.Context, userID string, now time.Time) (*Tra
 	}
 	return newest, nil
 }
+
+// CheckNote says what PATCH …/note would refuse about a body, for one that is only proposed yet.
+func CheckNote(body []byte) error {
+	var p notePatch
+	if err := json.Unmarshal(body, &p); err != nil {
+		return &app.BadRequest{Msg: "That is not a note."}
+	}
+	return p.validate()
+}

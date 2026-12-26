@@ -85,6 +85,17 @@ func New(d *app.Deps) *Service {
 	return &Service{d: d, now: time.Now, slots: make(chan struct{}, maxCompute), series: map[string]kept[*series]{}, rates: map[string]kept[rates]{}}
 }
 
+var services sync.Map
+
+// Of is d's service, so the page and the chat share its series in memory.
+func Of(d *app.Deps) *Service {
+	if s, ok := services.Load(d); ok {
+		return s.(*Service)
+	}
+	s, _ := services.LoadOrStore(d, New(d))
+	return s.(*Service)
+}
+
 // acquire waits for a computing slot: a year-long hold over forty years of
 // bars takes a few hundred milliseconds of one core, and no more than maxCompute run at once.
 func (s *Service) acquire(ctx context.Context) (release func(), err error) {

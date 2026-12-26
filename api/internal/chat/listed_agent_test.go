@@ -19,6 +19,10 @@ import (
 // 2026-12-24): the listed rows may add at most 1 KB a turn.
 const mainPromptAndSchemas = 83648
 
+// deskBudget is what the desk's ten tools and their part of the prompt may
+// add to every turn: about 3,500 tokens.
+const deskBudget = 14 << 10
+
 func promptAndSchemas(t *testing.T) (int, []string) {
 	t.Helper()
 	a := &agentRun{d: &app.Deps{}}
@@ -40,7 +44,7 @@ func promptAndSchemas(t *testing.T) (int, []string) {
 // the named universe only.
 func TestPromptAndSchemaSize(t *testing.T) {
 	n, schemas := promptAndSchemas(t)
-	if n > mainPromptAndSchemas+1024 {
+	if n > mainPromptAndSchemas+1024+deskBudget {
 		t.Fatalf("prompt and schemas %d bytes, main %d", n, mainPromptAndSchemas)
 	}
 	t.Logf("prompt and schemas %d bytes (+%d over main)", n, n-mainPromptAndSchemas)

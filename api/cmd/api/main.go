@@ -407,7 +407,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	}
 	chat.Register(mux, d)
 	copilot.Register(mux, d)
-	hold.Register(mux, d, hold.New(d))
+	hold.Register(mux, d, hold.Of(d))
 	forecast.Register(mux, d)
 	strategy.Register(mux, d)
 	aipf.Register(mux, d)

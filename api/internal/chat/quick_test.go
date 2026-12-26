@@ -39,7 +39,7 @@ func TestParseQuickOrder(t *testing.T) {
 func TestQuickTradeLevels(t *testing.T) {
 	e := apptest.New(t, Register, apptest.Options{})
 	ctx := context.Background()
-	h := handler{e.Deps}
+	h := handler{d: e.Deps}
 	an, err := e.Market.Analyze(ctx, "SOL", "4h")
 	if err != nil || an.Atr14 <= 0 {
 		t.Fatalf("analysis %+v %v", an, err)
@@ -86,7 +86,7 @@ func TestQuickTradeLevels(t *testing.T) {
 
 	// The market down: no card, so the message goes to the model.
 	e.Binance.Down("", true)
-	if r := (handler{e.Deps}).quickTrade(ctx, e.User, quickOrder{side: "buy", symbol: "BTC", notional: 500}); r != nil {
+	if r := (handler{d: e.Deps}).quickTrade(ctx, e.User, quickOrder{side: "buy", symbol: "BTC", notional: 500}); r != nil {
 		t.Fatalf("market down: %+v", r)
 	}
 	if got := tick(0.123456) + tick(123.456) + tick(12345.6); got != 0.1235+123.46+12346 {
