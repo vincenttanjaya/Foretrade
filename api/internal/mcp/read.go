@@ -86,7 +86,7 @@ func (s *Service) tools() []tool {
 				"mine": flag("Results only of what the user holds or watches. True when left out and no symbols are given.")}),
 			run: bind(s.runCalendar)},
 		{name: "journal", title: "Trading record",
-			description: "How the user's past trades did: win rate, average result, costs and habits, with the range each figure could be off by, and the newest trades with their ids and notes. One account kind at a time.",
+			description: "How the user's past trades did: win rate, average result, costs, habits and what the price did after the exits, with the range each figure could be off by, and the newest trades with their ids and notes. One account kind at a time.",
 			schema: object(m{"account": choice("paper when left out.", "paper", "real"), "symbol": symbolArg, "days": whole("Only trades of the last so many days.", 1, 3650),
 				"limit": whole("Newest trades to list. 5 when left out.", 1, 30)}),
 			run: bind(s.runJournal)},
@@ -589,6 +589,10 @@ func (s *Service) runJournal(ctx context.Context, c caller, in struct {
 	if err != nil {
 		return nil, err
 	}
+	exits, err := s.journal.Exits(ctx, c.user, f)
+	if err != nil {
+		return nil, err
+	}
 	f.Limit = n
 	trades, err := s.journal.Trades(ctx, c.user, f)
 	if err != nil {
@@ -610,7 +614,7 @@ func (s *Service) runJournal(ctx context.Context, c caller, in struct {
 		}
 		list = append(list, x)
 	}
-	out := m{"account": f.Account, "basis": measured, "record": st.Summary, "open": st.Open, "habits": habits, "newest": list}
+	out := m{"account": f.Account, "basis": measured, "record": st.Summary, "open": st.Open, "habits": habits, "exits": exits.Brief(), "newest": list}
 	if st.Early {
 		out["warning"] = "Too few closed trades to judge by: the figures say what happened, not how good the trading is."
 	}

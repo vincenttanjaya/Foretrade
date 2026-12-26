@@ -83,3 +83,23 @@ func LastVerified() map[string]string {
 	}
 	return out
 }
+
+// SessionCloses are when venue's next n regular sessions that open after t close, in UTC. Fewer than n when its
+// verified calendar ends first; ok is false where no calendar covers t's own day.
+func SessionCloses(venue string, t time.Time, n int) (closes []time.Time, ok bool) {
+	c := calendars[venue]
+	if c == nil || !c.verified(t.In(c.loc)) {
+		return nil, false
+	}
+	local := t.In(c.loc)
+	for d := 0; len(closes) < n; d++ {
+		day := time.Date(local.Year(), local.Month(), local.Day()+d, 0, 0, 0, 0, c.loc)
+		if !c.verified(day) {
+			break
+		}
+		if s := c.sessionsOn(day); len(s) > 0 && s[0][0].After(t) {
+			closes = append(closes, s[len(s)-1][1].UTC())
+		}
+	}
+	return closes, true
+}

@@ -167,6 +167,51 @@ export type JournalFilter = {
 }
 export type TradesPage = { trades: JournalTrade[]; nextCursor: string | null; total: number; counts: Counts; measuring: number; skipped: number }
 
+/** What a closed trade's exit turned out to be, 20 days later. `estimate`: it rests on a replay, or on another venue's prices. */
+export type Verdict = { id: 'stock' | 'leverage' | 'early' | 'right' | 'close' | 'soon' | 'unknown'; title: string; text: string; estimate: boolean }
+export type ExitDay = {
+  day: number
+  at: string | null // that day's close; null past the exchange's calendar
+  status: 'measured' | 'later' | 'unknown'
+  price: number | null
+  movePct: number | null // from the exit, in the trade's direction
+  usd: number | null // the same for the position, before funding
+  held: 'yes' | 'no' | 'unknown' // would the position still have been there at its own leverage
+}
+/** The position kept at one leverage. `leverage` 0: none, or not known. */
+export type Rung = { leverage: number; status: 'survived' | 'liquidated' | 'unclear' | 'backed' | 'unknown'; at: string | null; pnl: number; margin: number; real: boolean }
+export type ExitReview = {
+  status: 'measured' | 'waiting' | 'pending' | 'unknown'
+  reason: string
+  verdict: Verdict
+  exit: number
+  qty: number
+  exits: number
+  unit: 'trading day' | 'day'
+  city: string
+  days: ExitDay[]
+  own: Rung
+  rungs: Rung[]
+  asOf: string | null // the moment `own` and `rungs` stand at
+  over: boolean // asOf is the 20th day
+  prices: { source: string; bar: string; same: boolean; split: boolean }
+  notes: string[]
+}
+export type ExitSummary = {
+  account: Account
+  closed: number
+  judged: number
+  early: boolean // under `need` judged trades: `verdicts` is empty
+  need: number
+  soon: number
+  unknown: number
+  pending: number
+  older: number
+  verdicts: { id: Verdict['id']; trades: number; share: Range; ids: string[] }[]
+  leverage: { key: string; trades: number; early: boolean; verdicts: Partial<Record<Verdict['id'], number>> | null }[]
+  recent: { id: string; symbol: string; side: 'long' | 'short'; closedAt: string; leverage: number | null; verdict: Verdict }[]
+}
+
 /** The browser's time zone: days, weekdays and hours are the user's. */
 export const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 
@@ -178,6 +223,9 @@ export const journal = {
   /** The filtered round trips as a CSV file. */
   csv: async (f: JournalFilter = {}): Promise<Blob> => (await send('GET', `/api/journal/trades.csv${qs({ ...f, tz: zone() })}`)).blob(),
   trade: (id: string, signal?: AbortSignal) => get<{ trade: JournalTrade; fills: JournalFill[]; levels: Level[]; setups: string[] }>(`trades/${seg(id)}`, signal),
+  /** What the price did after a closed trade, and whether the position would have lasted. */
+  exit: (id: string, signal?: AbortSignal) => get<{ exit: ExitReview }>(`trades/${seg(id)}/exit`, signal),
+  exits: (f: JournalFilter = {}, signal?: AbortSignal) => get<ExitSummary>(`exits${qs({ ...f, tz: zone() })}`, signal),
   /** Changes the fields sent and leaves the others. */
   note: (id: string, patch: NotePatch) => request<{ trade: JournalTrade }>('PATCH', `/api/journal/trades/${seg(id)}/note`, patch),
   stats: (f: JournalFilter = {}, signal?: AbortSignal) => get<Stats>(`stats${qs({ ...f, tz: zone() })}`, signal),
@@ -251,6 +299,17 @@ const FLAGS: Record<string, string> = {
   liquidated: 'Liquidated',
 }
 export const flagLabel = (f: string) => FLAGS[f] ?? f
+
+/** The verdicts of the exit review, as the summary counts them. */
+export const VERDICTS: Record<Verdict['id'], string> = {
+  stock: 'The price went against you',
+  leverage: 'The leverage was the problem',
+  early: 'You left early',
+  right: 'The exit was right',
+  close: 'It made no real difference',
+  soon: 'Too soon to say',
+  unknown: 'Not known',
+}
 
 const SOURCE: Record<string, string> = {
   manual: 'By hand', copilot: 'Copilot plan', agent: 'AI card', portfolio: 'AI portfolio', stop_loss: 'Stop loss', take_profit: 'Take profit',

@@ -171,7 +171,8 @@ Each area keeps its files in its own `src/pages/<area>/` folder and imports the 
 
 The journal's client, types and words are in `src/lib/journal.ts`, its test data (used by the unit tests and the mock)
 in `src/test/journal.ts`. A Paper / Real switch is always there; what only real accounts need said (how far a history goes, what the
-figures leave out) is in `Real.tsx`. `JournalPrompt` is mounted next to the shell in `App.tsx`: it asks three questions after a
+figures leave out) is in `Real.tsx`. `Exit.tsx` is "Was it the stock or the leverage?": the card on a closed trade's page and the
+panel on the Patterns tab; its test data is in `src/test/exits.ts`. `JournalPrompt` is mounted next to the shell in `App.tsx`: it asks three questions after a
 trade closes, on whatever page the user is, and shows nothing when the journal can't be reached.
 After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfolio().refresh()`.
 

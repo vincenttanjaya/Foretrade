@@ -177,7 +177,9 @@ internal/arena/             AI backtest arena: /api/arena/*. Persona agents trad
                             (copy.go, /api/copy-plans*). Register, Recover, RunLive
 internal/journal/           /api/journal/*: rebuild.go turns any account's fills into round trips (pure); real.go reads the real
                             accounts of internal/live and names their fills so that notes survive a re-sync; notes, statistics
-                            with their ranges, habits, weekly reviews. Other packages read Trades, Stats, Week, LatestReview
+                            with their ranges, habits, weekly reviews. exits.go: "was it the stock or the leverage?", the price
+                            1, 5 and 20 days after a trade (exitpath.go: the replay, exitverdict.go: the words and the
+                            summary). Other packages read Trades, Stats, Week, Exits, LatestReview
 internal/autopilot/         /api/autopilots*: runs a saved or built-in strategy on the paper engine each closed bar
                             with strategy.Decide; Go rules only, no model call, no credits
 internal/alerts/            Automations: /api/alerts*, /api/notifications*. Price, schedule, odds and drawdown triggers

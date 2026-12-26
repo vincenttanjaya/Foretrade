@@ -27,6 +27,8 @@ func (s *Service) Register(mux *http.ServeMux) {
 	handle("GET /api/journal/trades", s.handleTrades)
 	handle("GET /api/journal/trades.csv", s.handleCSV)
 	handle("GET /api/journal/trades/{id}", s.handleTrade)
+	handle("GET /api/journal/trades/{id}/exit", s.handleExit)
+	handle("GET /api/journal/exits", s.handleExits)
 	handle("PATCH /api/journal/trades/{id}/note", s.handleNote)
 	handle("GET /api/journal/stats", s.handleStats)
 	handle("GET /api/journal/settings", s.handleSettings)

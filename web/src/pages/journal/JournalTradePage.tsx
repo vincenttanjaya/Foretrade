@@ -8,6 +8,7 @@ import { PriceChange } from '../../components/ui/PriceChange'
 import { Skeleton } from '../../components/ui/Spinner'
 import { fmtDate, fmtPct, fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
 import { excursionReason, flagLabel, fmtHold, fmtR, journal, sourceLabel, useRead, type JournalFill, type JournalTrade } from '../../lib/journal'
+import { ExitCard } from './Exit'
 import { NoteForm } from './NoteForm'
 import { AccountBadge, Failed } from './parts'
 import { TradeChart } from './TradeChart'
@@ -40,6 +41,7 @@ function Page({ id }: { id: string }) {
             <TradeChart trade={t} fills={v.fills} />
             <Excursion trade={t} />
           </Card>
+          {t.status === 'closed' && <ExitCard trade={t} />}
           <Card className="mt-6">
             <CardHeader title={t.status === 'open' ? 'Your notes, while it is open' : 'Your notes'} />
             <div className="px-5 pb-5">

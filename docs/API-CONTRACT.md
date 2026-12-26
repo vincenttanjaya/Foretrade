@@ -869,7 +869,7 @@ never zero. Text others wrote (news, scripts, notes) comes inside `<untrusted_we
 | `today`, `positions`, `rules`, `alerts` | what needs attention; paper and real positions; the user's rules and where the account stands; active alerts and watchlists |
 | `quote`, `company`, `ideas`, `calendar`, `news` | one market; one company; beaten-down companies; coming events; the brief and headlines |
 | `position_size`, `hold_survival` | the size a stop allows, with the rules' verdict; whether a leveraged hold would have survived |
-| `journal`, `strategies` | the record of past trades, one account kind at a time; saved strategies with their stored backtest |
+| `journal`, `strategies` | the record of past trades with what the price did after the exits, one account kind at a time; saved strategies with their stored backtest |
 
 | Tools of a `paper` token | |
 |---|---|
@@ -1577,7 +1577,7 @@ real are labelled and never added up. Text a person or a site wrote (notes, titl
 | `check_hold(symbol, side?, days? = 60, leverage? = 20, money? = 1000, exposure?, mode?, target?, wrong?)` | "Can it be held?" for one stock, in brief, and a `hold_plan` card |
 | `size_position(symbol, side, stop_loss?, risk_pct?, entry?, leverage?, equity?)` | `POST /api/plan/size` for the paper account, or for `equity` |
 | `get_my_desk(view, symbol?, days?)` | `view`: `attention` (Today's list), `real_positions` (read-only accounts), `rules` (and today's and this week's loss), `calendar`, `watchlists` |
-| `get_journal(view, account?, weeks_ago?, days?, symbol?, limit?)` | `view`: `week`, `stats`, `trades` (with the ids `propose_note` takes). `account` is `paper` (default) or `real` |
+| `get_journal(view, account?, weeks_ago?, days?, symbol?, limit?)` | `view`: `week`, `stats`, `trades` (with the ids `propose_note` takes), `exits` (the exit review's summary). `account` is `paper` (default) or `real` |
 | `get_value(symbol?, region?, perp?, limit?)` | The value ideas, or one company's case |
 
 `propose_exits`, `propose_close`, `propose_watch`, `propose_rule` and `propose_note` check a change and show it as a card.
@@ -5531,6 +5531,8 @@ Note = { setup, planStop: number | null, planTarget: number | null, planStopLate
 | `GET /api/journal/trades` | `{ trades: JournalTrade[], nextCursor: string \| null, total, counts, measuring, skipped }`: open first, then the last closed. `limit` 1–200 (50), `before` = nextCursor. `skipped` = fills that closed something older than the history |
 | `GET /api/journal/trades.csv` | the same filter, every row; a free-text cell that starts like a formula gets a leading `'` |
 | `GET /api/journal/trades/{id}` | `{ trade, fills: { id, side, qty, price, fee, feeOther, at, source, stop, target, leverage, note, … }[], levels: { at, stop, target, auto }[], setups: string[] }`; its excursion is read now if it is pending or the trade is open |
+| `GET /api/journal/trades/{id}/exit` | `{ exit: ExitReview }`: "was it the stock or the leverage?", below. Read now when it is not stored yet or a day has passed |
+| `GET /api/journal/exits` | `ExitSummary` over the closed trades the filter picks (the newest 1,000). What is not read yet is read in the background, a market at a time, and counted in `pending` |
 | `PATCH /api/journal/trades/{id}/note` | body: any of `setup` (≤ 40), `planStop`, `planTarget` (> 0 or null), `invalidation` (≤ 500), `feeling`, `mistakes`, `rating`, `text` (≤ 4,000), `skipped`; what is absent stays. `{ trade }` |
 | `GET /api/journal/stats` | `Stats` plus `counts` and `measuring` |
 | `GET /api/journal/week` | `account`, `tz`, `start` (a Monday; default this week) → `Week` plus `measuring` |
@@ -5542,7 +5544,7 @@ Note = { setup, planStop: number | null, planTarget: number | null, planStopLate
 | `GET /api/journal/reviews/{id}` | `{ review }` |
 | `DELETE /api/journal/reviews/{id}` | `204`; 409 while it is being written |
 
-Filters of the first two and of `stats`: `account`, `status` (open, closed), `symbol`, `side`, `setup` (`none` = without one),
+Filters of the first two, of `stats` and of `exits`: `account`, `status` (open, closed), `symbol`, `side`, `setup` (`none` = without one),
 `source` (hand, ai, autopilot, alert, portfolio, copy, exchange), `from`, `to` (days in `tz`, both included, by closing time),
 `tz` (IANA, default UTC), `since=reset`. An unknown value is 400; an id that is not the caller's own is 404.
 `feeling`: calm, confident, nervous, fomo, frustrated. `mistakes`: no_plan, chased, too_big, no_stop, moved_stop, early_exit, late_exit, revenge.
@@ -5564,6 +5566,40 @@ Week = { account, start, zone, over: boolean, summary: Summary, previous: Summar
 Review = { id, account, weekStart, zone, status: "running" | "completed" | "failed", error, trades, pnl, createdAt, completedAt,
   review: { headline, points: { kind: "good" | "bad" | "watch", text, trades: string[] }[], keep: { text, trades }, change: { text, trades }, summary: Summary } | null }
 ```
+
+**Exit review**: what the price did after a closed trade, and whether the position would have lasted.
+
+```ts
+ExitReview = { status: "measured" | "waiting" /* no bar has ended since */ | "pending" /* the prices could not be read just now */ | "unknown",
+  reason: "" | "symbol" | "candles" | "mismatch" | "split" | "calendar" | "open" | "reset" | "partial" | "forced" | "day",
+  verdict: Verdict, exit, qty, exits, // what was closed after the last entry, its average price, in how many orders
+  unit: "trading day" | "day", city: string,
+  days: { day: 1 | 5 | 20, at: string | null, status: "measured" | "later" | "unknown", price, movePct, usd, // null unless measured; in the trade's direction, before funding
+    held: "yes" | "no" | "unknown" }[], // would the position still have been there at its own leverage
+  own: Rung, rungs: Rung[], // kept until `asOf`: at its leverage, and at those of 1, 2, 3, 5 and 10 below it (losing trades only)
+  asOf: string | null, over: boolean, // over: asOf is the 20th day's close
+  prices: { source, bar, same: boolean, split: boolean }, notes: string[] } // same: the market the trade was in; split: restated for one
+Rung = { leverage /* 0 = none or not known */, status: "survived" | "liquidated" | "unclear" | "backed" | "unknown", at: string | null, pnl, margin, real: boolean }
+Verdict = { id: "stock" | "leverage" | "early" | "right" | "close" | "soon" | "unknown", title, text, estimate: boolean }
+ExitSummary = { account, closed, judged, early: boolean, need: 20, soon, unknown, pending, older,
+  verdicts: { id, trades, share: Range /* percent, Wilson */, ids: string[] }[], // [] while early
+  leverage: { key, trades, early: boolean, verdicts: { [id]: number } | null }[], // null under 20 trades at that leverage
+  recent: { id, symbol, side, closedAt, leverage: number | null, verdict: Verdict }[] }
+```
+
+- **Days** are sessions of the exchange the share is listed on, also for a perpetual that trades around the clock: day 1 is the first
+  session that opens after the exit, its price the market's own at that session's close. What no exchange lists (coins) has days of
+  24 hours from the exit. A day to come is `later`, a price that is missing `unknown`; past the end of the exchange's calendar `at` is null.
+- **The verdict** is made on one price, the 20th day's close, and not before it; the best price in between is hindsight and is not
+  used. `stock`: against the trade also then. `leverage`: it came back, and the leverage did not last until then while a lower one
+  did, at a profit. `early`: it went on ≥ 1% without the trade and the position would have lived to see it. `right`: it did ≥ 1%
+  worse, or the position would have been liquidated on the way. `close`: no real difference. Otherwise `unknown`.
+- **The replay** is an estimate: the same fills at the same prices, margin = value ÷ leverage and nothing else behind it, every bar
+  (nights and weekends too), the fees paid and the funding recorded, after the exit the trade's own funding (held ≥ 24 h) or the base
+  rate, as a cost only, and the margin rules the venue has now. `unclear`: the bars are too coarse to tell what came first. `backed`:
+  the account carried it past the point where its own margin ended. A paper account on standard rules has no leverage and is not replayed.
+- A split is restated, from Yahoo's list; one that can't be ruled out is `split`. Prices that don't fit the fills are `mismatch`.
+- Stored in `journal_exits` with a print of the fills it was made from; read again while its days go on or when a fill changes.
 
 - **Small samples.** `early` = fewer than 20 trades: show the range, give no verdict. `groups[].by`: setup, symbol, side, source,
   weekday, hour (of the opening, in `tz`), hold, leverage, rating, feeling, mistake (a trade counts under each), exit. With this many
@@ -7662,6 +7698,9 @@ create table journal_settings (user_id uuid primary key references users on dele
 create table journal_excursions (user_id uuid not null references users on delete cascade, trade_id text not null, closed_at timestamptz not null,
   bar text not null default '', best double precision, worst double precision, reason text not null default '',
   measured_at timestamptz not null default now(), primary key (user_id, trade_id));
+-- 0071_journal_exits.sql: next_at null = nothing in it changes any more
+create table journal_exits (user_id uuid not null references users on delete cascade, trade_id text not null, print text not null,
+  verdict jsonb not null, review jsonb not null, next_at timestamptz, measured_at timestamptz not null default now(), primary key (user_id, trade_id));
 create table journal_reviews (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
   account text not null check (account in ('paper', 'real')), week_start date not null, zone text not null,
   status text not null default 'running' check (status in ('running', 'completed', 'failed')), error text not null default '',

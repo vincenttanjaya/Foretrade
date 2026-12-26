@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../../lib/api'
 import { fmtHold, fmtR, groupKey, journal, type NotePatch } from '../../lib/journal'
 import { charts } from '../../test/chart'
+import { exitReview, exitSummary } from '../../test/exits'
 import * as fx from '../../test/fixtures'
 import { countsOf, fillsOf, journalTrade, journalTrades, note, reviewOf, SETUPS, statsOf, weekOf } from '../../test/journal'
 import { creditsUsed, currentPath, renderPage, stubSession } from '../../test/utils'
@@ -18,6 +19,10 @@ const page = (trades = journalTrades(34), over = {}) => {
   vi.spyOn(journal, 'trades').mockImplementation(async (f = {}) => ({ trades: trades.filter((t) => !f.from || t.closedAt?.startsWith(f.from)).slice(0, 5), nextCursor: null, total: trades.length, counts: countsOf(trades), measuring: 0, skipped: 0 }))
 }
 const open = (route = '/journal') => renderPage(<JournalPage />, { route, path: '/journal', routes: { '/journal/trades/:id': <JournalTradePage /> } })
+beforeEach(() => { // the exit review has its own tests (exit.test.tsx)
+  vi.spyOn(journal, 'exit').mockResolvedValue({ exit: exitReview() })
+  vi.spyOn(journal, 'exits').mockResolvedValue(exitSummary([]))
+})
 afterEach(() => vi.useRealTimers())
 
 describe('words', () => {
