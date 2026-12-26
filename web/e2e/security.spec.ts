@@ -56,7 +56,8 @@ test("a managed account reads why its password can't change here", async ({ page
   })
   await page.goto('/account')
   await expect(card(page)).toContainText("This account's password is set in the server's environment (.env)")
-  await expect(card(page).getByRole('textbox')).toHaveCount(0)
+  await expect(card(page).getByRole('form', { name: 'Create an access token' })).toBeVisible() // the last to load: what is missing below stays missing
+  await expect(card(page).locator('input[type="password"]')).toHaveCount(0)
   await expect(card(page).getByRole('button', { name: 'Change password' })).toHaveCount(0)
   await expect(card(page).getByRole('button', { name: 'Sign out other sessions' })).toBeEnabled()
 })
