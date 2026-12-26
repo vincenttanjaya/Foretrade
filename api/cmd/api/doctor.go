@@ -309,7 +309,8 @@ func reason(err error) string {
 		return strings.TrimSuffix(strings.TrimPrefix(err.Error(), market.ErrVenueUnavailable.Error()+": "), ".")
 	}
 	var u *url.Error
-	if errors.As(err, &u) {
+	var y *yahoo.UnavailableError // its client keeps the reason and drops the address
+	if errors.As(err, &u) || errors.As(err, &y) && y.Reason == "Yahoo unreachable" {
 		return "it can't be reached"
 	}
 	msg := strings.TrimPrefix(err.Error(), market.ErrUpstream.Error()+": ")
