@@ -175,6 +175,11 @@ internal/value/             Conviction ideas: /api/value/*. facts.go and periods
                             SEC reader, off without SEC_USER_AGENT), measure.go (numbers), judge.go (the three parts and
                             the trap check, applied on read), job.go (weekdays 22:30 UTC), note.go ("Why is it down?"),
                             value.go (Of, Ideas, Snapshot and the handlers)
+internal/board/             GET /api/market/order-cost (cost.go: Walk and the cost of an order on the real order book, pure)
+                            and GET /api/board (board.go: every stock perp on PopDEX and Binance). days.go: the worker
+                            for daily histories, exchange rates and Binance's open interest, in memory. Reads
+                            market.OrderBook (orderbook.go), market.PerpMarkets (perpmarkets.go) and
+                            paper.VenueTermsOf (venue_terms.go). Register + Of(d).Run
 internal/calendar/          Event calendar: /api/calendar*. macro.go (published dates of central banks and US releases:
                             add each year's), earnings.go (what is known of a company's next report), moves.go (how prices
                             moved before), job.go (reads report dates), remind.go (bell reminders and the earnings rule),

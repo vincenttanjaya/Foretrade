@@ -358,6 +358,7 @@ type Client struct {
 	ranges cached[map[string]dayRange] // their 24h high and low
 
 	popdexAccounts popdexBudget // what PopdexAccount has spent
+	books          orderBooks   // orderbook.go
 
 	mu           sync.Mutex
 	candles      map[string]*cached[[]Candle]

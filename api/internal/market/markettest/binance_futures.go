@@ -208,12 +208,7 @@ func (b *Binance) serveFutures(w http.ResponseWriter, r *http.Request) {
 			refuse(400, -4021, "Invalid depth limit.")
 			return
 		}
-		p := b.last(pair)
-		bids, asks := [][2]string{}, [][2]string{}
-		for i := range limit {
-			off := p * 0.0001 * float64(i+1)
-			bids, asks = append(bids, [2]string{num(p - off), "2.5"}), append(asks, [2]string{num(p + off), "2.5"})
-		}
+		bids, asks := b.depth(pair, limit)
 		answer = map[string]any{"lastUpdateId": 1027024, "E": now.UnixMilli(), "T": now.UnixMilli(), "bids": bids, "asks": asks}
 	case "tradingSchedule":
 		day := now.UTC().Truncate(24 * time.Hour)

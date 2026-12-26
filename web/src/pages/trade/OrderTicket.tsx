@@ -19,12 +19,14 @@ import type { AlertRequest, Side } from '../../lib/types'
 import { RiskBlock } from '../plan/RiskBlock'
 import { openGate } from '../plan/RuleCheck'
 import { feedPriceState } from '../strategies/quoteFeeds'
+import { isStockPerp } from '../strategies/strategy'
 import { HoldCheck } from '../hold/HoldCheck'
 import { HoldNote } from '../hold/HoldNote'
 import type { TicketDraft } from './chart/levels'
 import { useTicketExits } from './ExitsFields'
 import { useExpiry, usePair } from './LimitTerms'
 import { OpenOrders } from './OpenOrders'
+import { OrderCost } from './OrderCost'
 import { LeverageSlider, NoPerp, PerpNotes, PerpSummary } from './PerpTicket'
 import { ReducePosition } from './PositionExits'
 import { StagedEntry } from './StagedEntry'
@@ -86,7 +88,8 @@ export function OrderTicket({
   onDraft?: (d: TicketDraft) => void // the order as it stands, for the chart's lines
 }) {
   const { portfolio, setPortfolio, refresh } = usePortfolio()
-  const quote = useAssets().bySymbol[symbol]?.quoteFeed // a quote feed outside its session fills at the last close; an unknown state, at the last quote
+  const asset = useAssets().bySymbol[symbol]
+  const quote = asset?.quoteFeed // a quote feed outside its session fills at the last close; an unknown state, at the last quote
   // Crypto and perps quote live; a quote feed's open-session price says how fresh it is from its own source and delay
   // ("real-time · 04:20:15 UTC", "about 2 min behind · 04:18 UTC", "delayed · last trade 01:12 UTC"), never "live".
   const priceState = !quote ? 'live' : feedPriceState(quote)
@@ -440,6 +443,9 @@ export function OrderTicket({
         </dl>
 
         {amount > 0 && !trims && (perp ? terms != null && perpLev > 1 : lev > 1) && <HoldCheck symbol={symbol} side={dir > 0 ? 'long' : 'short'} leverage={perp ? perpLev : lev} size={amount} />}
+        {amount > 0 && mode === 'market' && (perp ? terms != null : isStockPerp(symbol, asset?.venue)) && (
+          <OrderCost symbol={symbol} side={ticket.side} notional={amount} leverage={perp ? perpLev : lev} leaving={trims} />
+        )}
         <RiskBlock
           key={symbol}
           symbol={symbol}

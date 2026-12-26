@@ -42,6 +42,7 @@ const JournalPrompt = page(() => import('./pages/journal/JournalPrompt').catch((
 const HoldPage = page(() => import('./pages/hold/HoldPage'), 'HoldPage')
 const IdeasPage = page(() => import('./pages/ideas/IdeasPage'), 'IdeasPage')
 const IdeaPage = page(() => import('./pages/ideas/IdeaPage'), 'IdeaPage')
+const BoardPage = page(() => import('./pages/board/BoardPage'), 'BoardPage')
 const LivePage = page(() => import('./pages/live/LivePage'), 'LivePage')
 const CalendarPage = page(() => import('./pages/calendar/CalendarPage'), 'CalendarPage')
 const AutomationsPage = page(() => import('./pages/automations/AutomationsPage'), 'AutomationsPage')
@@ -95,6 +96,7 @@ export function App() {
         <Route path="hold" element={<HoldPage />} />
         <Route path="ideas" element={<IdeasPage />} />
         <Route path="ideas/:symbol" element={<IdeaPage />} />
+        <Route path="board" element={<BoardPage />} />
         <Route path="live" element={<LivePage />} />
         <Route path="calendar" element={<CalendarPage />} />
         <Route path="automations" element={<AutomationsPage />} />

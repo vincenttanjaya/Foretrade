@@ -159,6 +159,7 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 | `/news` (the market wire and brief, by region) | `NewsPage` (`src/pages/news/NewsPage.tsx`) |
 | `/signals` (the shared signals board, a momentum screen: its exits and track record; `?tab=alerts` shows the user's script alerts, `ScriptAlerts.tsx`) | `SignalsPage` (`src/pages/signals/SignalsPage.tsx`) |
 | `/calendar` (`?show=mine\|earnings\|macro\|holidays&from=`, defaults left out) | `CalendarPage` (`src/pages/calendar/CalendarPage.tsx`) |
+| `/board` (`?q=&region=us\|asia&venue=popdex\|binance-futures&open=1&mine=1&sort=&order=high\|low`, defaults left out) | `BoardPage` (`src/pages/board/BoardPage.tsx`) |
 | `/hold` (`?symbol=&side=&days=&money=&lev=&times=&mode=&target=&wrong=&steps=&down=`, defaults left out) | `HoldPage` (`src/pages/hold/HoldPage.tsx`) |
 | `/strategies/arena/:id` (one AI backtest arena run) | `ArenaRunPage` (`src/pages/arena/ArenaRunPage.tsx`) |
 
@@ -209,6 +210,10 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   confirmation that warns when the price is already past it; rows show the high, threshold, current drawdown, source
   and outcome. The trade page header links "Set drawdown alert"; the agent's `set_drawdown_alert` card is the same
   `price_alert` card with `trigger: "drawdown"`.
+- **Stock perps** — `GET /api/board` (client, sorting and filters in `src/lib/board.ts`; mock `e2e/mock-board.ts`): a table
+  from 1280 px, cards below it; a row opens its trade page. An unknown number is a dash that says why. The market ticket's
+  `OrderCost.tsx` (`GET /api/market/order-cost`, `src/lib/orderCost.ts`) prices the size on the exchange's real order book
+  and says the paper fill doesn't use it.
 - **Holding planner** — `GET /api/hold/plan` (client `src/lib/hold.ts`): the answer in a sentence, the curve of past holds
   liquidated against effective leverage (`SurvivalChart.tsx`), the inputs (all in the URL, sent 350 ms after the last
   change), the same idea put on in five or six ways, what it took to last and what the time costs. "Use this plan on

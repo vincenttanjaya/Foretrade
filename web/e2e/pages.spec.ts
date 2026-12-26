@@ -26,6 +26,7 @@ const PAGES: { path: string; h1: string | RegExp }[] = [
   { path: '/portfolios', h1: 'Describe a portfolio in one sentence.' },
   { path: `/portfolios/${SEED.portfolio}`, h1: 'Layer-1 core' },
   { path: '/live', h1: 'My trades' },
+  { path: '/board', h1: 'Stock perps' },
   { path: '/ideas', h1: /./ },
   { path: '/hold', h1: 'Would you still be in it?' },
   { path: '/account/rules', h1: /./ },
@@ -85,7 +86,7 @@ test('on a phone every page is at most two taps away', { tag: '@mobile' }, async
   await more.tap()
   const sheet = page.getByRole('dialog', { name: 'All pages' })
   const links = sheet.getByRole('link')
-  await expect(links).toHaveText(['Today', 'Agent', 'Trade', 'My trades', 'Hold', 'Ideas', 'Screener', 'News', 'Calendar', 'Signals', 'Forecasts', 'Strategies', 'Automations', 'Portfolios', 'Journal', 'My rules', 'Account'])
+  await expect(links).toHaveText(['Today', 'Agent', 'Trade', 'Perps', 'My trades', 'Hold', 'Ideas', 'Screener', 'News', 'Calendar', 'Signals', 'Forecasts', 'Strategies', 'Automations', 'Portfolios', 'Journal', 'My rules', 'Account'])
   for (const link of await links.all()) {
     const box = (await link.boundingBox())!
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)

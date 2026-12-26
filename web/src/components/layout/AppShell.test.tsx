@@ -38,7 +38,7 @@ describe('AppShell', () => {
     const groups = within(navs[0]).getAllByRole('group').map((g) => [g.getAttribute('aria-label'), links(g)])
     expect(groups).toEqual([
       ['Start', ['Today /today', 'Agent /']],
-      ['Trade', ['Trade /trade/BTC', 'My trades /live', 'Hold /hold']],
+      ['Trade', ['Trade /trade/BTC', 'Perps /board', 'My trades /live', 'Hold /hold']],
       ['Research', ['Ideas /ideas', 'Screener /screener', 'News /news', 'Calendar /calendar', 'Signals /signals', 'Forecasts /forecasts']],
       ['Automate', ['Strategies /strategies', 'Automations /automations', 'Portfolios /portfolios']],
       ['Me', ['Journal /journal', 'My rules /account/rules', 'Account /account']],
