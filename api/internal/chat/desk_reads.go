@@ -512,13 +512,13 @@ func (a *agentRun) realPositions(ctx context.Context) (string, error) {
 	}
 	if len(s.Accounts) == 0 {
 		a.summary = "No real account is connected"
-		return "The user has connected no real account, so what they really hold is unknown. They can add one on the My trades page: a public wallet address, a file of fills or by hand, never a key.", nil
+		return "The user has connected no real account, so what they really hold is unknown. They can add one on the My trades page: a public PopDEX address, a Binance or Bitget key that can only read, a file of fills, or by hand. A key belongs on that page only, never in this chat.", nil
 	}
 	const most = 20
 	cut, n, bad := false, 0, 0
 	out := []account{}
 	for _, x := range s.Accounts {
-		y := account{Account: "real", Name: readText(x.Label, 60, &cut), Venue: x.Venue, ReadAt: x.SyncedAt, Problem: x.Problem, Estimated: x.Estimated, Equity: round2P(x.Equity), Free: round2P(x.FreeMargin),
+		y := account{Account: "real", Name: readText(x.Label, 60, &cut), Venue: x.Venue, ReadAt: x.SyncedAt, Problem: x.ProblemText(), Estimated: x.Estimated, Equity: round2P(x.Equity), Free: round2P(x.FreeMargin),
 			Ratio: round2P(x.MarginRatioPct), Effective: round2P(x.EffectiveLeverage), Pnl: round2P(x.UnrealizedPnl), Positions: []position{}}
 		if x.Problem != "" {
 			bad++
