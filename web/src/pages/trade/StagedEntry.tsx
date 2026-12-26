@@ -15,6 +15,7 @@ import { alreadySent, useRetryId } from '../../lib/retryId'
 import type { PerpTerms, Side } from '../../lib/types'
 import { RuleCheck } from '../plan/RuleCheck'
 import { Affix, Choice, useTicketExits } from './ExitsFields'
+import { useHowSure } from './HowSure'
 import { useExpiry } from './LimitTerms'
 import { LeverageSlider } from './PerpTicket'
 import { MIN_NOTIONAL, roundPrice } from './util'
@@ -47,6 +48,7 @@ export function StagedEntry({
   const { toast } = useToast()
   const retry = useRetryId()
   const expiry = useExpiry()
+  const sure = useHowSure(`${symbol} ${side}`)
   const id = useId()
   const dir = side === 'buy' ? 1 : -1
   const [now, setNow] = useState(true)
@@ -60,6 +62,7 @@ export function StagedEntry({
   const [seen, setSeen] = useState<{ key: string; preview?: StagedPreview; error?: string } | null>(null)
 
   const perp = portfolio?.mode === 'perp'
+  const opens = portfolio != null && !portfolio.positions.some((p) => p.symbol === symbol) // steps into a position add to it
   const first = now ? price : Number(from)
   const last = Number(to)
   const stopAt = stop.trim() === '' ? null : Number(stop)
@@ -119,10 +122,11 @@ export function StagedEntry({
       setSize('')
       exits.reset()
       expiry.reset()
+      sure.reset()
       onPlaced()
     }
     try {
-      const { trade, alerts } = await exitsApi.placeSteps({ ...plan, expiresAt: expiry.expiresAt(), source: 'ticket', proposalId: retry.next(`steps ${side} ${symbol}`) })
+      const { trade, alerts } = await exitsApi.placeSteps({ ...plan, expiresAt: expiry.expiresAt(), sure: opens ? sure.pct : undefined, source: 'ticket', proposalId: retry.next(`steps ${side} ${symbol}`) })
       toast(`${trade ? `Step 1 filled at ${fmtPrice(trade.price)}, ` : ''}${alerts.length} ${alerts.length === 1 ? 'step waits' : 'steps wait'} (paper).`)
       done()
     } catch (err) {
@@ -272,6 +276,8 @@ export function StagedEntry({
           {seen.error}
         </p>
       )}
+
+      {opens && sure.field}
 
       <div>
         <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!ready}>

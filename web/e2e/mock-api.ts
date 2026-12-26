@@ -13,6 +13,7 @@ import { registerCalendar } from './mock-calendar'
 import { registerExchanges } from './mock-exchanges'
 import { deskTurn } from './mock-desk-chat'
 import { registerJournal } from './mock-journal'
+import { registerSure } from './mock-sure'
 import { registerBoard } from './mock-board'
 import { registerHold } from './mock-hold'
 import { registerPractice } from './mock-practice'
@@ -1039,6 +1040,7 @@ const on = (method: string, path: string, handler: Route['handler'], status = 20
   routes.push({ method, re: new RegExp(`^${path.replace(':id', '([^/]+)')}$`), status, handler })
 
 registerJournal(on, Fail)
+registerSure(on, Fail)
 
 const sessions = new Map<string, State>()
 registerHold(on, tradable, (status, code, message) => new Fail(status, code, message))

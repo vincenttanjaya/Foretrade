@@ -396,6 +396,7 @@ export type OrderRequest = {
   exits?: ExitPlan
   proposalId?: string // the agent card being confirmed, or a ticket's own id (lib/retryId.ts): a repeat is 409 conflict
   accept?: string[] // the user's own reminders they ticked to go past (lib/plan.ts)
+  sure?: number // the chance the user gives the trade, kept when the order opens a position (lib/sure.ts)
 }
 
 // ── Agent chat ──────────────────────────────────────────────────────────────
@@ -1840,6 +1841,7 @@ export type Alert = {
   exits?: ExitPlan // price orders: set on the position once it fills
   expiresAt?: string // price orders; absent = until cancelled
   group?: OrderGroup // price orders placed together
+  sure?: number // price orders: the chance the user gave the trade (lib/sure.ts)
 }
 
 /**
@@ -1895,7 +1897,8 @@ export type AlertRequest = {
   note?: string // ≤ 200 chars
   source?: Alert['source'] // default manual
   proposalId?: string
-  exits?: ExitPlan // a buy/sell at a price only, as expiresAt
+  exits?: ExitPlan // a buy/sell at a price only, as expiresAt and sure
+  sure?: number
   expiresAt?: string
   forecastId?: string // odds only
   marketSlug?: string // direct odds: exactly one of marketSlug or forecastId

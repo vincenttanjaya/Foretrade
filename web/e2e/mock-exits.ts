@@ -171,6 +171,7 @@ export function mountExits<S>(d: Deps<S>) {
     }
     const x = r.exits && resolveExits(r.exits, { qty: a.action === 'buy' ? 1 : -1, avgPrice: a.price!, stopLoss: a.stopLoss, takeProfit: null }, a.price!, d.feeRate(s), undo)
     if (x) a.exits = planOf(x)
+    if (r.sure) a.sure = r.sure
     return a
   }
   const planOf = (x: MockExits): ExitPlan => ({
@@ -247,7 +248,7 @@ export function mountExits<S>(d: Deps<S>) {
 
   d.on('POST', '/api/alerts/staged/preview', ({ s, body }) => ({ preview: preview(s, body) }))
   d.on('POST', '/api/alerts/staged', ({ s, body }) => {
-    const p = body as StagedPlan & Pick<AlertRequest, 'expiresAt' | 'note' | 'source' | 'proposalId'>
+    const p = body as StagedPlan & Pick<AlertRequest, 'expiresAt' | 'note' | 'source' | 'proposalId' | 'sure'>
     if (p.proposalId && (d.filled(s, p.proposalId) || d.alerts(s).some((a) => a.proposalId === p.proposalId))) d.fail(409, 'conflict', 'This entry was already placed.')
     const v = preview(s, p), id = randomUUID()
     let trade: Trade | null = null
@@ -258,7 +259,7 @@ export function mountExits<S>(d: Deps<S>) {
     const alerts = v.steps.filter((x) => !x.now).map((x, i) => {
       const r: AlertRequest = { symbol: p.symbol, op: p.side === 'buy' ? 'below' : 'above', price: x.price, action: p.side, notional: x.notional, stopLoss: p.stopLoss, takeProfit: p.takeProfit, leverage: p.leverage, note: p.note, source: p.source, ...(i === 0 && { proposalId: p.proposalId }) }
       const a = createAlert(s, r)
-      return Object.assign(a, { group: { id, kind: 'staged' as const, step: x.n, size: p.steps } }, p.expiresAt && { expiresAt: p.expiresAt }, v.exits && { exits: v.exits })
+      return Object.assign(a, { group: { id, kind: 'staged' as const, step: x.n, size: p.steps } }, p.expiresAt && { expiresAt: p.expiresAt }, v.exits && { exits: v.exits }, p.sure && { sure: p.sure })
     })
     return { trade, alerts, preview: v }
   }, 201)
