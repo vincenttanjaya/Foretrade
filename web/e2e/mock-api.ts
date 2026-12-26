@@ -13,6 +13,7 @@ import { registerCalendar } from './mock-calendar'
 import { registerJournal } from './mock-journal'
 import { registerBoard } from './mock-board'
 import { registerHold } from './mock-hold'
+import { registerPractice } from './mock-practice'
 import { leveraged } from './mock-leverage'
 import { mockPlan } from './mock-plan'
 import { endOtherDevices, registerPush } from './mock-push'
@@ -1036,6 +1037,7 @@ registerJournal(on, Fail)
 const sessions = new Map<string, State>()
 registerHold(on, tradable, (status, code, message) => new Fail(status, code, message))
 registerBoard(on, tradable, (status, code, message) => new Fail(status, code, message))
+registerPractice(on, (status, code, message) => new Fail(status, code, message))
 
 const find = <T>(m: Map<string, T>, id: string, what: string) => {
   const v = m.get(id)

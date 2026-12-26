@@ -50,6 +50,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/notify"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
+	"github.com/vincenttanjaya/Foretrade/api/internal/practice"
 	"github.com/vincenttanjaya/Foretrade/api/internal/profile"
 	"github.com/vincenttanjaya/Foretrade/api/internal/reasons"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
@@ -446,6 +447,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	calendar.Register(mux, d)
 	board.Register(mux, d)
 	guardian.Register(mux, d)
+	practice.Register(mux, d)
 	admin.Register(mux, d)
 	return httpx.Log(httpx.Recover(httpx.BodyDeadline(httpx.Gzip(httpx.CORS(allowedOrigins, public)))))
 }

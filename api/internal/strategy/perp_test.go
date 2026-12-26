@@ -93,7 +93,7 @@ func TestPerpLowsInsideBars(t *testing.T) {
 func TestPerpFunding(t *testing.T) {
 	flat := [4]float64{100, 100, 100, 100}
 	c := bars(flat, flat, flat, flat)
-	hourly := func(x float64) []float64 { return barFunding(c, 4*3600, func(int64) float64 { return x }) }
+	hourly := func(x float64) []float64 { return BarFunding(c, 4*3600, func(int64) float64 { return x }) }
 	run := func(side int, rate float64) simulation {
 		return simulate(Spec{}, c, plan{side, side, 0, 0}, 0, &perp{terms: freeTerms(), leverage: 10, share: 1, usd: 100, funding: hourly(rate)})
 	}
@@ -121,7 +121,7 @@ func TestPerpFunding(t *testing.T) {
 
 	// A bar's hours are charged on the way from its open to its close, and a gap's hours too.
 	gap := []market.Candle{{T: 0, O: 100, C: 104}, {T: 6 * 3600, O: 104, C: 104}}
-	got := barFunding(gap, 4*3600, func(int64) float64 { return .01 })
+	got := BarFunding(gap, 4*3600, func(int64) float64 { return .01 })
 	if want := .01 * (101 + 102 + 103 + 104 + 104 + 104); !close6(got[0], want) || !close6(got[1], .01*4*104) {
 		t.Errorf("bar funding %v, want %v", got, want)
 	}
@@ -248,7 +248,7 @@ func TestOutcomesCompound(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		funding := barFunding(c, market.BarSeconds(s.Interval), func(h int64) float64 { return .00002 * math.Sin(float64(h)) })
+		funding := BarFunding(c, market.BarSeconds(s.Interval), func(h int64) float64 { return .00002 * math.Sin(float64(h)) })
 		for _, p := range []*perp{nil, {terms: freeTerms(), leverage: 5, share: .4, usd: 100, slip: .0002, funding: funding}} {
 			r := simulate(s, c, sig, start, p)
 			got, held := 100.0, 0

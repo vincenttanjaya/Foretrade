@@ -275,6 +275,14 @@ function TopBar({ item }: { item?: NavItem }) {
             REAL<span className="hidden whitespace-pre sm:inline"> · READ ONLY</span>
           </span>
         )}
+        {item?.money === 'practice' && (
+          <span
+            className="inline-flex h-6 items-center rounded-md border border-dashed border-muted/60 bg-surface-2 px-2 font-mono text-[10px] font-semibold tracking-[0.14em] text-text"
+            title="Past prices and practice money. It touches neither your paper account nor a real one."
+          >
+            PRACTICE<span className="hidden whitespace-pre sm:inline"> · PAST PRICES</span>
+          </span>
+        )}
         {!item?.money && <PaperMoney />}
 
         <div className="group relative hidden sm:block">

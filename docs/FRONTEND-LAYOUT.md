@@ -164,6 +164,7 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 | `/board` (`?q=&region=us\|asia&venue=popdex\|binance-futures&open=1&mine=1&sort=&order=high\|low`, defaults left out) | `BoardPage` (`src/pages/board/BoardPage.tsx`) |
 | `/hold` (`?symbol=&side=&days=&money=&lev=&times=&mode=&target=&wrong=&steps=&down=`, defaults left out) | `HoldPage` (`src/pages/hold/HoldPage.tsx`) |
 | `/risk` (`?book=&chips=&stocks=&coins=&other=&symbol=&side=&size=&lev=`, defaults left out) | `RiskPage` (`src/pages/risk/RiskPage.tsx`) |
+| `/practice`, `/practice/:id` | `PracticePage` (`src/pages/practice/PracticePage.tsx`) |
 | `/strategies/arena/:id` (one AI backtest arena run) | `ArenaRunPage` (`src/pages/arena/ArenaRunPage.tsx`) |
 
 Each area keeps its files in its own `src/pages/<area>/` folder and imports the shared code above.
@@ -247,6 +248,11 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   measured facts. Footer: not-financial-advice note, data as-of, last/next run, price and FX sources, each index list's
   source and as-of. The table scrolls sideways inside its card on phones (sticky first column), where the market moves
   under the ticker so the price and its distance from the average show first.
+- **Practice** (contract "Practice"; client and types in `src/lib/practice.ts`, the ticket's sums in `src/lib/practiceQuote.ts`)
+  — `Start` picks a hidden stretch of the past and shows the record so far, `Play` is a round (Next, Buy, Sell, Close in a row
+  that stays at the bottom; space, B, S, C), `Score` a finished one. The API sends only the bars the user has come to:
+  never ask it for more. `PracticeChart` puts bars a "day" apart because a round has no dates; it draws the Trade chart's
+  indicators with the user's own settings. The top bar says PRACTICE instead of PAPER (`money: 'practice'` in `nav.ts`)
 - **Conviction ideas** (contract "Conviction ideas"; types, client and formatters in `src/lib/value.ts`) — a ranked list with
   views Ideas / Do not fit / Not enough data / All / Saved, filters in the URL (folded away on phones), and for each company
   three separate answers (Good business, Cheap, Under pressure: Yes / Partly / No / Unknown with the checks passed), its P/E

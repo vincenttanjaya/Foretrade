@@ -15,6 +15,7 @@ import {
   IconNews,
   IconPortfolio,
   IconRisk,
+  IconPractice,
   IconRules,
   IconScreener,
   IconSignal,
@@ -29,8 +30,8 @@ export type NavItem = {
   title: string // the top bar's and the browser tab's
   icon: ComponentType<{ size?: number }>
   at?: string[] // what it covers besides `to` and the paths below it
-  /** Whose money the page is about. The top bar shows the paper badge and balance unless it is 'real' or 'both'. */
-  money?: 'real' | 'both'
+  /** Whose money the page is about. The top bar shows the paper badge and balance unless it is one of these. */
+  money?: 'real' | 'both' | 'practice'
 }
 
 export const NAV: { group: string; items: NavItem[] }[] = [
@@ -48,8 +49,8 @@ export const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/board', label: 'Perps', title: 'Stock perps', icon: IconBoard, money: 'both' },
       { to: '/live', label: 'My trades', title: 'My trades', icon: IconEye, money: 'real' },
       { to: '/hold', label: 'Hold', title: 'Holding planner', icon: IconHold },
+      { to: '/practice', label: 'Practice', title: 'Practice', icon: IconPractice, money: 'practice' },
       { to: '/risk', label: 'Risk', title: 'Risk of everything together', icon: IconRisk, money: 'both' },
-      // { to: '/practice', label: 'Practice', title: 'Practice', icon: IconPractice },
     ],
   },
   {

@@ -6184,6 +6184,94 @@ all; one more → `409`. An empty note, a wrong number of points or a price not 
 The measure tool and the indicators' settings are kept by the browser only. The chart's indicators use the formulas of
 `internal/market/indicators.go`; both are tested against `web/src/pages/trade/chart/indicator-cases.json`.
 
+### Practice (auth required, 0 credits)
+Trading on past charts, bar by bar. The server picks a random stretch of real history, hides what and when it was, and
+shows one bar at a time; at the end it says what it was and scores the round. A round has its own $10,000: nothing here is
+read by or written to the paper account, the journal or the rules. Package `internal/practice`, table `practice_rounds`,
+page `/practice`.
+
+`GET /api/practice` → `{round: Round | null, stats: PracticeStats}`: the open round, if any, and all finished ones together.
+`POST /api/practice/rounds` with `{market: "us" | "asia" | "coin" | "surprise", barSize: "1h" | "4h" | "1d", bars: 30 | 60 | 120,
+realPrices?: boolean}` → `201 {round}`. One open round per user, 60 starts an hour and 5,000 rounds in all, else `409`. No
+stretch could be read → `502 upstream`.
+`GET /api/practice/rounds?limit=&before=` → `{rounds: PracticeDone[], nextCursor}`, newest first; `limit` 1..100, default 20.
+`GET /api/practice/rounds/{id}` → `{round}`; unknown or another user's → `404`.
+`POST /api/practice/rounds/{id}/steps` → `{round}`, with only the new bar in `candles` (`first` is its index), or everything
+once the round is over:
+
+| Field | |
+|---|---|
+| `version` | the round's version the step was taken from. Another one → `409 stale_round`: the step was not taken, read the round again |
+| `action` | `next` (one bar on), `buy`, `sell`, `close`, `levels` (the position's stop and target), `finish` |
+| `leverage` | `buy`, `sell`: 1..20. An add keeps the position's |
+| `marginPct` or `riskPct` | `buy`, `sell`: one of them. The share of the account posted as margin, or the share lost if `stop` is hit, costs included |
+| `stop`, `target` | `buy`, `sell`, `levels`: the position's levels from here on; missing or null = none |
+
+**What is hidden.** Until a round is finished no answer holds a bar the user has not come to, the market's symbol, name,
+currency or source, or a date: bars carry `day`, counted from the last bar before the first step, and prices run from 100
+there unless `realPrices` was asked for. Volume is not sent. Everyone plays under the same terms (the venue's for large
+stocks, 20×), since a market's own maximum would name it; its own is told at the end.
+
+**How a round is filled.** The functions of the paper perp account and the backtester: `paper.PerpMargin`,
+`strategy.AdverseExit`, `TargetExit`, `OrderValue`, `BarFunding`. An order fills at the last shown close with 2 bps slippage
+and the taker fee. In a bar the stop or the liquidation comes before the target; an open beyond a level fills at the open.
+The whole account stands behind a position (cross margin). Funding is an estimate: the venue's base rate for the kind of
+market, for all the time between two closes. A round ends at its last bar, with less than $10 left, or by `finish`, which
+closes what is open at the last close.
+
+**Where the past comes from.** Stocks: the listing's own history from Yahoo in its own currency, from 2000 for daily bars and two
+years for `1h` and `4h`. Coins: Binance's spot bars, up to six years for `1h` and `4h`. 100 bars come before the first step and a
+stretch ends at least 30 days ago. Stretches with halts of over 15 days, broken prices or moves that look like a split are left out.
+
+```ts
+type Round = {
+  id: string; status: "open" | "finished"; version: number
+  market: "us" | "asia" | "coin" | "surprise"; barSize: "1h" | "4h" | "1d"   // as asked
+  scaled: boolean                 // prices run from 100
+  start: number                   // the index of the last bar before the first step
+  bar: number; bars: number       // steps taken, steps in the round
+  first: number                   // the index of candles[0]
+  candles: { day: number; o: number; h: number; l: number; c: number }[]  // finished: also the bars after the last step; [] for a
+                                  // finished round older than the newest 200, which keeps its score only
+  startUsd: number; riskRule: number | null  // My rules' risk per trade when the round began, %
+  terms: { venue: string; asOf: string; maxLeverage: number; feeRate: number; slippage: number
+    tiers: { upTo: number; maxLeverage: number; maintenanceRate: number }[]; fundingPct: number /* per 8 h, an estimate */; minOrderUsd: number }
+  account: { equity: number; returnPct: number; freeMargin: number; worstPct: number; fees: number; funding: number /* < 0 = paid */; liquidations: number } | null
+  position: { side: "long" | "short"; qty: number; value: number; entry: number; leverage: number; margin: number; pnl: number; pnlPct: number /* of the account */
+    stop: number | null; target: number | null; liquidation: number | null; riskPct: number; openBar: number } | null
+  fills: PracticeFill[]
+  reveal: { symbol: string; name: string; source: string; currency: string; from: string; to: string  // days; "" without candles
+    factor: number                // shown price = real price × factor
+    tradable: boolean; ownListed: boolean; ownLeverage: number } | null  // null while open
+  result: PracticeResult | null   // null while open
+  createdAt: string
+}
+type PracticeFill = { bar: number; side: "buy" | "sell"; kind: "open" | "add" | "close" | "stop" | "target" | "liquidation" | "end"
+  price: number; usd: number; fee: number; pnl: number | null }  // pnl: the whole trade's, on its last fill
+type PracticeResult = {
+  endUsd: number; returnPct: number; worstPct: number   // worst: the deepest fall from a high, lows inside bars counted
+  holdPct: number; holdWorstPct: number                 // the whole account long at 1× from the start
+  onePct: number; oneWorstPct: number                   // the same trades at 1×
+  fees: number; funding: number; liquidations: number; early: boolean  // early: ended before the last bar
+  trades: { side: "long" | "short"; leverage: number; openBar: number; closeBar: number; entry: number; exit: number; adds: number; pnl: number
+    pnlPct: number; end: PracticeFill["kind"]; stopFirst: boolean; further: number; riskPct: number }[]
+  fills: PracticeFill[]; curve: number[]; holdCurve: number[]          // the account at each close, from bar `start`
+  discipline: { held: boolean; checks: { key: "stop" | "moved" | "risk"; ok: boolean | null; text: string }[] } | null  // null without a trade
+}
+type PracticeDone = { id: string; market: Round["market"]; barSize: Round["barSize"]; symbol: string; name: string; from: string; to: string
+  bars: number; barsTotal: number; returnPct: number; holdPct: number; onePct: number; worstPct: number; trades: number; liquidations: number
+  disciplined: boolean | null; finishedAt: string }
+type Range = { value: number; low: number | null; high: number | null; n: number }  // the journal's 95% range
+type PracticeStats = {
+  rounds: number; traded: number  // with a trade: what the figures are of
+  early: boolean                  // under 20 of them: too few to judge
+  won: Range | null; average: Range | null; againstHold: Range | null; againstOne: Range | null  // null without a round
+  worstPct: number | null; liquidated: number; stoppedEarly: number
+  disciplined: { held: number; broken: number; avgHeld: Range | null; avgBroken: Range | null } | null
+  notes: string[]                 // the caution, to show as it is
+}
+```
+
 ### Event calendar (auth required, 0 credits)
 
 What is coming that can move a position: company results, central-bank decisions and economic releases, exchange holidays
@@ -7478,6 +7566,15 @@ create table guardian_settings (user_id uuid primary key references users on del
 create table guardian_positions (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
   key text not null, account text not null check (account in ('real', 'paper')), seen jsonb, state jsonb, snoozed_until timestamptz,
   checked_at timestamptz, unique (user_id, key)); -- one per open position: what was seen, and what was said about it
+-- 0052_practice.sql: §3 "Practice". A round is its bars as shown and everything the user did, played again on each read. bars is
+-- emptied for finished rounds past the newest 200
+create table practice_rounds (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
+  status text check (status in ('open','finished')), version int, market text, bar_size text, scaled boolean,
+  symbol text, name text, source text, currency text, factor double precision, bars jsonb, start_bar int, bars_played int, bars_total int,
+  actions jsonb, terms jsonb, risk_rule double precision, result jsonb, return_pct double precision, hold_pct double precision,
+  one_pct double precision, worst_pct double precision, trades int, liquidations int, disciplined boolean,
+  created_at timestamptz, updated_at timestamptz, finished_at timestamptz);
+create unique index practice_rounds_open on practice_rounds (user_id) where status = 'open'; -- one at a time
 -- 0053_backtest.sql: §3 "Scan a strategy". rows and failed fill up while it runs; strategy_id has no foreign key, a built-in is not in strategies
 create table strategy_scans (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
   strategy_id uuid not null, name text not null, spec jsonb not null, market_group text not null check (market_group in ('us', 'asia', 'crypto', 'mine')),

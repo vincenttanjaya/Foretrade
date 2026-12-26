@@ -39,6 +39,7 @@ const JournalPage = page(() => import('./pages/journal/JournalPage'), 'JournalPa
 const JournalTradePage = page(() => import('./pages/journal/JournalTradePage'), 'JournalTradePage')
 // It sits outside the pages' error boundary, so a chunk that can't be fetched means no question, not a broken app.
 const JournalPrompt = page(() => import('./pages/journal/JournalPrompt').catch(() => ({ JournalPrompt: () => null })), 'JournalPrompt')
+const PracticePage = page(() => import('./pages/practice/PracticePage'), 'PracticePage')
 const HoldPage = page(() => import('./pages/hold/HoldPage'), 'HoldPage')
 const RiskPage = page(() => import('./pages/risk/RiskPage'), 'RiskPage')
 const IdeasPage = page(() => import('./pages/ideas/IdeasPage'), 'IdeasPage')
@@ -98,6 +99,7 @@ export function App() {
         <Route path="journal/trades/:id" element={<JournalTradePage />} />
         <Route path="hold" element={<HoldPage />} />
         <Route path="risk" element={<RiskPage />} />
+        <Route path="practice/:id?" element={<PracticePage />} />
         <Route path="ideas" element={<IdeasPage />} />
         <Route path="ideas/reasons" element={<ReasonsPage />} />
         <Route path="ideas/reasons/:id" element={<ReasonPage />} />
