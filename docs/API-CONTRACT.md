@@ -1486,6 +1486,52 @@ valid; a warranted proposal continues through the existing explicit confirmation
 summaries use the normal `tool_call` / `tool_result` SSE events. These reads preserve the attachment-message cost,
 metadata-only attachment history, current-attachment forwarding, paid-draft exclusion, refund rules and fast/quality budgets.
 
+**The user's own desk.** Ten tools reach the features built around the account. They call the packages behind the pages
+(`hold`, `plan`, `today`, `live`, `journal`, `value`, `calendar`), cost no extra credits and make no model call. Results are
+capped; an unknown figure is null or said to be unknown, a source that is down is a tool error that says so, and paper and
+real are labelled and never added up. Text a person or a site wrote (notes, titles, list names) is wrapped as untrusted.
+
+| Reading tool | |
+| --- | --- |
+| `check_hold(symbol, side?, days? = 60, leverage? = 20, money? = 1000, exposure?, mode?, target?, wrong?)` | "Can it be held?" for one stock, in brief, and a `hold_plan` card |
+| `size_position(symbol, side, stop_loss?, risk_pct?, entry?, leverage?, equity?)` | `POST /api/plan/size` for the paper account, or for `equity` |
+| `get_my_desk(view, symbol?, days?)` | `view`: `attention` (Today's list), `real_positions` (read-only accounts), `rules` (and today's and this week's loss), `calendar`, `watchlists` |
+| `get_journal(view, account?, weeks_ago?, days?, symbol?, limit?)` | `view`: `week`, `stats`, `trades` (with the ids `propose_note` takes). `account` is `paper` (default) or `real` |
+| `get_value(symbol?, region?, perp?, limit?)` | The value ideas, or one company's case |
+
+`propose_exits`, `propose_close`, `propose_watch`, `propose_rule` and `propose_note` check a change and show it as a card.
+**None of them changes anything**: the card's button sends the ordinary request below, as the pages do, and nothing else
+does. So a text the model has read can at most cause a card. No tool can act on a real position: exits and closes look the
+symbol up on the paper account only (a note may be on a real trade, and its card says so).
+
+| Card | Its button sends |
+| --- | --- |
+| `hold_plan` | nothing: it links to `/hold` and to the paper ticket, filled in |
+| `exits` | `PUT /api/portfolio/positions/{symbol}/exits` with `plan`, `set` and `expectQty: qty`. A position of another size is `409` |
+| `close` | `POST /api/portfolio/close` with `pct` and `proposalId`: it fills once. The web refuses it when the position's size changed. `GET /api/chats/{id}` fills in `status` and `trade` like a trade card's |
+| `watch` | `PUT /api/watchlists/{id}/items/{symbol}` (the card's `listId`) with the note and target that are not null |
+| `rule` | `PUT /api/plan/rules` with the user's rules as they are now and this one changed. A looser limit waits for the user's next day (`waitsTo`). Refused by the web when the rule in force is no longer `current` |
+| `journal_note` | `PATCH /api/journal/trades/{id}/note` (the card's `tradeId`) with `patch`, whose `text` holds the old text and the `added` words. Refused by the web when the note is no longer `before` |
+
+```ts
+type ExitLevels = { stopLoss: number | null; takeProfit: number | null; exits: PositionExits | null };
+// Card adds:
+  | { type: "hold_plan"; data: { symbol: string; side: "long" | "short"; days: number; money: number; leverage: number;
+        exposure: number | null; mode: "isolated" | "cross"; target: number | null; wrong: number | null; price: number; priceLive: boolean;
+        answer: string; known: boolean /* false: too little history, the shares mean nothing */; liquidatedPct: number; lowPct: number;
+        highPct: number; separate: number; thin: boolean; safeLeverage: number | null /* outlasted 95% of past starts */;
+        ticket: { notional: number; leverage: number; stop: number | null; take: number | null } | null } }
+  | { type: "exits"; data: { symbol: string; side: "long" | "short"; qty: number /* signed */; markPrice: number; avgPrice: number;
+        current: ExitLevels; after: ExitLevels; plan: ExitPlan; set: { stopLoss?: number | null; takeProfit?: number | null }; rationale: string } }
+  | { type: "close"; data: { proposalId: string; symbol: string; side: "long" | "short"; qty: number /* signed */; pct: number; markPrice: number;
+        value: number; pnl: number /* estimate, closing costs included */; rationale: string; status: "open" | "filled"; trade: Trade | null } }
+  | { type: "watch"; data: { listId: string; listName: string; symbol: string; name: string; note: string | null; target: number | null;
+        currency: string; listed: boolean } }
+  | { type: "rule"; data: { key: RuleKey; current: Rule | null; proposed: Rule | null /* off */; waitsTo: string | null; rationale: string } }
+  | { type: "journal_note"; data: { tradeId: string; account: "paper" | "real"; symbol: string; side: "long" | "short"; openedAt: string;
+        pnl: number | null; before: NotePatch; patch: NotePatch; added: string } }
+```
+
 `suggest_followups(prompts: 1..3 strings ≤ 80 chars)` → emits a `followups` card (prompts trimmed and deduped; a
 repeat call's card replaces the earlier one in the stored message). Once the answer has its `**View:**` line, the
 stream drops every later `delta` (neither sent nor stored); called before that, it only shows the chips and the
