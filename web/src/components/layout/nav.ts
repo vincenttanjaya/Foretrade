@@ -49,8 +49,8 @@ export const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/board', label: 'Perps', title: 'Stock perps', icon: IconBoard, money: 'both' },
       { to: '/live', label: 'My trades', title: 'My trades', icon: IconEye, money: 'real' },
       { to: '/hold', label: 'Hold', title: 'Holding planner', icon: IconHold },
-      { to: '/practice', label: 'Practice', title: 'Practice', icon: IconPractice, money: 'practice' },
       { to: '/risk', label: 'Risk', title: 'Risk of everything together', icon: IconRisk, money: 'both' },
+      { to: '/practice', label: 'Practice', title: 'Practice', icon: IconPractice, money: 'practice' },
     ],
   },
   {
