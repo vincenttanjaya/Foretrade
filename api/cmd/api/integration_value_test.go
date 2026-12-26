@@ -82,13 +82,28 @@ func TestIntegrationValueIdeas(t *testing.T) {
 		page = c.call("GET", "/api/value/ideas?q=nvda", nil, 200)
 		return num(t, page, "read") == 1
 	})
-	shape(t, page, "", "ideas total counts covered read sectors asOf rankedBy tested record sec running")
-	shape(t, page, "record", "picks count since up medianChangePct medianIndexPct medianLowPct note")
+	shape(t, page, "", "ideas total counts covered read sectors asOf rankedBy tested sec running")
 	shapeAll(t, page, "ideas", valueIdeaKeys)
 	row := list(t, page, "ideas")[0]
 	if str(t, row, "symbol") != "NVDA" || str(t, row, "business.verdict") != "pass" || str(t, row, "pressure.verdict") != "pass" ||
 		num(t, row, "pe") < 10 || num(t, row, "pe") > 20 {
 		t.Fatalf("%v", row)
+	}
+	var record any
+	eventually(t, 20*time.Second, "the first pick on record", func() bool {
+		record = c.call("GET", "/api/value/record", nil, 200)
+		return num(t, record, "forward.count") == 1
+	})
+	shape(t, record, "", "rule forward past verdicts")
+	shape(t, record, "forward", "since count status text lines picks")
+	shapeAll(t, record, "forward.picks", "symbol name fit pickedOn price currency to changePct indexPct index gone")
+	shapeAll(t, record, "forward.lines", "months n gone medianPct index list noDividend noIndex")
+	shape(t, record, "forward.lines.0.list", "n beat medianPct medianRange averagePct averageRange stretches status text")
+	shape(t, record, "past", "state read of finishedAt from to dates companies judged thin dated picks unread lines status text biases")
+	shape(t, record, "verdicts", "rule count waiting other lines")
+	shapeAll(t, record, "verdicts.lines", "months temporary lasting differencePct range stretches status text")
+	if str(t, record, "forward.status") != "too_few" {
+		t.Fatalf("a claim from one pick: %v", record)
 	}
 	stock := c.call("GET", "/api/value/stocks/nvda", nil, 200)
 	shape(t, stock, "", valueStockKeys)

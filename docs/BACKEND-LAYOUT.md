@@ -174,7 +174,10 @@ internal/venues/            keeps Binance's stock perps in force: the stored lis
 internal/value/             Conviction ideas: /api/value/*. facts.go and periods.go (accounts point in time), edgar.go (the
                             SEC reader, off without SEC_USER_AGENT), measure.go (numbers), judge.go (the three parts and
                             the trap check, applied on read), job.go (weekdays 22:30 UTC), note.go ("Why is it down?"),
-                            value.go (Of, Ideas, Snapshot and the handlers)
+                            value.go (Of, Ideas, Snapshot and the handlers). "Has this worked?": proof.go (pure maths:
+                            results, ranges, what may be claimed), keep.go (picks and verdicts kept, results falling due),
+                            replay.go (the same rules on past dates, in the background). Change a threshold in judge.go
+                            and rulesVersion together
 internal/calendar/          Event calendar: /api/calendar*. macro.go (published dates of central banks and US releases:
                             add each year's), earnings.go (what is known of a company's next report), moves.go (how prices
                             moved before), job.go (reads report dates), remind.go (bell reminders and the earnings rule),

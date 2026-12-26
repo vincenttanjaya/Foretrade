@@ -158,41 +158,6 @@ func TestJobReadsMeasuresAndRanks(t *testing.T) {
 	if n := e.run(t); n != 1 {
 		t.Fatalf("%d read three hours later, want the failed one", n)
 	}
-	// The pick is on record from the close it was judged on.
-	var on time.Time
-	e.scan(t, &on, "select picked_on from value_picks where symbol = 'PFE'")
-	if dstr(on) != "2026-12-23" || b.Record.Count != 0 && b.Record.Up != 0 {
-		t.Fatalf("picked on %s, %+v", on, b.Record)
-	}
-}
-
-// A month on, the pick's change, its deepest fall and the index's are known;
-// it is not picked twice.
-func TestForwardRecord(t *testing.T) {
-	e := setup(t, apptest.Options{}, all())
-	e.only(t, "PFE")
-	e.Yahoo.SetFundamentals("PFE", asYahoo(0.10)...)
-	ch := named(bars(date("2026-12-23"), 5, "USD", soldOff), "PFE")
-	e.Yahoo.Set(ch)
-	e.run(t)
-	last := ch.Bars[len(ch.Bars)-1]
-	for i, c := range []float64{last.C * 0.9, last.C * 1.05} {
-		ch.Bars = append(ch.Bars, yahoo.Bar{T: last.T.AddDate(0, 0, i+5), O: c, H: c, L: c * 0.98, C: c, Adj: c})
-	}
-	e.Yahoo.Set(ch)
-	e.s.clock = func() time.Time { return date("2026-12-31") }
-	e.run(t)
-	b, err := e.s.Ideas(context.Background(), Filter{Fit: "ideas"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := b.Record
-	if r.Count != 1 || r.Up != 1 || len(r.Picks) != 1 || !about(r.Picks[0].Change, 5) || !about(r.Picks[0].Low, -11.8) || !strings.Contains(r.Note, "too few") {
-		t.Fatalf("%+v", r)
-	}
-	if r.Picks[0].Index == nil {
-		t.Fatal("no index to compare with")
-	}
 }
 
 // Yahoo divides past prices by a split at once and the accounts days later. In

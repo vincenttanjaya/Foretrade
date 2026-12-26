@@ -20,7 +20,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -69,6 +68,9 @@ type Service struct {
 
 	mu    sync.Mutex
 	cache *board
+
+	proofMu sync.Mutex
+	proof   *proofCache
 }
 
 func New(d *app.Deps, o Options) *Service {
@@ -222,7 +224,7 @@ func unread(a market.AssetInfo, reason string) Snapshot {
 		Sector: companies[a.Symbol].Sector, Cyclical: companies[a.Symbol].Cyclical, Currency: a.Listing.LocalCurrency, Fit: NotEnough,
 		Reason: reason, Summary: a.Name + ": not enough data. " + reason, Business: none(), Cheap: none(), Pressure: none(),
 		Trap: []Warning{}, Measures: []Measure{}, Quarters: []quarter{}, Prices: []Point{}, Source: "Yahoo Finance",
-		SourceURL: yahooPage(a.Listing.Yahoo), Tested: notTested}
+		SourceURL: yahooPage(a.Listing.Yahoo), Tested: tested}
 }
 
 func missing(s Snapshot) string {
@@ -316,7 +318,6 @@ type Board struct {
 	AsOf     *time.Time     `json:"asOf"` // the newest measurement
 	RankedBy string         `json:"rankedBy"`
 	Tested   string         `json:"tested"`
-	Record   Track          `json:"record"`
 	SEC      bool           `json:"sec"`     // filing dates and restatements come from the SEC
 	Job      bool           `json:"running"` // the daily job is on
 }
@@ -334,7 +335,7 @@ func (s *Service) Ideas(ctx context.Context, f Filter) (Board, error) {
 		}
 	}
 	out := Board{Ideas: []Idea{}, Counts: map[string]int{Fits: 0, FitsWarnings: 0, Close: 0, NoFit: 0, NotEnough: 0}, Covered: len(b.ideas),
-		AsOf: b.asOf, RankedBy: rankedBy, Tested: notTested, Sectors: []string{}, SEC: s.sec != nil, Job: s.o.Companies > 0}
+		AsOf: b.asOf, RankedBy: rankedBy, Tested: tested, Sectors: []string{}, SEC: s.sec != nil, Job: s.o.Companies > 0}
 	for _, x := range sectors {
 		out.Sectors = append(out.Sectors, x.name)
 	}
@@ -370,8 +371,7 @@ func (s *Service) Ideas(ctx context.Context, f Filter) (Board, error) {
 	}
 	lo := min(max(f.Offset, 0), len(hit))
 	out.Ideas = append(out.Ideas, hit[lo:min(lo+min(limit, 200), len(hit))]...)
-	out.Record, err = s.track(ctx)
-	return out, err
+	return out, nil
 }
 
 func neg(v *float64) *float64 {
@@ -398,83 +398,6 @@ func (s *Service) Snapshot(ctx context.Context, symbol string) (Snapshot, error)
 	return snap, nil
 }
 
-// Track is what stocks did after the page first showed them as fitting.
-type Track struct {
-	Picks  []Pick   `json:"picks"` // newest first, at most 50
-	Count  int      `json:"count"`
-	Since  string   `json:"since"` // the first pick's day
-	Up     int      `json:"up"`    // how many are above their price then
-	Change *float64 `json:"medianChangePct"`
-	Index  *float64 `json:"medianIndexPct"` // the S&P 500 over each one's own days
-	Low    *float64 `json:"medianLowPct"`   // the deepest fall on the way
-	Note   string   `json:"note"`
-}
-
-type Pick struct {
-	Symbol   string   `json:"symbol"`
-	Name     string   `json:"name"`
-	Fit      string   `json:"fit"`
-	PickedOn string   `json:"pickedOn"`
-	LastOn   string   `json:"lastOn"`
-	Change   float64  `json:"changePct"`
-	Low      float64  `json:"lowPct"`
-	Index    *float64 `json:"indexPct"`
-}
-
-const smallSample = 30
-
-func (s *Service) track(ctx context.Context) (Track, error) {
-	t := Track{Picks: []Pick{}}
-	rows, err := s.d.DB.Query(ctx, "select symbol, fit, picked_on, last_on, change_pct, low_pct, index_pct from value_picks order by picked_on desc, symbol")
-	if err != nil {
-		return t, err
-	}
-	var change, index, low []float64
-	var p Pick
-	var on, last time.Time
-	if _, err := pgx.ForEachRow(rows, []any{&p.Symbol, &p.Fit, &on, &last, &p.Change, &p.Low, &p.Index}, func() error {
-		if last.After(on) { // nothing has happened to a pick on its own day
-			change, low = append(change, p.Change), append(low, p.Low)
-			if p.Change > 0 {
-				t.Up++
-			}
-			if p.Index != nil {
-				index = append(index, *p.Index)
-			}
-		}
-		if len(t.Picks) < 50 {
-			q := p
-			q.PickedOn, q.LastOn, q.Name = dstr(on), dstr(last), p.Symbol
-			if a, ok := market.Lookup(p.Symbol); ok {
-				q.Name = a.Name
-			}
-			t.Picks = append(t.Picks, q)
-		}
-		t.Since = dstr(on)
-		return nil
-	}); err != nil {
-		return t, err
-	}
-	t.Count = len(change)
-	mid := func(v []float64) *float64 {
-		if len(v) == 0 {
-			return nil
-		}
-		slices.Sort(v)
-		return ptr(math.Round(median(v)*10) / 10)
-	}
-	t.Change, t.Index, t.Low = mid(change), mid(index), mid(low)
-	switch {
-	case t.Count == 0:
-		t.Note = "The record starts with the first stock that fits. Nothing can be said about how these picks do yet."
-	case t.Count < smallSample:
-		t.Note = fmt.Sprintf("%d stocks so far: too few to say whether these rules work. Prices only, without dividends, fees or funding.", t.Count)
-	default:
-		t.Note = "Prices only, without dividends, fees or funding. Each stock is followed for a year from the day it first fitted."
-	}
-	return t, nil
-}
-
 func (s *Service) saved(ctx context.Context, user string) (map[string]bool, error) {
 	rows, err := s.d.DB.Query(ctx, "select symbol from value_saves where user_id = $1", user)
 	if err != nil {
@@ -490,6 +413,7 @@ func (s *Service) saved(ctx context.Context, user string) (map[string]bool, erro
 func (s *Service) Register(mux *http.ServeMux) {
 	auth := func(f http.HandlerFunc) http.Handler { return s.d.Auth.Require(f) }
 	mux.Handle("GET /api/value/ideas", auth(s.handleIdeas))
+	mux.Handle("GET /api/value/record", auth(s.handleRecord))
 	mux.Handle("GET /api/value/stocks/{symbol}", auth(s.handleStock))
 	mux.Handle("PUT /api/value/saves/{symbol}", auth(s.handleSave))
 	mux.Handle("DELETE /api/value/saves/{symbol}", auth(s.handleUnsave))
