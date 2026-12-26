@@ -14,6 +14,7 @@ import { registerExchanges } from './mock-exchanges'
 import { deskTurn } from './mock-desk-chat'
 import { registerExitReview } from './mock-exit-review'
 import { registerJournal } from './mock-journal'
+import { registerSure } from './mock-sure'
 import { registerBoard } from './mock-board'
 import { registerHold } from './mock-hold'
 import { registerPractice } from './mock-practice'
@@ -1042,6 +1043,7 @@ const on = (method: string, path: string, handler: Route['handler'], status = 20
 
 registerJournal(on, Fail)
 registerExitReview(on, Fail)
+registerSure(on, Fail)
 
 const sessions = new Map<string, State>()
 registerHold(on, tradable, (status, code, message) => new Fail(status, code, message))

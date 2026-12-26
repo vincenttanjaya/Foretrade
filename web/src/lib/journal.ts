@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { qs, request, send } from './api'
 import { errorMessage } from './errors'
+import type { Calibration } from './sure'
 import type { Credits } from './types'
 
 export type Account = 'paper' | 'real'
@@ -72,6 +73,8 @@ export type JournalTrade = {
   partial: boolean // some of its fills aren't known: the figures are of the part that is
   feesMissing: boolean // fees paid in another coin: not in `fees` or `pnl`
   fundingMissing: boolean // the source doesn't say what funding cost
+  sure: { pct: number; at: string } | null // the chance the user gave it
+  sureUntil: string | null // until when that can be said or changed; null = it can't any more
 }
 export type JournalFill = { id: string; side: 'buy' | 'sell'; qty: number; price: number; fee: number; feeOther: string; at: string; source: string; stop: number | null; target: number | null; note: string }
 export type Level = { at: string; stop: number | null; target: number | null; auto: boolean }
@@ -122,6 +125,7 @@ export type Stats = Summary & {
   daily: Day[]
   counts: Counts
   measuring: number
+  sure: Calibration
 }
 /** A real account the journal read, and how far its history goes. */
 export type RealAccount = { name: string; venue: 'popdex' | 'manual' | 'import'; since: string | null; reading: boolean; limited: boolean; problem: string; syncedAt: string | null }
