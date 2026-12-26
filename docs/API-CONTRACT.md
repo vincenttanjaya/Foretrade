@@ -1125,7 +1125,8 @@ Leverage is web-side only: the trade ticket's 2×–10× control sends `notional
 Everything in this section up to here is the `standard` account mode. An account reset into `perp` mode follows
 **Perp accounts** below instead.
 
-`GET /api/portfolio` → `200 { "portfolio": Portfolio }`
+`GET /api/portfolio` → `200 { "portfolio": Portfolio }`; `502 upstream` while the prices can't be read, except for an account without
+a position, which is worth its cash.
 
 ```ts
 type Position = { symbol: string; qty: number; avgPrice: number; markPrice: number; marketValue: number;
