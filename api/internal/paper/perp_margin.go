@@ -1,6 +1,7 @@
 package paper
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -23,6 +24,10 @@ type PerpMargin struct {
 	Tiers           []PerpTier `json:"tiers"`
 	BaseFunding     float64    `json:"baseFunding"` // hourly, what longs pay while the perp trades at its index
 	FundingCap      float64    `json:"fundingCap"`  // hourly, either way; 0 = none known
+
+	// Binance's way of applying a table (perpTerms); both false for PopDEX's.
+	WholeTier    bool `json:"-"` // the initial margin is the whole value at the leverage its own tier allows
+	NoClosingFee bool `json:"-"` // no taker fee on top of the maintenance rate
 }
 
 // popdexStockFunding is PopDEX's base rate on stock perpetuals, 0.005% per 8 hours (/trading/RWA-futures).
@@ -49,12 +54,33 @@ func PopdexMargin(symbol string) (m PerpMargin, listed bool) {
 
 // Initial is the initial margin of a position worth value at a leverage setting.
 func (m PerpMargin) Initial(value float64, leverage int) float64 {
-	return perpTerms{Tiers: m.Tiers}.initial(value, leverage)
+	return perpTerms{Tiers: m.Tiers, WholeTier: m.WholeTier}.initial(value, leverage)
 }
 
-// Maintenance is the maintenance margin of a position worth value, the taker fee of closing it included.
+// Maintenance is the maintenance margin of a position worth value, the taker fee of closing it included where the venue adds it.
 func (m PerpMargin) Maintenance(value float64) float64 {
-	return perpTerms{Tiers: m.Tiers}.tiered(value, func(x perpTier) float64 { return x.MaintenanceRate + m.FeeRate })
+	fee := m.FeeRate
+	if m.NoClosingFee {
+		fee = 0
+	}
+	return perpTerms{Tiers: m.Tiers}.tiered(value, func(x perpTier) float64 { return x.MaintenanceRate + fee })
+}
+
+// TradedMargin is the terms a paper account on perp exchange rules holds symbol
+// under: PopDEX's, Binance's for a contract priced there, or the cautious
+// stand-in for what neither lists. ok is false for what has no perp here.
+func TradedMargin(symbol string) (m PerpMargin, ok bool) {
+	info, _ := market.Lookup(symbol)
+	t, ok := perpTermsOf(info)
+	return t.margin(), ok
+}
+
+// Terms are the margin terms EstimateMargin works h out on.
+func (h PerpHolding) Terms() PerpMargin { return h.terms().margin() }
+
+func (t perpTerms) margin() PerpMargin {
+	return PerpMargin{Venue: cmp.Or(t.Venue, "PopDEX"), Contract: t.Contract, AsOf: cmp.Or(t.AsOf, perpTermsAsOf), MaxLeverage: t.MaxLeverage,
+		FeeRate: t.fee(), Tiers: t.Tiers, FundingCap: t.fundingBound(), WholeTier: t.WholeTier, NoClosingFee: t.NoClosingFee}
 }
 
 // Carries is the largest position whose initial margin at a leverage setting fits in margin.
@@ -74,8 +100,8 @@ func (m PerpMargin) Carries(margin float64, leverage int) float64 {
 // LiquidationPrice is the mark at which a position of qty (signed) that has
 // equity behind it at mark meets its maintenance margin; nil when no price does.
 func (m PerpMargin) LiquidationPrice(equity, qty, mark float64) *float64 {
-	t := perpTerms{Tiers: m.Tiers}
-	if m.FeeRate != PerpFeeRate { // perp.go's formulas add PopDEX's fee
+	t := perpTerms{Tiers: m.Tiers, NoClosingFee: m.NoClosingFee}
+	if !m.NoClosingFee && m.FeeRate != PerpFeeRate { // perp.go's formulas add PopDEX's fee
 		t.Tiers = slices.Clone(m.Tiers)
 		for i := range t.Tiers {
 			t.Tiers[i].MaintenanceRate += m.FeeRate - PerpFeeRate
