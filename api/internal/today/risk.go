@@ -46,7 +46,7 @@ func pastItem(b stress.Book, named bool) (Item, bool) {
 	i := Item{Key: b.Account + ":" + b.ID + ":past", Kind: "past_day", Level: Danger, Account: b.Account, Rank: veryClose,
 		Value: count(n, "day"), Action: &Action{"Open Risk", "/risk?book=" + url.QueryEscape(b.ID)}}
 	i.Text = count(n, "past day") + " would have liquidated " + whose + "."
-	i.Detail = fmt.Sprintf("Of the days since %s. %s more collateral would have outlasted them all.", stress.Day(b.Past.From), usd(math.Floor(b.Past.Need)+1))
+	i.Detail = fmt.Sprintf("Of the days since %s. %s more collateral would have outlasted them all.", stress.Day(b.Past.From), usd(math.Ceil(max(b.Past.Need, 0.01))))
 	if named {
 		i.Detail += " Account: " + b.Label + "."
 	}
