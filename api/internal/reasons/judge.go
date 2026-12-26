@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -533,7 +534,9 @@ func (r *Result) decide(p present, facts map[string]*Fact, side string, now time
 			if f != nil && f.Now.Why != "" {
 				why = f.Now.Why
 			}
-			unknown = append(unknown, why)
+			if !slices.ContainsFunc(unknown, func(said string) bool { return strings.Contains(said, why) }) {
+				unknown = append(unknown, why)
+			}
 		case f.Then.Value == nil:
 			unknown = append(unknown, "Its earnings were not known when you saved it, so there is nothing to compare with.")
 		case !f.comparable:

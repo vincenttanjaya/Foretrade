@@ -199,6 +199,9 @@ func (s *Service) conditions(in Draft, sub subject) ([]Condition, error) {
 			unit := "%"
 			if ch.Unit == "points" {
 				unit = " points"
+				if *x.Value == 1 {
+					unit = " point"
+				}
 			}
 			c.Value, c.Label = x.Value, ch.Label+" "+strconv.FormatFloat(*x.Value, 'f', -1, 64)+unit+" from "+ch.Now
 		case Warns:
