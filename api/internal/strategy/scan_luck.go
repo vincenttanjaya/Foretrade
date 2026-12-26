@@ -111,18 +111,20 @@ func (l *scanLuck) chance() *ScanChance {
 // read says it in words.
 func (c *ScanChance) read() []string {
 	out := []string{fmt.Sprintf("The best of %d markets always looks good. With the same trades at random dates the best one typically shows %s; here it shows %s.", c.Markets, pctText(c.BestPct), pctText(c.TopPct))}
-	name := ""
-	if len(c.StandOut) > 0 {
-		info, _ := market.Lookup(c.StandOut[0])
-		name = info.Name
+	var names []string
+	for _, symbol := range c.StandOut {
+		info, _ := market.Lookup(symbol)
+		names = append(names, info.Name)
 	}
-	switch n := len(c.StandOut); {
+	switch n := len(names); {
 	case n == 0:
 		out = append(out, "None stands out beyond what luck gives over that many markets, so don't pick one for its past here. A real edge with few trades can go unseen too.")
 	case n == 1:
-		out = append(out, "One stands out beyond that: "+name+".")
+		out = append(out, "One stands out beyond that: "+names[0]+".")
+	case n <= 5:
+		out = append(out, fmt.Sprintf("%d stand out beyond that: %s.", n, list(names)))
 	default:
-		out = append(out, fmt.Sprintf("%d stand out beyond that.", n))
+		out = append(out, fmt.Sprintf("%d stand out beyond that: %s and %d more.", n, strings.Join(names[:5], ", "), n-5))
 	}
 	return out
 }

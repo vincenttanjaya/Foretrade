@@ -68,6 +68,21 @@ describe('ScanCard', () => {
     expect(screen.getByRole('button', { name: 'US stocks' })).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('sets each past beside random dates, and marks what goes beyond luck', async () => {
+    vi.spyOn(scans, 'latest').mockResolvedValue(
+      scan({
+        rows: [row({ side: 'long', betterThanPct: 99.2 }), row({ symbol: 'MU', name: 'Micron', side: 'long', trades: 6, betterThanPct: null }), row({ symbol: 'AMD', name: 'AMD', side: 'long' })],
+        chance: { runs: 400, markets: 2, bestPct: 9, highPct: 20, topPct: 12.5, standOut: ['NVDA'] },
+      }),
+    )
+    show()
+    const [nvda, mu, amd] = within(await screen.findByRole('list', { name: 'Long or short now' })).getAllByRole('listitem')
+    expect(nvda).toHaveTextContent('better than 99% of random dates')
+    expect(within(nvda).getByText('Beyond luck')).toBeInTheDocument()
+    expect(mu).toHaveTextContent('6 trades, too few to tell luck from skill')
+    expect(amd).not.toHaveTextContent(/luck|random/) // read before it was measured
+  })
+
   it('follows a market from its row and stops from the list', async () => {
     vi.spyOn(scans, 'latest').mockResolvedValue(scan())
     const follow = vi.spyOn(scans, 'follow').mockResolvedValue({ watching: true, signal: { side: 'long', since: null, asOf: '' } })

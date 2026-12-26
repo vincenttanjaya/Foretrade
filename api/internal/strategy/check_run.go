@@ -144,34 +144,30 @@ func (h *handler) checkRun(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"check": got})
 }
 
-// examine is the kept or new Check of s over the bars that end with the one that opened at endT; 0 is the last closed one.
+// examine is the kept or new Check of s over the bars that end with the one
+// that opened at endT; 0 is the last closed one.
 func (h *handler) examine(ctx context.Context, s Spec, o *PerpOptions, endT int64) (*Check, error) {
-	candles, err := h.closed(ctx, s)
-	if err != nil {
-		return nil, err
-	}
-	moved := false
-	if n := len(candles); endT != 0 && n > 0 && candles[n-1].T != endT { // an older run
-		old, err := h.d.Market.CandlesBefore(ctx, s.Symbol, s.Interval, time.Unix(endT+1, 0), s.Bars)
+	if endT == 0 {
+		candles, err := h.closed(ctx, s)
 		if err != nil {
 			return nil, err
 		}
-		if m := len(old); m > 0 && old[m-1].T == endT && endT+market.BarSeconds(s.Interval) <= time.Now().Unix() {
-			candles = old
-		} else {
-			moved = true
+		if len(candles) == 0 {
+			return nil, &app.BadRequest{Msg: "There is no price history to check these rules on."}
 		}
-	}
-	if len(candles) == 0 {
-		return nil, &app.BadRequest{Msg: "There is no price history to check these rules on."}
+		endT = candles[len(candles)-1].T
 	}
 	named := s
 	named.Name = ""
-	raw, err := json.Marshal([]any{named, o, candles[0].T, candles[len(candles)-1].T, len(candles), moved})
+	raw, err := json.Marshal([]any{named, o, endT})
 	if err != nil {
 		return nil, err
 	}
 	return h.checks.answer(ctx, sha256.Sum256(raw), func() (*Check, error) {
+		candles, moved, err := h.barsTo(ctx, s, endT)
+		if err != nil {
+			return nil, err
+		}
 		others, err := LoadOthers(ctx, h.d, s, candles)
 		if err != nil {
 			return nil, err
@@ -207,4 +203,27 @@ func (h *handler) examine(ctx context.Context, s Spec, o *PerpOptions, endT int6
 		}
 		return got, err
 	})
+}
+
+// barsTo are s's closed bars up to the one that opened at endT, or, moved, the
+// newest ones when the feed no longer has that one.
+func (h *handler) barsTo(ctx context.Context, s Spec, endT int64) (candles []market.Candle, moved bool, err error) {
+	candles, err = h.closed(ctx, s)
+	if err != nil {
+		return nil, false, err
+	}
+	if n := len(candles); n > 0 && candles[n-1].T == endT {
+		return candles, false, nil
+	}
+	old, err := h.d.Market.CandlesBefore(ctx, s.Symbol, s.Interval, time.Unix(endT+1, 0), s.Bars)
+	if err != nil {
+		return nil, false, err
+	}
+	if m := len(old); m > 0 && old[m-1].T == endT && endT+market.BarSeconds(s.Interval) <= time.Now().Unix() {
+		return old, false, nil
+	}
+	if len(candles) == 0 {
+		return nil, false, &app.BadRequest{Msg: "There is no price history to check these rules on."}
+	}
+	return candles, true, nil
 }

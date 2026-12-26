@@ -191,7 +191,7 @@ function Results({ scan, pending, onFollow }: { scan: StrategyScan; pending: str
   const signals = scan.rows.filter((r) => r.side !== 'flat')
   const flat = scan.rows.filter((r) => r.side === 'flat')
   const shown = all ? signals : signals.slice(0, FIRST)
-  const row = (r: ScanRow) => <Row key={r.symbol} r={r} busy={pending.includes(r.symbol)} onFollow={(on) => onFollow(r.symbol, on)} />
+  const row = (r: ScanRow) => <Row key={r.symbol} r={r} busy={pending.includes(r.symbol)} standsOut={!!scan.chance?.standOut.includes(r.symbol)} onFollow={(on) => onFollow(r.symbol, on)} />
   return (
     <div className="border-t border-border">
       {scan.status !== 'running' && (
@@ -244,7 +244,7 @@ function Results({ scan, pending, onFollow }: { scan: StrategyScan; pending: str
   )
 }
 
-function Row({ r, busy, onFollow }: { r: ScanRow; busy: boolean; onFollow: (on: boolean) => void }) {
+function Row({ r, busy, standsOut, onFollow }: { r: ScanRow; busy: boolean; standsOut: boolean; onFollow: (on: boolean) => void }) {
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-5 py-2.5 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_auto]">
       <Link to={`/trade/${r.symbol}`} aria-label={`Open the ${r.symbol} chart`} className="group flex min-h-11 min-w-0 items-center gap-3">
@@ -253,6 +253,7 @@ function Row({ r, busy, onFollow }: { r: ScanRow; busy: boolean; onFollow: (on: 
           <span className="flex items-center gap-2">
             <span className="font-medium text-text group-hover:underline">{r.symbol}</span>
             {r.side !== 'flat' && <Badge tone={r.side === 'long' ? 'up' : 'down'}>{r.side}</Badge>}
+            {standsOut && <Badge tone="accent">Beyond luck</Badge>}
           </span>
           <span className="block text-[12.5px] leading-snug text-muted">
             {r.side === 'flat' ? (r.since ? `out since ${timeAgo(r.since)}` : 'no entry in its past') : r.since ? `since ${timeAgo(r.since)}` : ''}
@@ -267,6 +268,8 @@ function Row({ r, busy, onFollow }: { r: ScanRow; busy: boolean; onFollow: (on: 
           <>
             Before: <span className={cx('font-mono', r.totalReturnPct < 0 ? 'text-down' : 'text-up')}>{signed(r.totalReturnPct)}</span>, holding{' '}
             <span className="font-mono text-text">{signed(r.buyHoldReturnPct)}</span>, {r.trades} {r.trades === 1 ? 'trade' : 'trades'}
+            {r.betterThanPct != null && `, better than ${Math.floor(r.betterThanPct)}% of random dates`}
+            {r.betterThanPct === null && ', too few to tell luck from skill'}
           </>
         )}
       </p>

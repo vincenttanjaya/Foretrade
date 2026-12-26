@@ -87,6 +87,10 @@ describe('describeIndicator', () => {
     [{ kind: 'sma', period: NaN }, 'SMA(?)'],
     [{ kind: 'wobble' } as never, 'wobble'],
     [null as never, '?'],
+    [{ kind: 'price', interval: '1d' }, 'the daily price'],
+    [{ kind: 'sma', period: 200, symbol: 'SPX', interval: '1d' }, 'the S&P 500’s daily SMA(200)'],
+    [{ kind: 'rsi', period: 14, symbol: 'ETH' }, 'ETH’s RSI(14)'],
+    [{ kind: 'highest', period: 20, interval: '4h' }, 'the 4h prior 20-bar high'],
   ])('%j → %s', (ind, text) => {
     expect(describeIndicator(ind)).toBe(text)
   })
