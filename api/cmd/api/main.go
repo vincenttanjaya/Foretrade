@@ -52,6 +52,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
 	"github.com/vincenttanjaya/Foretrade/api/internal/practice"
 	"github.com/vincenttanjaya/Foretrade/api/internal/profile"
+	"github.com/vincenttanjaya/Foretrade/api/internal/quietlog"
 	"github.com/vincenttanjaya/Foretrade/api/internal/realrules"
 	"github.com/vincenttanjaya/Foretrade/api/internal/reasons"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
@@ -89,6 +90,7 @@ func main() {
 		slog.SetDefault(slog.New(slog.DiscardHandler)) // its lines say it all
 		os.Exit(doctor(os.Args[2:], os.Stdout))
 	}
+	slog.SetDefault(slog.New(quietlog.New(slog.NewTextHandler(os.Stderr, nil))))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	if err := start(ctx); err != nil {
