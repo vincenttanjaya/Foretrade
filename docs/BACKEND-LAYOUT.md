@@ -200,7 +200,8 @@ internal/live/              My trades: /api/live*, the user's real positions, re
                             interface and PopDEX's (by public address); binance.go, bitget.go (classic) and
                             bitget_unified.go read with the user's key; rights.go says whether a key can only read, keys.go
                             stores it sealed and checks it hourly; sync.go reads due accounts and their past;
-                            manual.go positions by hand; importcsv.go files of fills; view.go the maths. Exports
+                            manual.go positions by hand; importcsv.go files of fills; view.go the maths. Ask Synced
+                            whether an account is read from an exchange, not for a venue by name. Exports
                             Snapshot, Fills, Funding. Register + Run; never an order, and a private key is refused
   readonly/                 the one client that signs a request to Binance or Bitget: GET only, fixed hosts, the paths in
                             endpoints.go, no redirects. Add a path there only if it reads

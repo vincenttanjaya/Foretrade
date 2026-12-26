@@ -35,7 +35,7 @@ const (
 func realPositions(snap live.Snapshot, now time.Time) []Seen {
 	var out []Seen
 	for _, a := range snap.Accounts {
-		byHand := a.Venue == live.VenueManual || a.Venue == live.VenueImport
+		byHand := !a.Synced()
 		for _, p := range a.Positions {
 			x := Seen{Key: Real + ":" + a.ID + ":" + p.VenueSymbol + ":" + p.Side, Account: Real, AccountID: a.ID, ByHand: byHand, EntryID: p.ID, MarginMode: p.MarginMode,
 				Symbol: p.Symbol, Contract: p.VenueSymbol, Known: p.Known, Side: p.Side, Liquidation: p.LiquidationPrice, Estimated: p.LiquidationEstimated,

@@ -243,7 +243,7 @@ func realBook(a live.Account) book {
 
 // unread tells of a followed account whose numbers are old.
 func unread(a live.Account, now time.Time) (Item, bool) {
-	if a.Venue == live.VenueManual || a.Venue == live.VenueImport {
+	if !a.Synced() {
 		return Item{}, false // entered, not read
 	}
 	i := Item{Key: Real + ":" + a.ID + ":stale", Kind: "stale", Level: Careful, Account: Real, Rank: 1, At: a.SyncedAt, Action: &Action{"Open My trades", "/live"}}
