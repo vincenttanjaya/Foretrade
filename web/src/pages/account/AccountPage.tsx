@@ -21,6 +21,7 @@ import { PositionsTable, SourceBadge, TradesTable, useClosePosition, useTrades }
 import { errorMessage } from '../../lib/errors'
 import { AccountCopyPlans } from '../arena/copy'
 import { PortfolioHealth } from './PortfolioHealth'
+import { PortfolioNotice } from './PortfolioNotice'
 import { MarginRatio, ModeChoice, PerpAccountCard } from './PerpAccountCard'
 import { Personalization } from './Personalization'
 import { NotificationSettings } from './NotificationSettings'
@@ -102,6 +103,7 @@ export function AccountPage() {
         }
       />
 
+      <PortfolioNotice className="mb-4" />
       <Hero portfolio={portfolio} />
       {portfolio?.perp && <PerpAccountCard portfolio={portfolio} />}
 
