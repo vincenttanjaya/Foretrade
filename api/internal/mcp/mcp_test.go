@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -423,6 +424,31 @@ func TestReadTools(t *testing.T) {
 	if _, has := e.ok(token, "positions", map[string]any{"account": "paper"})["real"]; has {
 		t.Error("asked for paper, got real too")
 	}
+}
+
+// A trade is sized on the risk the user set, like in the chat, and the answer says whose number it was.
+func TestSizedOnTheUsersOwnRule(t *testing.T) {
+	e := setup(t)
+	token, _ := e.token(e.Cookie, ScopeRead)
+	ask := func(risk any, want float64, from string) {
+		t.Helper()
+		args := map[string]any{"symbol": "BTC", "side": "long", "stop_loss": 95000}
+		if risk != nil {
+			args["risk_pct"] = risk
+		}
+		out := e.ok(token, "position_size", args)
+		lost := out["size"].(map[string]any)["riskUsd"].(float64)
+		if said, _ := out["risk_from"].(string); out["risk_pct"] != want || !strings.HasPrefix(said, from) || math.Abs(lost-want*1000) > 1 {
+			t.Errorf("risk %v: %v%% from %q loses %v, want %v%% from %q", risk, out["risk_pct"], said, lost, want, from)
+		}
+	}
+	ask(nil, 1, "assumed: ")
+	if _, err := e.Plan.Save(t.Context(), e.User, "UTC", []plan.Rule{{Key: plan.RiskPerTrade, Mode: plan.Remind, Value: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	ask(nil, 2, "the user's own rule")
+	ask(0.5, 0.5, "given")
+	e.refused(token, "position_size", map[string]any{"symbol": "BTC", "side": "long", "stop_loss": 95000, "risk_pct": 0}, "")
 }
 
 // "Am I within my rules?" and "how did I trade?" have the answers the web app and the chat give.

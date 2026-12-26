@@ -64,6 +64,22 @@ func (s *Service) Rules(ctx context.Context, userID string) ([]Rule, error) {
 	return rulesAt(ctx, s.db, userID, s.now())
 }
 
+// RiskFor is the share of the account a trade of userID may lose at its stop, in
+// percent, and whose number that is: the one asked for, else their own rule, else 1.
+func (s *Service) RiskFor(ctx context.Context, userID string, asked *float64) (pct float64, from string, err error) {
+	if asked != nil {
+		return *asked, "given", nil
+	}
+	rules, err := s.Rules(ctx, userID)
+	if err != nil {
+		return 0, "", err
+	}
+	if i := slices.IndexFunc(rules, func(r Rule) bool { return r.Key == RiskPerTrade }); i >= 0 {
+		return rules[i].Value, "the user's own rule", nil
+	}
+	return 1, "assumed: 1% is a common starting point, not the user's own rule", nil
+}
+
 // Settings are userID's rules with the changes that wait and the suggestions.
 func (s *Service) Settings(ctx context.Context, userID string) (Settings, error) {
 	return settings(ctx, s.db, userID, s.now())

@@ -355,13 +355,9 @@ func (a *agentRun) sizePosition(ctx context.Context, input json.RawMessage) (str
 	if a.d.Plan == nil {
 		return "", errors.New("position sizing is unavailable right now")
 	}
-	risk, from := 1.0, "assumed: 1% is a common starting point, not the user's own rule"
-	if in.Risk != nil {
-		risk, from = *in.Risk, "given"
-	} else if rules, err := a.d.Plan.Rules(ctx, a.userID); err != nil {
+	risk, from, err := a.d.Plan.RiskFor(ctx, a.userID, in.Risk)
+	if err != nil {
 		return "", deskErr("The user's rules", err)
-	} else if i := slices.IndexFunc(rules, func(r plan.Rule) bool { return r.Key == plan.RiskPerTrade }); i >= 0 {
-		risk, from = rules[i].Value, "the user's own rule"
 	}
 	ans, err := a.d.Plan.SizeOrder(ctx, a.userID, plan.SizeRequest{Symbol: symbol, Side: side, RiskPct: risk, Entry: in.Entry, StopLoss: in.Stop, Leverage: in.Leverage, Equity: in.Equity})
 	if err != nil {

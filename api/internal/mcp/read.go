@@ -59,7 +59,7 @@ func (s *Service) tools() []tool {
 		{name: "position_size", title: "Size a trade", outside: true,
 			description: "How large a position may be so that hitting the stop loses only the given share of the account, fees and slippage included, and whether that order would pass the user's rules. Without a stop it suggests stops from the market's daily range. Uses the paper account unless equity is given. Places nothing.",
 			schema: object(m{"symbol": symbolArg, "side": choice("Direction.", "long", "short"),
-				"risk_pct":  number("Loss at the stop, in percent of the account. 1 when left out."),
+				"risk_pct":  number("Loss at the stop, in percent of the account. When left out, the user's own rule for risk per trade, or 1 without one; the answer says which."),
 				"stop_loss": number("Stop price in USD."), "entry": number("Entry price in USD. The price now when left out."),
 				"leverage": whole("Leverage setting, for a perpetual.", 1, 125),
 				"equity":   number("USD in an account Foretrade doesn't see, to size for that instead of the paper account.")}, "symbol", "side"),
@@ -353,7 +353,7 @@ func (s *Service) runRules(ctx context.Context, c caller, _ none) (any, error) {
 func (s *Service) runSize(ctx context.Context, c caller, in struct {
 	Symbol   string   `json:"symbol"`
 	Side     string   `json:"side"`
-	RiskPct  float64  `json:"risk_pct"`
+	RiskPct  *float64 `json:"risk_pct"`
 	Entry    *float64 `json:"entry"`
 	StopLoss *float64 `json:"stop_loss"`
 	Leverage int      `json:"leverage"`
@@ -370,12 +370,16 @@ func (s *Service) runSize(ctx context.Context, c caller, in struct {
 	if err != nil {
 		return nil, err
 	}
-	a, err := s.d.Plan.SizeOrder(ctx, c.user, plan.SizeRequest{Symbol: info.Symbol, Side: side, RiskPct: cmp.Or(in.RiskPct, 1), Entry: in.Entry, StopLoss: in.StopLoss,
+	risk, from, err := s.d.Plan.RiskFor(ctx, c.user, in.RiskPct)
+	if err != nil {
+		return nil, err
+	}
+	a, err := s.d.Plan.SizeOrder(ctx, c.user, plan.SizeRequest{Symbol: info.Symbol, Side: side, RiskPct: risk, Entry: in.Entry, StopLoss: in.StopLoss,
 		Leverage: in.Leverage, Equity: in.Equity, Margin: "isolated"})
 	if err != nil {
 		return nil, err
 	}
-	out := m{"symbol": info.Symbol, "account": "paper", "basis": estimate, "equity": a.Equity, "entry": a.Entry, "size": a.Size, "average_daily_range": a.Range, "stop_ideas": a.Stops}
+	out := m{"symbol": info.Symbol, "account": "paper", "basis": estimate, "risk_pct": risk, "risk_from": from, "equity": a.Equity, "entry": a.Entry, "size": a.Size, "average_daily_range": a.Range, "stop_ideas": a.Stops}
 	if in.Equity != nil {
 		out["account"] = "one the user described; isolated margin and a 0.05% fee assumed"
 	}
