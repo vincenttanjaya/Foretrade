@@ -544,7 +544,7 @@ func TestIntegrationLifecycleDrain(t *testing.T) {
 			for i, e := range events {
 				positions[e] = i + 1
 			}
-			for _, name := range []string{"paper", "alerts", "research", "scheduled_research", "signals", "live_arena", "autopilot", "strategy_watches", "screener", "value", "live_accounts", "calendar", "calendar_reminders", "venues", "quote_feeds", "forecast_recovery", "arena_recovery"} {
+			for _, name := range []string{"paper", "alerts", "research", "scheduled_research", "signals", "live_arena", "autopilot", "strategy_watches", "screener", "value", "live_accounts", "calendar", "calendar_reminders", "position_watch", "venues", "quote_feeds", "forecast_recovery", "arena_recovery"} {
 				if positions["task_start:"+name] == 0 || positions["task_done:"+name] == 0 || positions["task_done:"+name] > positions["pool_close_begin"] {
 					t.Fatalf("missing actual completion before pool close for %s: %v", name, events)
 				}
