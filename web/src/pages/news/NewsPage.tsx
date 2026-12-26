@@ -20,7 +20,7 @@ import { AssetChip, Chip, FearGreedTile, SentimentStrip } from './parts'
 // `all` (newest 100, every region) feeds the "All" list and, after the brief's stored sources, resolves its bullets' ids;
 // `list` is the current filter and region's server-side result, so an asset chip shows that asset's headlines rather than
 // whatever made the newest 100.
-type Wire = { brief: MarketBrief | null; all: NewsItem[]; list: NewsItem[]; filter: string; region: NewsRegion | null }
+type Wire = { off: boolean; brief: MarketBrief | null; all: NewsItem[]; list: NewsItem[]; filter: string; region: NewsRegion | null }
 
 const REFRESH_MS = 5 * 60_000 // the wire itself only changes every 2 h
 const REGION_TABS = [{ value: 'all', label: 'All' }, ...REGIONS.map((r) => ({ value: r, label: REGION_LABEL[r] }))] as const
@@ -45,7 +45,7 @@ export function NewsPage() {
       ])
       if (n !== seq.current) return
       const items = asNews(all?.news)
-      setWire({ brief: asBrief(b?.brief), all: items, list: list ? asNews(list.news) : items, filter: f, region: r })
+      setWire({ off: b?.on === false, brief: asBrief(b?.brief), all: items, list: list ? asNews(list.news) : items, filter: f, region: r })
       setError(null)
     } catch (err) {
       if (n === seq.current) setError(errorMessage(err, "Couldn't load the market wire."))
@@ -109,7 +109,7 @@ export function NewsPage() {
         </Link>
       </div>
       {wire ? (
-        <BriefHero brief={wire.brief} headlines={wire.all.length > 0} byId={byId} onPick={choose} region={region} onRegion={pickRegion} />
+        <BriefHero off={wire.off} brief={wire.brief} headlines={wire.all.length > 0} byId={byId} onPick={choose} region={region} onRegion={pickRegion} />
       ) : (
         <HeroSkeleton />
       )}
@@ -181,7 +181,7 @@ export function NewsPage() {
                     : `No ${scope} headlines right now.`}
               </p>
               <p className="mx-auto mt-2 max-w-md text-[13.5px] leading-relaxed text-muted">
-                The wire refreshes every 2 hours and keeps two weeks of headlines.
+                {wire.off ? 'None will come until this server has a search key.' : 'The wire refreshes every 2 hours and keeps two weeks of headlines.'}
               </p>
               {filter !== 'all' ? (
                 <Button variant="secondary" size="sm" className="mt-4" onClick={() => choose('all')}>
@@ -209,6 +209,7 @@ export function NewsPage() {
 }
 
 function BriefHero({
+  off,
   brief,
   headlines,
   byId,
@@ -216,6 +217,7 @@ function BriefHero({
   region,
   onRegion,
 }: {
+  off: boolean
   brief: MarketBrief | null
   headlines: boolean // the wire has items, whatever the brief's state
   byId: Map<string, Cited>
@@ -228,11 +230,11 @@ function BriefHero({
     return (
       <section className="card border-t-2 border-t-accent px-6 py-8 md:px-10 md:py-10">
         <div className="label flex items-center gap-2">
-          <IconNews size={14} /> Market wire · brief being rewritten
+          <IconNews size={14} /> Market wire · {off ? 'off' : 'brief being rewritten'}
         </div>
         <h1 className="mt-3 font-display text-[34px] leading-[1.05] font-medium tracking-[-0.02em] text-text md:text-[46px]">No brief right now.</h1>
         <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-pretty text-muted">
-          The latest headlines are below; a new brief is written from them every 2 hours.
+          {off ? 'The headlines below are old: this server has no search key any more, so no new ones come.' : 'The latest headlines are below; a new brief is written from them every 2 hours.'}
         </p>
       </section>
     )
@@ -241,15 +243,15 @@ function BriefHero({
     return (
       <section className="card border-t-2 border-t-accent px-6 py-8 md:px-10 md:py-10">
         <div className="label flex items-center gap-2">
-          <IconNews size={14} /> Market wire · no brief yet
+          <IconNews size={14} /> Market wire · {off ? 'off' : 'no brief yet'}
         </div>
         <h1 className="mt-3 font-display text-[34px] leading-[1.05] font-medium tracking-[-0.02em] text-text md:text-[46px]">
-          The wire is quiet.
+          {off ? 'News is off here.' : 'The wire is quiet.'}
         </h1>
         <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-pretty text-muted">
-          Every 2 hours the desk pulls fresh headlines for each asset, the macro calendar and US and Asian markets, reads the
-          key articles and writes a short brief. Nothing has come in yet, or market search is unavailable right now. Check
-          back after the next refresh.
+          {off
+            ? 'Foretrade finds headlines with a web search service, and this server has no key for one. Whoever runs it can add one in the admin console, under Settings. Prices, trades, rules and alerts work without it.'
+            : 'Every 2 hours the desk pulls fresh headlines for each asset, the macro calendar and US and Asian markets, reads the key articles and writes a short brief. Nothing has come in yet, or market search is unavailable right now. Check back after the next refresh.'}
         </p>
       </section>
     )

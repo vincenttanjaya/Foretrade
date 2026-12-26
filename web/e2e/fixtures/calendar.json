@@ -39,13 +39,13 @@
 "reports": [
 {"symbol":"NVDA","name":"Nvidia","state":"listed","why":"Listed by Yahoo Finance. The company can still move it.","event":null},
 {"symbol":"TSM","name":"TSMC (Taiwan Semiconductor)","state":"estimated","why":"An estimate: 52 weeks after last year's report. For the last 3 reports that was right to the day. It usually reports after the market closes.","event":null},
-{"symbol":"MSFT","name":"Microsoft","state":"unknown","why":"No source Foretrade reads lists its report dates.","event":null},
+{"symbol":"MSFT","name":"Microsoft","state":"unknown","why":"No source Foretrade reads lists the next report.","event":null},
 {"symbol":"JPM","name":"JPMorgan Chase","state":"listed","why":"Listed by Yahoo Finance. The company can still move it.","event":null},
 {"symbol":"NFLX","name":"Netflix","state":"listed","why":"Listed by Yahoo Finance. The company can still move it.","event":null},
 {"symbol":"INTC","name":"Intel","state":"listed","why":"Listed by Yahoo Finance. The company can still move it.","event":null},
 {"symbol":"TSLA","name":"Tesla","state":"listed","why":"Listed by Yahoo Finance. The company can still move it.","event":null},
-{"symbol":"AAPL","name":"Apple","state":"unknown","why":"No source Foretrade reads lists its report dates.","event":null},
-{"symbol":"AMZN","name":"Amazon","state":"unknown","why":"No source Foretrade reads lists its report dates.","event":null}
+{"symbol":"AAPL","name":"Apple","state":"unknown","why":"No source Foretrade reads lists the next report.","event":null},
+{"symbol":"AMZN","name":"Amazon","state":"unknown","why":"No source Foretrade reads lists the next report.","event":null}
 ],
 "missing": [{"title": "Bank of Korea decision", "who": "the Bank of Korea", "source": "https://www.bok.or.kr/portal/singl/crncyPolicyDrcMtg/listYear.do?menuNo=200755", "last": "2026-11-26"}]
 }

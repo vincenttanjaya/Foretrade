@@ -38,6 +38,7 @@ import { EventNotice } from '../calendar/UpcomingEvents'
 import { holdTicket } from '../hold/ticket'
 import { WatchProvider, WatchStar } from '../today/watching'
 import { blankTicket, OrderTicket, type Ticket } from './OrderTicket'
+import { PortfolioNotice } from '../account/PortfolioNotice'
 import { PositionsTable, TradesTable, useClosePosition, useTrades } from './tables'
 import { marketSearchText, MAX_FILL, planAmount, roundPrice } from './util'
 import { assetName, fxNote, isStockPerp, perpVenue, sessionLabel, SYMBOLS, VENUE_GROUPS, venueGroup, type VenueGroup } from '../strategies/strategy'
@@ -189,6 +190,7 @@ function Trade() {
               Account →
             </Link>
           </div>
+          {bottom === 'positions' && <PortfolioNotice className="m-4" />}
           {bottom === 'positions' ? (
             <PositionsTable
               positions={positions}

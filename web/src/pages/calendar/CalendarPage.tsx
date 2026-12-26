@@ -157,15 +157,18 @@ function Nothing({ show, mine }: { show: string; mine: boolean }) {
   )
 }
 
+const some = (rs: EarningsReport[]) => rs.slice(0, 3).map((r) => r.symbol).join(', ') + (rs.length > 3 ? ` and ${rs.length - 3} more` : '')
+
 /** What the reader has at stake without a known date: never left out in silence. */
 function Unknown({ reports, holding, onSet }: { reports: EarningsReport[]; holding: string[]; onSet: (symbol: string) => void }) {
   if (reports.length === 0) return null
   const held = reports.filter((r) => holding.includes(r.symbol))
   const list = [...held, ...reports.filter((r) => !held.includes(r))]
+  const whys = [...new Set(list.map((r) => r.why))] // not read yet is not the same as nobody knows
   return (
     <section aria-label="Report dates not known" className="mb-5 rounded-[14px] border border-accent/50 bg-accent-soft px-4 py-3">
       <h2 className="flex items-center gap-2 text-[14px] font-medium text-accent-ink"><IconAlert size={16} className="shrink-0" /> Report dates not known</h2>
-      <p className="mt-1 text-[13px] leading-relaxed text-text">Nobody Foretrade reads lists when {list.length === 1 ? 'this company reports' : 'these companies report'}. Look it up, then add the date to be reminded.</p>
+      <p className="mt-1 text-[13px] leading-relaxed text-text">{whys.map((why) => whys.length === 1 ? `${why} ` : `${some(list.filter((r) => r.why === why))}: ${why} `)}Look it up, then add the date to be reminded.</p>
       <ul className="mt-2 flex flex-wrap gap-2">
         {list.slice(0, 12).map((r) => (
           <li key={r.symbol}>

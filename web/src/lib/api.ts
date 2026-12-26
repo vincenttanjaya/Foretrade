@@ -236,7 +236,7 @@ export const api = {
   // Market intelligence
   news: (filter: { symbol?: string; topic?: 'asset' | 'macro'; region?: NewsRegion; limit?: number } = {}, signal?: AbortSignal) =>
     get<{ news: NewsItem[] }>(`/api/news${qs(filter)}`, signal),
-  brief: (signal?: AbortSignal) => get<{ brief: MarketBrief | null }>('/api/news/brief', signal),
+  brief: (signal?: AbortSignal) => get<{ brief: MarketBrief | null; on?: boolean /* false: no search key, so no news will come */ }>('/api/news/brief', signal),
   getPulse: (signal?: AbortSignal) => get<MarketPulse>('/api/news/pulse', signal),
 
   // Forecast desk

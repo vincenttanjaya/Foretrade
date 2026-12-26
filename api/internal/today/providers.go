@@ -157,7 +157,7 @@ func realItems(snap live.Snapshot, fills []live.Fill) []Item {
 		}
 	}
 	for _, f := range fills {
-		if f.RealizedPnl != nil {
+		if f.RealizedPnl != nil && *f.RealizedPnl != 0 { // exchanges write 0 on an order that only opened
 			realized, told = realized+*f.RealizedPnl, told+1
 		}
 	}
@@ -199,7 +199,7 @@ func (s *Service) paperResult(ctx context.Context, userID string, _ time.Time) (
 	i := Item{Key: "paper:day", Kind: "result", Level: Info, Account: Paper, Value: signed(*t.Day.Pnl), Action: &Action{"Open the paper account", "/account"},
 		Text: "Your paper account " + move(1, *t.Day.Pnl) + " today."}
 	if t.Day.PnlPct != nil {
-		i.Detail = fmt.Sprintf("%s of its value when your day began, open positions included.", percent(math.Abs(*t.Day.PnlPct)))
+		i.Detail = fmt.Sprintf("That is %s of its value when your day began, open positions included.", percent(math.Abs(*t.Day.PnlPct)))
 	}
 	return Found{Items: []Item{i}}, nil
 }

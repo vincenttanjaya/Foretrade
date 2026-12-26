@@ -1126,7 +1126,8 @@ Leverage is web-side only: the trade ticket's 2×–10× control sends `notional
 Everything in this section up to here is the `standard` account mode. An account reset into `perp` mode follows
 **Perp accounts** below instead.
 
-`GET /api/portfolio` → `200 { "portfolio": Portfolio }`
+`GET /api/portfolio` → `200 { "portfolio": Portfolio }`; `502 upstream` while the prices can't be read, except for an account without
+a position, which is worth its cash.
 
 ```ts
 type Position = { symbol: string; qty: number; avgPrice: number; markPrice: number; marketValue: number; stopped?: true /* in GET: the mark no longer moves */;
@@ -5268,7 +5269,8 @@ More data for every AI surface. Sources:
 `GET /api/news?symbol=BTC&topic=asset|macro&region=crypto|us|east_asia|southeast_asia&limit=30` →
 `200 { "news": NewsItem[] }` newest first (by publishedAt, then fetchedAt), limit ≤ 100; `region` keeps items whose
 `regions` contain it; unknown symbol, topic or region (case-sensitive) → `400 bad_request`.
-`GET /api/news/brief` → `200 { "brief": (MarketBrief & { sources: BriefSource[] }) | null }`: the newest brief that
+`GET /api/news/brief` → `200 { "on": boolean, "brief": (MarketBrief & { sources: BriefSource[] }) | null }`; `on` is false while the
+server has no search key, so that no news will come. `brief` is the newest brief that
 validates, among the newest one and those of the last 24 h, newest first (a brief that stops validating
 falls back to the previous valid one instead of none; every consumer's `LatestBrief` does the same), null when none
 does. `sources` (this endpoint only) are the stored inputs the bullets cite, in input order, as the brief was validated
@@ -5972,7 +5974,7 @@ then fewer warnings, then the larger discount to its own median P/E.
 
 **The job** runs weekdays at 22:30 UTC and at boot for whatever is missing: named companies daily, listed constituents
 once a week (a fifth each weekday), at most one company every 2.5 s, about two Yahoo requests each. Ten failures in a row
-end a run; it is tried again after three hours. No forward P/E is shown: no free source we may cite states one.
+end a run; a failed company is tried again after three hours, after half an hour when it was never measured. No forward P/E is shown: no free source we may cite states one.
 
 `GET /api/value/ideas?fit=&perp=&region=&sector=&q=&saved=&sort=&limit=&offset=` → `200`
 ```ts

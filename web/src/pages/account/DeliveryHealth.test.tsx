@@ -80,6 +80,6 @@ describe('how each channel is doing', () => {
     Element.prototype.scrollIntoView = scroll
     open({}, '/account#notifications')
     await screen.findByRole('button', { name: 'Send a test' })
-    expect(scroll.mock.contexts).toEqual([document.getElementById('notifications')])
+    expect(scroll.mock.contexts).toEqual([document.querySelector('[data-scroll=notifications]')])
   })
 })

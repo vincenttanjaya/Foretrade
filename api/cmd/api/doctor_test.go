@@ -139,6 +139,7 @@ func TestDoctor(t *testing.T) {
 		{"AI_EFFORT", "max", "FAIL  Settings: AI_EFFORT must be"},
 		{"DATABASE_URL", "postgres://trade:" + doctorPw + "@127.0.0.1:1/trade", "FAIL  Database: nothing answers at 127.0.0.1:1."},
 		{"DATABASE_URL", "postgres://trade:" + doctorPw + "@127.0.0.1:x/trade", "FAIL  Database: DATABASE_URL is missing or not a Postgres address."},
+		{"YAHOO_BASE", "http://127.0.0.1:1", "FAIL  Yahoo Finance: it can't be reached."},
 		{"HYPERLIQUID_BASE", "http://127.0.0.1:1", "FAIL  Hyperliquid: it can't be reached. Missing until it answers: perpetuals"},
 		{"APP_URL", "https://desk.example.ts.net", "FAIL  Address: ALLOWED_ORIGINS doesn't list https://desk.example.ts.net"},
 		{"APP_URL", "desk", "FAIL  Address: APP_URL must be"},

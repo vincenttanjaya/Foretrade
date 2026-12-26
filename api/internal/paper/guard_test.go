@@ -261,6 +261,22 @@ func TestRounds(t *testing.T) {
 	}
 }
 
+// A first sign-in while the exchanges can't be reached shows the account's cash; one position more and the worth is unknown.
+func TestPortfolioWithoutPrices(t *testing.T) {
+	e, user, _ := perpEngine(t)
+	empty := storetest.User(t, e.db)
+	if _, _, err := e.Order(t.Context(), user, OrderRequest{Symbol: "NVDA", Side: "buy", Qty: ptr(1)}); err != nil {
+		t.Fatal(err)
+	}
+	e.market = testMarketClient("")
+	if p, err := e.Portfolio(t.Context(), empty); err != nil || p.Equity != StartingBalance || p.Cash != StartingBalance || len(p.Positions) != 0 {
+		t.Errorf("no positions: %+v %v", p, err)
+	}
+	if _, err := e.Portfolio(t.Context(), user); !errors.Is(err, market.ErrUpstream) {
+		t.Errorf("an open position: %v", err)
+	}
+}
+
 func TestEquityAt(t *testing.T) {
 	e, user, set := perpEngine(t)
 	if _, _, err := e.Order(t.Context(), user, OrderRequest{Symbol: "NVDA", Side: "buy", Qty: ptr(100)}); err != nil {

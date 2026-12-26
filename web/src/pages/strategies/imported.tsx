@@ -96,7 +96,7 @@ function FollowSignal({ s, onChange }: { s: Strategy; onChange: (watching: boole
     try {
       await (on ? api.unwatchStrategy(s.id) : api.watchStrategy(s.id))
       onChange(!on)
-      if (!on) toast(`You will hear when ${s.spec.symbol} turns long, short or flat: in the bell, and by email or Lark if you turned those on.`)
+      if (!on) toast(`You will hear when ${s.spec.symbol} turns long, short or flat: in the bell, and on your phone, Telegram, Lark or email if you turned those on.`)
     } catch (err) {
       toast(errorMessage(err, 'That did not go through. Please try again.'), 'error')
     } finally {

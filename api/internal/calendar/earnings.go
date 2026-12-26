@@ -251,10 +251,12 @@ func (k *known) next(info market.AssetInfo, own *dated, now time.Time) Report {
 		e.At, e.When = venueOf(info).moment(g.day, "")
 		e.Title, e.Source = info.Name+" probably reports", "its past dates"
 		r.State, r.Event, r.Why = Estimated, &e, g.why()
-	case b == nil || b.read == nil:
-		r.Why = "Foretrade has not read its report dates yet."
+	case b == nil:
+		r.Why = "Foretrade has not read the report dates yet."
+	case b.read == nil:
+		r.Why = "The report dates could not be read yet. Foretrade tries again by itself."
 	default:
-		r.Why = "No source Foretrade reads lists its report dates."
+		r.Why = "No source Foretrade reads lists the next report."
 	}
 	return r
 }

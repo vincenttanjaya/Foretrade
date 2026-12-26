@@ -1411,10 +1411,11 @@ export type BriefFixture = (typeof BRIEF_FIXTURES)[number]
 const briefFixtures = new WeakMap<State, BriefFixture>()
 export function briefFor(s: State): Res<'brief'> {
   const at = briefFixtures.get(s) ?? 'fresh'
-  if (at === 'none') return { brief: null }
+  if (at === 'none') return { on: true, brief: null }
   const n1 = NEWS()[0]
   const bok = { id: 'n-bok', title: 'Bank of Korea holds rates as the won firms', url: 'https://en.yna.co.kr/view/bok-holds', source: 'en.yna.co.kr', publishedAt: hoursAgo(30) }
   return {
+    on: true,
     brief: {
       ...fx.brief,
       bullets: at === 'stale' ? [...fx.brief.bullets, { text: 'The Bank of Korea holds as the won firms', symbols: [], sources: [bok.id] }] : fx.brief.bullets,
@@ -2479,7 +2480,7 @@ on('DELETE', '/api/alerts/:id', ({ s, id }) => {
 on('GET', '/api/notifications', ({ s, q }): Res<'notifications'> => {
   const limit = Number(q.get('limit') ?? 30)
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Fail(400, 'bad_request', 'limit must be 1..50')
-  const events = [...workflowNotifications(s), ...liveState(s).events, ...fx.notifications.map((n, i) => ({ ...n, at: hoursAgo(i + 1) }))]
+  const events = [...workflowNotifications(s), ...liveState(s).events, ...fx.notifications.map((n, i) => ({ urgency: n.kind === 'stop_loss' ? ('urgent' as const) : ('normal' as const), ...n, at: hoursAgo(i + 1) }))]
     .sort((a, b) => b.at.localeCompare(a.at))
   return { items: events.slice(0, limit), unread: bellSeen.has(s) ? 0 : Math.min(99, events.length) }
 })

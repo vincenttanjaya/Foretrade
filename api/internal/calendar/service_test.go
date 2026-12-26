@@ -150,7 +150,7 @@ func TestEarningsJobAndPage(t *testing.T) {
 	if len(states) != 3 || states["NVDA"].State != Listed || states["TSM"].State != Estimated || states["MSFT"].State != Unknown || states["MSFT"].Event != nil {
 		t.Errorf("reports %+v", states)
 	}
-	if why := states["MSFT"].Why; why != "No source Foretrade reads lists its report dates." {
+	if why := states["MSFT"].Why; why != "No source Foretrade reads lists the next report." {
 		t.Errorf("MSFT: %q", why)
 	}
 	if len(c.Missing) != 1 || c.Missing[0].Title != "Bank of Korea decision" {
@@ -194,12 +194,27 @@ func TestJobReadsWhatIsDue(t *testing.T) {
 	if n, _ := e.s.refresh(ctx); n != 0 {
 		t.Errorf("%d read again at once", n)
 	}
-	e.now = e.now.Add(4 * time.Hour)
-	if n, _ := e.s.refresh(ctx); n != 1 { // the failed one
-		t.Errorf("%d read after four hours", n)
+	e.now = e.now.Add(31 * time.Minute)
+	if n, _ := e.s.refresh(ctx); n != 1 { // the one that was never read
+		t.Errorf("%d read after half an hour", n)
 	}
-	for _, off := range []string{"NVDA", "TSM"} {
-		if r, err := e.s.NextEarnings(ctx, off); err != nil || r.State != Unknown || r.Why == "" {
+	if _, err := e.DB.Exec(ctx, "update earnings_reads set read_at = tried_at - interval '1 day' where symbol = 'TSM'"); err != nil {
+		t.Fatal(err)
+	}
+	for wait, want := range map[time.Duration]int{2 * time.Hour: 0, 4 * time.Hour: 1} { // one whose dates are known has time
+		from := e.now
+		e.now = from.Add(wait)
+		if n, _ := e.s.refresh(ctx); n != want {
+			t.Errorf("%d read again after %s", n, wait)
+		}
+		e.now = from
+	}
+	if _, err := e.DB.Exec(ctx, "update earnings_reads set read_at = null where symbol = 'TSM'"); err != nil {
+		t.Fatal(err)
+	}
+	e.s.forget()
+	for off, why := range map[string]string{"NVDA": "No source", "TSM": "could not be read"} {
+		if r, err := e.s.NextEarnings(ctx, off); err != nil || r.State != Unknown || !strings.Contains(r.Why, why) {
 			t.Errorf("%s: %+v %v", off, r, err)
 		}
 	}

@@ -1279,7 +1279,7 @@ describe('mock brief states', () => {
     const fresh = mock.briefFor(s).brief!
     expect(fresh.sources!.map((x) => x.id)).toEqual(['n1'])
     expect(Date.now() - Date.parse(fresh.createdAt)).toBeLessThan(2 * 3_600_000)
-    expect(mock.setBriefFixture(s, 'none')).toEqual({ brief: null })
+    expect(mock.setBriefFixture(s, 'none')).toEqual({ on: true, brief: null })
     const stale = mock.setBriefFixture(s, 'stale').brief!
     expect(Math.round((Date.now() - Date.parse(stale.createdAt)) / 3_600_000)).toBe(9)
     const cited = stale.bullets.flatMap((b) => b.sources)

@@ -26,7 +26,7 @@ export function todaySections(now = Date.now()): Record<TodayKey, TodaySection> 
       'happened',
       [
         { kind: 'result', account: 'real', text: 'Your 4 real positions are down $1,969.90.', detail: "Not closed yet, before fees. At today's rates funding costs about $9.80 a day.", value: '−$1,969.90', action: LIVE },
-        { kind: 'result', account: 'paper', text: 'Your paper account is down $780.00 today.', detail: '0.8% of its value when your day began, open positions included.', value: '−$780.00', action: { label: 'Open the paper account', to: '/account' } },
+        { kind: 'result', account: 'paper', text: 'Your paper account is down $780.00 today.', detail: 'That is 0.8% of its value when your day began, open positions included.', value: '−$780.00', action: { label: 'Open the paper account', to: '/account' } },
         { kind: 'stop_loss', account: 'paper', symbol: 'ETH', text: 'Stop loss hit · ETH', detail: 'Sold 2 ETH at $3,810.00 · realized −$96.40', at: at(-3), action: { label: 'Open', to: '/account' } },
         { kind: 'forecast_resolved', text: 'Forecast resolved · Yes', detail: 'Will NVDA close above $170 on December 24?', at: at(-14), action: { label: 'Open', to: '/forecasts' } },
         { kind: 'brief', text: 'Chip stocks slide as memory prices ease', detail: 'Seoul and Tokyo closed lower in thin holiday trade, led by memory makers.', at: at(-9), action: { label: 'Read the brief', to: '/news' } },

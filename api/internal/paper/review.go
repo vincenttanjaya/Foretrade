@@ -592,12 +592,10 @@ func review(p Portfolio, halted map[string]bool, r dailyReturns, missing []strin
 	return out
 }
 
-// snapshot is the portfolio at the latest marks plus which pairs are halted.
+// snapshot is the portfolio at the latest marks plus which pairs are halted. An account without a position is worth its cash,
+// also while no price can be read.
 func (e *Engine) snapshot(ctx context.Context, userID string) (Portfolio, map[string]bool, error) {
-	marks, halted, err := e.marks(ctx)
-	if err != nil {
-		return Portfolio{}, nil, err
-	}
+	marks, halted, unpriced := e.marks(ctx)
 	tx, err := e.db.Begin(ctx)
 	if err != nil {
 		return Portfolio{}, nil, err
@@ -606,6 +604,9 @@ func (e *Engine) snapshot(ctx context.Context, userID string) (Portfolio, map[st
 	acct, positions, err := load(ctx, tx, userID, false)
 	if err != nil {
 		return Portfolio{}, nil, err
+	}
+	if unpriced != nil && len(positions) > 0 {
+		return Portfolio{}, nil, unpriced
 	}
 	return buildPortfolio(acct, positions, marks, halted), halted, tx.Commit(ctx)
 }

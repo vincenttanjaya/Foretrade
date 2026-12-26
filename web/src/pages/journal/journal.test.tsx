@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { Link } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../../lib/api'
 import { fmtHold, fmtR, groupKey, journal, type NotePatch } from '../../lib/journal'
@@ -252,7 +253,7 @@ describe('JournalPrompt', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const { portfolio } = stubSession({ portfolio: portfolioWith('ETH', 'BTC') })
     const ask = vi.spyOn(journal, 'prompt').mockResolvedValue({ trade: null, setups: SETUPS })
-    renderPage(<JournalPrompt />)
+    renderPage(<JournalPrompt />, { route: '/today' })
     await waitFor(() => expect(ask).toHaveBeenCalledTimes(1)) // a close from before the page was opened
     portfolio.mockResolvedValue({ portfolio: portfolioWith('BTC') })
     ask.mockResolvedValue({ trade: journalTrade({ pnl: -40 }), setups: SETUPS })
@@ -265,7 +266,7 @@ describe('JournalPrompt', () => {
   it('asks one thing at a time and saves each tap', async () => {
     stubSession()
     vi.spyOn(journal, 'prompt').mockResolvedValue({ trade: journalTrade(), setups: SETUPS })
-    const { user } = renderPage(<JournalPrompt />)
+    const { user } = renderPage(<JournalPrompt />, { route: '/today' })
     await user.click(await screen.findByRole('button', { name: 'Breakout' }))
     expect(screen.getByRole('heading', { name: /How did you feel/ })).toHaveFocus()
     expect(screen.queryByRole('button', { name: 'Breakout' })).toBeNull()
@@ -281,7 +282,7 @@ describe('JournalPrompt', () => {
   it('counts skipping every question as "not now"', async () => {
     stubSession()
     vi.spyOn(journal, 'prompt').mockResolvedValue({ trade: journalTrade({ note: note({ setup: 'Breakout' }) }), setups: SETUPS })
-    const { user } = renderPage(<JournalPrompt />)
+    const { user } = renderPage(<JournalPrompt />, { route: '/today' })
     expect(await screen.findByText('1 of 2')).toBeVisible() // the setup is known already
     await user.click(screen.getByRole('button', { name: 'Skip' }))
     await user.click(screen.getByRole('button', { name: 'Skip' }))
@@ -289,10 +290,21 @@ describe('JournalPrompt', () => {
     expect(screen.queryByRole('complementary')).toBeNull()
   })
 
+  it('waits while the page under it needs the space', async () => {
+    stubSession()
+    const ask = vi.spyOn(journal, 'prompt').mockResolvedValue({ trade: journalTrade(), setups: SETUPS })
+    const { user } = renderPage(<><Link to="/today">leave</Link><JournalPrompt /></>, { route: '/practice', path: '*' })
+    await waitFor(() => expect(ask).toHaveBeenCalled())
+    await act(async () => {})
+    expect(screen.queryByRole('complementary')).toBeNull()
+    await user.click(screen.getByRole('link', { name: 'leave' }))
+    expect(screen.getByRole('complementary')).toBeVisible()
+  })
+
   it('remembers "Not now"', async () => {
     stubSession()
     vi.spyOn(journal, 'prompt').mockResolvedValue({ trade: journalTrade(), setups: SETUPS })
-    const { user } = renderPage(<JournalPrompt />)
+    const { user } = renderPage(<JournalPrompt />, { route: '/today' })
     await user.click(await screen.findByRole('button', { name: 'Not now' }))
     expect(journal.note).toHaveBeenCalledWith(journalTrade().id, { skipped: true })
     expect(screen.queryByRole('complementary')).toBeNull()
@@ -303,7 +315,7 @@ describe('JournalPrompt', () => {
     vi.spyOn(journal, 'prompt').mockResolvedValue({ trade: journalTrade(), setups: ['Mine'] })
     vi.spyOn(journal, 'settings').mockResolvedValue({ settings: { setups: ['Mine'], prompt: true } })
     const save = vi.spyOn(journal, 'saveSettings').mockResolvedValue({ settings: { setups: ['Mine'], prompt: false } })
-    const { user } = renderPage(<JournalPrompt />)
+    const { user } = renderPage(<JournalPrompt />, { route: '/today' })
     await user.click(await screen.findByRole('button', { name: "Don't ask again" }))
     await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull())
     expect(save).toHaveBeenCalledWith({ setups: ['Mine'], prompt: false })
@@ -312,7 +324,7 @@ describe('JournalPrompt', () => {
   it('stays away when the journal cannot be reached', async () => {
     stubSession()
     const ask = vi.spyOn(journal, 'prompt').mockRejectedValue(new ApiError(404, 'not_found', 'Not found.'))
-    renderPage(<JournalPrompt />)
+    renderPage(<JournalPrompt />, { route: '/today' })
     await waitFor(() => expect(ask).toHaveBeenCalled())
     expect(screen.queryByRole('complementary')).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()

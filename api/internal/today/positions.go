@@ -408,8 +408,11 @@ func name(symbol string, long bool, leverage float64) string {
 // percent is "3.2%", "14%": one decimal under 10.
 func percent(x float64) string {
 	digits := 1
-	if math.Abs(x) >= 9.95 {
+	switch a := math.Abs(x); {
+	case a >= 9.95:
 		digits = 0
+	case a > 0 && a < 0.05:
+		return "under 0.1%"
 	}
 	return strings.TrimSuffix(strconv.FormatFloat(x, 'f', digits, 64), ".0") + "%"
 }
