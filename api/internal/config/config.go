@@ -3,9 +3,11 @@ package config
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"math"
 	"net/netip"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -128,6 +130,11 @@ type Config struct {
 	// unset → the first ALLOWED_ORIGINS entry that is not an admin origin.
 	AppURL string
 
+	// HeartbeatURL is fetched every few minutes while the checks work
+	// (HEARTBEAT_URL; "" = off): a service such as healthchecks.io then says
+	// when it stops. Who knows it can fake the beat, so it is never logged.
+	HeartbeatURL string
+
 	// Serving (contract §3). WebDir and AdminDir are the built SPAs (WEB_DIR,
 	// ADMIN_DIR; "" serves the API alone). AdminPort (ADMIN_PORT) opens a second
 	// listener for the admin console; "" serves everything on Port.
@@ -153,6 +160,11 @@ func Load() (Config, error) {
 	}
 	if _, bad := prefixes(os.Getenv("TRUSTED_PROXIES")); bad != "" {
 		return c, fmt.Errorf("TRUSTED_PROXIES must be a comma list of CIDRs or addresses, got %q", bad)
+	}
+	if c.HeartbeatURL != "" {
+		if u, err := url.Parse(c.HeartbeatURL); err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Hostname() == "" || u.User != nil {
+			return c, errors.New("HEARTBEAT_URL must be an http or https address")
+		}
 	}
 	return c, c.validate()
 }
@@ -241,6 +253,7 @@ func FromEnv() Config {
 			c.AppURL = o
 		}
 	}
+	c.HeartbeatURL = strings.TrimSpace(os.Getenv("HEARTBEAT_URL"))
 	c.WebDir, c.AdminDir, c.AdminPort = os.Getenv("WEB_DIR"), os.Getenv("ADMIN_DIR"), os.Getenv("ADMIN_PORT")
 	return c
 }

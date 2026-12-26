@@ -541,7 +541,11 @@ func Check(ctx context.Context, d *app.Deps) error {
 	if prices == nil {
 		d.Pulse.Mark("price alerts") // the ones that matter by the minute; odds and highs have sources of their own
 	}
-	return errors.Join(prices, runSchedules(ctx, d), checkOdds(ctx, d), checkDrawdowns(ctx, d), prune(ctx, d))
+	schedules := runSchedules(ctx, d)
+	if schedules == nil {
+		d.Pulse.Mark("scheduled orders")
+	}
+	return errors.Join(prices, schedules, checkOdds(ctx, d), checkDrawdowns(ctx, d), prune(ctx, d))
 }
 
 func checkPrices(ctx context.Context, d *app.Deps) error {

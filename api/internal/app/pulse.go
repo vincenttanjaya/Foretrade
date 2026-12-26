@@ -9,26 +9,23 @@ import (
 // Pulse knows when each background check last worked. A check that runs and
 // fails does not count: its loop turns, but nothing is being watched.
 type Pulse struct {
-	Now func() time.Time // nil → time.Now
+	now  func() time.Time
+	born time.Time
 
 	mu   sync.Mutex
 	last map[string]time.Time
 }
 
-// NewPulse expects the checks named; each has until the limit of Stale to work a first time.
-func NewPulse(checks ...string) *Pulse {
-	p := &Pulse{last: map[string]time.Time{}}
+// NewPulse expects the checks named. now nil is the wall clock.
+func NewPulse(now func() time.Time, checks ...string) *Pulse {
+	if now == nil {
+		now = time.Now
+	}
+	p := &Pulse{now: now, born: now(), last: map[string]time.Time{}}
 	for _, c := range checks {
 		p.last[c] = time.Time{}
 	}
 	return p
-}
-
-func (p *Pulse) now() time.Time {
-	if p.Now != nil {
-		return p.Now()
-	}
-	return time.Now()
 }
 
 // Mark says that check has just worked. A nil Pulse takes it and forgets.
@@ -41,16 +38,31 @@ func (p *Pulse) Mark(check string) {
 	p.last[check] = p.now()
 }
 
-// Stale names, sorted, the checks that have not worked within limit.
-func (p *Pulse) Stale(limit time.Duration) []string {
-	if p == nil {
-		return nil
-	}
+// Oldest is the time up to which every check has worked; false until each has once.
+func (p *Pulse) Oldest() (at time.Time, ok bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	var out []string
-	for c, at := range p.last {
-		if p.now().Sub(at) > limit {
+	for _, t := range p.last {
+		if t.IsZero() {
+			return time.Time{}, false
+		}
+		if at.IsZero() || t.Before(at) {
+			at = t
+		}
+	}
+	return at, len(p.last) > 0
+}
+
+// Stale names, sorted, the checks that have not worked for longer than limit;
+// one that never has counts from the start.
+func (p *Pulse) Stale(limit time.Duration) (out []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for c, t := range p.last {
+		if t.IsZero() {
+			t = p.born
+		}
+		if p.now().Sub(t) > limit {
 			out = append(out, c)
 		}
 	}

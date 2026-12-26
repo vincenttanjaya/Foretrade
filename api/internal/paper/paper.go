@@ -158,7 +158,8 @@ type position struct {
 }
 
 type Engine struct {
-	Guard Guard // the user's own rules; set before the engine serves, nil = none
+	Guard  Guard             // the user's own rules; set before the engine serves, nil = none
+	Worked func(what string) // told after each whole pass of the watcher; set before it runs, nil = nobody
 
 	db     *pgxpool.Pool
 	market *market.Client
@@ -756,13 +757,23 @@ func (e *Engine) watch(ctx context.Context, tick <-chan time.Time) {
 		case <-ctx.Done():
 			return
 		case <-tick:
-			if err := e.checkStops(ctx); err != nil && ctx.Err() == nil {
+			if err := e.checkStops(ctx); err == nil {
+				e.worked("paper stops")
+			} else if ctx.Err() == nil {
 				slog.Error("paper watcher", "err", err)
 			}
 			// After the stops: one short of the liquidation price would have closed first.
-			if err := e.checkLiquidations(ctx); err != nil && ctx.Err() == nil {
+			if err := e.checkLiquidations(ctx); err == nil {
+				e.worked("paper liquidations")
+			} else if ctx.Err() == nil {
 				slog.Error("paper liquidation check", "err", err)
 			}
 		}
+	}
+}
+
+func (e *Engine) worked(what string) {
+	if e.Worked != nil {
+		e.Worked(what)
 	}
 }
