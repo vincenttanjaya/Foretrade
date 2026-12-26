@@ -70,6 +70,10 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
 		os.Exit(healthcheck())
 	}
+	if len(os.Args) > 1 && os.Args[1] == "doctor" {
+		slog.SetDefault(slog.New(slog.DiscardHandler)) // its lines say it all
+		os.Exit(doctor(os.Args[2:], os.Stdout))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	if err := start(ctx); err != nil {
