@@ -119,8 +119,10 @@ func TestRealPositions(t *testing.T) {
 	}{
 		"old":        {func(a *live.Account, _ *live.Position) { a.SyncedAt = new(noon.Add(-6 * time.Minute)) }, noAnswer, true},
 		"no account": {func(a *live.Account, _ *live.Position) { a.Problem = "no_account" }, noAccount, true},
-		"no mark":    {func(_ *live.Account, p *live.Position) { p.Mark, p.LiquidationMovePct = nil, nil }, noPrice, false},
-		"halted":     {func(a *live.Account, _ *live.Position) { a.Venue, a.SyncedAt = live.VenueManual, nil }, oldPrice, false},
+		"key gone": {func(a *live.Account, _ *live.Position) { a.Venue, a.Problem = live.VenueBinance, "key_rights" },
+			"The key could do more than read, so Foretrade deleted its copy. Enter a key that can only read. What is shown is old.", true},
+		"no mark": {func(_ *live.Account, p *live.Position) { p.Mark, p.LiquidationMovePct = nil, nil }, noPrice, false},
+		"halted":  {func(a *live.Account, _ *live.Position) { a.Venue, a.SyncedAt = live.VenueManual, nil }, oldPrice, false},
 		"no leverage": {func(a *live.Account, p *live.Position) {
 			a.Venue, a.Estimated, p.Symbol, p.Leverage, p.MarginMode, p.LiquidationMovePct = live.VenueImport, true, "X", nil, "", nil
 		}, noLeverage, false},

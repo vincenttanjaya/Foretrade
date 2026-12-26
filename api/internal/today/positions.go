@@ -231,15 +231,21 @@ func unread(a live.Account, now time.Time) (Item, bool) {
 		return Item{}, false // entered, not read
 	}
 	i := Item{Key: Real + ":" + a.ID + ":stale", Kind: "stale", Level: Careful, Account: Real, Rank: 1, At: a.SyncedAt, Action: &Action{"Open My trades", "/live"}}
+	silent := "The exchange is not answering."
+	if a.Problem == "restricted" {
+		silent = a.ProblemText()
+	}
 	switch {
-	case a.Problem == "no_account":
+	case a.Problem == "no_account" && a.Venue == live.VenuePopdex:
 		i.Text, i.Detail = "The exchange no longer finds "+a.Label+".", "What is shown for it is old. Check its address."
+	case a.Stopped():
+		i.Text, i.Detail = "Foretrade can no longer read "+a.Label+".", a.ProblemText()+" What is shown for it is old."
 	case a.SyncedAt == nil && a.Problem == "": // just added
 		return Item{}, false
 	case a.SyncedAt == nil:
-		i.Text, i.Detail = a.Label+" has not been read yet.", "The exchange is not answering. Foretrade keeps trying; look there yourself for now."
+		i.Text, i.Detail = a.Label+" has not been read yet.", silent+" Foretrade keeps trying; look there yourself for now."
 	case len(a.Positions) > 0 && now.Sub(*a.SyncedAt) > stale:
-		i.Text, i.Detail = a.Label+": these positions are not up to date.", "The exchange is not answering. Foretrade keeps trying; look there yourself for now."
+		i.Text, i.Detail = a.Label+": these positions are not up to date.", silent+" Foretrade keeps trying; look there yourself for now."
 	default:
 		return Item{}, false
 	}

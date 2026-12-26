@@ -174,6 +174,7 @@ func TestUnreadAccount(t *testing.T) {
 		{"the exchange is silent", live.Account{Venue: live.VenuePopdex, SyncedAt: ago(3 * time.Hour), Problem: "unreachable", Positions: open}, "Main: these positions are not up to date."},
 		{"never answered", live.Account{Venue: live.VenuePopdex, Problem: "unreachable"}, "Main has not been read yet."},
 		{"gone", live.Account{Venue: live.VenuePopdex, SyncedAt: ago(time.Hour), Problem: "no_account"}, "The exchange no longer finds Main."},
+		{"its key was refused", live.Account{Venue: live.VenueBinance, SyncedAt: ago(time.Minute), Problem: "key_refused", Positions: open}, "Foretrade can no longer read Main."},
 	} {
 		tc.a.Label = "Main"
 		i, old := unread(tc.a, at)
