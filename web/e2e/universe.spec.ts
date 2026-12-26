@@ -189,10 +189,10 @@ for (const theme of ['light', 'dark'] as const) {
     await page.screenshot({ path: info.outputPath(`quote-feed-hsdt-${theme}.png`), fullPage: true })
   })
 
-  test(`Universe ${theme}: stock build card persists its saved comparison over SSE and reload @mobile`, async ({ page }, info) => {
+  test(`Universe ${theme}: stock build card persists its saved comparison over SSE and reload @mobile`, async ({ page, isMobile }, info) => {
     await page.addInitScript((saved) => localStorage.setItem('theme', saved), theme)
     await page.goto('/')
-    await expect(page.getByText(/Live quotes: 69 crypto pairs · 48 US stock perps · 5 index perps · 17 Asia stock & ETF perps/)).toBeVisible()
+    await expect(page.getByText(/Live quotes: 69 crypto pairs · 48 US stock perps · 5 index perps · 17 Asia stock & ETF perps/)).toBeVisible({ visible: !isMobile }) // a phone leaves the count out
     await page.getByLabel('Message the agent').fill('Build a stock basket with Apple and Nvidia')
     await page.keyboard.press('Enter')
     const card = page.locator('.card').filter({ hasText: 'AI portfolio' })

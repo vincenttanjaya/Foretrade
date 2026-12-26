@@ -117,7 +117,7 @@ function MomentumBoard({ tabs }: { tabs: ReactNode }) {
   const legacyBoard = record !== null && !!board && [...board.bullish, ...board.bearish].some(isLegacyPick)
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <PageHeader
         label="Signals board · momentum screen"
         title="Signals"
@@ -384,8 +384,8 @@ function PickCard({ pick: p, legacy }: { pick: SignalPick; legacy: boolean }) {
 
 const th = 'label px-3 py-2.5 text-left font-medium whitespace-nowrap first:pl-5 last:pr-5'
 const td = 'px-3 py-3 whitespace-nowrap first:pl-5 last:pr-5'
-// The first column stays put while a wide table scrolls sideways on a phone; the edge line shows where rows pass under it.
-const pinned = 'sticky left-0 z-10 max-md:shadow-[inset_-1px_0_0_var(--color-border)]'
+// The first column stays put while a wide table scrolls sideways; on a phone the rows are cards instead (phone-cards).
+const pinned = 'sticky left-0 z-10'
 
 /**
  * The newest exits (12 at most) with how each left and its fixed 72 h score, and, for a week after the switch, how the
@@ -406,8 +406,8 @@ function Exits({ rows, unavailable }: { rows: RemovedPick[]; unavailable: boolea
         </p>
       ) : (
         <div className="relative overflow-x-auto border-t border-border">
-          <table className="w-full min-w-[820px] text-[13px]">
-            <thead className="bg-surface-2">
+          <table className="phone-cards w-full text-[13px] md:min-w-[820px]">
+            <thead className="bg-surface-2 max-md:sr-only">
               <tr>
                 <th className={cx(th, pinned, 'bg-surface-2')}>Asset</th>
                 <th className={th}>Side</th>
@@ -432,40 +432,40 @@ function Exits({ rows, unavailable }: { rows: RemovedPick[]; unavailable: boolea
                       </span>
                     </td>
                     {/* The side in plain text: green and red in this table only say for or against the pick. */}
-                    <td className={cx(td, 'text-text')}>
+                    <td className={cx(td, 'text-text max-md:self-center')}>
                       <span aria-hidden="true" className="mr-1 text-[0.7em] text-muted">
                         {r.side === 'bullish' ? '▲' : '▼'}
                       </span>
                       {r.side === 'bullish' ? 'Bullish' : 'Bearish'}
                     </td>
-                    <td className={cx(td, 'text-muted')} title={`${fmtPrice(r.priceAtPick)} → ${fmtPrice(r.exitPrice)}, ${levels.join(', ')}`}>
+                    <td data-label="Picked → exit" className={cx(td, 'text-muted max-md:col-span-2')} title={`${fmtPrice(r.priceAtPick)} → ${fmtPrice(r.exitPrice)}, ${levels.join(', ')}`}>
                       {fmtDate(r.pickedAt)} → {fmtDate(r.exitAt ?? r.removedAt) /* no exitAt from an API before steady-v1 */}
                     </td>
-                    <td className={td} aria-label={standingLabel(atExit, r.side, 'at exit')}>
+                    <td data-label="At exit" className={td} aria-label={standingLabel(atExit, r.side, 'at exit')}>
                       <StandingLines s={atExit} />
                     </td>
                     {result ? (
-                      <td className={td} aria-label={standingLabel(result, r.side, 'after 72 hours')}>
+                      <td data-label="72 h result" className={td} aria-label={standingLabel(result, r.side, 'after 72 hours')}>
                         <StandingLines s={result} />
                       </td>
                     ) : r.legacy ? (
-                      <td className={cx(td, 'text-muted')} title="Picked under the previous rule: never scored at 72 hours, and not in the track record">
+                      <td data-label="72 h result" className={cx(td, 'text-muted')} title="Picked under the previous rule: never scored at 72 hours, and not in the track record">
                         <span className="flex flex-col">
                           <span>Not scored</span>
                           <span className="mt-0.5 text-[11.5px]">Previous rule</span>
                         </span>
                       </td>
                     ) : r.result72Pct === undefined ? (
-                      <td className={cx(td, 'text-muted')}>—</td> // an API before steady-v1: no fixed-horizon score
+                      <td data-label="72 h result" className={cx(td, 'text-muted')}>—</td> // an API before steady-v1: no fixed-horizon score
                     ) : (
-                      <td className={cx(td, 'text-muted')} title="Each pick is scored at the first board 72 hours after it was made">
+                      <td data-label="72 h result" className={cx(td, 'text-muted')} title="Each pick is scored at the first board 72 hours after it was made">
                         {pendingScore(r.pickedAt)}
                       </td>
                     )}
-                    <td className={cx(td, 'font-mono text-muted tabular-nums')}>
+                    <td data-label="Random pick" className={cx(td, 'font-mono text-muted tabular-nums')}>
                       {r.random72Pct == null ? '—' : fmtPct(r.random72Pct, { sign: true, decimals: 1 })}
                     </td>
-                    <td className={td}>
+                    <td data-label="Reason" className={td}>
                       <Badge tone={reasonTone(r.reason)}>{reasonText(r)}</Badge>
                     </td>
                   </tr>
@@ -544,8 +544,8 @@ function TrackRecord({ record }: { record: SignalRecord }) {
             {record.unscored > 0 && <> · {plural(record.unscored, 'pick', 'picks')} could not be scored</>}
           </p>
           <div className="relative overflow-x-auto border-t border-border">
-            <table className="w-full min-w-[760px] text-[13px]">
-              <thead className="bg-surface-2">
+            <table className="phone-cards w-full text-[13px] md:min-w-[760px]">
+              <thead className="bg-surface-2 max-md:sr-only">
                 <tr>
                   <th className={cx(th, pinned, 'bg-surface-2')}>
                     <span className="sr-only">Picks</span>
@@ -563,23 +563,23 @@ function TrackRecord({ record }: { record: SignalRecord }) {
                 return (
                   <tbody key={key} className="border-t border-border first-of-type:border-t-0">
                     <tr>
-                      <th scope="row" className={cx(td, pinned, 'bg-surface text-left font-medium text-text')}>
+                      <th scope="row" className={cx(td, pinned, 'bg-surface text-left font-medium text-text max-md:col-span-2')}>
                         {label}
                       </th>
-                      <td className={num}>{r.scored.toLocaleString('en-US')}</td>
-                      <td className={num}>{share(r.movedItsWayPct)}</td>
-                      <td className={cx(num, 'text-muted')}>{share(r.randomMovedItsWayPct)}</td>
-                      <td className={num}>{move(r.avgResultPct)}</td>
-                      <td className={num}>{move(r.avgResultNetPct)}</td>
-                      <td className={cx(num, 'text-muted')}>{move(r.avgRandomPct)}</td>
-                      <td className={num}>{difference(r)}</td>
-                      <td className={num}>
+                      <td data-label={RECORD_COLUMNS[0]} className={num}>{r.scored.toLocaleString('en-US')}</td>
+                      <td data-label={RECORD_COLUMNS[1]} className={num}>{share(r.movedItsWayPct)}</td>
+                      <td data-label={RECORD_COLUMNS[2]} className={cx(num, 'text-muted')}>{share(r.randomMovedItsWayPct)}</td>
+                      <td data-label={RECORD_COLUMNS[3]} className={num}>{move(r.avgResultPct)}</td>
+                      <td data-label={RECORD_COLUMNS[4]} className={num}>{move(r.avgResultNetPct)}</td>
+                      <td data-label={RECORD_COLUMNS[5]} className={cx(num, 'text-muted')}>{move(r.avgRandomPct)}</td>
+                      <td data-label={RECORD_COLUMNS[6]} className={num}>{difference(r)}</td>
+                      <td data-label={RECORD_COLUMNS[7]} className={num}>
                         {r.targetHit} / {r.invalidated} / {r.expired}
                       </td>
                     </tr>
                     <tr>
-                      <td colSpan={9} className="px-5 pt-0 pb-3">
-                        <p className="sticky left-5 max-w-[calc(100cqw-2.5rem)] text-[12.5px] text-pretty text-muted">{verdictText(r, record.minPicks, record.minBlocks)}</p>
+                      <td colSpan={9} className="px-5 pt-0 pb-3 max-md:col-span-2">
+                        <p className="text-[12.5px] md:sticky md:left-5 md:max-w-[calc(100cqw-2.5rem)] text-pretty text-muted">{verdictText(r, record.minPicks, record.minBlocks)}</p>
                       </td>
                     </tr>
                   </tbody>

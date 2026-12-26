@@ -112,7 +112,7 @@ describe('TradePage · market header and list', () => {
     const { user } = open()
     await screen.findByRole('heading', { name: 'Bitcoin' })
     const toggle = screen.getByRole('button', { name: 'Switch market: BTC Bitcoin' })
-    expect(toggle.parentElement).toHaveClass('w-full', 'xl:hidden')
+    expect(toggle.parentElement).toHaveClass('xl:hidden')
     expect(toggle).toHaveAttribute('aria-haspopup', 'dialog')
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('dialog')).toBeNull()

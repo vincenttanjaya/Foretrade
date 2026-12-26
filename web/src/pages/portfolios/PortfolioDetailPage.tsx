@@ -46,7 +46,7 @@ function Detail({ id }: { id: string }) {
   const p = value ? (portfolio ? value : { ...value, overlap: null }) : (basket && basket.owner === user?.id ? basket.value : seeded?.id === id ? { ...seeded, overlap: null } : null)
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <BackLink to="/portfolios">AI portfolios</BackLink>
       {p ? (
         <Loaded p={p} onInvested={retry} overlapError={error} overlapBusy={busy} />

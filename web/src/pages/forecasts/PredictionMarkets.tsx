@@ -72,11 +72,11 @@ export function PredictionMarkets() {
     }
   }, [key, category, sort, attempt])
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <div className="label">Forecast desk · Polymarket sample</div>
-      <h1 className="mt-3 font-display text-4xl leading-tight md:text-5xl">What the crowd is pricing.</h1>
+      <h1 className="mt-1.5 font-display text-[30px] leading-tight md:mt-3 md:text-5xl">What the crowd is pricing.</h1>
       <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">
-        A top-volume sample of Crypto + Macro events, up to 30 per category and 20 markets per event. Browse free.
+        A top-volume sample of Crypto + Macro events<span className="max-md:hidden">, up to 30 per category and 20 markets per event</span>. Browse free.
         Crowd prices, a volatility proxy and your own desk estimate are separate reads.
       </p>
       <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
@@ -137,8 +137,8 @@ function EventCard({ event, asOf, stale }: { event: PredictionEvent; asOf: strin
         {url && <ExternalLink href={url.href}>View on Polymarket</ExternalLink>}
       </header>
       <div className="mt-4 overflow-x-auto rounded-lg border border-border" role="region" aria-label={`${event.title} ladder`} tabIndex={0}>
-        <table aria-label={`${event.title} markets`} className="w-full min-w-[780px] text-left text-[13px]">
-          <thead className="bg-surface-2 text-muted">
+        <table aria-label={`${event.title} markets`} className="phone-cards w-full text-left text-[13px] md:min-w-[780px]">
+          <thead className="bg-surface-2 text-muted max-md:sr-only">
             <tr>{['Market', 'Crowd · Yes', 'Volatility proxy', 'Your desk', 'Actions'].map((h) => <th key={h} scope="col" className="p-3 font-medium">{h}</th>)}</tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -157,25 +157,25 @@ function MarketRow({ market: m, event, asOf, stale, onAlert }: {
   const navigate = useNavigate()
   return (
     <tr>
-      <th scope="row" className="max-w-64 p-3 align-top font-normal">
+      <th scope="row" className="max-w-64 p-3 align-top font-normal max-md:col-span-2">
         <span className="block font-medium">{m.question}</span>
         <span className="mt-1 block text-[11px] text-muted">Ends {fmtDate(m.endDate, { time: true })}</span>
         {m.thin && <Badge className="mt-2">Thin market</Badge>}
       </th>
-      <td className="p-3 align-top">
+      <td data-label="Crowd says yes" className="p-3 align-top">
         <span className="font-mono tabular-nums">{pctLabel(m.yesPrice)}</span>
         <span className="mt-1 block text-[11px] text-muted">{m.change24hPp == null ? '24h change unknown' : `${fmtPts(m.change24hPp)} / 24h`}</span>
       </td>
-      <td className="max-w-64 p-3 align-top"><ProxyRead market={m} stale={stale} /></td>
-      <td className="p-3 align-top">
+      <td data-label="Volatility proxy" className="max-w-64 p-3 align-top"><ProxyRead market={m} stale={stale} /></td>
+      <td data-label="Your desk" className="p-3 align-top max-md:col-span-2">
         {m.desk ? (
           <Link to={`/forecasts/${encodeURIComponent(m.desk.forecastId)}`} className="text-accent-ink hover:underline">
             Your desk · {pctLabel(m.desk.p)} · {fmtPts(m.desk.edgePp)}
           </Link>
         ) : <span className="text-muted">—</span>}
       </td>
-      <td className="p-3 align-top">
-        <div className="flex flex-col items-start gap-2">
+      <td className="p-3 align-top max-md:col-span-2">
+        <div className="flex flex-col items-start gap-2 max-md:flex-row max-md:flex-wrap">
           <Link to={`/forecasts/new?marketId=${encodeURIComponent(m.id)}`} className={buttonClass('secondary', 'sm')} aria-label={`Run the desk · 5 cr: ${m.question}`}>Run the desk · 5 cr</Link>
           <Button variant="ghost" size="sm" aria-label={`Ask the agent: ${m.question}`} onClick={() => navigate('/', { state: { prompt: marketPrompt(m, event, asOf), context: m.rule ? { symbol: m.rule.symbol } : undefined } })}>Ask the agent · 2 cr</Button>
           <Button variant="ghost" size="sm" aria-label={`Set crowd alert: ${m.question}`} onClick={onAlert}>Set crowd alert · free</Button>

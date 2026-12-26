@@ -87,7 +87,7 @@ test('a limit order carries its exits and an expiry, and lists both until it is 
   await expect(orders).toHaveCount(0)
 })
 
-test('a position built in steps shows its averages and liquidation prices before anything is placed', { tag: '@mobile' }, async ({ page }) => {
+test('a position built in steps shows its averages and liquidation prices before anything is placed', { tag: '@mobile' }, async ({ page, isMobile }) => {
   await post(page, '/api/portfolio/reset', { mode: 'perp' })
   await page.goto('/trade/NVDA')
   await page.getByRole('button', { name: 'Manual', exact: true }).click()
@@ -113,6 +113,7 @@ test('a position built in steps shows its averages and liquidation prices before
   await expectAccessible(page)
 
   await page.getByRole('button', { name: 'Close NVDA position at market' }).click() // no position, nothing left to build
+  if (isMobile) await page.getByRole('button', { name: 'Close now' }).click()
   await expect(orders).toHaveCount(0)
   await page.goto('/automations')
   await page.getByRole('button', { name: /^History/ }).click()

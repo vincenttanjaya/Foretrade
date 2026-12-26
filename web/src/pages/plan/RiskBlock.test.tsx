@@ -56,7 +56,7 @@ describe('the ticket sizes from what the user is willing to lose', () => {
     expect(screen.getByLabelText('Stop loss')).toHaveValue(80_424)
     await waitFor(() => expect(amount()).toHaveValue(33_685.28))
     expect(size).toHaveBeenLastCalledWith({ symbol: 'BTC', side: 'buy', riskPct: 1, stopLoss: 80_424, leverage: 5 }, expect.any(AbortSignal))
-    expect(screen.getByText(/loses/)).toHaveTextContent('$33,685 loses $1,000 at your stop, $47.10 of it fees and slippage. Margin $6,737 at 5×. Est. liquidation $61,000.00.')
+    expect(screen.getByText(/\bloses/)).toHaveTextContent('$33,685 loses $1,000 at your stop, $47.10 of it fees and slippage. Margin $6,737 at 5×. Est. liquidation $61,000.00.')
 
     size.mockResolvedValue(answer({ ...sized, notional: 67_370.5, riskUsd: 2000 })) // still ours: a new risk refills it
     await user.clear(risk())

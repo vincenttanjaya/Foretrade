@@ -30,7 +30,7 @@ export function WatchCard() {
           <h2 id="today-watching" className="font-display text-[19px] font-medium">
             Watching
           </h2>
-          <button type="button" aria-pressed={editing} onClick={() => setEditing(!editing)} className="min-h-11 text-[13px] font-medium text-accent-ink hover:underline">
+          <button type="button" aria-pressed={editing} onClick={() => setEditing(!editing)} className="-mr-2 min-h-11 px-2 text-[13px] font-medium text-accent-ink hover:underline">
             {editing ? 'Done' : 'Arrange'}
           </button>
         </div>

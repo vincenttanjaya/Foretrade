@@ -120,7 +120,7 @@ function FundingLog({ revision }: { revision?: number }) {
   }, [open, revision])
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="cursor-pointer text-accent-ink hover:underline">Latest funding payments</summary>
+      <summary className="cursor-pointer text-accent-ink hover:underline pointer-coarse:py-3">Latest funding payments</summary>
       {error ? (
         <p role="alert" className="mt-2">
           {error}

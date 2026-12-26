@@ -64,7 +64,7 @@ export function BoardPage() {
   const rows = data ? sortRows(filterRows(data.rows, filter), sort, order) : []
   const now = data ? Date.parse(data.at) : 0
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-7xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <PageHeader
         title="Stock perps"
         subtitle="Every US and Asian stock, ETF and index perp on PopDEX and Binance. See how close the most leverage puts you to liquidation before you pick one."

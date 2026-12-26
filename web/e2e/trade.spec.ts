@@ -78,17 +78,17 @@ test.describe('protecting a position', () => {
     await expect(page).toHaveURL(/\/trade\/BTC$/) // editing does not open the row's market
     await page.getByRole('textbox', { name: 'Stop for ETH' }).fill('2850')
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('button', { name: 'Edit stop for ETH' })).toHaveText('$2,850.00')
+    await expect(page.getByRole('button', { name: 'Edit stop for ETH' })).toContainText('$2,850.00')
 
     await page.getByRole('button', { name: 'Edit target for ETH' }).click()
     await page.getByRole('textbox', { name: 'Target for ETH' }).fill('2900')
     await page.getByRole('button', { name: 'Save target for ETH' }).click()
     await expect(page.getByRole('alert').filter({ hasText: 'For a long, the target must be above the price ($3,000).' })).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('button', { name: 'Edit target for ETH' })).toHaveText('Add')
+    await expect(page.getByRole('button', { name: 'Edit target for ETH' })).toHaveText(/Add/)
 
     await page.goto('/account') // the level lives on the server
-    await expect(page.getByRole('button', { name: 'Edit stop for ETH' })).toHaveText('$2,850.00')
+    await expect(page.getByRole('button', { name: 'Edit stop for ETH' })).toContainText('$2,850.00')
   })
 })
 

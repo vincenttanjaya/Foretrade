@@ -132,7 +132,7 @@ export function Chip({ onClick, children }: { onClick: () => void; children: Rea
 }
 
 /** A ticker, or the name of a stock the app lists. It is read on Enter, on leaving the field, or with the button. */
-export function SymbolField({ value, onChange, label = 'Stock', placeholder = 'Ticker, such as ADBE', action = 'Check', className }: {
+export function SymbolField({ value, onChange, label = 'Stock', placeholder = 'Ticker', action = 'Check', className }: {
   value: string
   onChange: (symbol: string) => void
   label?: string

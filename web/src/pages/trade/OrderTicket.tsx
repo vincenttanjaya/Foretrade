@@ -320,7 +320,7 @@ export function OrderTicket({
                 aria-pressed={active}
                 onClick={() => set({ side: s })}
                 className={cx(
-                  'inline-flex h-9 items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors',
+                  'inline-flex h-9 items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors pointer-coarse:h-11',
                   active ? 'bg-surface text-text shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-muted hover:text-text',
                 )}
               >
@@ -382,7 +382,7 @@ export function OrderTicket({
                 type="button"
                 disabled={!portfolio || room < MIN_NOTIONAL}
                 onClick={() => set({ amount: chip(p) })}
-                className="h-7 rounded-md border border-border font-mono text-[11.5px] text-muted transition-colors hover:border-muted/50 hover:bg-surface-2 hover:text-text disabled:pointer-events-none disabled:opacity-45"
+                className="h-7 pointer-coarse:h-11 rounded-md border border-border font-mono text-[11.5px] text-muted transition-colors hover:border-muted/50 hover:bg-surface-2 hover:text-text disabled:pointer-events-none disabled:opacity-45"
               >
                 {p === 100 ? 'Max' : `${p}%`}
               </button>

@@ -77,7 +77,7 @@ export function CommunityBoard() {
     <>
       <header className="max-w-3xl">
         <div className="label">Community · published by Foretrade users</div>
-        <h1 className="mt-3 font-display text-[38px] leading-[1.04] font-medium tracking-[-0.02em] text-balance text-text md:text-[56px]">
+        <h1 className="mt-3 font-display text-[32px] leading-[1.04] font-medium tracking-[-0.02em] text-balance text-text md:text-[56px]">
           Strategies other traders publish.
         </h1>
         <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-pretty text-muted">

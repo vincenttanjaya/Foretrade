@@ -316,6 +316,7 @@ export function CandleChart({
     let retry = 0
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     let pollTimer: ReturnType<typeof setInterval> | undefined
+    let left = 0 // when the page was hidden
 
     data.current = []
     if (ticks.current.symbol !== symbol) ticks.current = { symbol, list: [] }
@@ -436,6 +437,19 @@ export function CandleChart({
       }
     }
 
+    // A phone that slept keeps a socket that looks open and says nothing: after a minute away, start a new one, which
+    // also reads the bars that were missed.
+    const wake = () => {
+      const away = left ? Date.now() - left : 0
+      left = document.hidden ? Date.now() : 0
+      if (document.hidden || away < 60_000 || !ws) return
+      ws.onclose = ws.onmessage = ws.onopen = null
+      ws.close()
+      clearTimeout(retryTimer)
+      retry = 1
+      connect()
+    }
+
     // HIP3 has no Binance stream. Quote marks come from /market/assets;
     // these closes update only the chart. One effect generation owns the
     // request, timer and visibility listener, including late responses.
@@ -462,6 +476,7 @@ export function CandleChart({
       if (document.hidden) setFeed('paused')
       else void refreshHip3()
     } else {
+      document.addEventListener('visibilitychange', wake)
       load(true)
         .then(() => {
           if (disposed) return
@@ -484,6 +499,7 @@ export function CandleChart({
       clearTimeout(retryTimer)
       clearInterval(pollTimer)
       document.removeEventListener('visibilitychange', visibility)
+      document.removeEventListener('visibilitychange', wake)
       if (ws) {
         ws.onclose = ws.onmessage = ws.onopen = null
         ws.close()

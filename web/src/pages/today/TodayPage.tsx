@@ -17,7 +17,7 @@ export function TodayPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 md:px-8 md:py-10">
       <PageHeader label={new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} title="Today" />
-      <div className="-mt-3 space-y-5">
+      <div className="space-y-5 md:-mt-3">
         <NowCard
           footer={(items) =>
             items.length > 0 && (

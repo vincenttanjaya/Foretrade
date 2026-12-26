@@ -54,7 +54,7 @@ export function CopyButton({ agent, active, enabled, onCreated, onConflict }: { 
         <p id={`copy-limits-${agent.id}`} className="mt-2 text-xs text-muted">Use 10–100% and $100–$50,000. This cap limits future buys; it is not an upfront allocation.</p>
         {agent.status === 'benched' && <p className="mt-2 text-sm text-muted">This agent is benched and holding until {utc(agent.benchedUntil)}.</p>}
         {error && <p role="alert" className="mt-3 break-words text-sm text-down">{error}</p>}
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <div className="dialog-foot mt-5 flex flex-wrap justify-end gap-2">
           <Button variant="secondary" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</Button>
           <Button type="submit" loading={busy} disabled={!input || busy || !!active}>Confirm copy (paper)</Button>
         </div>
@@ -100,7 +100,7 @@ export function CopyPlanCard({ plan, onChanged, onConflict, onOpenChange }: { pl
       <div className="label">Copy plan · paper</div><h2 id={`stop-copy-${plan.id}`} className="mt-2 break-words font-display text-2xl">Stop copying {plan.agentName}?</h2>
       <p className="mt-3 text-sm text-muted">Keep positions in your paper account, or close only available reconciled long ownership at market. Manual reductions may have changed it. Refused closing legs remain in your account and appear in the plan log.</p>
       {error && <p role="alert" className="mt-3 break-words text-sm text-down">{error}</p>}
-      <div className="mt-5 flex flex-wrap justify-end gap-2"><Button variant="ghost" disabled={!!busy} onClick={() => dialog.current?.close()}>Cancel</Button><Button variant="secondary" disabled={!!busy} loading={busy === 'keep'} onClick={() => stop(false)}>Stop and keep positions</Button><Button variant="danger" disabled={!!busy} loading={busy === 'close'} onClick={() => stop(true)}>Stop and close owned positions</Button></div>
+      <div className="dialog-foot mt-5 flex flex-wrap justify-end gap-2"><Button variant="ghost" disabled={!!busy} onClick={() => dialog.current?.close()}>Cancel</Button><Button variant="secondary" disabled={!!busy} loading={busy === 'keep'} onClick={() => stop(false)}>Stop and keep positions</Button><Button variant="danger" disabled={!!busy} loading={busy === 'close'} onClick={() => stop(true)}>Stop and close owned positions</Button></div>
     </dialog>
   </Card>
 }

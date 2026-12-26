@@ -66,7 +66,7 @@ function Detail({ id }: { id: string }) {
     s?.community && !s.community.mine ? '/strategies?tab=top&top=community' : s && !s.community && s.author === LABS ? '/strategies?tab=top' : '/strategies'
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <BackLink to={back}>Strategies</BackLink>
       {s ? (
         <Loaded s={s} />
@@ -468,7 +468,7 @@ function Tune({
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button type="submit" variant="primary" loading={busy} disabled={!changed} className="flex-1 sm:flex-none">
             {busy ? 'Backtesting…' : 'Re-run backtest'}
-            <span className="font-mono text-[11px] font-normal opacity-70">· free</span>
+            <span className="font-mono text-[11px] font-normal opacity-85">· free</span>
           </Button>
           {onReset && (
             <Button variant="ghost" onClick={onReset} disabled={busy}>

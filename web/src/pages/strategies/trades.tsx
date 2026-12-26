@@ -37,8 +37,8 @@ export function TradesTable({ trades, daily, account }: { trades: BacktestTrade[
 
   return rows.length ? (
     <div className="relative max-h-[480px] overflow-auto border-t border-border">
-      <table className="w-full min-w-[720px] text-[13px]">
-        <thead className="sticky top-0 z-10 bg-surface-2">
+      <table className="w-full phone-cards text-[13px] md:min-w-[720px]">
+        <thead className="sticky top-0 z-10 bg-surface-2 max-md:sr-only">
           <tr>
             <th className={cx(th, 'text-left')}>Side</th>
             <th className={cx(th, 'text-left')}>Entry</th>
@@ -53,7 +53,7 @@ export function TradesTable({ trades, daily, account }: { trades: BacktestTrade[
         <tbody className="divide-y divide-border">
           {rows.map((t, i) => (
             <tr key={`${t.entryT}-${i}`}>
-              <td className={td}>
+              <td className={cx(td, 'max-md:-order-2')}>
                 <span className="inline-flex items-center gap-1.5 font-medium text-text">
                   <span aria-hidden="true" className={cx('text-[0.7em]', t.side === 'long' ? 'text-up' : 'text-down')}>
                     {t.side === 'long' ? '▲' : '▼'}
@@ -61,15 +61,15 @@ export function TradesTable({ trades, daily, account }: { trades: BacktestTrade[
                   {t.side === 'long' ? 'Long' : 'Short'}
                 </span>
               </td>
-              <td className={cx(td, 'text-muted')}>{when(t.entryT)}</td>
-              <td className={cx(td, 'text-muted')}>{when(t.exitT)}</td>
-              <td className={cx(td, 'text-right font-mono tabular-nums')}>{fmtPrice(t.entry)}</td>
-              <td className={cx(td, 'text-right font-mono tabular-nums')}>{fmtPrice(t.exit)}</td>
-              <td className={cx(td, 'text-right')}>
+              <td data-label="Entry" className={cx(td, 'text-muted')}>{when(t.entryT)}</td>
+              <td data-label="Exit" className={cx(td, 'text-muted')}>{when(t.exitT)}</td>
+              <td data-label="Entry price" className={cx(td, 'text-right font-mono tabular-nums')}>{fmtPrice(t.entry)}</td>
+              <td data-label="Exit price" className={cx(td, 'text-right font-mono tabular-nums')}>{fmtPrice(t.exit)}</td>
+              <td data-label="P&L" className={cx(td, 'text-right max-md:order-first')}>
                 <PriceChange value={t.pnlPct} />
               </td>
               {account && (
-                <td className={cx(td, 'text-right')}>
+                <td data-label="Account" className={cx(td, 'text-right')}>
                   <PriceChange value={t.equityPct} />
                 </td>
               )}
