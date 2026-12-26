@@ -69,6 +69,15 @@ func (s *Service) Settings(ctx context.Context, userID string) (Settings, error)
 	return settings(ctx, s.db, userID, s.now())
 }
 
+// Zone is where userID's day begins; UTC until they pick a time zone, or when that can't be read.
+func (s *Service) Zone(ctx context.Context, userID string) *time.Location {
+	name, _, err := zoneOf(ctx, s.db, userID, s.now(), "")
+	if err != nil {
+		return time.UTC
+	}
+	return location(name)
+}
+
 // Save replaces userID's rules and time zone (save has what counts when).
 func (s *Service) Save(ctx context.Context, userID, timeZone string, rules []Rule) (Settings, error) {
 	if _, err := zone(timeZone); err != nil {

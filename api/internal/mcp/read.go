@@ -21,6 +21,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/live"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
+	"github.com/vincenttanjaya/Foretrade/api/internal/realrules"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
 	"github.com/vincenttanjaya/Foretrade/api/internal/strategy"
 	"github.com/vincenttanjaya/Foretrade/api/internal/value"
@@ -53,7 +54,7 @@ func (s *Service) tools() []tool {
 			schema:      object(m{"account": choice("Which to read. both when left out.", "both", "paper", "real")}),
 			run:         bind(s.runPositions)},
 		{name: "rules", title: "Trading rules", schema: object(m{}),
-			description: "The rules the user set for themselves and where the paper account stands against them today: day and week result, open risk, positions without a stop, losing streak, cool-down.",
+			description: "The rules the user set for themselves and where the paper account stands against them today: day and week result, open risk, positions without a stop, losing streak, cool-down. Then each real account: its day and week, the rules it breaks and those that could not be checked.",
 			run:         bind(s.runRules)},
 		{name: "position_size", title: "Size a trade", outside: true,
 			description: "How large a position may be so that hitting the stop loses only the given share of the account, fees and slippage included, and whether that order would pass the user's rules. Without a stop it suggests stops from the market's daily range. Uses the paper account unless equity is given. Places nothing.",
@@ -335,6 +336,17 @@ func (s *Service) runRules(ctx context.Context, c caller, _ none) (any, error) {
 	if len(list) == 0 {
 		out["note"] = "The user has no rule switched on. They set them in the web app."
 	}
+	switch r, err := realrules.New(s.d).Report(ctx, c.user); {
+	case err != nil:
+		slog.Warn("mcp: real accounts against the rules", "err", err)
+		out["real"] = unknown + ": the real accounts could not be checked"
+	default:
+		real := r.Told()
+		for i := range real {
+			real[i].Name = theirs(real[i].Name, 60)
+		}
+		out["real"], out["reading"] = real, "rules and today are the paper account's. real is each real account against the same rules: told, never enforced."
+	}
 	return out, nil
 }
 
@@ -512,6 +524,14 @@ func report(r calendar.Report) m {
 
 const maxEvents = 60
 
+// zone is where the user's day begins.
+func (s *Service) zone(ctx context.Context, user string) *time.Location {
+	if s.d.Plan == nil {
+		return time.UTC
+	}
+	return s.d.Plan.Zone(ctx, user)
+}
+
 func (s *Service) runCalendar(ctx context.Context, c caller, in struct {
 	Days    int      `json:"days"`
 	Symbols []string `json:"symbols"`
@@ -523,7 +543,7 @@ func (s *Service) runCalendar(ctx context.Context, c caller, in struct {
 	if len(in.Symbols) > 20 {
 		return nil, bad("Name at most 20 symbols.")
 	}
-	now := s.now().UTC()
+	now := s.now().In(s.zone(ctx, c.user))
 	q := calendar.Query{From: now.Format(time.DateOnly), To: now.AddDate(0, 0, cmp.Or(in.Days, 14)).Format(time.DateOnly), Mine: in.Mine == nil || *in.Mine}
 	for _, sym := range in.Symbols {
 		info, err := known(sym)
@@ -574,7 +594,7 @@ func (s *Service) runJournal(ctx context.Context, c caller, in struct {
 	if err != nil {
 		return nil, err
 	}
-	f := journal.Filter{Account: cmp.Or(in.Account, journal.Paper)}
+	f := journal.Filter{Account: cmp.Or(in.Account, journal.Paper), Zone: s.zone(ctx, c.user), SinceReset: true}
 	if f.Account != journal.Paper && f.Account != journal.Real {
 		return nil, bad("account must be paper or real.")
 	}
@@ -616,7 +636,10 @@ func (s *Service) runJournal(ctx context.Context, c caller, in struct {
 		}
 		list = append(list, x)
 	}
-	out := m{"account": f.Account, "basis": measured, "record": st.Summary, "open": st.Open, "habits": habits, "newest": list}
+	out := m{"account": f.Account, "zone": f.Zone.String(), "basis": measured, "record": st.Summary, "open": st.Open, "habits": habits, "newest": list}
+	if f.Account == journal.Paper {
+		out["reading"] = "Since the paper account's last reset."
+	}
 	if st.Early {
 		out["warning"] = "Too few closed trades to judge by: the figures say what happened, not how good the trading is."
 	}

@@ -866,10 +866,10 @@ never zero. Text others wrote (news, scripts, notes) comes inside `<untrusted_we
 
 | Tools of every token (read-only) | |
 |---|---|
-| `today`, `positions`, `rules`, `alerts` | what needs attention; paper and real positions; the user's rules and where the account stands; active alerts and watchlists |
+| `today`, `positions`, `rules`, `alerts` | what needs attention; paper and real positions; the user's rules, where the paper account stands and what each real account breaks; active alerts and watchlists |
 | `quote`, `company`, `ideas`, `calendar`, `news` | one market; one company; beaten-down companies; coming events; the brief and headlines |
 | `position_size`, `hold_survival` | the size a stop allows, with the rules' verdict; whether a leveraged hold would have survived |
-| `journal`, `strategies` | the record of past trades, one account kind at a time; saved strategies with their stored backtest |
+| `journal`, `strategies` | the record of past trades, one account kind at a time, paper's since its last reset, in the user's time zone; saved strategies with their stored backtest |
 
 | Tools of a `paper` token | |
 |---|---|
@@ -1576,7 +1576,7 @@ real are labelled and never added up. Text a person or a site wrote (notes, titl
 | --- | --- |
 | `check_hold(symbol, side?, days? = 60, leverage? = 20, money? = 1000, exposure?, mode?, target?, wrong?)` | "Can it be held?" for one stock, in brief, and a `hold_plan` card |
 | `size_position(symbol, side, stop_loss?, risk_pct?, entry?, leverage?, equity?)` | `POST /api/plan/size` for the paper account, or for `equity` |
-| `get_my_desk(view, symbol?, days?)` | `view`: `attention` (Today's list), `real_positions` (read-only accounts), `rules` (and today's and this week's loss), `calendar`, `watchlists` |
+| `get_my_desk(view, symbol?, days?)` | `view`: `attention` (Today's list), `real_positions` (read-only accounts), `rules` (and today's and this week's loss, on paper and in each real account), `calendar`, `watchlists` |
 | `get_journal(view, account?, weeks_ago?, days?, symbol?, limit?)` | `view`: `week`, `stats`, `trades` (with the ids `propose_note` takes). `account` is `paper` (default) or `real` |
 | `get_value(symbol?, region?, perp?, limit?)` | The value ideas, or one company's case |
 
