@@ -106,7 +106,7 @@ export function NotificationSettings() {
   const choices = channels && { channels, update, disabled: busy != null }
   return (
     <Card className="mt-6">
-      <div ref={top} id="notifications" className="scroll-mt-20" />
+      <div ref={top} data-scroll="notifications" className="scroll-mt-20" /> {/* no id: the bell's panel has that one */}
       <CardHeader label="Notifications" title="Alerts outside the app" />
       {/* scroll-mb: what is scrolled to or focused stays clear of the bar at the bottom */}
       <div className="space-y-5 px-5 pb-5 [&_:is(a,button,input,summary)]:scroll-mb-20">
