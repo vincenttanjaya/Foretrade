@@ -4,6 +4,9 @@
 # is in, so a restore that fails changes nothing. The data it replaces stays
 # in Postgres, under another name, until you drop it.
 #
+# Restore only a file you made and kept yourself. A dump is a program: loading
+# it runs whatever SQL it holds as the database's superuser.
+#
 #   scripts/restore.sh [--yes] FILE
 #
 # DB_EXEC and DB_NAME as in backup.sh. With DB_EXEC set, the app is not

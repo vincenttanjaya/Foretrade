@@ -156,8 +156,10 @@ non-public addresses. A `CRAWL_TOKEN` from the environment is sent only to `CRAW
 email, password hash, chats and portfolio, and notification webhooks, in the clear. Encrypt it before it leaves your
 machines. Provider keys, the ChatGPT sign-in, Telegram bot tokens and the push key inside it stay encrypted under `SECRET_KEY`, so back up `.env` too
 (no backup script copies it, the nightly service included),
-and store the two apart: together they open everything. Restoring also brings back the passwords, accounts and
-sessions of the time of the backup, so disable again anyone you have removed since.
+and store the two apart: together they open everything. Restoring also brings back the passwords, accounts,
+sessions and access tokens of the time of the backup, so disable again anyone, and remove again any token, you have removed
+since. Restore only a file you made and kept yourself: loading a dump runs the SQL in it as the database's superuser, so a
+planted one can do anything the database container can.
 
 **Script alerts: one public route.** `POST /api/hooks/alerts/{token}` takes alerts from OpenMarket or TradingView
 without a session, and is the only route outside the `Origin` and JSON rule above. The token in the address stands in
