@@ -58,7 +58,7 @@ describe('Account notifications', () => {
     const { user } = open(fx.notificationChannels({ lark: { enabled: true, webhook: masked, signed: true } }))
     await user.click(await screen.findByRole('button', { name: 'Send a test' }))
     expect(test).toHaveBeenCalled()
-    expect(await screen.findByText('Email: off · Lark: lark: sign match fail (code 19021)')).toBeInTheDocument()
+    expect(await screen.findByRole('status', { name: 'Test result' })).toHaveTextContent(/^Lark: lark: sign match fail \(code 19021\)$/)
   })
 
   it('removes the bot and shows server errors', async () => {

@@ -2,6 +2,7 @@ package notify
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -173,7 +174,7 @@ func keys8188(ikm, salt []byte) (cipher.AEAD, []byte, error) {
 }
 
 // ErrPushGone is a subscription the push service has dropped (404 or 410): the user turned it off, or uninstalled.
-var ErrPushGone = errors.New("this browser no longer takes notifications")
+var ErrPushGone = errors.New("This browser no longer takes notifications.")
 
 // WebPush sends to browsers. Client nil uses a 10 s client; Now nil uses time.Now.
 type WebPush struct {
@@ -181,7 +182,7 @@ type WebPush struct {
 	Now    func() time.Time
 }
 
-// pushTTL is how long the push service keeps a message for a phone that is off.
+// pushTTL is how long the push service keeps a message for a phone that is off, when the message does not say.
 const pushTTL = 24 * time.Hour
 
 // Send encrypts m for sub and hands it to its push service. contact is where
@@ -197,9 +198,14 @@ func (p *WebPush) Send(ctx context.Context, key PushKey, contact string, sub Pus
 	}
 	var plain bytes.Buffer
 	enc := json.NewEncoder(&plain)
-	enc.SetEscapeHTML(false)                                                                                              // three bytes in six is room lost
-	if err := enc.Encode(map[string]string{"title": clipText(m.Title, 160), "body": clipText(m.Body, 700), "url": m.Path, // read by web/public/sw.js
-		"tag": m.Tag, "urgency": m.Urgency}); err != nil {
+	enc.SetEscapeHTML(false) // three bytes in six is room lost
+	// Read by web/public/sw.js. "sent" and "at" (Unix milliseconds) let a phone that was off say how old the news is.
+	fields := map[string]string{"title": clipText(m.Title, 160), "body": clipText(m.Body, 700), "url": m.Path, "tag": m.Tag, "urgency": m.Urgency,
+		"sent": strconv.FormatInt(now().UnixMilli(), 10)}
+	if !m.At.IsZero() {
+		fields["at"] = strconv.FormatInt(m.At.UnixMilli(), 10)
+	}
+	if err := enc.Encode(fields); err != nil {
 		return err
 	}
 	as, err := ecdh.P256().GenerateKey(rand.Reader)
@@ -223,14 +229,15 @@ func (p *WebPush) Send(ctx context.Context, key PushKey, contact string, sub Pus
 	req.Header.Set("Authorization", auth)
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("Content-Encoding", "aes128gcm")
-	req.Header.Set("TTL", strconv.Itoa(int(pushTTL.Seconds())))
+	req.Header.Set("TTL", strconv.Itoa(int(cmp.Or(m.Keep, pushTTL).Seconds())))
 	req.Header.Set("Urgency", map[string]string{"low": "low", "urgent": "high"}[m.Urgency])
 	if req.Header.Get("Urgency") == "" {
 		req.Header.Set("Urgency", "normal")
 	}
 	resp, err := pinned(p.Client).Do(req)
 	if err != nil {
-		return fmt.Errorf("%s: %w", req.URL.Host, withoutURL(err))
+		err = withoutURL(err)
+		return &linkError{req.URL.Host + ": " + err.Error(), err}
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
@@ -239,7 +246,8 @@ func (p *WebPush) Send(ctx context.Context, key PushKey, contact string, sub Pus
 		return ErrPushGone
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
 		// The service's own words help the operator ("BadJwtToken"); they never quote the endpoint.
-		return fmt.Errorf("%s: HTTP %d %s", req.URL.Host, resp.StatusCode, clipText(strings.Join(strings.Fields(strings.ToValidUTF8(string(raw), "")), " "), 160))
+		return &StatusError{Service: req.URL.Host, Code: resp.StatusCode, After: retryAfter(resp.Header, now()),
+			Detail: clipText(strings.Join(strings.Fields(strings.ToValidUTF8(string(raw), "")), " "), 160)}
 	}
 	return nil
 }

@@ -33,7 +33,7 @@ describe('this device', () => {
 
     await user.click(screen.getByRole('button', { name: 'Send a test to Windows, Chrome' }))
     expect(test).toHaveBeenCalledWith({ device: 'd-1' })
-    expect(await screen.findByText(/Test sent/)).toBeInTheDocument()
+    expect(await screen.findByText(/^Sent: the push service took it/)).toBeInTheDocument()
 
     vi.spyOn(pushApi, 'removeDevice').mockResolvedValue({ channels: withDevices() })
     await user.click(screen.getByRole('button', { name: 'Remove Windows, Chrome' }))

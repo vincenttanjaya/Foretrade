@@ -786,9 +786,13 @@ Every session-authenticated request (the `Require` middleware) also rejects a se
 (`401 unauthorized`; disabling deletes the sessions anyway, this closes the race) and records `users.last_active_at = now()`
 at most once per 5 minutes per user (so `lastActiveAt` is accurate to ±5 min).
 
-`POST /api/me/password` `{ "currentPassword": string, "newPassword": string }` → `200 { "revoked": number }`
+`POST /api/me/password` `{ "currentPassword": string, "newPassword": string, "keepDevice"?: string }` → `200 { "revoked": number, "devices": number }`
 Changes the caller's own password. The new hash and the deletion of every **other** session of the account commit in one
-transaction; the calling session stays signed in. `revoked` counts the other sessions that were still live.
+transaction; the calling session stays signed in. `revoked` counts the other sessions that were still live. In the same
+transaction every phone and browser that takes the account's notifications (`push_subscriptions`) is removed, with what still
+waits for it, except `keepDevice`: the caller's own `PushDevice.id`. `devices` counts them. Without `keepDevice`, or with an id
+that is not one of the account's, all of them go. Lark, Telegram and email are left as they are. A subscription that was under way
+from a session that ended is refused (401).
 `newPassword` follows the console's rule (12..72 bytes, not only whitespace) and must differ from `currentPassword`.
 
 | Refusal (checked in this order; nothing changes) | |
@@ -803,8 +807,8 @@ transaction; the calling session stays signed in. `revoked` counts the other ses
 A wrong `currentPassword` never ends the session. Neither password is logged, and the change writes no `admin_audit` row
 (that log holds admins' actions).
 
-`POST /api/me/sessions/revoke` `{}` → `200 { "revoked": number }`. Deletes every session of the caller except this one, and
-returns how many were still live. Works for managed accounts too.
+`POST /api/me/sessions/revoke` `{ "keepDevice"?: string }` → `200 { "revoked": number, "devices": number }`. Deletes every session
+of the caller except this one, and removes the devices as above. Works for managed accounts too.
 
 ### Owned personalization (auth required, 0 credits)
 
@@ -3977,6 +3981,7 @@ type Notification = { id: string; // "<kind>:<row id>"
                           | "stop_loss" | "take_profit" | "liquidation" | "autopilot" | "copy_order" | "copy_stopped"
                           | "forecast_completed" | "forecast_failed" | "forecast_resolved"
                           | "script_alert" | "script_alert_unread" | "script_alert_more" | "strategy_signal"
+                          | "delivery_failed" | "delivery_stopped" | "server_gap" | "alive"
                           | string; // a posted item's own kind: show it like any other
                       title: string; body: string; symbol: string | null; link: string; at: string;
                       urgency: "low" | "normal" | "urgent" }
@@ -4005,6 +4010,10 @@ type Notification = { id: string; // "<kind>:<row id>"
 | `script_alert_unread` | "Script alert not understood" | "Open Signals to see what arrived" | `/signals?tab=alerts` |
 | `script_alert_more` (one per clock hour) | "More script alerts" | "They are arriving faster than Foretrade notifies one by one. Signals has them all." | `/signals?tab=alerts` |
 | `strategy_signal` (a followed strategy) | "Signal: NVDA is now long" | "NVDA SuperTrend · was flat · last 1h close $180.50 · nothing is ordered" | `/strategies/<id>` |
+| `delivery_failed` (one per channel and UTC day) | "Some notifications did not reach you on Telegram" | the first one's title, and why | `/account#notifications` |
+| `delivery_stopped` | "Telegram notifications were turned off" / "Notifications stopped on iPhone" | what the service said and what to do | `/account#notifications` |
+| `server_gap` (§ "When Foretrade is off") | "Foretrade was off from 14:05 to 17:20" / "Foretrade was not checking from …" | what was not checked, and what the charts say was missed | `/today` |
+| `alive` (one a day, on request) | "Foretrade is running, watching 3 real positions, 2 alerts" | what it can't read or check just now, if anything | `/today` |
 
 `POST /api/notifications/seen` `{}` → `204`; sets `users.notifications_seen_at = now()`.
 
@@ -4027,12 +4036,23 @@ and sends only items newer than the moment it was last turned on (or its Lark we
 for a device, newer than its subscription), so enabling never
 replays the 14-day feed. A background pass every 15 s (beside the alert checks, so a slow send never holds them) reads
 each enabled, not-disabled account's feed, oldest first, and sends each new item once per channel, at most 10 messages per user per channel per pass (the
-rest go next pass): the item is claimed in `notification_deliveries` before it is sent, so it is never sent twice, and a
-failed send keeps its error there and is not retried. Channels are sent side by side: a mail server that hangs does not hold up a
-phone. The message is the item's title, body and absolute link (the web
+rest go next pass). The item is claimed in `notification_deliveries` and its message queued in `notification_outbox` in one
+transaction; "Retries" below says what happens then. The message is the item's title, body and absolute link (the web
 app's origin, `APP_URL`, + `link`). Lark posts are rich-text `post` messages, signed when the user saved the bot's
 signing secret.
 
+- **Retries**: every channel and every device is sent to on its own, so one that hangs holds up nothing else, and `urgent` messages go
+  first in each. What may pass (no answer, 5xx, "too many requests") is tried again: an `urgent` message after 10 s, 30 s, 1, 2 and
+  then every 3 minutes, others after 30 s and up to 15 minutes apart, never sooner than a `Retry-After` asks (at most 24 h).
+  Quiet hours hold for retries too. What cannot pass is given up at once.
+- **Too late**: a message is given up 6 h (`urgent`), 12 h (`normal`) or 24 h (`low`) after it was due. One that goes out more than
+  5 minutes late (`urgent`; others 15) says so: its title starts "Late · " and its body "Sent late: this is from 14:05.". Push
+  services are told the time left (`TTL`), and the app's service worker labels a push the phone itself was away for.
+- **Given up**: the bell says so once per channel and day (`delivery_failed`), and that item goes to the other channels. When a push
+  service says the subscription is gone (404, 410) the device is removed; when Telegram says the bot was blocked, its token is wrong
+  or its chat is gone, Telegram is turned off. Both are said in the bell (`delivery_stopped`).
+- **A crash while sending** errs on the side of sending twice: a message that may have gone out is sent again once its 1-minute lease
+  is over, at most 3 times, and says "This may be a repeat: the last try was not confirmed." (not on push, where the same `tag` replaces the first one).
 - **Topics** (`prefs[channel].topics`): which items the channel sends; `everything` by default.
 - **Digest** (`prefs[channel].digest`, on for push and Telegram, off for email and Lark): after 3 messages in 5 minutes the rest
   wait, and more waiting items than still fit arrive as one ("7 updates": the first 8 titles, then "and 4 more"; it opens the
@@ -4043,7 +4063,7 @@ signing secret.
 - **Web Push**: RFC 8291 (aes128gcm) and RFC 8292 (VAPID, ES256). The server makes its key pair on first use and keeps it in
   `push_keys`, encrypted under `SECRET_KEY`. Endpoints are accepted only over https at `fcm.googleapis.com`,
   `updates.push.services.mozilla.com`, `web.push.apple.com` and `*.notify.windows.com`; no redirects. The encrypted payload is
-  `{ title, body, url /* a path */, tag, urgency }`; fills of the paper account start "Paper · ". A 404 or 410 from the push
+  `{ title, body, url /* a path */, tag, urgency, sent, at }` (`sent` and `at`, when it happened, are Unix milliseconds as strings); fills of the paper account start "Paper · ". A 404 or 410 from the push
   service forgets the device. Browsers offer push only over https (localhost excepted), and an iPhone or iPad only to a web app
   opened from its Home Screen.
 - **Telegram**: the user's own bot, over `https://api.telegram.org`. The token is encrypted under `SECRET_KEY` and never
@@ -4064,14 +4084,23 @@ type NotificationChannels = {
               chat: string | null /* the connected chat's name */; error: string | null /* why the last message failed */ }
   prefs: Record<Channel, { topics: NotificationTopic[]; digest: boolean }>
   quiet: { enabled: boolean; from: string /* "HH:MM" */; to: string; timeZone: string /* IANA */; urgentThrough: boolean }
+  health: Record<Channel, ChannelHealth>
+  alive: { enabled: boolean; at: string /* "HH:MM": the end of quiet hours, else 08:00 */; timeZone: string /* the quiet hours' */ }
 }
-type PushDevice = { id: string; name: string /* "iPhone, Safari" */; createdAt: string; sentAt: string | null; error: string | null }
+type ChannelHealth = {
+  sentAt: string | null     // when its service last took a message: whether anyone saw it is not known
+  failedAt: string | null; error: string | null // the last failure, in plain words
+  failing: boolean          // nothing has gone through since
+  waiting: number; nextTry: string | null // failed, to be tried again
+  undelivered: number       // given up in the last 14 days
+}
+type PushDevice = { id: string; name: string /* "iPhone, Safari" */; createdAt: string; sentAt: string | null; failedAt: string | null; error: string | null }
 ```
 
 `GET /api/notifications/channels` → `200 { "channels": NotificationChannels }`.
 
 `PUT /api/notifications/channels` `{ "email"?: boolean, "lark"?: boolean, "larkWebhook"?: string, "larkSecret"?: string,
-"telegram"?: boolean, "prefs"?: Partial<Record<Channel, { topics?, digest? }>>, "quiet"?: Partial<Quiet> }`
+"telegram"?: boolean, "prefs"?: Partial<Record<Channel, { topics?, digest? }>>, "quiet"?: Partial<Quiet>, "alive"?: boolean }`
 → `200 { "channels": NotificationChannels }`. An omitted field keeps its value; `larkWebhook` or `larkSecret` `""`
 clears it. All of it is saved, or none. 400 when `larkWebhook` is not `https://open.larksuite.com/open-apis/bot/v2/hook/<token>` or the
 `open.feishu.cn` equivalent ("Paste the webhook URL of a Lark custom bot (…)."), when `larkSecret` is over 128
@@ -4100,8 +4129,21 @@ those that wrote, for the user to pick one (`chatId`).
 
 `POST /api/notifications/channels/test` `{ "channel"?: Channel, "device"?: string }` → `200 { "email": string, "lark": string, "push": string,
 "telegram": string }`: sends "Test notification"
-to each channel that is on (or the one named, or the one device), now, quiet hours or not; each value is `"sent"`, `"off"` or the send's error (e.g. Lark's "sign match fail
-(code 19021)"). At most one test per user per 10 s, else `429 rate_limited`; the Telegram calls above, one per second.
+to each channel that is on (or the one named, or the one device), now, quiet hours or not; each value is `"sent"` (its service took it), `"off"` or what went wrong in plain words; for `push`, "Sent to 1 of 2 devices. iPhone: …"
+when only some took it. A test is not queued or retried, and its outcome counts in `health`. At most one test per user per 10 s, else `429 rate_limited`; the Telegram calls above, one per second.
+
+#### When Foretrade is off
+
+`internal/watchdog` looks once a minute whether the checks a user would miss (notifications, paper stops and liquidations, price
+alerts, scheduled orders) really finished a pass, and keeps the oldest of those times in `server_pulse`.
+
+- **After a gap** of more than 5 minutes, everybody with a position, a followed account or an active alert gets one `server_gap` item:
+  from when to when, and which of their price alerts (the first 40 in USD) a 15-minute (over 7 days: hourly) bar reached in that time
+  without going off afterwards. What no chart covers is counted as not known. Nothing is ordered or filled after the fact.
+- **The daily message** (`alive`, off by default): once a day, at the end of quiet hours or 08:00, on every channel that is on. It
+  counts what is watched and names what can't be read or checked. A server that was off then still sends it within 6 h.
+- **`HEARTBEAT_URL`** is fetched (`GET`, no body, no redirect followed) every 5 minutes while all those checks work, and not otherwise:
+  the service behind it says when Foretrade is down. Nothing about users is sent and the address is never logged.
 
 Agent tool `set_price_alert(symbol, op, price, currency?, action? = notify, notional_usd?, stop_loss?, take_profit?, note ≤ 200)`:
 validated like `POST /api/alerts` against the live price (errors go back to the model). It never mutates: it emits a
@@ -5784,7 +5826,7 @@ type TodaySection = {
 }
 type TodayItem = {
   key: string         // the same thing keeps its key between reads
-  kind: string        // liquidation | stop | margin | unknown | stale | rule | order_failed | result | brief | alert_near | schedule | earnings | macro | forecast | idea, or a Notification kind
+  kind: string        // liquidation | stop | margin | unknown | stale | rule | order_failed | result | brief | alert_near | schedule | earnings | macro | forecast | idea | backup, or a Notification kind
   level: 'danger' | 'careful' | 'info'
   account: 'real' | 'paper' | ''; symbol: string // '' = none, or one without a page here
   text: string; detail: string; value: string    // one sentence, the rest of it, the number behind it
@@ -6343,6 +6385,9 @@ type SystemStatus = {
   brave: { used: number; limit: number };                  // Brave calls this UTC day in this process (in memory: a restart resets it)
   crawler: { base: string; configured: boolean;            // the crawl base in force (Settings, else CRAWL_BASE); configured = a crawl token is set
              reachable: boolean | null };                  // GET {base}/health answered 2xx within 3 s (cached 60 s); null when not configured
+  backup: { lastAt: string | null; bytes: number | null;   // the last good run of scripts/backup.sh; copies made otherwise are not known
+            nightly: boolean;                              // the last run was by compose's backup service
+            problem: "" | "never" | "failed" | "old" };    // old: over 48 h (nightly) or 8 days; never: none, 7 days after the first account
   jobs: { forecastsRunning: number; arenaRunsRunning: number;
           liveArena: { enabled: boolean;                 // LIVE_ARENA on in this process
                        startedAt: string | null; lastStepAt: string | null; nextStepAt: string | null;
@@ -6396,9 +6441,9 @@ type AuditEntry = { id: string; action: AuditAction;
   createdAt: string }
   // user.create          { role, creditLimit, passwordGenerated: boolean }
   // user.update          { name?: { from, to }, role?: { from, to }, creditLimit?: { from, to } }  (changed fields only)
-  // user.disable         { sessionsRevoked: number, autopilotsStopped: number, copyPlansStopped: number }      user.enable  {}
-  // user.password        { generated: boolean, sessionsRevoked: number }
-  // user.sessions_revoke { sessionsRevoked: number }
+  // user.disable         { sessionsRevoked: number, devicesRemoved: number, autopilotsStopped: number, copyPlansStopped: number }      user.enable  {}
+  // user.password        { generated: boolean, sessionsRevoked: number, devicesRemoved: number }
+  // user.sessions_revoke { sessionsRevoked: number, devicesRemoved: number }
   // user.portfolio_reset {}
   // user.credits_reset   { creditsBefore: number }
   // user.delete          { name, role }
@@ -6410,9 +6455,9 @@ type AuditEntry = { id: string; action: AuditAction;
 | `GET /api/admin/users` | query `q` (trimmed, ≤ 100 chars; case-insensitive substring of email or name; `%` `_` `\` match literally), `status` = `all` (default) \| `active` \| `disabled`, `role` = `user` \| `admin` (absent = both), `sort` = `createdAt` (default) \| `lastActiveAt` \| `lastLoginAt` \| `email` \| `name` \| `creditsToday`, `order` = `desc` (default) \| `asc`, `page` (default 1), `limit` (default 25, ≤ 100) | `200 { users: AdminUser[], total: number, page: number, limit: number, defaultCreditLimit: number }`. Nulls sort last in both orders; ties by id. A page past the end → `users: []` with the real `total` | 400 on any invalid parameter |
 | `POST /api/admin/users` | `{ email, name, role?: Role /* default "user" */, creditLimit?: number \| null, password?: string }` | `201 { user: AdminUser, password?: string }`: `password` only when the server generated it (shown once). No session is created; the paper account opens on first use. Audit `user.create` | 400, 409 email exists |
 | `GET /api/admin/users/{id}` | — | `200 AdminUserDetail` (the object itself: `{ user, defaultCreditLimit, usage, counts, portfolio, trades, activity, audit }`) | 404 |
-| `PATCH /api/admin/users/{id}` | `{ name?: string, role?: Role, creditLimit?: number \| null, disabled?: boolean }`: absent = unchanged, `creditLimit: null` = back to the default; at least one field | `200 { user: AdminUser }`. `disabled: true` sets `disabled_at = now()`, deletes all their sessions and stops their running autopilot and active copy plans (`stopReason: "account_disabled"`, positions kept, no market call) atomically in the same transaction, even while the live job is off (a running forecast or arena run still finishes; its credits were spent); `false` clears it (they sign in again). Audit: `user.disable` / `user.enable` when the status changes, `user.update` when name/role/creditLimit change | 400, 404, 409 self-disable/self-demote, last active admin |
-| `POST /api/admin/users/{id}/password` | `{ password?: string }`: omitted → generated | `200 { user: AdminUser, password?: string }` (`password` only when generated). Deletes all the target's sessions except the caller's current one (resetting your own password keeps you signed in here). A disabled account stays disabled. Audit `user.password` | 400, 404, 409 managed account |
-| `POST /api/admin/users/{id}/sessions/revoke` | `{}` | `200 { user: AdminUser, revoked: number }`. Deletes all their sessions except the caller's current one. Audit `user.sessions_revoke` (also when 0) | 404 |
+| `PATCH /api/admin/users/{id}` | `{ name?: string, role?: Role, creditLimit?: number \| null, disabled?: boolean }`: absent = unchanged, `creditLimit: null` = back to the default; at least one field | `200 { user: AdminUser }`. `disabled: true` sets `disabled_at = now()`, deletes all their sessions, removes the phones and browsers that take their notifications and stops their running autopilot and active copy plans (`stopReason: "account_disabled"`, positions kept, no market call) atomically in the same transaction, even while the live job is off (a running forecast or arena run still finishes; its credits were spent); `false` clears it (they sign in again). Audit: `user.disable` / `user.enable` when the status changes, `user.update` when name/role/creditLimit change | 400, 404, 409 self-disable/self-demote, last active admin |
+| `POST /api/admin/users/{id}/password` | `{ password?: string }`: omitted → generated | `200 { user: AdminUser, password?: string }` (`password` only when generated). Deletes all the target's sessions except the caller's current one (resetting your own password keeps you signed in here) and all the phones and browsers that take their notifications. A disabled account stays disabled. Audit `user.password` | 400, 404, 409 managed account |
+| `POST /api/admin/users/{id}/sessions/revoke` | `{}` | `200 { user: AdminUser, revoked: number }`. Deletes all their sessions except the caller's current one, and removes their devices as above. Audit `user.sessions_revoke` (also when 0) | 404 |
 | `POST /api/admin/users/{id}/reset-portfolio` | `{}` | `200 { user: AdminUser, portfolio: Portfolio \| null }`. Same as `POST /api/portfolio/reset` for that user (cash = starting balance; positions and trades deleted). Audit `user.portfolio_reset` | 404 |
 | `POST /api/admin/users/{id}/reset-credits` | `{}` | `200 { user: AdminUser }`. Today's (UTC) usage → 0. A running arena run's later refund floors at 0. Audit `user.credits_reset` | 404 |
 | `DELETE /api/admin/users/{id}` | `{}` (the console asks the admin to type the user's email first; the server does not) | `204`. Deletes the account and everything that cascades from it (sessions, paper account, positions, trades, usage, chats, forecasts, strategies, AI portfolios, arena runs, script alert address and signals). A running forecast or arena run stops at its next write. Audit `user.delete` | 404, 409 self, last active admin |
@@ -7092,6 +7137,18 @@ create table strategy_scans (id uuid primary key default gen_random_uuid(), user
 create unique index strategy_scans_running on strategy_scans (user_id) where status = 'running';
 create index strategy_scans_user on strategy_scans (user_id, strategy_id, created_at desc);
 -- strategy_watches gains symbol text not null default '' ('' = the strategy's own market); primary key (user_id, strategy_id, symbol)
+-- 0068_deliveries.sql: retries, channel health and the server's own pulse (contract "Notification channels", "When Foretrade is off")
+create table notification_outbox (id uuid primary key, user_id uuid references users on delete cascade, channel text,
+  device_id uuid references push_subscriptions on delete cascade /* push only */, title text, body text, path text, tag text, urgency text,
+  happened_at timestamptz, due_at timestamptz, state text check (state in ('queued','sending','sent','failed','expired')), attempts int,
+  maybe int /* tries that may have arrived */, next_at timestamptz, lease_until timestamptz /* while sending */, error text, finished_at timestamptz);
+create table notification_health (user_id uuid references users on delete cascade, channel text, sent_at timestamptz, failed_at timestamptz,
+  error text, fails int, paused_until timestamptz /* Retry-After */, primary key (user_id, channel));
+alter table push_subscriptions add column failed_at timestamptz, add column paused_until timestamptz;
+alter table notification_deliveries drop column error;
+create table notification_alive (user_id uuid primary key references users on delete cascade, since timestamptz); -- a row: on
+create table server_pulse (id int primary key check (id = 1), at timestamptz); -- when all the checks had last worked
+create table backup_runs (id bigint primary key, at timestamptz, ok boolean, nightly boolean, bytes bigint); -- written by scripts/backup.sh
 ```
 
 ## 5. Configuration (env)
@@ -7144,6 +7201,7 @@ create index strategy_scans_user on strategy_scans (user_id, strategy_id, create
 | `QUOTES_REALTIME_TWSE_YAHOO` | on | Yahoo Taiwan as TWSE's second source after MIS; `off`, `0`, `false` or `no` drops it. robots.txt disallows the path and Yahoo's terms ban automated collection |
 | `QUOTES_REALTIME_BASE` | — | tests only: every real-time source's requests go to this one host; never set in production |
 | `NOTIFY_EMAIL_FROM` | — (off) | the SES sender of notification emails, e.g. `Foretrade <alerts@example.com>` (its domain verified in SES, the account out of the SES sandbox, AWS credentials allowed `ses:SendEmail`); unset, `off`, `0`, `false` or `no` turns email off (`available: false`) |
+| `HEARTBEAT_URL` | — | an http or https address fetched every 5 minutes while the checks work (§3 "When Foretrade is off"), e.g. a check at healthchecks.io. One that does not parse, or holds a user name or password, stops the boot |
 | `APP_URL` | the first `ALLOWED_ORIGINS` entry that is not an `ADMIN_ORIGINS` one | the web app's origin for links in notification emails, Lark posts and Telegram messages, and (when https) how a push service's operator can reach this server. `compose.yaml` defaults it to `http://localhost:${WEB_PORT}` and also builds it into the admin console's link to the app |
 | `MODEL_KNOWLEDGE_CUTOFF` | — (2026-06-30) | the model's training cutoff (UTC date `YYYY-MM-DD`) when the env sets the AI config; the console has its own field. Arena windows starting on or before it are flagged. An invalid value fails boot. Check it against the model card |
 

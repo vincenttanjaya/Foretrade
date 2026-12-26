@@ -3,7 +3,7 @@ import { Button } from '../../components/ui/Button'
 import { Input, Label } from '../../components/ui/Input'
 import type { NotificationChannel, NotificationChannels, NotificationTopic, UpdateNotificationChannels } from '../../lib/types'
 
-type Update = (body: UpdateNotificationChannels, what: string, done: string) => void
+export type Update = (body: UpdateNotificationChannels, what: string, done: string) => void
 
 const TOPICS: [NotificationTopic, string, string][] = [
   ['positions', 'My positions and stops', 'stop and target hits, liquidations, autopilot and copied fills (paper account)'],
@@ -61,7 +61,7 @@ export function ChannelChoices({ channel, name, channels, update, disabled }: { 
   )
 }
 
-function Check({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (on: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
+export function Check({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (on: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
   const id = useId()
   return (
     <div className="relative isolate flex min-h-11 items-start gap-3 py-2.5">
@@ -83,7 +83,7 @@ function Check({ checked, onChange, label, hint, disabled }: { checked: boolean;
   )
 }
 
-const zoneName = (z: string) => z.replace(/_/g, ' ')
+export const zoneName = (z: string) => z.replace(/_/g, ' ')
 
 /** Quiet hours, one setting for every channel, in the user's own time zone. */
 export function QuietHours({ channels, update, disabled }: { channels: NotificationChannels; update: Update; disabled: boolean }) {

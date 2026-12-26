@@ -251,7 +251,8 @@ func prune(ctx context.Context, d *app.Deps) error {
 	oddsMu.Unlock()
 	_, err := d.DB.Exec(ctx, `delete from alert_runs where status<>'running' and ran_at < now() - interval '30 days'`)
 	_, derr := d.DB.Exec(ctx, `delete from notification_deliveries where sent_at < now() - interval '15 days'`) // past the bell's 14 days
-	return errors.Join(err, derr, bell.Prune(ctx, d.DB))
+	_, oerr := d.DB.Exec(ctx, `delete from notification_outbox where due_at < now() - interval '15 days'`)
+	return errors.Join(err, derr, oerr, bell.Prune(ctx, d.DB))
 }
 
 func validateDirectOdds(ctx context.Context, d *app.Deps, in Input) (Input, *forecast.MarketOdds, error) {

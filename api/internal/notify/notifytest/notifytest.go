@@ -23,6 +23,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -193,6 +194,7 @@ func CheckVAPID(header, host string, now time.Time) (publicKey string, claims ma
 // Push is one message a fake push service took.
 type Push struct {
 	Endpoint, Urgency, Key string
+	TTL                    int               // seconds
 	Payload                map[string]string // decrypted; web/public/sw.js reads it
 }
 
@@ -203,12 +205,13 @@ type PushService struct {
 	mu       sync.Mutex
 	browsers map[string]*Browser
 	status   map[string]int // endpoint → what it answers instead of 201
+	after    map[string]int // endpoint → its Retry-After, seconds
 	got      []Push
 }
 
 // NewPushService serves the browsers given; an endpoint it does not know is a 410.
 func NewPushService(t testing.TB, browsers ...*Browser) *PushService {
-	s := &PushService{browsers: map[string]*Browser{}, status: map[string]int{}}
+	s := &PushService{browsers: map[string]*Browser{}, status: map[string]int{}, after: map[string]int{}}
 	s.Add(browsers...)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		endpoint := "https://" + r.Host + r.URL.RequestURI()
@@ -217,6 +220,9 @@ func NewPushService(t testing.TB, browsers ...*Browser) *PushService {
 		b := s.browsers[endpoint]
 		if code := s.status[endpoint]; code != 0 {
 			w.Header().Set("Location", "http://169.254.169.254/latest/") // followed only by a client that follows redirects
+			if n := s.after[endpoint]; n > 0 {
+				w.Header().Set("Retry-After", strconv.Itoa(n))
+			}
 			w.WriteHeader(code)
 			io.WriteString(w, `{"reason":"TestRefusal"}`)
 			return
@@ -234,6 +240,7 @@ func NewPushService(t testing.TB, browsers ...*Browser) *PushService {
 		body, _ := io.ReadAll(r.Body)
 		plain, err := b.Open(body)
 		p := Push{Endpoint: endpoint, Urgency: r.Header.Get("Urgency"), Key: key}
+		p.TTL, _ = strconv.Atoi(r.Header.Get("TTL"))
 		if err != nil || json.Unmarshal(plain, &p.Payload) != nil || r.Method != http.MethodPost || r.Header.Get("Content-Encoding") != "aes128gcm" ||
 			r.Header.Get("TTL") == "" || len(body) > 4096 {
 			t.Errorf("push to %s: %v, %d bytes, %v", r.Host, err, len(body), r.Header)
@@ -263,7 +270,14 @@ func (s *PushService) Add(browsers ...*Browser) {
 func (s *PushService) Answer(b *Browser, status int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.status[b.Endpoint] = status
+	s.status[b.Endpoint], s.after[b.Endpoint] = status, 0
+}
+
+// Busy makes pushes to b fail as too many, with a Retry-After of so many seconds.
+func (s *PushService) Busy(b *Browser, seconds int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.status[b.Endpoint], s.after[b.Endpoint] = http.StatusTooManyRequests, seconds
 }
 
 // Take is what arrived since the last Take.
@@ -285,6 +299,8 @@ type Telegram struct {
 	mu      sync.Mutex
 	updates []any
 	refuse  string // sendMessage's refusal
+	code    int    // its status
+	after   int    // its retry_after, seconds
 	got     []map[string]any
 }
 
@@ -295,7 +311,8 @@ func NewTelegram(t testing.TB) *Telegram {
 		defer f.mu.Unlock()
 		answer := func(code int, description string, result any) {
 			w.WriteHeader(code)
-			json.NewEncoder(w).Encode(map[string]any{"ok": code == 200, "error_code": code, "description": description, "result": result})
+			json.NewEncoder(w).Encode(map[string]any{"ok": code == 200, "error_code": code, "description": description, "result": result,
+				"parameters": map[string]any{"retry_after": f.after}})
 		}
 		method, ok := strings.CutPrefix(r.URL.Path, "/bot"+Token+"/")
 		if !ok {
@@ -311,7 +328,7 @@ func NewTelegram(t testing.TB) *Telegram {
 			answer(200, "", append([]any{}, f.updates...))
 		case "sendMessage":
 			if f.refuse != "" {
-				answer(403, f.refuse, nil)
+				answer(f.code, f.refuse, nil)
 				return
 			}
 			f.got = append(f.got, in)
@@ -335,10 +352,13 @@ func (f *Telegram) Write(chat int64, name, text string) {
 }
 
 // Refuse makes sendMessage fail with Telegram's description; "" takes messages again.
-func (f *Telegram) Refuse(description string) {
+func (f *Telegram) Refuse(description string) { f.Fail(http.StatusForbidden, description, 0) }
+
+// Fail makes sendMessage fail with code and, when it is not 0, a retry_after in seconds.
+func (f *Telegram) Fail(code int, description string, after int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.refuse = description
+	f.code, f.refuse, f.after = code, description, after
 }
 
 // Take is the messages sent since the last Take, as sendMessage's parameters.

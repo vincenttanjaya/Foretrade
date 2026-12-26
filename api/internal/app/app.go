@@ -76,6 +76,8 @@ type Deps struct {
 	Push     *notify.WebPush
 	AppURL   string
 
+	Pulse *Pulse // which background checks work; nil in package tests
+
 	Secrets secretbox.Keys // SECRET_KEY: seals what users give the server to keep (bot tokens) and its own push key
 }
 

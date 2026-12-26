@@ -25,7 +25,7 @@ test.describe('a wrong current password', () => {
     await expect(current).toHaveValue('')
     // The new password is the current one now.
     const again = await page.request.post(`${API_URL}/api/me/password`, { data: { currentPassword: NEW, newPassword: DEMO.password } })
-    expect(await again.json()).toEqual({ revoked: 0 })
+    expect(await again.json()).toEqual({ revoked: 0, devices: 0 })
     await expectAccessible(page)
     await expectNoHorizontalScroll(page)
   })

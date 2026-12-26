@@ -43,6 +43,18 @@ describe('service worker', () => {
     expect(w.shown[1][1]).not.toHaveProperty('vibrate') // browsers refuse a silent one that vibrates
   })
 
+  it('says when a message waited for the phone, once', async () => {
+    const w = worker()
+    const ago = (min: number) => String(Date.now() - min * 60_000)
+    const msg = (sent: string, title = 'Close to liquidation · SOL') => push({ title, body: 'Paper', url: '/account', tag: 'a', urgency: 'urgent', sent, at: sent })
+    await w.fire('push', msg(ago(1)))
+    await w.fire('push', msg(ago(45)))
+    await w.fire('push', msg(ago(45), 'Late · Close to liquidation · SOL')) // the server has said it
+    await w.fire('push', msg(ago(3 * 24 * 60)))
+    expect(w.shown.map(([title]) => title)).toEqual(['Close to liquidation · SOL', ...Array(3).fill('Late · Close to liquidation · SOL')])
+    expect(w.shown.map(([, o]) => o.body)).toEqual(['Paper', expect.stringMatching(/^Arrived late: this is from .*\d{2}:\d{2}.*\.\nPaper$/), 'Paper', expect.stringMatching(/from \w+ \d+, /)])
+  })
+
   it('always shows something, and never links off the app', async () => {
     const w = worker()
     await w.fire('push', { data: null })

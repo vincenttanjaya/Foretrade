@@ -52,7 +52,7 @@ func TestIntegrationAccountSecurity(t *testing.T) {
 
 	tablet = device(testPassword, 200)
 	got := phone.call("POST", "/api/me/password", body, 200)
-	shape(t, got, "", "revoked")
+	shape(t, got, "", "revoked devices")
 	if num(t, got, "revoked") != 1 {
 		t.Fatalf("change: %v", got)
 	}

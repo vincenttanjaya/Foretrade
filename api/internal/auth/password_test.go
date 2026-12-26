@@ -110,7 +110,7 @@ func TestChangePassword(t *testing.T) {
 
 	const next = "a-brand-new-passphrase"
 	w := do(here, "POST", "/api/me/password", change(ownPassword, next))
-	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"revoked":1}` {
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"devices":0,"revoked":1}` {
 		t.Fatalf("change: %d %s", w.Code, w.Body)
 	}
 	if a, b, c := do(here, "GET", "/api/me", "").Code, do(there, "GET", "/api/me", "").Code, do(foreign, "GET", "/api/me", "").Code; a != 200 || b != 401 || c != 200 {
@@ -235,7 +235,7 @@ func TestManagedAccountPassword(t *testing.T) {
 	if w := do(nil, "POST", "/api/auth/login", `{"email":"`+email+`","password":"`+ownPassword+`"}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"managed":true`) {
 		t.Fatalf("managed sign-in: %d %s", w.Code, w.Body)
 	}
-	if w := do(here, "POST", "/api/me/sessions/revoke", "{}"); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"revoked":2}` {
+	if w := do(here, "POST", "/api/me/sessions/revoke", "{}"); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"devices":0,"revoked":2}` {
 		t.Fatalf("managed revoke: %d %s", w.Code, w.Body)
 	}
 
@@ -252,7 +252,7 @@ func TestRevokeOtherSessions(t *testing.T) {
 	id, _ := member(t, pool)
 	stranger, _ := member(t, pool)
 	here, a, b, foreign := session(t, pool, id), session(t, pool, id), session(t, pool, id), session(t, pool, stranger)
-	for _, want := range []string{`{"revoked":2}`, `{"revoked":0}`} {
+	for _, want := range []string{`{"devices":0,"revoked":2}`, `{"devices":0,"revoked":0}`} {
 		if w := do(here, "POST", "/api/me/sessions/revoke", "{}"); w.Code != 200 || strings.TrimSpace(w.Body.String()) != want {
 			t.Fatalf("revoke: %d %s, want %s", w.Code, w.Body, want)
 		}
@@ -337,5 +337,55 @@ func TestChangePasswordIsAtomic(t *testing.T) {
 	}
 	if w := do(here, "POST", "/api/me/sessions/revoke", "{}"); w.Code != 500 {
 		t.Fatalf("revoke with the table refusing: %d", w.Code)
+	}
+}
+
+// Whoever is signed out stops getting the account's notifications too: a new
+// password and "sign out other sessions" drop every other device, a password
+// changed in the server's environment all of them. Another user's stay.
+func TestSignOutDropsDevices(t *testing.T) {
+	pool := storetest.Schema(t)
+	ctx := context.Background()
+	s := NewService(pool, usage.NewMeter(pool, 500), false)
+	do := caller(s)
+	id, email := member(t, pool)
+	stranger, _ := member(t, pool)
+	here := session(t, pool, id)
+	var key int
+	if err := pool.QueryRow(ctx, "insert into push_keys (public_key, private_key) values ('k', 'x') returning id").Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	device := func(user string) (id string) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `insert into push_subscriptions (user_id, key_id, endpoint, p256dh, auth, name) values ($1, $2, $3, 'x', 'x', 'iPhone') returning id::text`,
+			user, key, "https://push.example/"+rand.Text()).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	left := func(user string) (ids string) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, "select coalesce(string_agg(id::text, ',' order by created_at), '') from push_subscriptions where user_id = $1", user).Scan(&ids); err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	mine, foreign := device(id), device(stranger)
+	device(id)
+	device(id)
+	body, _ := json.Marshal(map[string]string{"currentPassword": ownPassword, "newPassword": "a-brand-new-passphrase", "keepDevice": mine})
+	if w := do(here, "POST", "/api/me/password", string(body)); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"devices":2,"revoked":0}` || left(id) != mine {
+		t.Fatalf("password: %d %s, left %s", w.Code, w.Body, left(id))
+	}
+	device(id)
+	if w := do(here, "POST", "/api/me/sessions/revoke", `{"keepDevice":"`+mine+`"}`); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"devices":1,"revoked":0}` || left(id) != mine {
+		t.Fatalf("revoke: %d %s, left %s", w.Code, w.Body, left(id))
+	}
+	if w := do(here, "POST", "/api/me/sessions/revoke", `{"keepDevice":"`+foreign+`"}`); w.Code != 200 || left(id) != "" || left(stranger) != foreign {
+		t.Fatalf("keeping another's: %d %s", w.Code, w.Body)
+	}
+	device(id)
+	if _, err := s.EnsureUser(ctx, email, "Now managed", "a-password-from-the-env", "user"); err != nil || left(id) != "" || left(stranger) != foreign {
+		t.Fatalf("environment: %v, left %q", err, left(id))
 	}
 }

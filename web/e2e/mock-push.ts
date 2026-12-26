@@ -20,6 +20,16 @@ const PUSH_HOST = /^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|
 const TOPICS: NotificationTopic[] = ['everything', 'positions', 'alerts', 'signals', 'reviews']
 const hm = /^([01]\d|2[0-3]):[0-5]\d$/
 
+/** A new password, or signing out the others: every device but the one that asked stops getting notifications. */
+export function endOtherDevices(s: State, keep: unknown) {
+  const { channels: { push }, endpoints } = stateOf(s)
+  const kept = push.devices.filter((d) => d.id === keep)
+  const ended = push.devices.length - kept.length
+  push.devices = kept
+  for (const [endpoint, owner] of endpoints) if (owner !== keep) endpoints.delete(endpoint)
+  return ended
+}
+
 export function registerPush(on: Register, Fail: Fail) {
   const bad = (message: string) => new Fail(400, 'bad_request', message)
   const base = '/api/notifications/channels'
@@ -52,10 +62,12 @@ export function registerPush(on: Register, Fail: Fail) {
       }
       if (p?.digest !== undefined) cur.digest = p.digest
     }
+    if (b.alive !== undefined) c.alive!.enabled = b.alive
     if (b.quiet) {
       c.quiet = { ...c.quiet, ...b.quiet }
       if (!hm.test(c.quiet.from) || !hm.test(c.quiet.to)) throw bad('Quiet hours need a start and an end, as HH:MM.')
       if (c.quiet.from === c.quiet.to) throw bad('Quiet hours need an end that differs from their start.')
+      c.alive!.timeZone = c.quiet.timeZone
     }
     stateOf(s).channels = c
     return { channels: c }

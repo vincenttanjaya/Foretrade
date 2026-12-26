@@ -1959,6 +1959,10 @@ export type NotificationKind =
   | 'script_alert_unread' // one that could not be read
   | 'script_alert_more' // an hour's alerts past the ten announced one by one
   | 'strategy_signal' // a followed strategy turned long, short or flat
+  | 'delivery_failed' // something was not delivered on a channel
+  | 'delivery_stopped' // a channel or device was turned off
+  | 'server_gap' // Foretrade was off, or not checking
+  | 'alive' // the daily "still running" message
 
 /** One bell item, derived on read from the last 14 days. */
 export type Notification = {
@@ -2002,8 +2006,18 @@ export type NotificationChannel = 'email' | 'lark' | 'push' | 'telegram'
 export type NotificationTopic = 'everything' | 'positions' | 'alerts' | 'signals' | 'reviews'
 export type ChannelPrefs = { topics: NotificationTopic[]; digest: boolean } // digest: many at once arrive as one
 export type QuietHours = { enabled: boolean; from: string; to: string; timeZone: string; urgentThrough: boolean } // "HH:MM", may run over midnight
-/** One browser that takes notifications; `error` is why its last one did not arrive. */
-export type PushDevice = { id: string; name: string; createdAt: string; sentAt: string | null; error: string | null }
+/** One browser that takes notifications; `error` is why its last one did not arrive, `failedAt` when. */
+export type PushDevice = { id: string; name: string; createdAt: string; sentAt: string | null; failedAt?: string | null; error: string | null }
+/** How a channel is doing. `sentAt` is when its service last took a message: whether a person saw it, nobody knows. */
+export type ChannelHealth = {
+  sentAt: string | null
+  failedAt: string | null
+  error: string | null // in plain words
+  failing: boolean // nothing has gone through since
+  waiting: number // failed, and will be tried again
+  nextTry: string | null
+  undelivered: number // given up in the last 14 days
+}
 export type NotificationChannels = {
   email: { enabled: boolean; address: string; available: boolean } // available: the server can send email
   lark: { enabled: boolean; webhook: string | null; signed: boolean } // webhook masked; signed: a signing secret is saved
@@ -2019,6 +2033,8 @@ export type NotificationChannels = {
   }
   prefs: Record<NotificationChannel, ChannelPrefs>
   quiet: QuietHours
+  health?: Record<NotificationChannel, ChannelHealth> // absent from an API without retries, as `alive` is
+  alive?: { enabled: boolean; at: string; timeZone: string } // the daily "still running" message
 }
 export type UpdateNotificationChannels = {
   email?: boolean
@@ -2028,8 +2044,9 @@ export type UpdateNotificationChannels = {
   telegram?: boolean
   prefs?: Partial<Record<NotificationChannel, Partial<ChannelPrefs>>>
   quiet?: Partial<QuietHours>
+  alive?: boolean
 }
-export type ChannelTestResult = { email: string; lark: string; push?: string; telegram?: string } // "sent" | "off" | the send's error
+export type ChannelTestResult = { email: string; lark: string; push?: string; telegram?: string } // "sent" | "off" | what went wrong
 
 // Shared live paper desk; no public provider/model identity.
 export type LiveDesk = {

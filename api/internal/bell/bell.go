@@ -62,6 +62,12 @@ var kinds = map[string]struct {
 	"workflow_order":  {Alerts, Normal, true},
 	"workflow_failed": {Alerts, Normal, true},
 
+	// About the watching itself; they go to every channel that is on (internal/alerts).
+	"delivery_failed":  {"", Normal, false},
+	"delivery_stopped": {"", Normal, false},
+	"server_gap":       {"", Normal, false},
+	"alive":            {"", Low, false},
+
 	"script_alert":        {Signals, Normal, false},
 	"script_alert_unread": {Signals, Low, false},
 	"script_alert_more":   {Signals, Low, false},

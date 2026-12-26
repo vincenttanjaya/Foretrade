@@ -27,6 +27,10 @@ const str = (v: unknown) => (v === null || v === undefined ? '' : typeof v === '
 const limit = (v: unknown) => (v === null ? 'default' : str(v))
 const plural = (n: unknown, one: string) => `${str(n)} ${one}${n === 1 ? '' : 's'}`
 
+/** "2 sessions revoked · 1 device off notifications". */
+const signedOut = (d: AuditEntry['detail']) =>
+  `${plural(d.sessionsRevoked ?? 0, 'session')} revoked${d.devicesRemoved ? ` · ${plural(d.devicesRemoved, 'device')} off notifications` : ''}`
+
 const SEEDED: [key: string, one: string, many: string][] = [
   ['forecasts', 'forecast', 'forecasts'],
   ['portfolios', 'AI portfolio', 'AI portfolios'],
@@ -80,9 +84,9 @@ export function auditSummary({ action, detail: d }: Pick<AuditEntry, 'action' | 
         .join(' · ')
     case 'user.disable':
     case 'user.sessions_revoke':
-      return `${plural(d.sessionsRevoked ?? 0, 'session')} revoked`
+      return signedOut(d)
     case 'user.password':
-      return `${d.generated ? 'generated' : 'set by admin'} · ${plural(d.sessionsRevoked ?? 0, 'session')} revoked`
+      return `${d.generated ? 'generated' : 'set by admin'} · ${signedOut(d)}`
     case 'user.credits_reset':
       return `${str(d.creditsBefore ?? 0)} credits used before`
     case 'user.delete':

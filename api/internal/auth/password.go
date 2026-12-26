@@ -34,24 +34,33 @@ func matches(hash, password string) bool {
 // managedEmail reports whether the environment owns the account's password.
 func (s *Service) managedEmail(email string) bool { return slices.Contains(s.managed, email) }
 
-// RevokeSessions deletes the user's sessions except keep (a TokenHash; nil
-// keeps none) and returns how many of them were still live.
-func RevokeSessions(ctx context.Context, db interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}, userID string, keep []byte) (n int64, err error) {
-	err = db.QueryRow(ctx, `
+// SignOut deletes the user's sessions except keep (a TokenHash; nil keeps
+// none; it returns how many were still live), and with them the phones and
+// browsers that get the user's notifications, except keepDevice ("" keeps
+// none): whoever loses the account must not go on reading its alerts.
+func SignOut(ctx context.Context, tx pgx.Tx, userID string, keep []byte, keepDevice string) (sessions, devices int64, err error) {
+	// The lock a device is added under (alerts.addDevice): one on its way in
+	// is either here to be deleted, or finds its session gone.
+	if _, err = tx.Exec(ctx, "select 1 from users where id = $1 for no key update", userID); err != nil {
+		return 0, 0, err
+	}
+	if err = tx.QueryRow(ctx, `
 		with gone as (delete from sessions where user_id = $1 and token_hash is distinct from $2 returning expires_at)
-		select count(*) from gone where expires_at > now()`, userID, keep).Scan(&n)
-	return n, err
+		select count(*) from gone where expires_at > now()`, userID, keep).Scan(&sessions); err != nil {
+		return 0, 0, err
+	}
+	tag, err := tx.Exec(ctx, "delete from push_subscriptions where user_id = $1 and id::text <> $2", userID, keepDevice)
+	return sessions, tag.RowsAffected(), err
 }
 
 // handlePassword changes the caller's own password and signs out their other
-// sessions. A wrong current password is a 400: a 401 would tell the web app
+// sessions and devices. A wrong current password is a 400: a 401 would tell the web app
 // that the session ended.
 func (s *Service) handlePassword(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Current string `json:"currentPassword"`
 		New     string `json:"newPassword"`
+		Device  string `json:"keepDevice"` // the browser it is changed in, when it gets notifications
 	}
 	if err := httpx.Decode(w, r, &req); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -94,7 +103,7 @@ func (s *Service) handlePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	keep, _ := TokenHash(r) // Require already proved it parses
-	var revoked int64
+	var revoked, devices int64
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// Only over the hash just verified, on an enabled account: an admin's
 		// reset or disable that committed meanwhile wins.
@@ -105,7 +114,7 @@ func (s *Service) handlePassword(w http.ResponseWriter, r *http.Request) {
 		if tag.RowsAffected() == 0 {
 			return pgx.ErrNoRows
 		}
-		revoked, err = RevokeSessions(ctx, tx, userID, keep)
+		revoked, devices, err = SignOut(ctx, tx, userID, keep, req.Device)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -116,16 +125,27 @@ func (s *Service) handlePassword(w http.ResponseWriter, r *http.Request) {
 		httpx.ServerError(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"revoked": revoked})
+	httpx.JSON(w, http.StatusOK, map[string]any{"revoked": revoked, "devices": devices})
 }
 
-// handleRevokeOthers signs out the caller's sessions except this one.
+// handleRevokeOthers signs out the caller's sessions and devices except this one.
 func (s *Service) handleRevokeOthers(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Device string `json:"keepDevice"`
+	}
+	if err := httpx.Decode(w, r, &req); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
 	keep, _ := TokenHash(r)
-	revoked, err := RevokeSessions(r.Context(), s.db, httpx.UserID(r.Context()), keep)
+	var revoked, devices int64
+	err := pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) (err error) {
+		revoked, devices, err = SignOut(r.Context(), tx, httpx.UserID(r.Context()), keep, req.Device)
+		return err
+	})
 	if err != nil {
 		httpx.ServerError(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"revoked": revoked})
+	httpx.JSON(w, http.StatusOK, map[string]any{"revoked": revoked, "devices": devices})
 }

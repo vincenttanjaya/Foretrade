@@ -218,6 +218,22 @@ jobs:
           scripts/restore.sh --yes "$RUNNER_TEMP"/backup/*.dump
           test "$(sql "select count(*) filter (where name = 'changed') || ' of ' || count(*) from users")" = '0 of 1'
           curl -fsS localhost:8080/healthz
+      - name: The nightly backup service makes one that restores
+        run: |
+          set -euo pipefail
+          sql() { docker compose exec -T db psql -U trade -d trade -Atc "$1"; }
+          docker compose ps --all --services | { ! grep -qx backup; } # off unless its profile is on
+          docker compose run --rm -T backup --once
+          ls -lR backups
+          test "$(ls backups/daily/*.dump backups/weekly/*.dump | wc -l)" = 2
+          test "$(stat -c %u:%a backups/daily/*.dump)" = "$(id -u):600" # ours to copy, and nobody else's to read
+          test "$(sql 'select ok and nightly and bytes > 0 from backup_runs order by id desc limit 1')" = t
+          scripts/restore.sh --yes backups/daily/*.dump
+          test "$(sql 'select count(*) from users')" = 1
+          COMPOSE_PROFILES=backup docker compose up -d backup # it finds last night's, and waits
+          sleep 5
+          test "$(docker compose --profile backup ps --status running --services backup)" = backup
+          COMPOSE_PROFILES=backup docker compose stop backup
       - name: Logs
         if: failure()
         run: docker compose logs

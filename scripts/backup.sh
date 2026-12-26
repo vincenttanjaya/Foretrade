@@ -30,6 +30,11 @@ db pg_dump -U trade --format=custom "${DB_NAME:-trade}" > "$file.partial" || die
 db pg_restore --file=/dev/null < "$file.partial" || die "the dump is not whole; no file was written"
 mv "$file.partial" "$file"
 
+# The app warns when the last backup is old, and this line is all it knows of them. An older app has no such table.
+db psql -U trade -d "${DB_NAME:-trade}" -qX -v ON_ERROR_STOP=1 \
+	-c "insert into backup_runs (ok, nightly, bytes) values (true, ${BACKUP_NIGHTLY:-false}, $(($(wc -c < "$file"))))" > /dev/null 2>&1 < /dev/null ||
+	echo "note: the backup is good, but the app could not be told of it" >&2
+
 cat <<MSG
 $file ($(du -h "$file" | cut -f1))
 

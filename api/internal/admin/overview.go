@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
+	"github.com/vincenttanjaya/Foretrade/api/internal/backups"
 	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
@@ -66,6 +67,7 @@ type System struct {
 		Limit int `json:"limit"`
 	} `json:"brave"`
 	Crawler research.CrawlerStatus `json:"crawler"`
+	Backup  backups.Status         `json:"backup"`
 	Jobs    struct {
 		ForecastsRunning int       `json:"forecastsRunning"`
 		ArenaRunsRunning int       `json:"arenaRunsRunning"`
@@ -208,6 +210,11 @@ func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err := h.d.DB.SendBatch(ctx, b).Close(); err != nil {
+		app.WriteError(w, err)
+		return
+	}
+
+	if s.Backup, err = backups.Read(ctx, h.d.DB, o.AsOf); err != nil {
 		app.WriteError(w, err)
 		return
 	}

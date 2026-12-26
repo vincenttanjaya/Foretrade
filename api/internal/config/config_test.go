@@ -334,3 +334,28 @@ func TestBinanceFuturesBase(t *testing.T) {
 		}
 	}
 }
+
+func TestHeartbeatURL(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://x")
+	for v, ok := range map[string]bool{
+		"":                          true,
+		" https://hc-ping.com/abc ": true,
+		"http://uptime.lan:3001/x":  true,
+		"hc-ping.com/abc":           false,
+		"ftp://hc-ping.com/abc":     false,
+		"https://":                  false,
+		"https://me:pw@hc-ping.com": false,
+	} {
+		t.Setenv("HEARTBEAT_URL", v)
+		c, err := Load()
+		if (err == nil) != ok {
+			t.Errorf("%q: %v", v, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "hc-ping") {
+			t.Errorf("the address is in the error: %v", err)
+		}
+		if ok && c.HeartbeatURL != strings.TrimSpace(v) {
+			t.Errorf("%q read as %q", v, c.HeartbeatURL)
+		}
+	}
+}

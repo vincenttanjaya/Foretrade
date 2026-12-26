@@ -220,7 +220,7 @@ describe('UserDetailPage', () => {
     const set = vi.spyOn(api, 'setPassword').mockResolvedValue({ user: fx.adminUser({ sessions: 0 }), password: 'ZYXWVTSRQPNMKJHGFEDCBA9876' })
     await ready()
     await user.click(screen.getByRole('button', { name: 'Set password' }))
-    expect(dialog('Set a password')).toHaveTextContent('Signs demo@example.com out of every session.')
+    expect(dialog('Set a password')).toHaveTextContent('Signs demo@example.com out of every session, and ends notifications')
     await user.click(screen.getByRole('button', { name: 'Generate password' }))
     expect(set).toHaveBeenCalledWith('u1', undefined)
     expect(await screen.findByLabelText('Temporary password')).toHaveValue('ZYXWVTSRQPNMKJHGFEDCBA9876')

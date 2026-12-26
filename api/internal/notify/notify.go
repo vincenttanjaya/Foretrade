@@ -32,9 +32,11 @@ type Message struct {
 	Title, Body, Link string
 
 	// Push and Telegram only.
-	Path    string // Link within the web app: a push opens it in the app the phone already has
-	Tag     string // a second push with it replaces the first on the lock screen
-	Urgency string // low, normal ("") or urgent (package bell)
+	At      time.Time     // when it happened: a phone that was off says so (web/public/sw.js)
+	Keep    time.Duration // how long it is worth anything: the push service then drops it; 0 → a day
+	Path    string        // Link within the web app: a push opens it in the app the phone already has
+	Tag     string        // a second push with it replaces the first on the lock screen
+	Urgency string        // low, normal ("") or urgent (package bell)
 }
 
 // Mailer sends one email.
@@ -145,7 +147,8 @@ func (l *Lark) Send(ctx context.Context, webhook, secret string, m Message) erro
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("lark: %w", withoutURL(err)) // the URL holds the webhook's token
+		err = withoutURL(err) // the URL holds the webhook's token
+		return &linkError{"lark: " + err.Error(), err}
 	}
 	defer resp.Body.Close()
 	var out struct {
@@ -154,13 +157,13 @@ func (l *Lark) Send(ctx context.Context, webhook, secret string, m Message) erro
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("lark: HTTP %d", resp.StatusCode)
+		return &StatusError{Service: "lark", Code: resp.StatusCode, After: retryAfter(resp.Header, time.Now())}
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return fmt.Errorf("lark: unreadable reply")
+		return fmt.Errorf("lark: %w", errUnreadable)
 	}
 	if out.Code != 0 {
-		return fmt.Errorf("lark: %s (code %d)", out.Msg, out.Code)
+		return &LarkError{out.Code, out.Msg}
 	}
 	return nil
 }

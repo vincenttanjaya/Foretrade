@@ -419,6 +419,7 @@ export function overview(w: World): AdminOverview {
       news: { enabled: true, lastIngestAt: ago(40 * 60_000), items: 412, briefAt: ago(40 * 60_000), briefAgeMin: 40 },
       brave: { used: 126, limit: 1500 },
       crawler: { base: 'https://crawl.example.com', configured: true, reachable: false },
+      backup: { lastAt: ago(9 * DAY), bytes: 48_400_000, nightly: false, problem: 'old' },
       jobs: {
         forecastsRunning: 1,
         arenaRunsRunning: 0,

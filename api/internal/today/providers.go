@@ -29,6 +29,8 @@ func (s *Service) sources() []Provider {
 		{Now, "your paper positions", s.paperPositions},
 		{Now, "your rules", s.rules},
 		{Now, "your alerts", s.fired},
+		{Now, "your notification channels", s.delivery}, // health.go
+		{Now, "the backups", s.backup},
 
 		{Happened, "your real results", s.realResult},
 		{Happened, "your paper result", s.paperResult},
@@ -76,17 +78,21 @@ func bellItems(list []alerts.Notification, now time.Time, call bool) []Item {
 	times := map[int]int{}    // that place → how often it came
 	for _, n := range list {
 		level, isCall := calls[n.Kind]
+		if unwatched[n.Kind] {
+			level, isCall = Careful, true
+		}
 		if isCall != call || now.Sub(n.At) > day {
 			continue
 		}
 		i := Item{Key: "bell:" + n.ID, Kind: n.Kind, Level: level, Text: n.Title, Detail: n.Body, At: &n.At, Rank: 20, Action: &Action{"Open", n.Link}}
-		if level == Careful {
+		failed := level == Careful && !unwatched[n.Kind]
+		if failed {
 			i.Kind = "order_failed"
 		}
 		if !call {
 			i.Level = Info
 		}
-		if bell.Paper(n.Kind) || level == Careful || n.Kind == "order_expired" {
+		if bell.Paper(n.Kind) || failed || n.Kind == "order_expired" {
 			i.Account = Paper // every order Foretrade fills is a paper one
 		}
 		if n.Symbol != nil {

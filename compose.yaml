@@ -50,5 +50,29 @@ services:
       - ${WEB_PORT:-8080}:8080
       - 127.0.0.1:${ADMIN_PORT:-8081}:8081 # the admin console and the ChatGPT sign-in callback: loopback only
 
+  # A backup every night, into ./backups: put COMPOSE_PROFILES=backup in .env to turn it on.
+  # scripts/backup-nightly.sh says what it keeps. .env is not in a backup: copy that by hand.
+  backup:
+    image: postgres:18-alpine # the server's own version of pg_dump
+    profiles: [backup]
+    restart: unless-stopped
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/scripts/backup-nightly.sh"]
+    environment:
+      PGHOST: db
+      PGPASSWORD: "${POSTGRES_PASSWORD}"
+      DB_EXEC: env # backup.sh's clients run here, over the network
+      BACKUP_AT: ${BACKUP_AT:-03:00}
+      BACKUP_KEEP_DAILY: ${BACKUP_KEEP_DAILY:-7}
+      BACKUP_KEEP_WEEKLY: ${BACKUP_KEEP_WEEKLY:-4}
+    volumes:
+      - ./scripts:/scripts:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    tmpfs:
+      - /var/lib/postgresql # this one keeps no data
+
 volumes:
   db: {}

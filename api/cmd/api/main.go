@@ -60,6 +60,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/usage"
 	"github.com/vincenttanjaya/Foretrade/api/internal/value"
 	"github.com/vincenttanjaya/Foretrade/api/internal/venues"
+	"github.com/vincenttanjaya/Foretrade/api/internal/watchdog"
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo"
 )
 
@@ -195,6 +196,8 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 		// the screener's constituents no quote feed reads: its own slow tier
 		slog.Info("screener: watch tier", "listings", mkt.Watch(screener.QuoteWatch()))
 	}
+	deps.Pulse = app.NewPulse(nil, watchdog.Checks...)
+	engine.Worked = deps.Pulse.Mark
 	tasks := app.NewTasks(ctx, o.event)
 	ctx = tasks.Context()
 	deps.Tasks = tasks
@@ -215,6 +218,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	}
 	launch("paper", func() { engine.RunWatcher(ctx) })
 	launch("alerts", func() { alerts.Run(ctx, deps) })
+	launch("watchdog", func() { watchdog.New(deps, cfg.HeartbeatURL).Run(ctx) })
 	launch("research", func() { intel.Run(ctx) })
 	researchScheduler := alerts.NewResearchScheduler(deps, chat.NewResearchRunner(deps), alerts.NewResearchStore(deps))
 	launch("scheduled_research", func() { researchScheduler.Run(ctx) })
