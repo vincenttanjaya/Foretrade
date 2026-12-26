@@ -212,9 +212,11 @@ func (s *Service) Register(mux *http.ServeMux) {
 
 const fillColumns = `account_id::text, ext_id, symbol, venue_symbol, side, position_side, qty, price, fee, fee_asset, realized_pnl, order_id, maker, cause, at`
 
-// Fills are the user's real executions since since, oldest first, over every account.
+// Fills are the user's real executions since since, oldest first, over every
+// account. The slices of an order share a moment: there an exchange's ids count
+// up, so a longer one is later (NVDAUSDT:9, then NVDAUSDT:10).
 func (s *Service) Fills(ctx context.Context, userID string, since time.Time) ([]Fill, error) {
-	rows, err := s.d.DB.Query(ctx, "select "+fillColumns+" from live_fills where user_id = $1 and at >= $2 order by at, ext_id", userID, since)
+	rows, err := s.d.DB.Query(ctx, "select "+fillColumns+" from live_fills where user_id = $1 and at >= $2 order by at, length(ext_id), ext_id", userID, since)
 	if err != nil {
 		return nil, err
 	}

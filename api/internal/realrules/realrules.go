@@ -46,7 +46,7 @@ type Report struct {
 type Account struct {
 	ID       string     `json:"id"`
 	Name     string     `json:"name"`
-	Venue    string     `json:"venue"`    // popdex | manual | import
+	Venue    string     `json:"venue"`    // popdex | binance | bitget | manual | import
 	SyncedAt *time.Time `json:"syncedAt"` // null: entered, or never read
 	// Unread is why none of the rules could be held against it, a sentence; "" when they were. Findings is empty then.
 	Unread   string         `json:"unread"`
