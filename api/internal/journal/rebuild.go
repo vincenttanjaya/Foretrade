@@ -38,16 +38,22 @@ type Fill struct {
 	StopsKnown bool     `json:"-"` // the source sees stops: a nil Stop means there was none
 	StopAuto   bool     `json:"-"` // a trailing stop or a break-even rule put Stop there, not the user
 	// Book separates positions that never net against each other: the venue or connection of a real account, the reset
-	// that ended a paper one ("" = the account in use).
-	Book string `json:"-"`
-	Note string `json:"note"` // the order's own note, e.g. the agent's reason
+	// that ended a paper one ("" = the account in use). Contract does so within one: the venue's own name where two of
+	// its contracts are one Symbol here, or one position entered by hand.
+	Book     string `json:"-"`
+	Contract string `json:"-"`
+	Venue    string `json:"-"`    // what the account is called; "" = Book
+	Note     string `json:"note"` // the order's own note, e.g. the agent's reason
+	// FeeOther is a fee in a coin that isn't a dollar, as text ("0.002 BNB"): it is not converted, so not in Fee.
+	FeeOther  string `json:"feeOther"`
+	NoFunding bool   `json:"-"` // the source has no funding payments, so the trade's funding is not known
 }
 
 // Funding is one funding payment of a perpetual: Amount < 0 = paid.
 type Funding struct {
-	Symbol, PositionSide, Book string
-	At                         time.Time
-	Amount                     float64
+	Symbol, PositionSide, Book, Contract string
+	At                                   time.Time
+	Amount                               float64
 }
 
 // Level is a stop and target set, moved or cleared without a fill: the state after the change.
@@ -63,46 +69,54 @@ type Level struct {
 
 // Trade is one round trip: a position from flat to flat. Averages cover every scale-in and scale-out.
 type Trade struct {
-	ID          string     `json:"id"` // "p_<fill>" or "r_<fill>": the account kind and the fill that opened it
-	Account     string     `json:"account"`
-	Venue       string     `json:"venue"`       // a real account's Fill.Book
-	BeforeReset bool       `json:"beforeReset"` // paper: in an account that was reset since
-	Symbol      string     `json:"symbol"`
-	Side        string     `json:"side"`   // long | short
-	Status      string     `json:"status"` // open | closed | reset (still open when the paper account was reset: no result)
-	OpenedAt    time.Time  `json:"openedAt"`
-	ClosedAt    *time.Time `json:"closedAt"`
-	HoldSec     int64      `json:"holdSec"` // to now while open
-	Qty         float64    `json:"qty"`     // the most it held
-	OpenQty     float64    `json:"openQty"`
-	Entry       float64    `json:"entry"`
-	Exit        *float64   `json:"exit"`
-	Notional    float64    `json:"notional"` // the most it held, at cost
-	Gross       float64    `json:"gross"`    // before costs
-	Fees        float64    `json:"fees"`
-	Funding     float64    `json:"funding"` // < 0 = paid
-	Pnl         float64    `json:"pnl"`     // gross − fees + funding; while open, of what has been closed
-	PnlPct      float64    `json:"pnlPct"`  // of notional, before leverage
-	Fills       int        `json:"fills"`
-	Adds        int        `json:"adds"`       // later scale-ins (sliceGap)
-	Reduces     int        `json:"reduces"`    // scale-outs before the last
-	Leverage    *float64   `json:"leverage"`   // the highest set while open
-	Stop        *float64   `json:"stop"`       // the first one
-	StopFrom    string     `json:"stopFrom"`   // order (with the opening) | later | plan (the note's, written before the close) | ""
-	StopsKnown  bool       `json:"stopsKnown"` // false: "no stop" can't be told from "not recorded"
-	Target      *float64   `json:"target"`
-	RiskUsd     *float64   `json:"riskUsd"` // |entry − first stop| × qty
-	R           *float64   `json:"r"`       // pnl / riskUsd, closed trades only
-	StopMoves   StopMoves  `json:"stopMoves"`
-	Source      string     `json:"source"` // of the opening fill
-	ExitSource  string     `json:"exitSource"`
-	Flags       []string   `json:"flags"` // facts worth a look (flags.go)
-	Excursion   Excursion  `json:"excursion"`
-	Note        *Note      `json:"note"`
+	ID          string `json:"id"` // "p_<fill>" or "r_<fill>": the account kind and the fill that opened it
+	Account     string `json:"account"`
+	Venue       string `json:"venue"`       // a real account's name
+	BeforeReset bool   `json:"beforeReset"` // paper: in an account that was reset since
+	Symbol      string `json:"symbol"`
+	Side        string `json:"side"` // long | short
+	// Status is open | closed | reset (still open when the paper account was reset: no result) | partial (no longer open,
+	// but fills are missing, so its result is not known).
+	Status     string     `json:"status"`
+	OpenedAt   time.Time  `json:"openedAt"`
+	ClosedAt   *time.Time `json:"closedAt"`
+	HoldSec    int64      `json:"holdSec"` // to now while open
+	Qty        float64    `json:"qty"`     // the most it held
+	OpenQty    float64    `json:"openQty"`
+	Entry      float64    `json:"entry"`
+	Exit       *float64   `json:"exit"`
+	Notional   float64    `json:"notional"` // the most it held, at cost
+	Gross      float64    `json:"gross"`    // before costs
+	Fees       float64    `json:"fees"`
+	Funding    float64    `json:"funding"` // < 0 = paid
+	Pnl        float64    `json:"pnl"`     // gross − fees + funding; while open, of what has been closed
+	PnlPct     float64    `json:"pnlPct"`  // of notional, before leverage
+	Fills      int        `json:"fills"`
+	Adds       int        `json:"adds"`       // later scale-ins (sliceGap)
+	Reduces    int        `json:"reduces"`    // scale-outs before the last
+	Leverage   *float64   `json:"leverage"`   // the highest set while open
+	Stop       *float64   `json:"stop"`       // the first one
+	StopFrom   string     `json:"stopFrom"`   // order (with the opening) | later | plan (the note's, written before the close) | ""
+	StopsKnown bool       `json:"stopsKnown"` // false: "no stop" can't be told from "not recorded"
+	Target     *float64   `json:"target"`
+	RiskUsd    *float64   `json:"riskUsd"` // |entry − first stop| × qty
+	R          *float64   `json:"r"`       // pnl / riskUsd, closed trades only
+	StopMoves  StopMoves  `json:"stopMoves"`
+	Source     string     `json:"source"` // of the opening fill
+	ExitSource string     `json:"exitSource"`
+	Flags      []string   `json:"flags"` // facts worth a look (flags.go)
+	Excursion  Excursion  `json:"excursion"`
+	Note       *Note      `json:"note"`
 
-	book   string
-	fills  []Fill
-	levels []Level
+	Partial        bool `json:"partial"`        // part of the position is older than the fills at hand, or fills are missing: its figures are of the known part
+	FeesMissing    bool `json:"feesMissing"`    // some fees were in another coin: not in Fees, nor in Pnl
+	FundingMissing bool `json:"fundingMissing"` // the source doesn't say what funding cost
+
+	book, contract string
+	noteID         string // the id Note was stored under
+	unverified     bool   // no closing fill said what it realized, so an older position could not be noticed
+	fills          []Fill
+	levels         []Level
 }
 
 // StopMoves counts changes to the stop while the trade was open. A trailing
@@ -126,12 +140,14 @@ type position struct {
 	outs            int
 	stop            *float64
 	placed          bool // the first stop has been seen
+	told            bool // a closing fill said what it realized
 }
 
 // Rebuild turns fills into round trips, in the order they opened. It is pure: the same input gives the same trades.
-// skipped counts fills that closed something opened before the first fill at hand; they start no trade.
-// ponytail: one-way fills that close more than is known here read as a flip, unless the book was flat; give the
-// source an opening snapshot if a venue's history proves too short.
+// skipped counts fills that closed something opened before the first fill at hand; they start no trade. A trade that
+// turns out to be only the known part of an older position is marked partial.
+// ponytail: only the venue's own realized figure gives an older position away. Where a source has none, a close of more
+// than is known here reads as a flip.
 func Rebuild(fills []Fill, funding []Funding, levels []Level) (trades []Trade, skipped int) {
 	type event struct {
 		at      time.Time
@@ -152,19 +168,19 @@ func Rebuild(fills []Fill, funding []Funding, levels []Level) (trades []Trade, s
 	}
 	slices.SortStableFunc(events, func(a, b event) int { return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.kind, b.kind)) })
 
-	type key struct{ book, symbol, side string }
+	type key struct{ book, contract, symbol, side string }
 	open := map[key]*position{}
 	var all []*position
 	for _, e := range events {
 		switch {
 		case e.funding != nil:
 			f := e.funding
-			if p := open[key{f.Book, f.Symbol, f.PositionSide}]; p != nil {
+			if p := open[key{f.Book, f.Contract, f.Symbol, f.PositionSide}]; p != nil {
 				p.Funding += f.Amount
 			}
 		case e.level != nil:
 			l := e.level
-			if p := open[key{l.Book, l.Symbol, l.PositionSide}]; p != nil {
+			if p := open[key{l.Book, "", l.Symbol, l.PositionSide}]; p != nil {
 				p.setLevels(l.Stop, l.Target, l.At, l.Auto)
 				p.levels = append(p.levels, *l)
 			}
@@ -173,7 +189,7 @@ func Rebuild(fills []Fill, funding []Funding, levels []Level) (trades []Trade, s
 			if !(f.Qty > 0) || !(f.Price > 0) || f.Side != "buy" && f.Side != "sell" {
 				continue
 			}
-			k := key{f.Book, f.Symbol, f.PositionSide}
+			k := key{f.Book, f.Contract, f.Symbol, f.PositionSide}
 			dir := 1.0
 			if f.Side == "sell" {
 				dir = -1
@@ -181,24 +197,34 @@ func Rebuild(fills []Fill, funding []Funding, levels []Level) (trades []Trade, s
 			p, rest := open[k], f.Qty
 			if p != nil && p.dir != dir { // it reduces: the part that fits closes, the rest flips
 				part := min(rest, p.qty)
-				p.reduce(f, part)
 				rest -= part
+				told := f.RealizedPnL != nil && *f.RealizedPnL != 0
+				older := p.older(f, part) || f.PositionSide != "" && rest > dust(f.Qty) && !told
+				p.reduce(f, part)
+				p.Partial = p.Partial || older
 				if p.qty == 0 {
 					delete(open, k)
 				}
-				if rest <= dust(f.Qty) {
+				switch {
+				case rest <= dust(f.Qty):
 					continue
+				case older: // the rest closed what was there before, too
+					skipped++
+					continue
+				case f.PositionSide != "":
+					// It realized what part did and no more, so the rest is new: a one-way account that names the side it was on.
+					k.side = map[string]string{"long": "short", "short": "long"}[k.side]
 				}
 				p = nil
 			}
 			if p == nil {
-				hedged := f.PositionSide == "long" && dir < 0 || f.PositionSide == "short" && dir > 0
+				hedged := k.side == "long" && dir < 0 || k.side == "short" && dir > 0
 				if hedged || rest == f.Qty && f.RealizedPnL != nil && *f.RealizedPnL != 0 {
 					skipped++
 					continue
 				}
 				p = &position{dir: dir, Trade: Trade{ID: tradeID(f), Account: f.Account, Symbol: f.Symbol, Side: "long",
-					Status: "open", OpenedAt: f.At, Source: f.Source, StopsKnown: f.StopsKnown, book: f.Book}}
+					Status: "open", OpenedAt: f.At, Source: f.Source, StopsKnown: f.StopsKnown, book: f.Book, contract: f.Contract}}
 				if dir < 0 {
 					p.Side = "short"
 				}
@@ -224,6 +250,17 @@ func tradeID(f Fill) string {
 
 // dust is a remainder that only rounding left behind.
 func dust(qty float64) float64 { return max(1e-9*qty, 1e-12) }
+
+// older reports that f closed qty from another entry than the fills at hand give: some of the position was there before
+// them. The venue's own figure is rounded, and it may average a little differently.
+func (p *position) older(f Fill, qty float64) bool {
+	if f.RealizedPnL == nil {
+		return false
+	}
+	p.told = true
+	off := math.Abs(*f.RealizedPnL - p.dir*(f.Price-p.avg)*qty)
+	return *f.RealizedPnL != 0 && off > .005*p.avg*qty+.01
+}
 
 func (p *position) increase(f Fill, qty float64) {
 	p.avg = (p.qty*p.avg + qty*f.Price) / (p.qty + qty)
@@ -265,6 +302,8 @@ func (p *position) reduce(f Fill, qty float64) {
 // charge books f's costs, only the share of qty when f flips a position.
 func (p *position) charge(f Fill, qty float64) {
 	p.Fees += f.Fee * qty / f.Qty
+	p.FeesMissing = p.FeesMissing || f.FeeOther != ""
+	p.FundingMissing = p.FundingMissing || f.NoFunding
 	p.Fills++
 	f.Fee, f.Qty = f.Fee*qty/f.Qty, qty
 	p.fills = append(p.fills, f)
@@ -307,6 +346,10 @@ func (p *position) finish() Trade {
 	if t.Status == "closed" {
 		t.Reduces--
 		t.HoldSec = int64(t.ClosedAt.Sub(t.OpenedAt) / time.Second)
+	}
+	t.unverified = !p.told
+	if t.Partial && t.Status == "closed" {
+		t.Status = "partial"
 	}
 	t.Pnl = t.Gross - t.Fees + t.Funding
 	if t.Notional > 0 {

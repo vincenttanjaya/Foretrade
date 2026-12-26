@@ -418,7 +418,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	alerts.Register(mux, d)
 	chartnotes.Register(mux, d)
 	screener.Register(mux, d)
-	journal.Register(mux, d)
+	journal.Register(mux, d, journal.Live{Service: live.New(d)})
 	value.Register(mux, d)
 	calendar.Register(mux, d)
 	admin.Register(mux, d)

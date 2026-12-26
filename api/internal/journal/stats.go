@@ -91,13 +91,19 @@ type Stats struct {
 	Account string `json:"account"`
 	Zone    string `json:"zone"`
 	Summary
-	Open        int       `json:"open"`        // of the filter's trades, not in any figure here
-	CutByReset  int       `json:"cutByReset"`  // still open at a paper reset, so without a result
-	BeforeReset int       `json:"beforeReset"` // of Trades, in paper accounts reset since
-	Skipped     int       `json:"skipped"`     // fills that closed something older than the history at hand
-	Groups      []Group   `json:"groups"`
-	Patterns    []Pattern `json:"patterns"`
-	Daily       []Day     `json:"daily"`
+	Open        int `json:"open"`        // of the filter's trades, not in any figure here
+	CutByReset  int `json:"cutByReset"`  // still open at a paper reset, so without a result
+	BeforeReset int `json:"beforeReset"` // of Trades, in paper accounts reset since
+	Skipped     int `json:"skipped"`     // fills that closed something older than the history at hand
+	Partial     int `json:"partial"`     // no longer open, but without a known result: some of their fills are missing
+	// Of Trades, in a real account: those some costs of which are not known, and those nobody can say are whole.
+	FeesMissing    int       `json:"feesMissing"`
+	FundingMissing int       `json:"fundingMissing"`
+	Unverified     int       `json:"unverified"`
+	Accounts       []Account `json:"accounts"` // the real accounts read, and how far; empty for paper
+	Groups         []Group   `json:"groups"`
+	Patterns       []Pattern `json:"patterns"`
+	Daily          []Day     `json:"daily"`
 }
 
 // Stats measures the round trips f picks. f.Status is ignored: only closed ones have a result.
@@ -112,7 +118,7 @@ func (s *Service) Stats(ctx context.Context, userID string, f Filter) (Stats, er
 func (h *history) stats(f Filter) Stats {
 	f.Status, f.Limit = "", 0
 	zone := f.zone()
-	out := Stats{Account: h.account, Zone: zone.String(), Skipped: h.skipped}
+	out := Stats{Account: h.account, Zone: zone.String(), Skipped: h.skipped, Accounts: append([]Account{}, h.sources...)}
 	picked := map[string]bool{}
 	var closed []Trade
 	for _, t := range h.pick(f) {
@@ -121,9 +127,16 @@ func (h *history) stats(f Filter) Stats {
 			out.Open++
 		case "reset":
 			out.CutByReset++
+		case "partial":
+			out.Partial++
 		default:
 			if t.BeforeReset {
 				out.BeforeReset++
+			}
+			if h.account == Real {
+				out.FeesMissing += btoi(t.FeesMissing)
+				out.FundingMissing += btoi(t.FundingMissing)
+				out.Unverified += btoi(t.unverified)
 			}
 			closed = append(closed, t)
 			picked[t.ID] = true
@@ -135,6 +148,13 @@ func (h *history) stats(f Filter) Stats {
 	out.Patterns = patterns(h.trades, picked)
 	out.Daily = daily(closed, zone)
 	return out
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // summarize takes closed trades in closing order.
@@ -379,7 +399,7 @@ func leverageBucket(t *Trade) string {
 // exitGroup is what closed the trade.
 func exitGroup(t *Trade) string {
 	switch t.ExitSource {
-	case "stop_loss", "trailing_stop", "break_even", "take_profit", "liquidation":
+	case "stop_loss", "trailing_stop", "break_even", "take_profit", "liquidation", "exchange", "stop_order", "adl", "delisting":
 		return t.ExitSource
 	case "manual", "copilot", "agent":
 		return "hand"

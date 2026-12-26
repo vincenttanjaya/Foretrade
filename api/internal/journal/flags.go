@@ -83,7 +83,7 @@ func gaveBack(t *Trade) bool {
 func oversized(trades []Trade, i int) bool {
 	var sizes []float64
 	for j := i - 1; j >= 0 && len(sizes) < oversizeOf; j-- {
-		if byHand(&trades[j]) {
+		if byHand(&trades[j]) && !trades[j].Partial {
 			sizes = append(sizes, trades[j].Notional)
 		}
 	}
@@ -112,5 +112,5 @@ func sourceGroup(t *Trade) string {
 	case "autopilot", "alert", "portfolio", "copy":
 		return t.Source
 	}
-	return "exchange" // a real account's fill, or one whose sender is not known
+	return "exchange" // an order on a real account, or one whose sender is not known
 }

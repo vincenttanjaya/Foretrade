@@ -307,3 +307,28 @@ func (s *Service) stats(ctx context.Context, userID string) (map[string]History,
 	})
 	return out, err
 }
+
+// Named is an account's name and origin, without what it holds.
+type Named struct{ ID, Venue, Label, Address string }
+
+// Named lists the user's real accounts, the first added first.
+func (s *Service) Named(ctx context.Context, userID string) ([]Named, error) {
+	rows, err := s.d.DB.Query(ctx, "select id::text, venue, label, address from live_accounts where user_id = $1 order by created_at, id", userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Named])
+}
+
+// ManualLeverage is the leverage of the user's positions entered by hand, by position.
+func (s *Service) ManualLeverage(ctx context.Context, userID string) (map[string]*float64, error) {
+	rows, err := s.d.DB.Query(ctx, "select id::text, leverage from live_manual where user_id = $1", userID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*float64{}
+	var id string
+	var x float64
+	_, err = pgx.ForEachRow(rows, []any{&id, &x}, func() error { out[id] = new(x); return nil })
+	return out, err
+}

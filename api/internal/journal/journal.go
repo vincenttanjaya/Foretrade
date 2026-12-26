@@ -35,6 +35,12 @@ type LevelSource interface {
 	Levels(ctx context.Context, userID string, since time.Time) ([]Level, error)
 }
 
+// AccountSource is a Source that also knows what each account holds now, which tells an open round trip from one whose
+// close is missing.
+type AccountSource interface {
+	Accounts(ctx context.Context, userID string) ([]Account, error)
+}
+
 // Service answers for the journal of every user.
 type Service struct {
 	d     *app.Deps
@@ -121,6 +127,7 @@ type history struct {
 	account string
 	trades  []Trade // as they opened
 	skipped int     // fills that closed something older than the history (Rebuild)
+	sources []Account
 }
 
 func (h *history) pick(f Filter) []Trade {
@@ -145,11 +152,30 @@ func (h *history) pick(f Filter) []Trade {
 	return out
 }
 
+// find is the trade called id. A real one that has since been found to be older than its first known fill is still
+// found by the name it had.
 func (h *history) find(id string) *Trade {
 	if i := slices.IndexFunc(h.trades, func(t Trade) bool { return t.ID == id }); i >= 0 {
 		return &h.trades[i]
 	}
+	if i := slices.IndexFunc(h.trades, func(t Trade) bool { return slices.Contains(t.formerIDs(), id) }); i >= 0 {
+		return &h.trades[i]
+	}
 	return nil
+}
+
+// formerIDs are the names a real trade had while the history began later: an exchange's past arrives in pieces, and a
+// second file can hold the first half of a trade. A flip's fill is in two trades, and names the second one.
+func (t *Trade) formerIDs() (out []string) {
+	if t.Account != Real {
+		return nil
+	}
+	for _, f := range t.fills {
+		if id := tradeID(f); id != t.ID && (f.Side == "buy") == (t.Side == "long") {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // load reads and rebuilds one account kind's whole history.
@@ -165,6 +191,14 @@ func (s *Service) load(ctx context.Context, userID, account string) (*history, e
 		trades, skipped, err := rebuildSource(ctx, src, userID, account)
 		if err != nil {
 			return nil, fmt.Errorf("journal: %s fills: %w", account, err)
+		}
+		if as, ok := src.(AccountSource); ok {
+			accounts, err := as.Accounts(ctx, userID)
+			if err != nil {
+				return nil, fmt.Errorf("journal: %s accounts: %w", account, err)
+			}
+			settle(trades, accounts)
+			h.sources = append(h.sources, accounts...)
 		}
 		h.trades, h.skipped = append(h.trades, trades...), h.skipped+skipped
 	}
@@ -183,7 +217,16 @@ func (s *Service) load(ctx context.Context, userID, account string) (*history, e
 		if t.Status == "open" {
 			t.HoldSec = int64(now.Sub(t.OpenedAt) / time.Second)
 		}
-		t.Note = notes[t.ID]
+		t.noteID = t.ID
+		if notes[t.ID] == nil {
+			for _, id := range t.formerIDs() {
+				if notes[id] != nil {
+					t.noteID = id
+					break
+				}
+			}
+		}
+		t.Note = notes[t.noteID]
 		t.planRisk()
 		t.setExcursion(seen[t.ID])
 	}
@@ -216,7 +259,7 @@ func rebuildSource(ctx context.Context, src Source, userID, account string) ([]T
 	for i := range trades {
 		t := &trades[i]
 		if account == Real {
-			t.Venue = t.book
+			t.Venue = cmp.Or(t.fills[0].Venue, t.book)
 			continue
 		}
 		if t.book == "" {
