@@ -432,12 +432,13 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	if d.Plan != nil {
 		d.Plan.Register(mux, d.Auth.Require)
 	}
-	chat.Register(mux, d)
+	realTrades := journal.Live{Service: live.New(d)} // the journal's, the chat's and the MCP server's
+	chat.RegisterWith(mux, d, realTrades)
 	copilot.Register(mux, d)
-	holds := hold.New(d)
+	holds := hold.Of(d)
 	hold.Register(mux, d, holds)
 	stress.Register(mux, d)
-	mcp.New(d, holds, journal.New(d)).Register(mux)
+	mcp.New(d, holds, journal.New(d, realTrades)).Register(mux)
 	forecast.Register(mux, d)
 	strategy.Register(mux, d)
 	aipf.Register(mux, d)
@@ -450,7 +451,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	alerts.Register(mux, d)
 	chartnotes.Register(mux, d)
 	screener.Register(mux, d)
-	journal.Register(mux, d, journal.Live{Service: live.New(d)})
+	journal.Register(mux, d, realTrades)
 	reasons.Register(mux, d)
 	value.Register(mux, d)
 	calendar.Register(mux, d)

@@ -16,7 +16,7 @@ import { FearGreedTile, MiniSentiment } from '../news/parts'
 import { marketGroup, SYMBOLS } from '../strategies/strategy'
 import { Composer } from './Composer'
 
-// Each set nudges a different agent tool: market overview, analysis, price outlook, portfolio, trade proposal.
+// Each set nudges a different agent tool: market overview, analysis, price outlook, portfolio, trade proposal, the user's own desk.
 const PROMPTS = {
   Trending: [
     "What's moving in crypto today? Show gainers and losers in a table.",
@@ -41,6 +41,14 @@ const PROMPTS = {
     'How is my paper portfolio positioned?',
     'Buy $500 of ETH',
     'Find me a short setup with a tight stop and a 2:1 target.',
+  ],
+  'My desk': [
+    'What needs my attention?',
+    'How am I doing this week?',
+    'Can I hold NVDA at 20× for two months?',
+    'Is anything cheap?',
+    'What do I really hold, and how far is each from liquidation?',
+    'Which of my rules am I close to breaking?',
   ],
   Portfolio: ["How's my portfolio today?", 'Review my last trade', 'Review my trades and suggest improvements', 'How are my automations doing?', 'Where are my stops?'],
 } as const

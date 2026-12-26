@@ -60,7 +60,10 @@ export const fromMessage = (m: ChatMessage): Turn => ({
   ...(m.role === 'assistant' && m.id ? { persistedMessageId: m.id } : {}),
 })
 
-const CARD_TYPES = new Set(['memory', 'trade_proposal', 'price_outlook', 'sources', 'forecast', 'followups', 'forecast_draft', 'build_action', 'protection', 'price_alert'])
+const CARD_TYPES: Record<Card['type'], true> = {
+  memory: true, trade_proposal: true, price_outlook: true, sources: true, forecast: true, followups: true, forecast_draft: true, build_action: true, protection: true, price_alert: true,
+  hold_plan: true, exits: true, close: true, watch: true, rule: true, journal_note: true,
+}
 
 /**
  * Only the card types the contract defines, with a data object (sources: items, followups: prompts, forecast_draft: a
@@ -68,7 +71,7 @@ const CARD_TYPES = new Set(['memory', 'trade_proposal', 'price_outlook', 'source
  */
 export function isCard(c: unknown): c is Card {
   const card = c as Card | null
-  if (!card || !CARD_TYPES.has(card.type) || typeof card.data !== 'object' || !card.data) return false
+  if (!card || !Object.hasOwn(CARD_TYPES, card.type) || typeof card.data !== 'object' || !card.data) return false
   switch (card.type) {
     case 'memory':
       return typeof card.data.proposalId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(card.data.proposalId) && typeof card.data.text === 'string' && !!card.data.text.trim() && [...card.data.text].length <= 200 && ['open', 'confirmed', 'deleted'].includes(card.data.status) && (card.data.memoryId === undefined || typeof card.data.memoryId === 'string')

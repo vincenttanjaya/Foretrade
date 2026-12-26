@@ -187,6 +187,9 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   result inline with Open & invest / Open in Studio); trade cards show the desk's stance badge (agrees / leans against
   / split); the sources header names the provenance (market wire / live search / both); a Portfolio prompt tab and a
   "Market now" movers row on the empty state (`src/pages/agent/Welcome.tsx`).
+  `DeskCards.tsx`: the cards about the user's own desk (`hold_plan`, `exits`, `close`, `watch`, `rule`, `journal_note`), each
+  labelled paper or real where it concerns a position or a trade. `lib/deskCards.ts` holds their types and what each button
+  sends, with the checks that refuse a card made for something that has changed since. The "My desk" prompt tab asks for them.
 - **Trade** — Asset header (icon, name, price, 24h change/high/low/volume), interval tabs, candlestick chart
   (lightweight-charts; crypto live last candle from Binance WS `wss://data-stream.binance.vision/ws/<pair>@kline_<iv>`,
   graceful if blocked; stock/index candles use abortable visible 30s API polling, with at most one flight). Header/order

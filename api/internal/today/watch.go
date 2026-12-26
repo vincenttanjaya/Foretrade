@@ -92,7 +92,7 @@ func readLists(ctx context.Context, db querier, userID, id string) ([]Watchlist,
 		if symbol != nil {
 			i := WatchItem{Symbol: *symbol, Name: *symbol, Note: *note, Target: target, Currency: "USD"}
 			if info, ok := market.Lookup(*symbol); ok {
-				i.Name, i.Currency = info.Name, currencyOf(info)
+				i.Name, i.Currency = info.Name, CurrencyOf(info)
 			}
 			l := &out[len(out)-1]
 			l.Items = append(l.Items, i)
@@ -102,8 +102,8 @@ func readLists(ctx context.Context, db querier, userID, id string) ([]Watchlist,
 	return out, err
 }
 
-// currencyOf is what a market's price is shown in.
-func currencyOf(info market.AssetInfo) string {
+// CurrencyOf is what a market's price is shown in.
+func CurrencyOf(info market.AssetInfo) string {
 	if info.QuoteFeed() && info.Listing != nil && info.Listing.LocalCurrency != "" {
 		return info.Listing.LocalCurrency
 	}

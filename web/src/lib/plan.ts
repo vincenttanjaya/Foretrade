@@ -145,6 +145,10 @@ export function wished(s: RuleSettings, key: RuleKey): Rule | undefined {
   return waiting ? (waiting.rule ?? undefined) : s.rules.find((r) => r.key === key)
 }
 
+/** The time zone the user's days are counted in: the one picked last, else this device's. */
+export const wishedZone = (s: RuleSettings) => s.nextTimeZone?.timeZone ?? s.timeZone
+export const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+
 /** "3%", "$300", "10×", "60 minutes after 3 losses", "1.5 to 1", "on". */
 export function ruleValue(r: Rule): string {
   if (r.key === 'stopRequired') return 'on'

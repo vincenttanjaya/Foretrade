@@ -1,5 +1,5 @@
 // Inline cards the agent attaches to an answer (contract "Agent chat": trade_proposal, price_outlook, sources, forecast;
-// the tap-to-run forecast_draft and build_action live in ActionCards). followups renders as chips under the latest
+// the tap-to-run forecast_draft and build_action live in ActionCards, those about the user's own desk in DeskCards). followups renders as chips under the latest
 // answer (Conversation), not here.
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
@@ -23,6 +23,7 @@ import { viewReading } from '../forecasts/forecast'
 import { openGate, RuleCheck } from '../plan/RuleCheck'
 import { monogram } from '../news/news'
 import { BuildActionCard, DeskReading, ForecastDraftCard } from './ActionCards'
+import { DeskCardView } from './DeskCards'
 import { ProtectionCard } from './ProtectionCard'
 import { AlertCard } from './AlertCard'
 import { citationSources, citedNumbers } from './citations'
@@ -82,6 +83,8 @@ export function AgentCard({
       return <ProtectionCard data={card.data} />
     case 'price_alert':
       return <AlertCard data={card.data} />
+    default:
+      return <DeskCardView card={card} />
   }
 }
 

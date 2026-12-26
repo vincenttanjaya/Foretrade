@@ -215,7 +215,7 @@ export function ladderOf(d: ExitDraft, c: ExitContext): ExitDraft {
 export type Rung = { key: string; label: string; price: number; detail: string; pnl: number | null; filled?: boolean }
 
 /** A position's exits from the stop up, each with what it closes and its estimated P&L. Empty without exits. */
-export function rungsOf(p: Position, feeRate: number): Rung[] {
+export function rungsOf(p: Pick<Position, 'symbol' | 'qty' | 'avgPrice' | 'stopLoss' | 'takeProfit' | 'exits'>, feeRate: number): Rung[] {
   const x = p.exits
   if (!x) return []
   const pnl = (price: number, qty: number) => pnlAt(Math.sign(p.qty), qty, p.avgPrice, price, feeRate)

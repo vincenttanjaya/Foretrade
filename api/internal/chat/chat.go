@@ -26,6 +26,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/attach"
 	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
+	"github.com/vincenttanjaya/Foretrade/api/internal/journal"
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
@@ -39,10 +40,18 @@ const (
 	pingEvery    = 15 * time.Second
 )
 
-type handler struct{ d *app.Deps }
+type handler struct {
+	d    *app.Deps
+	book *journal.Service // the user's journal
+	real bool             // book holds real trades too
+}
 
-func Register(mux *http.ServeMux, d *app.Deps) {
-	h := handler{d}
+func Register(mux *http.ServeMux, d *app.Deps) { RegisterWith(mux, d) }
+
+// RegisterWith is Register with the real accounts journal.Register was given,
+// so the chat reads the journal the page shows.
+func RegisterWith(mux *http.ServeMux, d *app.Deps, real ...journal.Source) {
+	h := handler{d, journal.New(d, real...), len(real) > 0}
 	mux.Handle("GET /api/chats", d.Auth.Require(http.HandlerFunc(h.list)))
 	mux.Handle("GET /api/chats/{id}", d.Auth.Require(http.HandlerFunc(h.get)))
 	mux.Handle("DELETE /api/chats/{id}", d.Auth.Require(http.HandlerFunc(h.delete)))
@@ -51,7 +60,7 @@ func Register(mux *http.ServeMux, d *app.Deps) {
 
 // Card is rendered by the frontend under the assistant message.
 type Card struct {
-	Type string `json:"type"` // "trade_proposal" | "price_outlook" | "sources" | "forecast" | "followups" | "forecast_draft" | "build_action"
+	Type string `json:"type"` // "trade_proposal" | "price_outlook" | "sources" | "forecast" | "followups" | "forecast_draft" | "build_action" | …; change_tools.go has the desk's
 	Data any    `json:"data"`
 }
 
@@ -176,7 +185,7 @@ func (a *answers) start(chatID string) (done func()) {
 	})
 }
 
-// proposalStatus marks each stored trade card "filled" with its trade, or
+// proposalStatus marks each stored trade or close card "filled" with its trade, or
 // "open", from one trades query. Cards stored before proposal ids pass through
 // untouched. A portfolio reset deletes trades, so its cards read open again.
 func (h handler) proposalStatus(ctx context.Context, user string, msgs []message) error {
@@ -230,11 +239,11 @@ func (h handler) proposalStatus(ctx context.Context, user string, msgs []message
 	return nil
 }
 
-// proposalID is a stored trade card's proposal id, "" for any other card.
+// proposalID is a stored trade or close card's proposal id, "" for any other card.
 func proposalID(card map[string]any) string {
 	data, _ := card["data"].(map[string]any)
 	id, _ := data["proposalId"].(string)
-	if card["type"] != "trade_proposal" || !isUUID(id) {
+	if card["type"] != "trade_proposal" && card["type"] != "close" || !isUUID(id) {
 		return ""
 	}
 	return id
@@ -407,7 +416,7 @@ func (h handler) stream(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("chat: paper account mode unavailable; answering with the standard rules", "err", err)
 	}
-	run := &agentRun{d: h.d, userID: user, userText: text, withAttach: attached, forecasts: map[string]forecastRef{}, profile: owned, mode: mode}
+	run := &agentRun{d: h.d, userID: user, book: h.book, realBook: h.real, userText: text, withAttach: attached, forecasts: map[string]forecastRef{}, profile: owned, mode: mode}
 	system := profileRules(systemPrompt(time.Now().UTC(), focus), owned)
 	if mode == paper.ModePerp {
 		system += "\n\n## The user's paper account\n" + paper.PerpRulesText()

@@ -2,6 +2,7 @@
 // Timestamps are ISO strings except `t` fields (unix seconds). Percentages are already ×100,
 // probabilities are 0..1.
 
+import type { DeskCard } from './deskCards'
 import type { ExitPlan, OrderGroup, PositionExits } from './exits'
 
 // ── Auth & credits ──────────────────────────────────────────────────────────
@@ -470,6 +471,7 @@ export type Card =
   | { type: 'followups'; data: { prompts: string[] } } // one-tap next questions under the latest answer
   | { type: 'protection'; data: ProtectionProposal } // new stop / target for a held position; Confirm sends the PATCH
   | { type: 'price_alert'; data: PriceAlertProposal } // an automation; Set alert sends POST /api/alerts with its proposalId
+  | DeskCard // the user's own desk: lib/deskCards.ts
   // Tap-to-run actions. Stored chats fill forecast / result with what the user started from the card.
   // forecast.view: the completed run's view in brief; viewHeadline the API's reading of it (ViewHeadline).
   | { type: 'forecast_draft'; data: { draft: ForecastDraft; forecast: DraftRun | null } }

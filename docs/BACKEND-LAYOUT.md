@@ -580,6 +580,12 @@ func DraftIdea(ctx context.Context, d *app.Deps, idea string) (Draft, error)
 //   actions.go draft_forecast (1 credit, one per message), build_portfolio, backtest_strategy (no spend) → cards;
 //              actionStatus fills forecast_draft.forecast / build_action.result on GET /api/chats/{id}
 //              (ponytail: matched by question / prompt text and time; upgrade = an actionId stored on the entity)
+//   desk_reads.go    check_hold, size_position, get_my_desk, get_journal, get_value: hold, plan, today, live, journal,
+//              value and calendar in brief, through their exported functions
+//   change_tools.go  propose_exits, _close, _watch, _rule, _note: check a change and show a card; the card's button calls
+//              the pages' own endpoint, so no tool writes and none reaches a real position
+func RegisterWith(mux *http.ServeMux, d *app.Deps, real ...journal.Source) // Register + the journal's sources of real trades:
+//              pass what journal.New gets. Without them the agent says real trades are not in the journal yet
 ```
 
 Stored briefs and signal boards retain complete immutable model-input provenance internally. Reads suppress an

@@ -127,7 +127,8 @@ func TestAlertCardInChat(t *testing.T) {
 	if c := find(evs, "tool_call"); len(c) != 1 || !strings.Contains(string(c[0].Data), `"label":"Drafting alert: SOL below $194.00"`) {
 		t.Fatalf("tool call %+v", c)
 	}
-	if tools := e.Bedrock.Requests()[0].Tools; !slices.Equal(tools[len(tools)-5:], []string{"set_price_alert", "set_schedule", "track_thesis", "set_odds_alert", "set_drawdown_alert"}) {
+	tools := e.Bedrock.Requests()[0].Tools
+	if i := slices.Index(tools, "set_price_alert"); i < 0 || !slices.Equal(tools[i:min(i+5, len(tools))], []string{"set_price_alert", "set_schedule", "track_thesis", "set_odds_alert", "set_drawdown_alert"}) {
 		t.Fatalf("tools %v", tools)
 	}
 	var c struct{ ChatID string }
