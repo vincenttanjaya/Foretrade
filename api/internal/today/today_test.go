@@ -18,6 +18,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
+	"github.com/vincenttanjaya/Foretrade/api/internal/realrules"
 	"github.com/vincenttanjaya/Foretrade/api/internal/store/storetest"
 	"github.com/vincenttanjaya/Foretrade/api/internal/value"
 )
@@ -264,6 +265,44 @@ func TestRealItems(t *testing.T) {
 	}
 	if got := realItems(live.Snapshot{Accounts: []live.Account{{Positions: hold(new(12.0), nil)}}}, nil); got != nil {
 		t.Errorf("a total that leaves a position out must not be shown: %+v", got)
+	}
+}
+
+func TestRealRules(t *testing.T) {
+	f := func(k plan.Key, level, text string) plan.Finding {
+		return plan.Finding{Key: k, Level: level, Text: text}
+	}
+	r := realrules.Report{Rules: 5, Accounts: []realrules.Account{{ID: "a", Name: "Main", Findings: []plan.Finding{
+		f(plan.DayLoss, plan.Broken, "Down $300 today, past your limit of $200."), f(plan.StopRequired, plan.Broken, "No stop on SOL."),
+		f(plan.Positions, plan.Broken, "4 positions open. Your limit is 3."), f(plan.OpenRisk, plan.Kept, "Fine.")}}}}
+	items, note := realRules(r)
+	if len(items) != 2 || note != nil || items[0].Level != Danger || items[0].Account != Real || items[0].Text != "You reached today's loss limit with real money." ||
+		items[1].Text != "Your real account breaks 2 of your rules." || items[1].Detail != "No stop on SOL. 4 positions open. Your limit is 3." {
+		t.Errorf("%+v %v", items, note)
+	}
+	for _, unknown := range []realrules.Account{{Unread: "Not read."}, {Findings: []plan.Finding{f(plan.OpenRisk, plan.Unknown, "?")}}} {
+		if items, note := realRules(realrules.Report{Rules: 1, Accounts: []realrules.Account{unknown}}); len(items) != 0 || note == nil {
+			t.Errorf("unknown read as kept: %+v %v", items, note)
+		}
+	}
+	for k := range realBroken {
+		if items, _ := realRules(realrules.Report{Accounts: []realrules.Account{{Findings: []plan.Finding{f(k, plan.Broken, "x")}}}}); len(items) != 1 || items[0].Text == "" {
+			t.Errorf("%s: %+v", k, items)
+		}
+	}
+	if len(realBroken) != len(plan.Keys) {
+		t.Errorf("%d sentences for %d rules", len(realBroken), len(plan.Keys))
+	}
+}
+
+// A limit that was reached and won back is said as that, not as a loss of now.
+func TestReachedEarlier(t *testing.T) {
+	ends := at.Add(9 * time.Hour)
+	for _, pnl := range []*float64{new(120.0), nil} {
+		items := limitItems(plan.Today{Day: plan.Period{EndsAt: ends, Pnl: pnl, LimitUsd: new(300.0), Mode: plan.Stop, Hit: true, ReachedAt: ago(time.Hour)}})
+		if len(items) != 1 || items[0].Level != Careful || items[0].Value != "" || items[0].Text != "You reached today's loss limit earlier." {
+			t.Errorf("%+v", items)
+		}
 	}
 }
 

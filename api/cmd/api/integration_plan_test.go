@@ -50,7 +50,31 @@ func TestIntegrationPlan(t *testing.T) {
 	}
 	today := c.call("GET", "/api/plan/today", nil, 200)
 	shape(t, today, "", "timeZone rules equity day week openRiskUsd openRiskPct unstopped leverage positions losingStreak coolDownUntil")
-	shape(t, today, "day", "endsAt pnl pnlPct limitUsd mode hit")
+	shape(t, today, "day", "endsAt pnl pnlPct limitUsd mode hit reachedAt")
+
+	// The same rules on a real account, and the trade in the journal: neither stops nor counts with paper.
+	added := c.call("POST", "/api/live/accounts", `{"venue":"manual","label":"Main"}`, 201)
+	pos := c.call("POST", "/api/live/positions", `{"accountId":"`+str(t, added, "account.id")+`","symbol":"ETH","side":"long","qty":1,"entry":4000,"leverage":5}`, 201)
+	real := c.call("GET", "/api/plan/real", nil, 200)
+	shape(t, real, "", "timeZone rules accounts")
+	shapeAll(t, real, "accounts", "id name venue syncedAt unread day week findings")
+	shape(t, real, "accounts.0.day", "pnl estimated note")
+	shapeAll(t, real, "accounts.0.findings", "key mode level text")
+	if str(t, real, "accounts.0.findings.0.key") != "riskPerTrade" && str(t, real, "accounts.0.findings.0.key") != "stopRequired" || len(list(t, real, "accounts.0.findings")) != 2 {
+		t.Fatalf("real account: %v", real)
+	}
+	c.call("POST", "/api/live/positions/"+str(t, pos, "positionId")+"/close", `{"price":3900}`, 200)
+	book := c.call("GET", "/api/journal/trades?account=real", nil, 200)
+	if len(list(t, book, "trades")) != 1 || str(t, book, "trades.0.status") != "closed" || str(t, book, "trades.0.account") != "real" {
+		t.Fatalf("real journal: %v", book)
+	}
+	stats := c.call("GET", "/api/journal/stats?account=paper", nil, 200)
+	if num(t, stats, "trades") != 1 || len(list(t, stats, "accounts")) != 0 {
+		t.Fatalf("paper figures: %v", stats)
+	}
+	if theirs := other.call("GET", "/api/plan/real", nil, 200); len(list(t, theirs, "accounts")) != 0 {
+		t.Fatalf("someone else's accounts: %v", theirs)
+	}
 
 	set = c.call("PUT", "/api/plan/rules", `{"timeZone":"Asia/Jakarta","rules":[]}`, 200) // the reminder goes now, the stop-me rule tomorrow
 	if len(list(t, set, "rules")) != 1 || len(list(t, set, "pending")) != 1 || !isNull(t, set, "pending.0.rule") {

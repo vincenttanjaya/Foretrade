@@ -12,6 +12,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/live"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
+	"github.com/vincenttanjaya/Foretrade/api/internal/realrules"
 )
 
 // How far the price is from a liquidation, in percent, from which it is said:
@@ -286,7 +287,7 @@ func paperBook(p paper.Portfolio) book {
 	return b
 }
 
-// rules is the paper account against the limits the user set for themselves.
+// rules is the paper account, and each real one, against the limits the user set for themselves.
 func (s *Service) rules(ctx context.Context, userID string, _ time.Time) (Found, error) {
 	if s.d.Plan == nil {
 		return Found{}, nil
@@ -295,7 +296,14 @@ func (s *Service) rules(ctx context.Context, userID string, _ time.Time) (Found,
 	if err != nil || t.Rules == 0 {
 		return Found{}, err
 	}
-	return Found{Items: limitItems(t), Checked: count(t.Rules, "rule")}, nil
+	out := Found{Items: limitItems(t), Checked: count(t.Rules, "rule")}
+	real, err := realrules.New(s.d).Report(ctx, userID)
+	if err != nil {
+		return out, err
+	}
+	items, note := realRules(real)
+	out.Items, out.Note = append(out.Items, items...), note
+	return out, nil
 }
 
 // limitItems is what is left of the user's loss limits, once most of one is used, and their time out.
@@ -309,6 +317,15 @@ func limitItems(t plan.Today) []Item {
 		key, name string
 		plan.Period
 	}{{"day", "today's", t.Day}, {"week", "this week's", t.Week}} {
+		if p.ReachedAt != nil && (p.Pnl == nil || p.LimitUsd == nil || -*p.Pnl < *p.LimitUsd) { // and the account has recovered since
+			i := Item{Key: "rule:" + p.key, Level: Careful, Rank: 1, At: &p.EndsAt, Text: "You reached " + p.name + " loss limit earlier.",
+				Detail: "It stays reached until it ends, even if you win the money back."}
+			if p.Mode == plan.Stop {
+				i.Detail += " New paper risk is refused until then."
+			}
+			add(i)
+			continue
+		}
 		if p.LimitUsd == nil || p.Pnl == nil || *p.LimitUsd <= 0 {
 			continue
 		}

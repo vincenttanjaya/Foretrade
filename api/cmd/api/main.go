@@ -48,6 +48,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
 	"github.com/vincenttanjaya/Foretrade/api/internal/profile"
+	"github.com/vincenttanjaya/Foretrade/api/internal/realrules"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
 	"github.com/vincenttanjaya/Foretrade/api/internal/screener"
 	"github.com/vincenttanjaya/Foretrade/api/internal/scriptalerts"
@@ -414,6 +415,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	aipf.Register(mux, d)
 	arena.Register(mux, d)
 	live.New(d).Register(mux)
+	realrules.Register(mux, d)
 	today.Register(mux, d)
 	autopilot.Register(mux, d)
 	alerts.Register(mux, d)
