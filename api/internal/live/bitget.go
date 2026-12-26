@@ -29,7 +29,7 @@ type bitget struct {
 
 const (
 	bitgetPage    = 100
-	bitgetSpan    = 7 * 24 * time.Hour // fills take more, the bills do not say
+	bitgetSpan    = 7*24*time.Hour - time.Hour // fills take more, the bills do not say; clearly inside, as at Binance
 	bitgetProduct = "USDT-FUTURES"
 )
 
