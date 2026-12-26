@@ -45,7 +45,7 @@ export type LivePosition = {
   liquidationPrice: number | null
   liquidationMovePct: number | null
   liquidationEstimated: boolean
-  liquidationUnknown: '' | 'price' | 'leverage' | 'others' // what is missing to tell; '' without a price: no price does
+  liquidationUnknown: '' | 'price' | 'leverage' | 'others' | 'exchange' // what is missing to tell; '' without a price: no price does
   stops: 'set' | 'none' | 'unknown'
   stop: LiveExit | null
   target: LiveExit | null

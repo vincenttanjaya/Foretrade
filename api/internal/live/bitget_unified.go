@@ -50,6 +50,8 @@ func (b *unified) Positions(ctx context.Context) ([]held, error) {
 	for _, r := range d.List {
 		h, ok := bitgetHeld(bitgetPosition{r.Symbol, r.PosSide, r.HoldMode, r.MarginMode, r.Total, r.AvgPrice, r.MarkPrice, r.Leverage, r.PositionBalance, r.UnrealisedPnl, r.LiquidationPrice, r.CreatedTime, r.UpdatedTime})
 		n := numbers{true}
+		// "Less than or equal to 0 means liquidation will not occur" (Get Position Info). The classic account's page does not say.
+		h.Never = r.LiquidationPrice != "" && h.Liquidation == nil
 		if r.TotalFunding != "" { // signed as the fees beside it: < 0 = paid
 			h.Funding = new(n.of(r.TotalFunding))
 		}

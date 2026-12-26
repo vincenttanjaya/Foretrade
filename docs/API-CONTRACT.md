@@ -6182,7 +6182,7 @@ type LivePosition = {
   leverage: number | null; marginMode: 'cross' | 'isolated' | ''; margin: number | null // leverage: the setting
   unrealizedPnl: number | null; unrealizedPctMargin: number | null; unrealizedPctEquity: number | null
   liquidationPrice: number | null; liquidationMovePct: number | null; liquidationEstimated: boolean // move from the mark, < 0 = a fall
-  liquidationUnknown: '' | 'price' | 'leverage' | 'others' // what is missing to tell where; '' with no liquidationPrice: no price does
+  liquidationUnknown: '' | 'price' | 'leverage' | 'others' | 'exchange' /* Binance, Bitget: it gives none */ // what is missing to tell where; '' with no liquidationPrice: no price does
   stops: 'set' | 'none' | 'unknown'; stop: LiveExit | null; target: LiveExit | null
   fundingPaid: number | null; fundingRatePct: number | null; fundingPerDay: number | null // paid < 0; the rate is hourly
   fees: number | null; openedAt: string | null
@@ -6224,6 +6224,9 @@ fixed list of paths, 8 seconds each, no redirect followed, the clock taken from 
   current-position, unfilled-strategy-orders, fills, financial-records). A code 40085 says that the account is unified. In the classic hedge
   mode an order's `side` is the position's, so closing a long is a "buy" there and a "sell" here. Funding and fees since opening are null for a
   classic account, the free margin for a unified one, the funding rate for both. A resting limit order that takes a profit is not read.
+- A liquidation price of 0: a unified Bitget account documents it as "liquidation will not occur". Binance and classic Bitget do not say what it
+  means, so it is `liquidationUnknown: 'exchange'`, never "none", and no estimate is made on PopDEX's steps. One case is certain without
+  them: a long worth less than the one dollar coin behind it, after all maintenance.
 - Portfolio margin, coin-margined and (Bitget) USDC-margined contracts are not read. A trailing stop, a trigger order whose effect is not told
   and an order of an unknown type make `stops` "unknown".
 - `symbol`: Binance's stock contracts are Foretrade's own rows for them (`NVDA@BINANCE`), coins the coin. At Bitget the stocks its own guides

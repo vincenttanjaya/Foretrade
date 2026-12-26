@@ -19,6 +19,12 @@ describe('real positions in words', () => {
     expect(liquidationText({ ...of('NVDA'), leverage: null, marginMode: '', liquidationMovePct: null, liquidationUnknown: 'leverage' })).toContain('does not tell your leverage')
   })
 
+  it('never reads a price the exchange does not give as safe', () => {
+    const silent = { ...of('NVDA'), liquidationPrice: null, liquidationMovePct: null, liquidationUnknown: 'exchange' as const }
+    expect(liquidationText(silent)).toMatch(/^Unknown: the exchange gives no liquidation price/)
+    expect(danger(silent)).toBe('unknown')
+  })
+
   it('puts what is past its liquidation before what is close to it, and the unknown last', () => {
     const past = { ...of('NVDA'), symbol: 'PAST', liquidationMovePct: 40 }
     expect(byDanger([{ ...account, positions: [...account.positions, past] }]).map(({ p }) => p.symbol)).toEqual(['PAST', 'SMSN', 'TSLA', 'NVDA', 'NEWCO'])

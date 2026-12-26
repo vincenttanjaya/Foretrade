@@ -135,7 +135,10 @@ func (b *binance) Overview(ctx context.Context) (o overview, at time.Time, err e
 			if !slices.Contains(dollars, a.Asset) {
 				continue
 			}
-			o.Equity += n.of(a.MarginBalance)
+			if v := n.of(a.MarginBalance); v != 0 {
+				o.OneDollar = o.Equity == 0
+				o.Equity += v
+			}
 			free += n.of(a.AvailableBalance)
 			used(n.of(a.MaintMargin)-apart[a.Asset], n.of(a.CrossWalletBalance)+n.of(a.CrossUnPnl))
 		}

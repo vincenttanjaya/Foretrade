@@ -222,6 +222,8 @@ func realBook(a live.Account) book {
 			h.Blind = "The leverage is not known. State the account's balance on My trades to have it estimated."
 		case live.UnknownOthers:
 			h.Blind = "Another position on the same balance has no price, so what is left of the balance is not known."
+		case live.UnknownExchange:
+			h.Blind = "The exchange gives no liquidation price for it now. Look at its margin there."
 		}
 		if p.Stopped && h.Blind == "" && (h.Move != nil || h.Leverage != 1) {
 			h.Blind = stopped

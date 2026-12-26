@@ -73,7 +73,7 @@ func (b *bitget) Overview(ctx context.Context) (o overview, at time.Time, err er
 				ratio = m / all
 			}
 		}
-		o = overview{Equity: n.of(equity), FreeMargin: &free, MarginRatio: &ratio}
+		o = overview{Equity: n.of(equity), FreeMargin: &free, MarginRatio: &ratio, OneDollar: r.AssetMode == "single"}
 		if !n.ok || equity == "" {
 			return o, at, broken("bitget", "account")
 		}

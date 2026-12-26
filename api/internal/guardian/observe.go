@@ -27,6 +27,7 @@ const (
 	noAccount  = "The exchange no longer finds this account, so what is shown is old. Check its address on My trades."
 	noLeverage = "Its leverage is not known. State the account's balance on My trades to have it estimated."
 	noOthers   = "Another position on the same balance has no price, so what is left of the balance is not known."
+	noAnswerTo = "The exchange gives no liquidation price for it now. Look at its margin there."
 	noPrices   = "Prices can't be read right now."
 )
 
@@ -73,6 +74,8 @@ func realPositions(snap live.Snapshot, now time.Time) []Seen {
 				x.Blind = noLeverage
 			case p.LiquidationUnknown == live.UnknownOthers:
 				x.Blind = noOthers
+			case p.LiquidationUnknown == live.UnknownExchange:
+				x.Blind = noAnswerTo
 			}
 			out = append(out, x)
 		}

@@ -127,6 +127,9 @@ func TestRealPositions(t *testing.T) {
 			a.Venue, a.Estimated, p.Symbol, p.Leverage, p.MarginMode, p.LiquidationMovePct = live.VenueImport, true, "X", nil, "", nil
 			p.LiquidationUnknown = live.UnknownLeverage
 		}, noLeverage, false},
+		"none given": {func(a *live.Account, p *live.Position) {
+			a.Venue, p.LiquidationMovePct, p.LiquidationPrice, p.LiquidationUnknown = live.VenueBinance, nil, nil, live.UnknownExchange
+		}, noAnswerTo, false},
 		"no liquidation": {func(_ *live.Account, p *live.Position) { p.LiquidationMovePct, p.LiquidationPrice = nil, nil }, "", false},
 	} {
 		if x := see(c.change); x.Blind != c.blind || x.Stale != c.stale {

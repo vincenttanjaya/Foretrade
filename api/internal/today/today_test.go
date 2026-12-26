@@ -117,6 +117,8 @@ func TestDangers(t *testing.T) {
 		{"no price without leverage", live.Account{Positions: []live.Position{blind("SMSN", new(1.0))}}, nil, ""},
 		{"an imported position whose leverage nobody knows", live.Account{Estimated: true, Positions: []live.Position{missing(unlevered("A"), live.UnknownLeverage), missing(unlevered("B"), live.UnknownLeverage)}},
 			[]said{{"unknown", Careful, "How close 2 positions are to liquidation is unknown: A and B.", "The leverage is not known. State the account's balance on My trades to have it estimated."}}, ""},
+		{"one its exchange gives no liquidation price for", live.Account{Venue: live.VenueBinance, Positions: []live.Position{missing(unlevered("A"), live.UnknownExchange)}},
+			[]said{{"unknown", Careful, "A long: how close it is to liquidation is unknown.", "The exchange gives no liquidation price for it now. Look at its margin there."}}, ""},
 		{"one beside another without a price", live.Account{Estimated: true, Positions: []live.Position{missing(unlevered("A"), live.UnknownOthers)}},
 			[]said{{"unknown", Careful, "A long: how close it is to liquidation is unknown.", "Another position on the same balance has no price, so what is left of the balance is not known."}}, ""},
 		{"close by a price that has stopped", live.Account{Positions: []live.Position{still(position("TSLA", live.Short, 10, 8.4, "none"))}},

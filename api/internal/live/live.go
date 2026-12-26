@@ -140,7 +140,7 @@ type Position struct {
 	LiquidationPrice     *float64 `json:"liquidationPrice"`
 	LiquidationMovePct   *float64 `json:"liquidationMovePct"` // from the mark; < 0 = a fall
 	LiquidationEstimated bool     `json:"liquidationEstimated"`
-	LiquidationUnknown   string   `json:"liquidationUnknown"` // price | leverage | others: what is missing to tell; "" with no LiquidationPrice: no price does
+	LiquidationUnknown   string   `json:"liquidationUnknown"` // price | leverage | others | exchange: what is missing to tell; "" with no LiquidationPrice: no price does
 
 	Stops  string `json:"stops"` // set | none | unknown: whether a stop is set
 	Stop   *Exit  `json:"stop"`
@@ -161,6 +161,7 @@ const (
 	UnknownPrice    = "price"    // the position's own price
 	UnknownLeverage = "leverage" // its leverage, and the account's balance is not stated
 	UnknownOthers   = "others"   // the price of another position on the same balance
+	UnknownExchange = "exchange" // the exchange gives none, and its margin steps are not known here
 )
 
 // NoLiquidation says why p has no liquidation price.
@@ -172,6 +173,8 @@ func (p Position) NoLiquidation() string {
 		return "Unknown: its leverage is not known, and the account's balance is not stated."
 	case UnknownOthers:
 		return "Unknown: another position on the same balance has no price."
+	case UnknownExchange:
+		return "Unknown: the exchange gives no liquidation price for it now."
 	}
 	return "By the estimate, no price of this market alone would liquidate it."
 }

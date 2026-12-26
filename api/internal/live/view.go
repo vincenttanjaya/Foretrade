@@ -25,6 +25,7 @@ type overview struct {
 	FreeMargin *float64 `json:"freeMargin"`
 	// MarginRatio is maintenance margin / equity of the cross margin, a fraction.
 	MarginRatio *float64 `json:"marginRatio"`
+	OneDollar   bool     `json:"oneDollar,omitempty"` // a single dollar coin stands behind every position on cross margin
 }
 
 // held is one open position as its source states it. Nil is what it does not say.
@@ -42,8 +43,9 @@ type held struct {
 	Margin      *float64   `json:"margin"`
 	Unrealized  *float64   `json:"unrealized"`
 	Liquidation *float64   `json:"liquidation"`
-	Funding     *float64   `json:"funding"` // since it opened, < 0 = paid
-	Rate        *float64   `json:"rate"`    // hourly, a fraction
+	Never       bool       `json:"never,omitempty"` // the exchange says that no price liquidates it
+	Funding     *float64   `json:"funding"`         // since it opened, < 0 = paid
+	Rate        *float64   `json:"rate"`            // hourly, a fraction
 	Fees        *float64   `json:"fees"`
 	OpenedAt    *time.Time `json:"openedAt"`
 	UpdatedAt   *time.Time `json:"updatedAt"`
@@ -165,7 +167,10 @@ func (a *Account) fromVenue(s state) {
 	o := s.Overview
 	a.Equity, a.FreeMargin = &o.Equity, o.FreeMargin
 	cross := false
-	estimates := liquidations(o.Equity, s.Positions)
+	estimates := unanswered(o, s.Positions)
+	if a.Venue == VenuePopdex {
+		estimates = liquidations(o.Equity, s.Positions)
+	}
 	for i, h := range s.Positions {
 		estimated := h.Liquidation == nil && estimates[i].price != nil
 		if h.Liquidation == nil {
@@ -194,6 +199,38 @@ func (a *Account) fromVenue(s state) {
 type liquidation struct {
 	price   *float64
 	unknown string
+}
+
+// unanswered says what is known where an exchange other than PopDEX gives no
+// liquidation price: its own word, or that a long is worth less than what
+// stands behind it, which no margin steps can change. Its steps are not known
+// here, and PopDEX's would be another exchange's.
+func unanswered(o overview, positions []held) []liquidation {
+	out := make([]liquidation, len(positions))
+	behind := o.Equity
+	for _, h := range positions {
+		if h.MarginMode == "isolated" {
+			behind -= value(h.Margin) + value(h.Unrealized)
+		}
+	}
+	for i, h := range positions {
+		if h.Mark == nil {
+			out[i].unknown = UnknownPrice
+			continue
+		}
+		left := math.Inf(-1)
+		switch size := h.Qty * *h.Mark; {
+		case h.Side != Long:
+		case h.MarginMode == "isolated" && h.Margin != nil && h.Unrealized != nil:
+			left = *h.Margin + *h.Unrealized - size
+		case h.MarginMode == "cross" && o.OneDollar && o.MarginRatio != nil:
+			left = behind - size - *o.MarginRatio*behind // what the others need is at most all that is needed now
+		}
+		if !h.Never && left < 0 {
+			out[i].unknown = UnknownExchange
+		}
+	}
+	return out
 }
 
 // liquidations estimates them for positions at PopDEX, which answers 0 where it
