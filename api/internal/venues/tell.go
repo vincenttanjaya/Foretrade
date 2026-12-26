@@ -185,26 +185,38 @@ func (w *termsWatch) tellBatch(ctx context.Context, batch []Change, before, afte
 // interest is why changes concern a user.
 type interest struct {
 	paper   map[string]float64 // symbols held in a perp account, with the leverage set
-	real    map[string]bool    // real positions, by the exchange's name for the contract or Foretrade's symbol
+	real    map[string]bool    // real positions: at a known exchange as there() has it, else by a contract's name or Foretrade's symbol
 	watched map[string]bool    // symbols they follow some other way, as the calendar counts them
+}
+
+// there is a contract at its exchange. Exchanges use the same names, so a
+// position known to be at one is touched by that one's changes alone.
+func there(venue, contract string) string { return strings.ToLower(venue) + ":" + contract }
+
+// holds reports that c is about a real position, or may be. Binance's
+// contracts are named as PopDEX's are: one typed in is known there by its
+// symbol alone.
+func (a interest) holds(c Change) bool {
+	return a.real[there(c.Venue, c.Contract)] || a.real[c.Symbol] || c.Venue == PopDEX && a.real[c.Contract]
 }
 
 // audience is who holds or watches what changed, or only the user `only`.
 func (w *termsWatch) audience(ctx context.Context, list []what, only string) (map[string]interest, error) {
-	var symbols, contracts []string
+	var symbols, contracts, exact []string
 	for _, x := range list {
 		if x.Symbol != "" {
 			symbols = append(symbols, x.Symbol)
 		}
-		if x.Venue == PopDEX { // Binance's have the same names, and a real position there is known by its symbol alone
+		exact = append(exact, there(x.Venue, x.Contract))
+		if x.Venue == PopDEX {
 			contracts = append(contracts, x.Contract)
 		}
 	}
 	out := map[string]interest{}
 	rows, err := w.d.DB.Query(ctx, `with found as (
 		select p.user_id, 'paper' as why, p.symbol, coalesce(p.leverage, 0)::float8 as leverage from positions p join accounts a using (user_id) where a.mode = 'perp' and p.symbol = any($1)
-		union all select a.user_id, 'real', x->>'venueSymbol', 0 from live_accounts a, jsonb_array_elements(
-			case jsonb_typeof(a.state->'positions') when 'array' then a.state->'positions' else '[]' end) x where x->>'venueSymbol' = any($2)
+		union all select a.user_id, 'real', a.venue || ':' || (x->>'venueSymbol'), 0 from live_accounts a, jsonb_array_elements(
+			case jsonb_typeof(a.state->'positions') when 'array' then a.state->'positions' else '[]' end) x where a.venue || ':' || (x->>'venueSymbol') = any($4)
 		union all select user_id, 'real', symbol, 0 from live_manual where closed_at is null and (symbol = any($1) or venue_symbol = any($2))
 		union all select w.user_id, 'watched', i.symbol, 0 from watchlist_items i join watchlists w on w.id = i.list_id where i.symbol = any($1)
 		union all select user_id, 'watched', symbol, 0 from alerts where status = 'active' and symbol = any($1)
@@ -212,7 +224,7 @@ func (w *termsWatch) audience(ctx context.Context, list []what, only string) (ma
 		union all select user_id, 'watched', symbol, 0 from strategy_watches where symbol = any($1)
 		union all select user_id, 'watched', symbol, 0 from value_saves where symbol = any($1)
 		union all select user_id, 'watched', symbol, 0 from positions where symbol = any($1))
-		select user_id::text, why, symbol, leverage from found where $3 = '' or user_id::text = $3`, symbols, contracts, only)
+		select user_id::text, why, symbol, leverage from found where $3 = '' or user_id::text = $3`, symbols, contracts, only, exact)
 	if err != nil {
 		return nil, err
 	}
@@ -271,10 +283,9 @@ func (w *termsWatch) held(ctx context.Context, user string, a interest, list []w
 		}
 		for _, acct := range snap.Accounts {
 			for i, p := range acct.Positions {
-				there := acct.Venue == live.VenuePopdex
 				k := slices.IndexFunc(list, func(x what) bool {
-					if there {
-						return x.Venue == PopDEX && x.Contract == p.VenueSymbol
+					if acct.Synced() {
+						return there(x.Venue, x.Contract) == there(acct.Venue, p.VenueSymbol)
 					}
 					return x.Symbol != "" && x.Symbol == p.Symbol || x.Venue == PopDEX && x.Contract == p.VenueSymbol
 				})
@@ -282,12 +293,12 @@ func (w *termsWatch) held(ctx context.Context, user string, a interest, list []w
 					continue
 				}
 				x := list[k]
-				h := realPosition(acct, i, there, before, after)
-				h.CapBefore, h.CapAfter = before.MaxLeverage(x.Contract), after.MaxLeverage(x.Contract)
-				if x.Venue != PopDEX {
-					h.CapBefore, h.CapAfter = 0, 0
+				h := realPosition(acct, i)
+				if x.Venue == PopDEX { // the only one whose terms are read
+					h.estimate(acct, i, before, after)
+					h.CapBefore, h.CapAfter = before.MaxLeverage(x.Contract), after.MaxLeverage(x.Contract)
+					missing = missing || !h.Known
 				}
-				missing = missing || !h.Known
 				by[x.Contract] = append(by[x.Contract], h)
 			}
 		}
@@ -295,24 +306,32 @@ func (w *termsWatch) held(ctx context.Context, user string, a interest, list []w
 	return by, missing, nil
 }
 
-// realPosition is position i of a real account, with its liquidation price
-// estimated from the published steps before and after, the account's equity
-// and prices being the ones last read.
-func realPosition(a live.Account, i int, there bool, before, after *paper.TermsBook) heldPosition {
+// realPosition is position i of a real account.
+func realPosition(a live.Account, i int) heldPosition {
 	p := a.Positions[i]
-	h := heldPosition{Money: moneyReal, Key: a.ID + ":" + p.ID + ":" + p.VenueSymbol + ":" + p.Side, Side: p.Side, Elsewhere: !there}
+	h := heldPosition{Money: moneyReal, Key: a.ID + ":" + p.ID + ":" + p.VenueSymbol + ":" + p.Side, Side: p.Side, Elsewhere: !a.Synced()}
 	if p.Leverage != nil {
 		h.Leverage = *p.Leverage
 	}
-	if there {
+	if p.Mark != nil {
+		h.Mark = *p.Mark
+	}
+	if a.Synced() {
 		h.Exchange = p.LiquidationPrice
 	} else {
 		h.Account = a.Label
 	}
+	return h
+}
+
+// estimate works out position i's liquidation price from PopDEX's published
+// steps before and after, the account's equity and prices being the ones last
+// read. Without them h stays unknown.
+func (h *heldPosition) estimate(a live.Account, i int, before, after *paper.TermsBook) {
+	p := a.Positions[i]
 	if p.Mark == nil {
-		return h
+		return
 	}
-	h.Mark = *p.Mark
 	own := func(p live.Position) (float64, bool) { // what stands behind an isolated position
 		if p.Margin == nil || p.UnrealizedPnl == nil {
 			return 0, false
@@ -335,7 +354,7 @@ func realPosition(a live.Account, i int, there bool, before, after *paper.TermsB
 	if p.MarginMode == "isolated" || a.Equity == nil {
 		v, ok := own(p)
 		if !ok {
-			return h
+			return
 		}
 		equity, together = v, []paper.PerpHolding{holding(p)}
 	} else {
@@ -344,13 +363,13 @@ func realPosition(a live.Account, i int, there bool, before, after *paper.TermsB
 			if q.MarginMode == "isolated" {
 				v, ok := own(q)
 				if !ok {
-					return h
+					return
 				}
 				equity -= v
 				continue
 			}
 			if q.Mark == nil {
-				return h
+				return
 			}
 			if j == i {
 				at = len(together)
@@ -362,7 +381,6 @@ func realPosition(a live.Account, i int, there bool, before, after *paper.TermsB
 	_, was := before.EstimateMargin(equity, together, true)
 	_, is := after.EstimateMargin(equity, together, true)
 	h.Known, h.Before, h.After = true, was[at], is[at]
-	return h
 }
 
 // closer reports that the terms alone moved the liquidation toward the price.
