@@ -5473,15 +5473,17 @@ Auth required. Free except the written review. The journal reads fills and never
 rebuilds round trips, keeps the user's notes on them, and measures how they trade.
 
 **Account kinds.** Every trade is `paper` or `real`; each read is of one kind (`account`, default `paper`) and no figure
-mixes them. Real fills and funding are what "My trades" stored: an exchange account read by its public address, positions
+mixes them. Real fills and funding are what "My trades" stored: an exchange account read by its public address or with a key that can only read, positions
 typed in and imported files (`journal.Live`). `counts` gives both kinds on every list: `{ "paper": { closed, open } | null, "real": … }`, null when
 that account could not be read just now.
 
 **Round trip.** A position from flat to flat; an order that crosses zero closes one and opens the next, its fee split by
 quantity. Fills less than a minute apart are slices of one order, not a scale-in. In hedge mode the long and the short
 side are separate. The id is `p_<fill id>` or `r_<fill id>`, after the opening fill, so it never changes. A real fill's id
-is `popdex:<hash of the address>:<execution id>`, `manual:<position id>:…` or `import:<row hash>`: it comes from what the exchange
-or the file says, so a new sync, a new import, or removing an account and adding it back keeps the notes. (An account typed in
+is `popdex:<hash of the address>:<execution id>`, `binance:<contract>:<trade id>` (Binance counts trades within a contract), `bitget:<trade id>`,
+`manual:<position id>:…` or `import:<row hash>`: it comes from what the exchange
+or the file says, so a new sync, a new import, another key, or removing an account and adding it back keeps the notes. Binance and Bitget do not say which
+side of a hedged contract a funding payment was for: it goes to the only side open then, and with both open `fundingMissing` is true on both. (An account typed in
 is gone with its positions when it is removed.)
 
 ```ts
@@ -6084,7 +6086,10 @@ key the exchange does not show it to is a 400 too. The key is sealed under `SECR
 bound to it, follows a `SECRET_KEY_PREVIOUS` rotation, is never in an answer (only `key.hint`, the API key's last 4 characters), an error
 or a log, and goes with the account. Its rights are asked again every hour. A key that gained one is deleted, the account stops
 (`key_rights`) and an urgent `exchange_key` item goes to the bell. An answer that is not understood stops the reading (`key_unclear`)
-until a later one is. While the exchange can't be asked, the last good answer counts for 24 hours.
+until a later one is. While the exchange can't be asked, the last good answer counts for 24 hours. Two keys of one exchange account are
+known as one by its id there: Bitget's in the answer about the rights, Binance's from `/api/v3/account`, of which nothing else is kept. If Binance
+does not tell it, only the same key is recognised. A removed key can still be in an older backup of the database, sealed: delete it at the
+exchange as well.
 
 **Routes.** A resource of another user is a 404.
 
@@ -6093,7 +6098,7 @@ until a later one is. While the exchange can't be asked, the last good answer co
 | `GET /api/live` | → `LiveSnapshot`. Never waits for an exchange. Tells the background reader that the user is looking |
 | `GET /api/live/fills?account=&limit=` | → `{ "fills": LiveFill[] }`, the newest first, 1..200 (default 50) |
 | `POST /api/live/accounts` | `{ "venue", "address"?, "label"?, "balance"?, "key"?, "secret"?, "passphrase"? }` → 201 `{ "account": LiveAccount, "subaccounts": string[] }`. PopDEX: 400 when it has no such account, 409 when it does not answer; the positions are read before the answer, the past afterwards. `subaccounts`: the wallet's own, each an address to add by itself. `balance`: manual and import only. `key` and `secret`: Binance and Bitget only, `passphrase`: Bitget only; 409 for an account read already |
-| `PUT /api/live/accounts/{id}/key` | `{ "key", "secret", "passphrase"? }` → `{ "account" }`. Another key for the same account, checked as a new one; its history stays. 400 for an account without a key, and for a key of another Bitget account |
+| `PUT /api/live/accounts/{id}/key` | `{ "key", "secret", "passphrase"? }` → `{ "account" }`. Another key for the same account, checked as a new one; its history stays. 400 for an account without a key, and for a key of another account at that exchange |
 | `PATCH /api/live/accounts/{id}` | `{ "label"?, "balance"? }` → `{ "account" }`. `balance: null` forgets it; 400 for an account read from an exchange |
 | `DELETE /api/live/accounts/{id}` | → 204. Deletes everything stored for it |
 | `POST /api/live/positions` | `PositionInput` → 201 `{ "account", "positionId" }` |

@@ -19,6 +19,7 @@ type Endpoint struct {
 // USDⓈ-M futures, and what a key may do.
 var (
 	BinanceRights     = Endpoint{host: binanceWallet, path: "/sapi/v1/account/apiRestrictions", weight: 1}
+	BinanceOwner      = Endpoint{host: binanceWallet, path: "/api/v3/account", weight: 20}
 	BinanceAccount    = Endpoint{host: binanceFutures, path: "/fapi/v3/account", weight: 5}
 	BinanceConfig     = Endpoint{host: binanceFutures, path: "/fapi/v1/accountConfig", weight: 5}
 	BinancePositions  = Endpoint{host: binanceFutures, path: "/fapi/v3/positionRisk", weight: 5}
@@ -55,7 +56,7 @@ var clocks = map[string]Endpoint{
 
 // endpoints is everything that may leave: what the gate checks.
 var endpoints = []Endpoint{
-	BinanceRights, BinanceAccount, BinanceConfig, BinancePositions, BinanceSymbols, BinanceOrders, BinanceAlgoOrders, BinanceTrades, BinanceIncome,
+	BinanceRights, BinanceOwner, BinanceAccount, BinanceConfig, BinancePositions, BinanceSymbols, BinanceOrders, BinanceAlgoOrders, BinanceTrades, BinanceIncome,
 	BitgetRights, BitgetAccounts, BitgetPositions, BitgetPlans, BitgetFills, BitgetBills,
 	UnifiedRights, UnifiedAssets, UnifiedPositions, UnifiedPlans, UnifiedFills, UnifiedRecords,
 	clocks[binanceFutures], clocks[binanceWallet], clocks[bitget],

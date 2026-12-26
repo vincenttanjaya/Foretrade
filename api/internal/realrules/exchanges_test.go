@@ -129,6 +129,7 @@ func TestBinanceFillsBecomeTradesAndResults(t *testing.T) {
 	x := exchange{
 		"/sapi/v1/account/apiRestrictions": always(obj{"ipRestrict": true, "createTime": 1, "enableReading": true, "enableWithdrawals": false, "enableInternalTransfer": false, "enableMargin": false, "enableFutures": false,
 			"permitsUniversalTransfer": false, "enableVanillaOptions": false, "enableSpotAndMarginTrading": false}),
+		"/api/v3/account":         always(obj{"uid": 354937868}),
 		"/fapi/v1/accountConfig":  always(obj{"multiAssetsMargin": false}),
 		"/fapi/v3/account":        always(obj{"totalMarginBalance": "10000", "assets": []obj{{"asset": "USDT", "marginBalance": "10000", "availableBalance": "10000", "crossWalletBalance": "10000", "crossUnPnl": "0", "maintMargin": "0"}}}),
 		"/fapi/v3/positionRisk":   always([]obj{}),
