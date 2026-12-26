@@ -372,6 +372,7 @@ func TestReadTools(t *testing.T) {
 		{"ideas", nil, "ideas"},
 		{"calendar", map[string]any{"days": 60}, "events"},
 		{"journal", nil, "record"},
+		{"journal", nil, "exits"},
 		{"news", nil, "headlines"},
 		{"strategies", nil, "strategies"},
 		{"alerts", nil, "watchlists"},

@@ -233,6 +233,9 @@ func TestReadJournal(t *testing.T) {
 	if out, err = run("get_journal", `{"view":"stats","days":30}`); err != nil || !strings.Contains(out, `"trades":1`) {
 		t.Errorf("%s %v", out, err)
 	}
+	if out, err = run("get_journal", `{"view":"exits"}`); err != nil || !strings.Contains(out, `"tooSoon":1`) || !strings.Contains(out, `"needs":"20 judged trades`) || strings.Contains(out, `"verdicts"`) || len(out) > 1500 {
+		t.Errorf("%s %v", out, err)
+	}
 	if out, err = run("get_journal", `{"view":"week","account":"real"}`); err != nil || !strings.Contains(out, "not in the journal yet") || strings.Contains(out, "BTC") {
 		t.Errorf("%s %v", out, err)
 	}

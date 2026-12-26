@@ -84,13 +84,13 @@ func (a *agentRun) deskReads() []llm.Tool {
 		{
 			Name: "get_journal",
 			Description: "The user's own results, as whole trades. week: 'how am I doing this week?', against the week before. stats: win rate, average win and loss, drawdown and habits over a period. " +
-				"trades: single round trips with their notes and the id propose_note needs. early true means under 20 trades: too few to judge, so say so. Paper and real are separate accounts: never add them up.",
+				"trades: single round trips with their notes and the id propose_note needs. exits: 'was it the stock or the leverage?', 'do I sell too early?': what the price did 20 trading days after each closed trade, as verdicts. early true means under 20 trades: too few to judge, so say so. Paper and real are separate accounts: never add them up.",
 			Schema: schema(map[string]any{
-				"view":      pick("Which part.", "week", "stats", "trades"),
+				"view":      pick("Which part.", "week", "stats", "trades", "exits"),
 				"account":   pick("Default paper.", "paper", "real"),
 				"weeks_ago": map[string]any{"type": "integer", "minimum": 0, "maximum": 52, "description": "week only: 0 is this week."},
-				"days":      map[string]any{"type": "integer", "minimum": 1, "maximum": 3650, "description": "stats and trades: only trades closed in the last days."},
-				"symbol":    obj("string", "stats and trades: one ticker."),
+				"days":      map[string]any{"type": "integer", "minimum": 1, "maximum": 3650, "description": "stats, trades and exits: only trades closed in the last days."},
+				"symbol":    obj("string", "stats, trades and exits: one ticker."),
 				"limit":     map[string]any{"type": "integer", "minimum": 1, "maximum": 20, "description": "trades only. Default 8."},
 			}, "view"),
 			Run: a.readJournal,
@@ -904,8 +904,17 @@ func (a *agentRun) readJournal(ctx context.Context, input json.RawMessage) (stri
 		}
 		out["trades"], out["more"] = trades, more
 		a.summary = label + " · " + plural(len(trades), "trade")
+	case "exits":
+		x, err := a.book.Exits(ctx, a.userID, f)
+		if err != nil {
+			return "", deskErr("The journal", err)
+		}
+		for k, v := range x.Brief() {
+			out[k] = v
+		}
+		a.summary = fmt.Sprintf("%s · exits%s · %s judged", label, since, plural(x.Judged, "trade"))
 	default:
-		return "", errors.New("view must be week, stats or trades")
+		return "", errors.New("view must be week, stats, trades or exits")
 	}
 	out["textCut"] = cut
 	return toJSON(out)
