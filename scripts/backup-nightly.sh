@@ -25,9 +25,12 @@ for n in "$daily" "$weekly"; do
 	case $n in '' | 0* | *[!0-9]*) die "BACKUP_KEEP_DAILY and BACKUP_KEEP_WEEKLY must be whole numbers above 0" ;; esac
 done
 
-# keep N DIR: deletes all but the newest N backups in DIR. Their names sort by time.
+# backups DIR: the backups in DIR, oldest first. Their names sort by time.
+backups() { find "$1" -maxdepth 1 -type f -name 'foretrade-*.dump' | sort; }
+
+# keep N DIR: deletes all but the newest N backups in DIR.
 keep() {
-	ls -1 "$2" | grep '^foretrade-.*\.dump$' | sort -r | tail -n "+$(($1 + 1))" | while read -r old; do rm -f "$2/$old"; done
+	backups "$2" | sort -r | tail -n "+$(($1 + 1))" | while read -r old; do rm -f "$old"; done
 }
 
 # The files belong to whoever owns the checkout, not to the container's root:
@@ -38,7 +41,7 @@ once() {
 	mkdir -p "$out/daily" "$out/weekly" || return 1
 	rm -f "$out"/daily/*.partial "$out"/weekly/*.partial # of a run that was killed
 	BACKUP_NIGHTLY=true "$here/backup.sh" "$out/daily" || return 1
-	new=$out/daily/$(ls -1 "$out/daily" | grep '^foretrade-.*\.dump$' | sort | tail -n 1)
+	new=$(backups "$out/daily" | tail -n 1)
 	week=$out/weekly/foretrade-$(date -u +%G-W%V).dump
 	if [ ! -e "$week" ]; then
 		cp "$new" "$week.partial" && mv "$week.partial" "$week" || return 1
