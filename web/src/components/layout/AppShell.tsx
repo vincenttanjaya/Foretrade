@@ -1,4 +1,4 @@
-import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Component, Fragment, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../../lib/auth'
@@ -12,6 +12,7 @@ import { IconAccount, IconAgent, IconAlert, IconLogout, IconMoon, IconMore, Icon
 import { LogoMark } from '../ui/Logo'
 import { PriceChange } from '../ui/PriceChange'
 import { Skeleton } from '../ui/Spinner'
+import { OldPrices, PullToRefresh, useVisits } from './freshness'
 import { NAV, navItem, TABS, type NavItem } from './nav'
 import { NotificationsBell } from './NotificationsBell'
 
@@ -20,6 +21,7 @@ export function AppShell() {
   const { pathname } = useLocation()
   const main = useRef<HTMLElement>(null)
   const current = navItem(pathname)
+  const { visit, refresh } = useVisits(pathname)
 
   useEffect(() => {
     main.current?.scrollTo(0, 0)
@@ -30,7 +32,7 @@ export function AppShell() {
   }, [pathname, current])
 
   return (
-    <div className="flex h-dvh bg-bg text-text print:block print:h-auto">
+    <div className="flex h-dvh bg-bg pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] text-text print:block print:h-auto">
       <a
         href="#main"
         className="sr-only z-50 rounded-md bg-ink px-3 py-2 text-sm text-ink-fg focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
@@ -63,13 +65,19 @@ export function AppShell() {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar item={current} />
         {/* `relative` contains absolutely-positioned sr-only text, so it can't widen the page on mobile. */}
-        <main id="main" ref={main} tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto focus:outline-none print:overflow-visible">
-          <PageErrorBoundary pathname={pathname}>
-            <Suspense fallback={<PageSkeleton />}>
-              <Outlet />
-            </Suspense>
-          </PageErrorBoundary>
-        </main>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <OldPrices onRefresh={refresh} />
+          <PullToRefresh page={main} pathname={pathname} onRefresh={refresh} />
+          <main id="main" ref={main} tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain focus:outline-none print:overflow-visible">
+            <PageErrorBoundary pathname={pathname}>
+              <Suspense fallback={<PageSkeleton />}>
+                <Fragment key={visit}>
+                  <Outlet />
+                </Fragment>
+              </Suspense>
+            </PageErrorBoundary>
+          </main>
+        </div>
         <nav
           aria-label="Primary"
           className="grid grid-cols-5 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
@@ -202,7 +210,7 @@ function MoreSheet({ current }: { current?: NavItem }) {
 /** In-shell placeholder while a route's code chunk loads. */
 function PageSkeleton() {
   return (
-    <div role="status" aria-label="Loading page" className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div role="status" aria-label="Loading page" className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <Skeleton className="h-3 w-28" />
       <Skeleton className="mt-4 h-10 w-80 max-w-full" />
       <Skeleton className="mt-3 h-4 w-[28rem] max-w-full" />
@@ -326,7 +334,7 @@ function PaperMoney() {
 
       <Link
         to="/account"
-        className="inline-flex h-8 items-center gap-2 rounded-full border border-border bg-surface px-3 font-mono text-[12.5px] tabular-nums transition-colors hover:border-muted/45 hover:bg-surface-2"
+        className={cx('inline-flex h-8 items-center gap-2 rounded-full border border-border bg-surface px-3 font-mono text-[12.5px] tabular-nums transition-colors hover:border-muted/45 hover:bg-surface-2', finger)}
       >
         <span className="sr-only">Paper equity</span>
         {portfolio ? (
@@ -438,7 +446,7 @@ function UserMenu({ creditsLeft }: { creditsLeft: number | null }) {
 }
 
 const menuItem =
-  'flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[13.5px] text-text transition-colors hover:bg-surface-2'
+  'flex h-9 pointer-coarse:h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[13.5px] text-text transition-colors hover:bg-surface-2'
 
 /** Serif page headline with optional micro-label, subtitle and actions. */
 export function PageHeader({
@@ -453,13 +461,13 @@ export function PageHeader({
   label?: ReactNode
 }) {
   return (
-    <header className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+    <header className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-4 md:mb-8">
       <div className="max-w-3xl min-w-0">
-        {label && <div className="label mb-2.5">{label}</div>}
+        {label && <div className="label mb-1.5 md:mb-2.5">{label}</div>}
         <h1 className="font-display text-[32px] leading-[1.08] font-medium tracking-[-0.015em] text-balance text-text md:text-[40px]">
           {title}
         </h1>
-        {subtitle && <p className="mt-2.5 text-[15px] leading-relaxed text-pretty text-muted">{subtitle}</p>}
+        {subtitle && <p className="mt-2 text-sm leading-normal text-pretty text-muted md:mt-2.5 md:text-[15px] md:leading-relaxed">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>

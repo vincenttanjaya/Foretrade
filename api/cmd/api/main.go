@@ -248,6 +248,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	launch("strategy_watches", func() { strategy.RunWatches(ctx, deps) })
 	launch("live_accounts", func() { live.New(deps).Run(ctx) })
 	launch("loss_limits", func() { deps.Plan.Run(ctx) })
+	launch("real_loss_limits", func() { realrules.New(deps).Run(ctx) })
 	launch("screener", func() { screener.Run(ctx, deps, screener.Options{MaxTickers: cfg.ScreenerMaxTickers}) })
 	launch("value", func() { value.Of(deps).Run(ctx) })
 	launch("reasons", func() { reasons.New(deps).Run(ctx) })

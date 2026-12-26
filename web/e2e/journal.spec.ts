@@ -142,7 +142,7 @@ test('real trades stand apart from paper ones', { tag: '@mobile' }, async ({ pag
   await page.getByRole('button', { name: 'Real accounts' }).click()
   await expect(page.getByText('Real money').first()).toBeVisible()
   await expect(page.getByText('1 closed trade', { exact: true })).toBeVisible() // none of the 34 paper ones
-  await expect(page.getByText('Main (PopDEX)')).toBeVisible()
+  await expect(page.getByText('Main (Binance)')).toBeVisible()
   await expect(page.getByText(/^1 trade is over, but some of its fills are missing/)).toBeVisible()
   await expectAccessible(page)
   await expectNoHorizontalScroll(page)

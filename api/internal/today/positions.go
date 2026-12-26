@@ -58,6 +58,7 @@ type book struct {
 	Named    bool   // items say which account they are about
 	Holdings []holding
 	Margin   *float64 // its margin ratio, shared by every position
+	Paused   *Item    // the account isn't checked for liquidation now, and why
 	Action   Action
 }
 
@@ -77,6 +78,9 @@ func (b book) dangers() []Item {
 	}
 	var bare, blind []holding
 	last := false
+	if b.Paused != nil {
+		add(*b.Paused)
+	}
 	for _, h := range b.Holdings {
 		item := Item{Key: h.Name, Kind: "liquidation", Symbol: h.Symbol}
 		switch {
@@ -222,6 +226,8 @@ func realBook(a live.Account) book {
 			h.Blind = "The leverage is not known. State the account's balance on My trades to have it estimated."
 		case live.UnknownOthers:
 			h.Blind = "Another position on the same balance has no price, so what is left of the balance is not known."
+		case live.UnknownExchange:
+			h.Blind = "The exchange gives no liquidation price for it now. Look at its margin there."
 		}
 		if p.Stopped && h.Blind == "" && (h.Move != nil || h.Leverage != 1) {
 			h.Blind = stopped
@@ -241,7 +247,7 @@ func realBook(a live.Account) book {
 
 // unread tells of a followed account whose numbers are old.
 func unread(a live.Account, now time.Time) (Item, bool) {
-	if a.Venue == live.VenueManual || a.Venue == live.VenueImport {
+	if !a.Synced() {
 		return Item{}, false // entered, not read
 	}
 	i := Item{Key: Real + ":" + a.ID + ":stale", Kind: "stale", Level: Careful, Account: Real, Rank: 1, At: a.SyncedAt, Action: &Action{"Open My trades", "/live"}}
@@ -280,7 +286,12 @@ func paperBook(p paper.Portfolio) book {
 	if p.Perp == nil {
 		return b // no leverage: nothing is liquidated, and a stop is a choice (My rules can ask for one)
 	}
-	if len(p.Positions) > 1 { // with one position it says what the liquidation price says
+	paused := p.Perp.Waiting()
+	if paused != "" {
+		b.Paused = &Item{Key: "paused", Kind: "unknown", Level: Careful, Rank: closeBy, Text: "Paper account: liquidation is paused.", At: p.Perp.Paused.Since,
+			Detail: paused + " Until that changes nothing in this account is liquidated, even where a real exchange would do it."}
+	}
+	if len(p.Positions) > 1 && paused == "" { // with one position it says what the liquidation price says
 		b.Margin = p.Perp.MarginRatioPct
 	}
 	for _, x := range p.Positions {
@@ -288,9 +299,7 @@ func paperBook(p paper.Portfolio) book {
 		long := x.Qty > 0
 		if x.Perp != nil {
 			h.Leverage = float64(x.Perp.Leverage)
-			if slices.Contains(p.Perp.Unpriced, x.Symbol) {
-				h.Blind = "There is no live price for it right now. The paper account waits for one before it closes anything."
-			} else if liq := x.Perp.LiquidationPrice; liq != nil && x.MarkPrice > 0 {
+			if liq := x.Perp.LiquidationPrice; liq != nil && x.MarkPrice > 0 && paused == "" { // paused: worked out from a price that isn't live
 				move := (*liq/x.MarkPrice - 1) * 100
 				h.Liquidation, h.Move, h.Past = liq, &move, long == (move >= 0)
 			}

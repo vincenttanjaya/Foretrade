@@ -607,7 +607,7 @@ func (e *Engine) snapshot(ctx context.Context, userID string) (Portfolio, map[st
 	if err != nil {
 		return Portfolio{}, nil, err
 	}
-	return buildPortfolio(acct, positions, marks), halted, tx.Commit(ctx)
+	return buildPortfolio(acct, positions, marks, halted), halted, tx.Commit(ctx)
 }
 
 func round(x float64, places int) float64 {
@@ -626,15 +626,6 @@ func list(symbols []string) string {
 		return strings.Join(symbols, "")
 	}
 	return strings.Join(symbols[:len(symbols)-1], ", ") + " and " + symbols[len(symbols)-1]
-}
-
-// count is "two" … "nine", then digits.
-func count(n int) string {
-	words := []string{"", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"}
-	if n > 0 && n < len(words) {
-		return words[n]
-	}
-	return strconv.Itoa(n)
 }
 
 func sharedDays(a, b []float64) int {

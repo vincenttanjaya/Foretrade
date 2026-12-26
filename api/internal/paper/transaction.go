@@ -34,7 +34,7 @@ func (e *Engine) LockTx(ctx context.Context, tx pgx.Tx, userID string, quotes []
 	return l, nil
 }
 
-func (l *Ledger) Portfolio() Portfolio { return buildPortfolio(l.acct, l.positions, l.marks) }
+func (l *Ledger) Portfolio() Portfolio { return buildPortfolio(l.acct, l.positions, l.marks, l.halted) }
 
 // CheckAutomation is Engine.CheckAutomation under the retained account lock.
 func (l *Ledger) CheckAutomation(symbol string, leverage *int) error {

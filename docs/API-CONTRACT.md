@@ -1311,7 +1311,10 @@ type PerpAccount = { feeRate: number;
                      marginRatioPct: number | null; // maintenanceMargin / marginEquity × 100, capped at 1000; null = no position
                      funding: number;            // net funding since the reset, < 0 = paid (already in cash and realizedPnl)
                      fundingMissedHours: number; // position-hours no rate could be had for: nothing was charged
-                     unpriced: string[] }        // positions with no live mark: liquidation waits while there are any
+                     unpriced: string[];         // positions with no mark at all: valued at their entry
+                     // set while a position has no live price (none, or halted): the whole account isn't checked for liquidation then,
+                     // since its equity is unknown. `since` null = the next check, within 15 s, notes it
+                     liquidationPaused: { symbols: string[]; since: string | null } | null }
 type PerpPosition = { leverage: number; maxLeverage: number; marginUsed: number; maintenanceMargin: number;
                       liquidationPrice: number | null; // this symbol's mark at which the account is liquidated, every
                                                        // other mark unchanged; null = no price of it alone does that
@@ -1590,10 +1593,10 @@ symbol up on the paper account only (a note may be on a real trade, and its card
 | Card | Its button sends |
 | --- | --- |
 | `hold_plan` | nothing: it links to `/hold` and to the paper ticket, filled in |
-| `exits` | `PUT /api/portfolio/positions/{symbol}/exits` with `plan`, `set` and `expectQty: qty`. A position of another size is `409` |
-| `close` | `POST /api/portfolio/close` with `pct` and `proposalId`: it fills once. The web refuses it when the position's size changed. `GET /api/chats/{id}` fills in `status` and `trade` like a trade card's |
-| `watch` | `PUT /api/watchlists/{id}/items/{symbol}` (the card's `listId`) with the note and target that are not null |
-| `rule` | `PUT /api/plan/rules` with the user's rules as they are now and this one changed. A looser limit waits for the user's next day (`waitsTo`). Refused by the web when the rule in force is no longer `current` |
+| `exits` | `PUT /api/portfolio/positions/{symbol}/exits` with `plan`, `set`, `expectQty: qty` and `expect: current`. A position of another size, or with other exits by now, is `409` |
+| `close` | `POST /api/portfolio/close` with `pct`, `proposalId` and `expectQty: qty`: it fills once, and a position of another size is `409`. `GET /api/chats/{id}` fills in `status` and `trade` like a trade card's |
+| `watch` | `PUT /api/watchlists/{id}/items/{symbol}` (the card's `listId`) with the note and target that are not null and `expect: was`. An entry that changed since is `409`; the web refuses a change on a card stored without `was` |
+| `rule` | `PUT /api/plan/rules` with the user's rules as they are now and this one changed. A looser limit waits for the user's next day (`waitsTo`). Refused by the web when the rule in force is no longer `current`, or what waits for tomorrow is no longer `asked` |
 | `journal_note` | `PATCH /api/journal/trades/{id}/note` (the card's `tradeId`) with `patch`, whose `text` holds the old text and the `added` words. Refused by the web when the note is no longer `before` |
 
 ```ts
@@ -1609,8 +1612,8 @@ type ExitLevels = { stopLoss: number | null; takeProfit: number | null; exits: P
   | { type: "close"; data: { proposalId: string; symbol: string; side: "long" | "short"; qty: number /* signed */; pct: number; markPrice: number;
         value: number; pnl: number /* estimate, closing costs included */; rationale: string; status: "open" | "filled"; trade: Trade | null } }
   | { type: "watch"; data: { listId: string; listName: string; symbol: string; name: string; note: string | null; target: number | null;
-        currency: string; listed: boolean } }
-  | { type: "rule"; data: { key: RuleKey; current: Rule | null; proposed: Rule | null /* off */; waitsTo: string | null; rationale: string } }
+        currency: string; listed: boolean; was: WatchSeen } }
+  | { type: "rule"; data: { key: RuleKey; current: Rule | null; asked: Rule | null /* asked for last: a change that waits, else current */; proposed: Rule | null /* off */; waitsTo: string | null; rationale: string } }
   | { type: "journal_note"; data: { tradeId: string; account: "paper" | "real"; symbol: string; side: "long" | "short"; openedAt: string;
         pnl: number | null; before: NotePatch; patch: NotePatch; added: string } }
 ```
@@ -5476,15 +5479,17 @@ Auth required. Free except the written review. The journal reads fills and never
 rebuilds round trips, keeps the user's notes on them, and measures how they trade.
 
 **Account kinds.** Every trade is `paper` or `real`; each read is of one kind (`account`, default `paper`) and no figure
-mixes them. Real fills and funding are what "My trades" stored: an exchange account read by its public address, positions
+mixes them. Real fills and funding are what "My trades" stored: an exchange account read by its public address or with a key that can only read, positions
 typed in and imported files (`journal.Live`). `counts` gives both kinds on every list: `{ "paper": { closed, open } | null, "real": … }`, null when
 that account could not be read just now.
 
 **Round trip.** A position from flat to flat; an order that crosses zero closes one and opens the next, its fee split by
 quantity. Fills less than a minute apart are slices of one order, not a scale-in. In hedge mode the long and the short
 side are separate. The id is `p_<fill id>` or `r_<fill id>`, after the opening fill, so it never changes. A real fill's id
-is `popdex:<hash of the address>:<execution id>`, `manual:<position id>:…` or `import:<row hash>`: it comes from what the exchange
-or the file says, so a new sync, a new import, or removing an account and adding it back keeps the notes. (An account typed in
+is `popdex:<hash of the address>:<execution id>`, `binance:<contract>:<trade id>` (Binance counts trades within a contract), `bitget:<trade id>`,
+`manual:<position id>:…` or `import:<row hash>`: it comes from what the exchange
+or the file says, so a new sync, a new import, another key, or removing an account and adding it back keeps the notes. Binance and Bitget do not say which
+side of a hedged contract a funding payment was for: it goes to the only side open then, and with both open `fundingMissing` is true on both. (An account typed in
 is gone with its positions when it is removed.)
 
 ```ts
@@ -5842,7 +5847,11 @@ A rule that needs something the account does not show (its worth, a stop, a pric
 one broken position makes the rule `broken`. `unread`: an imported account, one never read, or one not read for 5 minutes with
 something open (40 without). The day's result is worked back from what is held now: the fills since are taken back, and what
 was held at the start is priced from the 15-minute candle that ended then (`estimated`), unless our candles are of something
-else than the exchange's price says. There is no latch here: the result is the one now.
+else than the exchange's price says. A reached loss limit latches here too (`live_latches`), for each account read from an
+exchange: it is looked at every minute and on each read of the report, the finding says "You were down $300 earlier today",
+and `day` and `week` stay the result now. Resetting the paper account doesn't touch it. Nothing latches while the
+executions known don't add up to what is held (a fill not read yet, or a position older than the history), nor for an account
+entered by hand, where a loss can be a typing mistake: those show the result now.
 
 `POST /api/plan/check` `{ "symbol", "side": "buy"|"sell", "notional"?|"qty"?, "price"?, "stopLoss"?, "takeProfit"?, "leverage"? }`
 checks a paper order without placing it. `price` is a limit order's; without it the mark now. Bad input 400, no price 502 →
@@ -6126,7 +6135,10 @@ key the exchange does not show it to is a 400 too. The key is sealed under `SECR
 bound to it, follows a `SECRET_KEY_PREVIOUS` rotation, is never in an answer (only `key.hint`, the API key's last 4 characters), an error
 or a log, and goes with the account. Its rights are asked again every hour. A key that gained one is deleted, the account stops
 (`key_rights`) and an urgent `exchange_key` item goes to the bell. An answer that is not understood stops the reading (`key_unclear`)
-until a later one is. While the exchange can't be asked, the last good answer counts for 24 hours.
+until a later one is. While the exchange can't be asked, the last good answer counts for 24 hours. Two keys of one exchange account are
+known as one by its id there: Bitget's in the answer about the rights, Binance's from `/api/v3/account`, of which nothing else is kept. If Binance
+does not tell it, only the same key is recognised. A removed key can still be in an older backup of the database, sealed: delete it at the
+exchange as well.
 
 **Routes.** A resource of another user is a 404.
 
@@ -6135,7 +6147,7 @@ until a later one is. While the exchange can't be asked, the last good answer co
 | `GET /api/live` | → `LiveSnapshot`. Never waits for an exchange. Tells the background reader that the user is looking |
 | `GET /api/live/fills?account=&limit=` | → `{ "fills": LiveFill[] }`, the newest first, 1..200 (default 50) |
 | `POST /api/live/accounts` | `{ "venue", "address"?, "label"?, "balance"?, "key"?, "secret"?, "passphrase"? }` → 201 `{ "account": LiveAccount, "subaccounts": string[] }`. PopDEX: 400 when it has no such account, 409 when it does not answer; the positions are read before the answer, the past afterwards. `subaccounts`: the wallet's own, each an address to add by itself. `balance`: manual and import only. `key` and `secret`: Binance and Bitget only, `passphrase`: Bitget only; 409 for an account read already |
-| `PUT /api/live/accounts/{id}/key` | `{ "key", "secret", "passphrase"? }` → `{ "account" }`. Another key for the same account, checked as a new one; its history stays. 400 for an account without a key, and for a key of another Bitget account |
+| `PUT /api/live/accounts/{id}/key` | `{ "key", "secret", "passphrase"? }` → `{ "account" }`. Another key for the same account, checked as a new one; its history stays. 400 for an account without a key, and for a key of another account at that exchange |
 | `PATCH /api/live/accounts/{id}` | `{ "label"?, "balance"? }` → `{ "account" }`. `balance: null` forgets it; 400 for an account read from an exchange |
 | `DELETE /api/live/accounts/{id}` | → 204. Deletes everything stored for it |
 | `POST /api/live/positions` | `PositionInput` → 201 `{ "account", "positionId" }` |
@@ -6177,7 +6189,7 @@ type LivePosition = {
   leverage: number | null; marginMode: 'cross' | 'isolated' | ''; margin: number | null // leverage: the setting
   unrealizedPnl: number | null; unrealizedPctMargin: number | null; unrealizedPctEquity: number | null
   liquidationPrice: number | null; liquidationMovePct: number | null; liquidationEstimated: boolean // move from the mark, < 0 = a fall
-  liquidationUnknown: '' | 'price' | 'leverage' | 'others' // what is missing to tell where; '' with no liquidationPrice: no price does
+  liquidationUnknown: '' | 'price' | 'leverage' | 'others' | 'exchange' /* Binance, Bitget: it gives none */ // what is missing to tell where; '' with no liquidationPrice: no price does
   stops: 'set' | 'none' | 'unknown'; stop: LiveExit | null; target: LiveExit | null
   fundingPaid: number | null; fundingRatePct: number | null; fundingPerDay: number | null // paid < 0; the rate is hourly
   fees: number | null; openedAt: string | null
@@ -6212,12 +6224,16 @@ fixed list of paths, 8 seconds each, no redirect followed, the clock taken from 
 
 - Binance (`/fapi/v3/account`, `accountConfig`, `v3/positionRisk`, `symbolConfig`, `openOrders`, `openAlgoOrders`, `userTrades`, `income`): no
   funding or fees since a position opened, and no opening time; a funding payment has no rate or size (0). `cause` is never told. `userTrades` wants
-  a symbol, so the income names the ones traded: a trade with no fee and no result in a contract no longer held is missed. Without multi-assets
+  a symbol, so the income names the ones traded: a trade with no fee and no result in a contract no longer held is missed.
+  Trades and funding of a contract that is not in dollars (ETHBTC) are left out. Without multi-assets
   mode the equity is the dollar assets' (USDT, USDC, …), and `marginRatioPct` the worse asset's.
 - Bitget classic (`/api/v2/mix/…`: accounts, all-position, orders-plan-pending, fills, bill) and unified (`/api/v3/…`: account/assets,
   current-position, unfilled-strategy-orders, fills, financial-records). A code 40085 says that the account is unified. In the classic hedge
   mode an order's `side` is the position's, so closing a long is a "buy" there and a "sell" here. Funding and fees since opening are null for a
   classic account, the free margin for a unified one, the funding rate for both. A resting limit order that takes a profit is not read.
+- A liquidation price of 0: a unified Bitget account documents it as "liquidation will not occur". Binance and classic Bitget do not say what it
+  means, so it is `liquidationUnknown: 'exchange'`, never "none", and no estimate is made on PopDEX's steps. One case is certain without
+  them: a long worth less than the one dollar coin behind it, after all maintenance.
 - Portfolio margin, coin-margined and (Bitget) USDC-margined contracts are not read. A trailing stop, a trigger order whose effect is not told
   and an order of an unknown type make `stops` "unknown".
 - `symbol`: Binance's stock contracts are Foretrade's own rows for them (`NVDA@BINANCE`), coins the coin. At Bitget the stocks its own guides
@@ -6401,14 +6417,16 @@ for, listed Asian stocks included. The star on the trade page and the last card 
   so is an eleventh list.
 - `PATCH /api/watchlists/{id}` `{ name?: string, order?: string[] }` → `{ "list" }`. `order` is every symbol of the list once, else `409 conflict` (it changed elsewhere).
 - `DELETE /api/watchlists/{id}` → 204.
-- `PUT /api/watchlists/{id}/items/{symbol}` `{ note?: string, target?: number | null }` → `{ "list" }`: adds the market at the end, or changes it there.
+- `PUT /api/watchlists/{id}/items/{symbol}` `{ note?: string, target?: number | null, expect?: WatchSeen }` → `{ "list" }`: adds the market at the end, or changes it there.
   A field left out stays; `null` clears the target. `{id}` may be `default`, here and in the next: the first list, made ("Watchlist") when there is none.
   A note has at most 200 characters. An unknown symbol → 400, a 41st → 409.
+  `expect` is how the entry stood when the change was drafted (an agent card's `was`): when it is no longer so → `409`, unless it reads as asked already.
 - `DELETE /api/watchlists/{id}/items/{symbol}` → `{ "list" }`; one that is not on it changes nothing.
 - `GET /api/watchlists/{id}/rows` → `{ "rows": WatchRow[], "more": boolean }`, in the list's order.
 
 ```ts
 type Watchlist = { id: string; name: string; items: WatchItem[] }
+type WatchSeen = { listed: boolean; note: string; target: number | null }  // not listed: "" and null
 type WatchItem = { symbol: string; name: string; note: string; target: number | null
   currency: string }  // the target's: a quote-feed stock's own (JPY), else USD
 type WatchRow = WatchItem & {
@@ -6912,7 +6930,8 @@ of the stop to break-even, a trailing stop, limit orders that carry all of it an
 position built in steps. Paper only, as everything here. The server looks at prices every 15 s and only at the last
 price; a real venue checks continuously, so a wick between two looks is missed and a gap fills past a level.
 
-**Partial close.** `POST /api/portfolio/close` `{ symbol, pct?: number, qty?: number, proposalId?: string }`: `pct` (0 < pct ≤ 100) or
+**Partial close.** `POST /api/portfolio/close` `{ symbol, pct?: number, qty?: number, proposalId?: string, expectQty?: number }`
+(`expectQty`, signed: `409` when the position is another size by now): `pct` (0 < pct ≤ 100) or
 `qty` (> 0) of the position, or all of it with neither. The size is taken from the position under the account lock and never
 opens the other side: more than it holds closes it. `source: "manual"`, note "Closed 25%" or "Partial close" (a full close
 has none). A part worth under $1 → 400. `proposalId` is a client's own id: a repeat is `409 conflict` and changes nothing.
@@ -6934,9 +6953,10 @@ type PositionExits = { // Position.exits; absent when the position has none
 ```
 
 `PUT /api/portfolio/positions/{symbol}/exits` `ExitPlan & { stopLoss?: number | null, takeProfit?: number | null, expectQty?: number,
-dryRun?: boolean }` → `200 { "portfolio": Portfolio }`: replaces the exits of an open position (an empty plan clears them).
+expect?: { stopLoss, takeProfit, exits }, dryRun?: boolean }` → `200 { "portfolio": Portfolio }`: replaces the exits of an open position (an empty plan clears them).
 An absent `stopLoss` / `takeProfit` keeps the position's, `null` clears it. `expectQty` (signed): `409 conflict` when the position is
-another size by now. `dryRun` returns the portfolio as it would be and stores nothing. No position → 404. `400` names the rule broken.
+another size by now. `expect` is what hung on the position when the change was drafted (an agent card's `current`): `409` when the
+user has set something else since; a stop moved by its own trail or break-even move is no change. `dryRun` returns the portfolio as it would be and stores nothing. No position → 404. `400` names the rule broken.
 `POST /api/orders` and a buy/sell `POST /api/alerts` at a price take the same plan as `exits`; it replaces those of the resulting
 position, and an order without it keeps them.
 
@@ -7781,6 +7801,13 @@ create table plan_baselines (user_id uuid not null references users on delete ca
 create table plan_latches (user_id uuid not null references users on delete cascade, key text not null check (key in ('dayLoss', 'weekLoss')),
   at timestamptz not null, until timestamptz not null, reached_at timestamptz not null, loss double precision not null,
   limit_usd double precision not null, primary key (user_id, key, at));
+-- 0073_pauses_and_latches.sql: since when a missing price holds up the paper liquidation (null: nothing does), and the loss
+-- limits a followed real account reached
+alter table accounts add column liquidation_paused_at timestamptz;
+create table live_latches (account_id uuid not null, user_id uuid not null, key text not null check (key in ('dayLoss', 'weekLoss')),
+  at timestamptz not null, until timestamptz not null, reached_at timestamptz not null, loss double precision not null,
+  limit_usd double precision not null, estimated boolean not null, primary key (account_id, key, at),
+  foreign key (account_id, user_id) references live_accounts (id, user_id) on delete cascade);
 -- 0054_value.sql: conviction ideas (§3). Accounts point in time, one row per company, the forward record, saves and notes
 create table value_facts (symbol text not null, source text not null check (source in ('yahoo', 'sec')), concept text not null,
   period_start date not null, period_end date not null, value double precision not null, filed date not null, estimated boolean not null,

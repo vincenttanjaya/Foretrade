@@ -143,12 +143,12 @@ export function NotificationsBell() {
             {items.map((n) => {
               const [Icon, tone] = ICONS[n.kind as NotificationKind] ?? (n.urgency === 'urgent' ? [IconAlert, 'text-down'] : [IconBell, 'text-muted'])
               return (
-                <li key={n.id} className="flex gap-3 px-4 py-3">
+                <li key={n.id} className="relative flex gap-3 px-4 py-3">
                   <span className={cx('mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-surface-2', tone)}>
                     <Icon size={15} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <Link to={n.link} onClick={close} className="block text-[13.5px] leading-snug font-medium text-text hover:underline">
+                    <Link to={n.link} onClick={close} className="block text-[13.5px] leading-snug font-medium text-text after:absolute after:inset-0 hover:underline" /* the whole row opens it */>
                       {n.title}
                     </Link>
                     <p className="mt-0.5 text-[12.5px] leading-snug text-pretty text-muted">{n.body}</p>
@@ -161,7 +161,7 @@ export function NotificationsBell() {
                             close()
                             navigate('/', { state: { prompt: alertPrompt(n), context: n.symbol ? { symbol: n.symbol } : undefined } })
                           }}
-                          className="font-medium text-accent-ink hover:underline"
+                          className="tap z-1 font-medium text-accent-ink hover:underline pointer-fine:relative"
                         >
                           Ask the agent
                         </button>

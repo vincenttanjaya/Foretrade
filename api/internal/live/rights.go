@@ -3,7 +3,9 @@ package live
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/live/readonly"
@@ -31,7 +33,7 @@ func (s *Service) rightsOf(ctx context.Context, venue string, k readonly.Key) (r
 			return rights{}, err
 		}
 		r, err := binanceRights(d)
-		r.ref = hashed(k.Key) // the answer has no account id
+		r.ref = hashed(k.Key) // the answer has no account id: ownerOf may know it
 		return r, err
 	}
 	var classic struct {
@@ -56,6 +58,29 @@ func (s *Service) rightsOf(ctx context.Context, venue string, k readonly.Key) (r
 		return rights{}, err
 	}
 	return unifiedRights(d.UserID, d.IPs, d.PermType, d.Permissions)
+}
+
+// owned is a Binance account's ref when its own id is known, not only the key's hash.
+const owned = "uid:"
+
+// ownerOf is the id of the Binance account k opens, "" when a key that only
+// reads futures is not told. It stands in the spot account's answer, the only
+// place that has one; nothing else of that answer is kept.
+func (s *Service) ownerOf(ctx context.Context, k readonly.Key) (string, error) {
+	var d struct{ UID int64 }
+	_, err := s.exchange.Get(ctx, readonly.BinanceOwner, k, url.Values{"omitZeroBalances": {"true"}}, &d)
+	switch kind := readonly.KindOf(err); {
+	case kind == readonly.BadKey || kind == readonly.NoRight || err == nil && d.UID <= 0:
+		return "", nil
+	case err != nil:
+		return "", err
+	}
+	return owned + strconv.FormatInt(d.UID, 10), nil
+}
+
+// other reports that two refs name different accounts, as far as they tell.
+func other(venue, a, b string) bool {
+	return a != b && (venue == VenueBitget || strings.HasPrefix(a, owned) && strings.HasPrefix(b, owned))
 }
 
 // binanceBoxes are the rights Binance tells of a key, by the box that gives

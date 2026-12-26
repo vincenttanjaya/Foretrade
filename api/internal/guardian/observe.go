@@ -2,7 +2,6 @@ package guardian
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/live"
@@ -27,6 +26,7 @@ const (
 	noAccount  = "The exchange no longer finds this account, so what is shown is old. Check its address on My trades."
 	noLeverage = "Its leverage is not known. State the account's balance on My trades to have it estimated."
 	noOthers   = "Another position on the same balance has no price, so what is left of the balance is not known."
+	noAnswerTo = "The exchange gives no liquidation price for it now. Look at its margin there."
 	noPrices   = "Prices can't be read right now."
 )
 
@@ -34,7 +34,7 @@ const (
 func realPositions(snap live.Snapshot, now time.Time) []Seen {
 	var out []Seen
 	for _, a := range snap.Accounts {
-		byHand := a.Venue == live.VenueManual || a.Venue == live.VenueImport
+		byHand := !a.Synced()
 		for _, p := range a.Positions {
 			x := Seen{Key: Real + ":" + a.ID + ":" + p.VenueSymbol + ":" + p.Side, Account: Real, AccountID: a.ID, ByHand: byHand, EntryID: p.ID, MarginMode: p.MarginMode,
 				Symbol: p.Symbol, Contract: p.VenueSymbol, Known: p.Known, Side: p.Side, Liquidation: p.LiquidationPrice, Estimated: p.LiquidationEstimated,
@@ -73,6 +73,8 @@ func realPositions(snap live.Snapshot, now time.Time) []Seen {
 				x.Blind = noLeverage
 			case p.LiquidationUnknown == live.UnknownOthers:
 				x.Blind = noOthers
+			case p.LiquidationUnknown == live.UnknownExchange:
+				x.Blind = noAnswerTo
 			}
 			out = append(out, x)
 		}
@@ -80,7 +82,8 @@ func realPositions(snap live.Snapshot, now time.Time) []Seen {
 	return out
 }
 
-// paperPositions are the paper account's. perDay is what a dollar held long costs in a day, by symbol.
+// paperPositions are the paper account's. While one of them has no live price, none can be told: they share one margin.
+// perDay is what a dollar held long costs in a day, by symbol.
 func paperPositions(p paper.Portfolio, perDay func(symbol string) *float64) []Seen {
 	var out []Seen
 	for _, h := range p.Positions {
@@ -97,7 +100,9 @@ func paperPositions(p paper.Portfolio, perDay func(symbol string) *float64) []Se
 			x.Leverage, x.Margin, x.Estimated = float64(h.Perp.Leverage), &h.Perp.MarginUsed, true
 			x.Paid = new(-h.Perp.Funding)
 			switch {
-			case p.Perp != nil && slices.Contains(p.Perp.Unpriced, h.Symbol) || !(h.MarkPrice > 0):
+			case p.Perp != nil && p.Perp.Paused != nil:
+				x.Blind = p.Perp.Waiting() + " Until that changes nothing in the paper account is liquidated, even where a real exchange would do it."
+			case !(h.MarkPrice > 0):
 				x.Blind = noPrice
 			case h.Stopped:
 				x.Blind = oldPrice

@@ -171,7 +171,7 @@ function ForecastDashboard() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <section className="grid gap-4 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
         <Hero total={list?.length} running={running} completed={completed} more={olderMine.more} />
         <div className="grid grid-cols-3 gap-3 lg:grid-cols-1">
@@ -339,7 +339,7 @@ function ForecastDashboard() {
 function Hero({ total, running, completed, more }: { total?: number; running: number; completed: number; more: boolean }) {
   const plus = more ? '+' : '' // older forecasts are not loaded
   return (
-    <div className="relative overflow-hidden rounded-[14px] bg-ink p-6 text-ink-fg md:p-8">
+    <div className="relative overflow-hidden rounded-[14px] bg-ink p-5 text-ink-fg md:p-8">
       {/* Decorative target rings, echoing the Forecasts icon. */}
       <svg
         aria-hidden="true"
@@ -355,14 +355,14 @@ function Hero({ total, running, completed, more }: { total?: number; running: nu
         <div className="label text-ink-fg/60">
           Foretrade · {total == null ? 'Forecast desk' : `${total}${plus} forecast${total === 1 ? '' : 's'}`}
         </div>
-        <h1 className="mt-3 font-display text-[40px] leading-[1.02] font-medium tracking-[-0.02em] md:text-[54px]">
+        <h1 className="mt-1.5 font-display text-[30px] md:mt-3 leading-[1.02] font-medium tracking-[-0.02em] md:text-[54px]">
           Your forecasts.
         </h1>
-        <p className="mt-3 max-w-md text-[15px] leading-relaxed text-ink-fg/70">
+        <p className="mt-2 max-w-md text-sm leading-normal text-ink-fg/70 md:mt-3 md:text-[15px] md:leading-relaxed">
           Probability estimates from three specialist agents and an aggregator, with an evidence trail, scored against
           resolved outcomes in the track record below.
         </p>
-        <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-3">
+        <div className="mt-4 md:mt-7 flex flex-wrap items-center gap-x-5 gap-y-3">
           <Link to="/forecasts/new" className={buttonClass('accent', 'lg')}>
             <span aria-hidden="true" className="-mr-0.5 text-lg leading-none">+</span> New forecast
           </Link>

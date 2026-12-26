@@ -140,7 +140,7 @@ type Position struct {
 	LiquidationPrice     *float64 `json:"liquidationPrice"`
 	LiquidationMovePct   *float64 `json:"liquidationMovePct"` // from the mark; < 0 = a fall
 	LiquidationEstimated bool     `json:"liquidationEstimated"`
-	LiquidationUnknown   string   `json:"liquidationUnknown"` // price | leverage | others: what is missing to tell; "" with no LiquidationPrice: no price does
+	LiquidationUnknown   string   `json:"liquidationUnknown"` // price | leverage | others | exchange: what is missing to tell; "" with no LiquidationPrice: no price does
 
 	Stops  string `json:"stops"` // set | none | unknown: whether a stop is set
 	Stop   *Exit  `json:"stop"`
@@ -161,6 +161,7 @@ const (
 	UnknownPrice    = "price"    // the position's own price
 	UnknownLeverage = "leverage" // its leverage, and the account's balance is not stated
 	UnknownOthers   = "others"   // the price of another position on the same balance
+	UnknownExchange = "exchange" // the exchange gives none, and its margin steps are not known here
 )
 
 // NoLiquidation says why p has no liquidation price.
@@ -172,6 +173,8 @@ func (p Position) NoLiquidation() string {
 		return "Unknown: its leverage is not known, and the account's balance is not stated."
 	case UnknownOthers:
 		return "Unknown: another position on the same balance has no price."
+	case UnknownExchange:
+		return "Unknown: the exchange gives no liquidation price for it now."
 	}
 	return "By the estimate, no price of this market alone would liquidate it."
 }
@@ -199,8 +202,14 @@ type Service struct {
 func New(d *app.Deps) *Service {
 	s := &Service{d: d, adding: auth.NewLimiter(10, time.Minute), exchange: readonly.Default}
 	s.readers = map[string]func(row) reader{
-		VenuePopdex:  func(a row) reader { return popdex{d.Market, a.Address} },
-		VenueBinance: func(a row) reader { return &binance{ask: s.exchange, market: d.Market, key: a.key.Key} },
+		VenuePopdex: func(a row) reader { return popdex{d.Market, a.Address} },
+		VenueBinance: func(a row) reader {
+			b := &binance{ask: s.exchange, market: d.Market, key: a.key.Key}
+			if a.State != nil {
+				b.before = a.State.Positions
+			}
+			return b
+		},
 		VenueBitget: func(a row) reader {
 			if b := (bitget{ask: s.exchange, key: a.key.Key}); a.key.unified {
 				return &unified{b}
@@ -234,14 +243,36 @@ func (s *Service) Register(mux *http.ServeMux) {
 
 const fillColumns = `account_id::text, ext_id, symbol, venue_symbol, side, position_side, qty, price, fee, fee_asset, realized_pnl, order_id, maker, cause, at`
 
-// Fills are the user's real executions since since, oldest first, over every account.
+// Fills are the user's real executions since since, oldest first, over every
+// account. The slices of an order share a moment: there an exchange's ids count
+// up, so a longer one is later (NVDAUSDT:9, then NVDAUSDT:10).
 func (s *Service) Fills(ctx context.Context, userID string, since time.Time) ([]Fill, error) {
-	rows, err := s.d.DB.Query(ctx, "select "+fillColumns+" from live_fills where user_id = $1 and at >= $2 order by at, ext_id", userID, since)
+	rows, err := s.d.DB.Query(ctx, "select "+fillColumns+" from live_fills where user_id = $1 and at >= $2 order by at, length(ext_id), ext_id", userID, since)
 	if err != nil {
 		return nil, err
 	}
 	fills, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Fill])
 	return inOrder(fills), err
+}
+
+// Net is what the user's executions before before come to, signed, by account and contract.
+func (s *Service) Net(ctx context.Context, userID string, before time.Time) (map[string]map[string]float64, error) {
+	rows, err := s.d.DB.Query(ctx, `select account_id::text, venue_symbol, sum(case when side = 'sell' then -qty else qty end) from live_fills
+		where user_id = $1 and at < $2 group by 1, 2`, userID, before)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[string]float64{}
+	var id, contract string
+	var qty float64
+	_, err = pgx.ForEachRow(rows, []any{&id, &contract, &qty}, func() error {
+		if out[id] == nil {
+			out[id] = map[string]float64{}
+		}
+		out[id][contract] = qty
+		return nil
+	})
+	return out, err
 }
 
 // Funding is the user's real funding payments since since, oldest first, over

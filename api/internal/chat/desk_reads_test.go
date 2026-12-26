@@ -147,7 +147,7 @@ func TestSizePosition(t *testing.T) {
 // and the wallet address never show.
 func TestRealPositions(t *testing.T) {
 	e, a, run := deskRun(t)
-	if out, err := run("get_my_desk", `{"view":"real_positions"}`); err != nil || !strings.Contains(out, "no real account") {
+	if out, err := run("get_my_desk", `{"view":"real_positions"}`); err != nil || !strings.Contains(out, "no real account") || !strings.Contains(out, "Binance or Bitget") {
 		t.Fatalf("%s %v", out, err)
 	}
 	live.New(e.Deps).Register(e.Mux)
@@ -167,6 +167,12 @@ func TestRealPositions(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("lacks %q: %s", want, out)
 		}
+	}
+	if _, err := e.DB.Exec(t.Context(), "insert into live_accounts (user_id, venue, label, problem) values ($1, 'binance', 'Futures', 'key_refused')", e.User); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run("get_my_desk", `{"view":"real_positions"}`); err != nil || !strings.Contains(out, "Binance no longer accepts the key.") {
+		t.Errorf("why it can't be read: %s %v", out, err)
 	}
 	if strings.Contains(out, "SOL") || strings.Contains(out, "Someone") || strings.Contains(out, "address") || a.card != nil {
 		t.Errorf("%s", out)

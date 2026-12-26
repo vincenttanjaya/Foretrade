@@ -427,7 +427,7 @@ export function AutomationsPage() {
   const active = (alerts ?? []).filter((a) => a.status === 'active').length
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <PageHeader
         label="Automations · paper"
         title="Automations"

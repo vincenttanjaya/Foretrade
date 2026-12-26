@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -317,7 +318,42 @@ type PerpAccount struct {
 	MarginRatioPct    *float64 `json:"marginRatioPct"`    // maintenance ÷ margin equity; liquidation at 100, null with nothing open
 	Funding           float64  `json:"funding"`           // net funding since the reset, < 0 = paid
 	FundingMissed     int      `json:"fundingMissedHours"`
-	Unpriced          []string `json:"unpriced"` // positions without a live mark: liquidation waits for them
+	Unpriced          []string `json:"unpriced"` // positions without any mark: valued at their entry
+	// Set while the account can't be liquidated, though a real exchange might do it.
+	Paused *LiquidationPause `json:"liquidationPaused"`
+}
+
+// LiquidationPause is why a perp account isn't checked for liquidation now.
+type LiquidationPause struct {
+	Symbols []string   `json:"symbols"` // the positions without a live price; one that isn't in PerpAccount.Unpriced is halted
+	Since   *time.Time `json:"since"`   // null until the next check notes it, within 15 s
+}
+
+// Waiting says why a is not checked for liquidation now, "" when it is.
+func (a *PerpAccount) Waiting() string {
+	if a == nil || a.Paused == nil {
+		return ""
+	}
+	var gone, halted []string
+	for _, sym := range a.Paused.Symbols {
+		if slices.Contains(a.Unpriced, sym) {
+			gone = append(gone, sym)
+		} else {
+			halted = append(halted, sym)
+		}
+	}
+	var why []string
+	if len(gone) > 0 {
+		why = append(why, "There is no live price for "+list(gone)+".")
+	}
+	switch len(halted) {
+	case 0:
+	case 1:
+		why = append(why, halted[0]+" is halted, so its price is old.")
+	default:
+		why = append(why, list(halted)+" are halted, so their prices are old.")
+	}
+	return strings.Join(why, " ")
 }
 
 // PerpPosition is one position's margin state (Position.perp).
@@ -334,7 +370,7 @@ type PerpPosition struct {
 // symbol not held yet can still take, so what the free margin carries on the most cautious terms.
 // ponytail: PopDEX's. A thin Binance contract takes less past $50,000 (4x, then 3x and 2x); such an order is refused
 // with the margin it needs. Carry its table too if that turns up often.
-func (p *Portfolio) addMargin(a account, positions map[string]position, marks map[string]float64) {
+func (p *Portfolio) addMargin(a account, positions map[string]position, marks map[string]float64, halted map[string]bool) {
 	equity, initial, maintenance := margin(a.Cash, positions, marks)
 	m := &PerpAccount{FeeRate: PerpFeeRate, MarginEquity: equity, MarginUsed: initial, FreeMargin: max(equity-initial, 0),
 		MaintenanceMargin: maintenance, Funding: a.Funding, FundingMissed: a.FundingMissed, Unpriced: []string{}}
@@ -345,10 +381,13 @@ func (p *Portfolio) addMargin(a account, positions map[string]position, marks ma
 		}
 		m.MarginRatioPct = &ratio
 	}
+	if waits := waitsFor(positions, marks, halted); len(waits) > 0 {
+		m.Paused = &LiquidationPause{waits, a.PausedAt}
+	}
 	for i := range p.Positions {
 		x := &p.Positions[i]
 		pos, terms := positions[x.Symbol], perpTermsFor(x.Symbol)
-		if _, ok := marks[x.Symbol]; !ok {
+		if !(marks[x.Symbol] > 0) {
 			m.Unpriced = append(m.Unpriced, x.Symbol)
 		}
 		value := math.Abs(x.MarketValue)
@@ -359,18 +398,29 @@ func (p *Portfolio) addMargin(a account, positions map[string]position, marks ma
 	p.Perp, p.BuyingPower = m, perpUnlisted.carries(m.FreeMargin)
 }
 
-// breached reports that the account must be liquidated: maintenance margin has
-// reached its equity, on live marks only.
-// ponytail: one position without a live mark (halted, delisted) pauses the check for the whole
-// cross-margined account, since its equity is unknown; value it at an index price if one is ever read.
-func breached(a account, positions map[string]position, marks map[string]float64, halted map[string]bool) bool {
-	if a.Mode != ModePerp || len(positions) == 0 {
-		return false
-	}
+// waitsFor are the positions without a live mark (halted, delisted), sorted.
+// One of them pauses the liquidation check of the whole cross-margined
+// account: its equity is unknown then. The others can't prove a breach by
+// themselves, since a long could be worth any price above what is known, and
+// closing at a price nobody quotes would be a guess. So the account waits and
+// says so (PerpAccount.Paused).
+// ponytail: value it at an index price if one is ever read.
+func waitsFor(positions map[string]position, marks map[string]float64, halted map[string]bool) []string {
+	var out []string
 	for sym := range positions {
 		if !(marks[sym] > 0) || halted[sym] {
-			return false
+			out = append(out, sym)
 		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// breached reports that the account must be liquidated: maintenance margin has
+// reached its equity, on live marks only.
+func breached(a account, positions map[string]position, marks map[string]float64, halted map[string]bool) bool {
+	if a.Mode != ModePerp || len(positions) == 0 || len(waitsFor(positions, marks, halted)) > 0 {
+		return false
 	}
 	equity, _, maintenance := margin(a.Cash, positions, marks)
 	return maintenance >= equity
@@ -380,7 +430,7 @@ func breached(a account, positions map[string]position, marks map[string]float64
 // reached its equity, on the watcher's loop and marks.
 func (e *Engine) checkLiquidations(ctx context.Context) error {
 	rows, err := e.db.Query(ctx, `select user_id::text from accounts a where mode = 'perp'
-		and exists (select 1 from positions p where p.user_id = a.user_id) order by user_id`)
+		and (liquidation_paused_at is not null or exists (select 1 from positions p where p.user_id = a.user_id)) order by user_id`)
 	if err != nil {
 		return err
 	}
@@ -401,7 +451,8 @@ func (e *Engine) checkLiquidations(ctx context.Context) error {
 }
 
 // liquidate closes every position at the marks, with slippage and the taker
-// fee, if the account is still in breach under its lock. What a price gap took
+// fee, if the account is still in breach under its lock, and notes when the
+// check of an account begins to wait for a price and when it ends. What a price gap took
 // beyond the collateral is written off (coverShortfall), as the venue's
 // insurance fund would, so the account ends at zero, never below.
 // ponytail: the venue closes only part of a position while the ratio is under 160%, and from there takes the whole
@@ -409,8 +460,16 @@ func (e *Engine) checkLiquidations(ctx context.Context) error {
 func (e *Engine) liquidate(ctx context.Context, userID string, marks map[string]float64, halted map[string]bool) error {
 	return pgx.BeginFunc(ctx, e.db, func(tx pgx.Tx) error {
 		acct, positions, err := load(ctx, tx, userID, true)
-		if err != nil || !breached(acct, positions, marks, halted) {
+		if err != nil {
 			return err
+		}
+		if waits := len(waitsFor(positions, marks, halted)) > 0; waits != (acct.PausedAt != nil) {
+			if _, err := tx.Exec(ctx, "update accounts set liquidation_paused_at = case when $2 then clock_timestamp() end where user_id = $1", userID, waits); err != nil {
+				return err
+			}
+		}
+		if !breached(acct, positions, marks, halted) {
+			return nil
 		}
 		equity, _, maintenance := margin(acct.Cash, positions, marks)
 		note := fmt.Sprintf("Liquidated: maintenance margin %s reached the account's equity %s", Money(maintenance), signedMoney(equity))

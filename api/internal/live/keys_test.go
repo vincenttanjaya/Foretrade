@@ -93,6 +93,7 @@ func (x *exchange) count(path string) (n int) {
 
 const (
 	pathRights    = "/sapi/v1/account/apiRestrictions"
+	pathOwner     = "/api/v3/account"
 	pathAccount   = "/fapi/v3/account"
 	pathPositions = "/fapi/v3/positionRisk"
 	pathOrders    = "/fapi/v1/openOrders"
@@ -123,6 +124,7 @@ func newExchange() *exchange {
 	none := []any{}
 	return &exchange{fail: map[string]refusal{}, answers: map[string]any{
 		pathRights:                               readOnly(),
+		pathOwner:                                obj{"uid": 354937868, "canTrade": true, "accountType": "SPOT", "balances": none},
 		"/fapi/v1/accountConfig":                 obj{"canTrade": true, "multiAssetsMargin": false, "dualSidePosition": false},
 		pathAccount:                              obj{"totalMarginBalance": "1000", "availableBalance": "600", "totalCrossWalletBalance": "1000", "totalCrossUnPnl": "0", "assets": []obj{asset("USDT", "1000", "600", "50")}, "positions": none},
 		pathPositions:                            none,
@@ -562,11 +564,68 @@ func TestKeysBelongToTheirUser(t *testing.T) {
 	e.call(t, other, "POST", "/api/live/accounts", keyBody(VenueBinance, binanceKey), 201)
 }
 
-func TestAnotherBitgetAccountsKeyIsNotMixedIn(t *testing.T) {
+// Two histories in one account, or one account twice, would count wrong whatever each trade says.
+func TestAnAccountIsReadOnceAndNeverMixed(t *testing.T) {
+	for venue, k := range map[string]keyInput{VenueBinance: binanceKey, VenueBitget: bitgetKey} {
+		t.Run(venue, func(t *testing.T) {
+			e, x := newKeyEnv(t)
+			quietLog(t)
+			id := e.addKey(t, venue, k).ID
+			next := k
+			next.Key = k.Key[:len(k.Key)-4] + "next"
+			e.refused(t, "POST", "/api/live/accounts", keyBody(venue, next), 409, "You already read this account")
+			e.call(t, e.Cookie, "PUT", "/api/live/accounts/"+id+"/key", keyBody(venue, next), 200)
+			x.set(func() {
+				x.answers[pathInfo] = obj{"userId": "999", "authorities": []string{"coor", "cpor"}}
+				x.answers[pathOwner] = obj{"uid": 999}
+			})
+			e.refused(t, "PUT", "/api/live/accounts/"+id+"/key", keyBody(venue, k), 400, "another "+venueNames[venue]+" account")
+			// Added by itself it is fine, and its key can't take the first one's place.
+			second := e.addKey(t, venue, k).ID
+			x.set(func() {
+				x.answers[pathInfo], x.answers[pathOwner] = newExchange().answers[pathInfo], newExchange().answers[pathOwner]
+			})
+			e.refused(t, "PUT", "/api/live/accounts/"+second+"/key", keyBody(venue, next), 400, "another "+venueNames[venue]+" account")
+		})
+	}
+}
+
+// Binance need not say whose key it is: then the key itself is the name, as good as can be had.
+func TestBinanceWithoutAnOwner(t *testing.T) {
 	e, x := newKeyEnv(t)
+	quietLog(t)
+	x.fail[pathOwner] = refusal{503, "0"}
+	e.refused(t, "POST", "/api/live/accounts", keyBody(VenueBinance, binanceKey), 409, "not answering right now")
+	x.set(func() { x.fail[pathOwner] = refusal{401, "-2015"} })
+	id := e.addKey(t, VenueBinance, binanceKey).ID
+	e.refused(t, "POST", "/api/live/accounts", keyBody(VenueBinance, binanceKey), 409, "You already read this account")
+	x.set(func() { delete(x.fail, pathOwner) })
+	e.call(t, e.Cookie, "PUT", "/api/live/accounts/"+id+"/key", keyBody(VenueBinance, binanceKey), 200)
+	if n := e.stored(t, "select count(*) from live_keys where ref = 'uid:354937868'"); n != 1 {
+		t.Error("its owner is not known now")
+	}
+}
+
+// A check that was under way when a key was replaced says nothing about the new one.
+func TestALateCheckIsNotTheNewKeys(t *testing.T) {
+	e, x := newKeyEnv(t)
+	quietLog(t)
 	id := e.addKey(t, VenueBitget, bitgetKey).ID
-	x.set(func() { x.answers[pathInfo] = obj{"userId": "999", "authorities": []string{"coor", "cpor"}} })
-	e.refused(t, "PUT", "/api/live/accounts/"+id+"/key", keyBody(VenueBitget, bitgetKey), 400, "another Bitget account")
+	e.later(t, 2*time.Hour)
+	x.set(func() {
+		answer := x.answers[pathInfo]
+		x.answers[pathInfo] = func(url.Values) any { // the new key is stored while the exchange answers for the old one
+			if _, err := e.Deps.DB.Exec(context.Background(), "update live_keys set hint = 'next', unified = true, checked_at = now() - interval '3 hours'"); err != nil {
+				t.Error(err)
+			}
+			return answer
+		}
+	})
+	e.due(t)
+	e.sweep(t)
+	if n := e.stored(t, "select count(*) from live_keys where account_id = '"+id+"' and unified and checked_at < now() - interval '2 hours'"); n != 1 {
+		t.Error("the answer about the old key was written to the new one")
+	}
 }
 
 // Every problem has a sentence of its own, and it names the exchange.
@@ -624,4 +683,22 @@ func symbolsOf(xs []exit) string {
 	}
 	slices.Sort(out)
 	return strings.Join(out, "\n")
+}
+
+// The income can be behind the trades: what was held a read ago and is gone was traded, whatever it says.
+func TestAPositionJustClosedIsAskedFor(t *testing.T) {
+	e, x := newKeyEnv(t)
+	quietLog(t)
+	x.answers[pathPositions] = []obj{position("BTCUSDT", "BOTH", "1", "60000", "62000", "50000")}
+	id := e.addKey(t, VenueBinance, binanceKey).ID
+	e.exec(t, `update live_accounts set history = jsonb_build_object('fills', jsonb_build_object('to', now()), 'funding', jsonb_build_object('to', now())) where id = $1`, id)
+	x.set(func() {
+		x.answers[pathPositions] = []obj{}
+		x.answers[pathTrades] = []obj{{"symbol": "BTCUSDT", "id": 7, "orderId": 1, "side": "SELL", "price": "62000", "qty": "1", "realizedPnl": "2000", "commission": "31", "commissionAsset": "USDT", "marginAsset": "USDT", "time": time.Now().UnixMilli(), "positionSide": "BOTH"}}
+	})
+	e.due(t)
+	e.sweep(t)
+	if n := e.stored(t, "select count(*) from live_fills"); n != 1 {
+		t.Errorf("%d fills", n)
+	}
 }

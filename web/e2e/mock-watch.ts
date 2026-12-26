@@ -46,6 +46,10 @@ export function registerWatch(on: On, Fail: Failure) {
     const list = find(s, id)
     const symbol = symbolOf(req.url)
     let item = list.items.find((i) => i.symbol === symbol)
+    const was = body.expect
+    const asked = item && (body.note === undefined || body.note === item.note) && (body.target === undefined || body.target === item.target)
+    if (was && !asked && (was.listed !== !!item || was.note !== (item?.note ?? '') || was.target !== (item?.target ?? null)))
+      throw new Fail(409, 'conflict', 'This entry on your list changed after the card was made. Ask again for a fresh one.')
     if (!item) list.items.push((item = { ...watchItem(symbol), note: '', target: null }))
     if (body.note !== undefined) item.note = body.note
     if (body.target !== undefined) item.target = body.target

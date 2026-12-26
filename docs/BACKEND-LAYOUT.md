@@ -36,6 +36,7 @@ cmd/forecast-replay/        one-off tool: re-runs the forecast panel as of past 
 cmd/genlisted/              writes internal/market/listed.json: build (offline; TestListedUpToDate pins it) and
                             measure (hand-run, networked, never in CI)
 ci/check_go_results.py      fails CI's integration job on a failed, skipped or missing required test
+ci/no_network.py           `go test -exec` wrapper of CI's unit job: fails a package whose tests call the internet
 
 internal/config/            Load() reads the environment (its only source): AI_* (env mode for the AI settings),
                             SECRET_KEY, PORT / ADMIN_PORT, WEB_DIR / ADMIN_DIR, origins, feature switches.
@@ -133,9 +134,11 @@ internal/paper/             the simulated ledger: market orders at the latest ma
 internal/plan/              "My rules": /api/plan/*. check.go (Check) and size.go (Size) are pure functions of plain data;
                             rules.go says what a rule may be and what counts from tomorrow; service.go stands guard in
                             the paper engine and keeps the reminders a trade went past; latch.go keeps a reached loss limit
-                            reached until the day or week ends (Run, every 15 s); real.go (CheckReal) judges a real account
+                            reached until the day or week ends (Run, every 15 s); real.go (CheckReal) judges a real account,
+                            and Reach (latch.go) keeps its reached loss limits
 internal/realrules/         GET /api/plan/real: the user's rules against each real account (live + journal + plan.CheckReal); told.go has it in few words for the chat and the MCP tools.
-                            Reads only. Exports New, Service.Report (Today uses it)
+                            Run looks at the loss limits every minute, so that a reached one stays reached (plan.Reach).
+                            Exports New, Service.Report (Today uses it), Service.Run
 internal/research/          market intelligence: Brave Search, article reads (crawl4ai, else an SSRF-guarded direct
                             fetch), the stored news wire a background loop refreshes every 2 h, the AI market brief;
                             GET /api/news, /api/news/brief, /api/news/pulse; SetSearch takes new keys at runtime
@@ -200,7 +203,8 @@ internal/live/              My trades: /api/live*, the user's real positions, re
                             interface and PopDEX's (by public address); binance.go, bitget.go (classic) and
                             bitget_unified.go read with the user's key; rights.go says whether a key can only read, keys.go
                             stores it sealed and checks it hourly; sync.go reads due accounts and their past;
-                            manual.go positions by hand; importcsv.go files of fills; view.go the maths. Exports
+                            manual.go positions by hand; importcsv.go files of fills; view.go the maths. Ask Synced
+                            whether an account is read from an exchange, not for a venue by name. Exports
                             Snapshot, Fills, Funding. Register + Run; never an order, and a private key is refused
   readonly/                 the one client that signs a request to Binance or Bitget: GET only, fixed hosts, the paths in
                             endpoints.go, no redirects. Add a path there only if it reads

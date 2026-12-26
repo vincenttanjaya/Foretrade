@@ -9,10 +9,9 @@ import { Skeleton } from '../../components/ui/Spinner'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
 import { fmtUsd, timeAgo } from '../../lib/format'
+import { sourceOf } from '../../lib/live'
 import { plan, RULES, type Finding, type RealResult, type RealRules, type RealRulesAccount } from '../../lib/plan'
 import { usePoll } from '../../lib/usePoll'
-
-const VENUE: Record<RealRulesAccount['venue'], string> = { popdex: 'PopDEX', manual: 'typed in by you', import: 'from a file' }
 
 export function RealRulesCard() {
   const [data, setData] = useState<RealRules | null>(null)
@@ -61,7 +60,7 @@ function Account({ account: a, rules }: { account: RealRulesAccount; rules: numb
     <section aria-label={a.name} className="mt-4 border-t border-border pt-4">
       <h3 className="flex flex-wrap items-baseline gap-x-2 text-[15px] font-medium text-text">
         {a.name}
-        <span className="text-[12.5px] font-normal text-muted">{VENUE[a.venue]}{a.syncedAt && ` · read ${timeAgo(a.syncedAt)}`}</span>
+        <span className="text-[12.5px] font-normal text-muted">{sourceOf(a.venue)}{a.syncedAt && ` · read ${timeAgo(a.syncedAt)}`}</span>
       </h3>
       {a.unread ? (
         <p className="mt-2 text-[13.5px] leading-relaxed text-text">Not checked. {a.unread}</p>

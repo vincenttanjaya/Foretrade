@@ -120,7 +120,7 @@ export function StrategyForm({ value, onChange, symbol, interval, marketControls
             <Button variant="secondary" disabled={!valid} onClick={() => onEdit(prompt)}>Edit as text</Button>
             <Button type="submit" variant="accent" loading={busy} disabled={!valid || outOfCredits} title={outOfCredits ? QUOTA_MESSAGE : undefined}>
               {busy ? 'Generating…' : 'Generate & backtest'}
-              <span className="font-mono text-[11px] font-normal opacity-70">· {AI_COST} cr</span>
+              <span className="font-mono text-[11px] font-normal opacity-85">· {AI_COST} cr</span>
             </Button>
           </div>
         </fieldset>

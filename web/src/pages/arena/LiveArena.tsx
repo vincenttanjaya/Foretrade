@@ -22,7 +22,7 @@ export function LiveArena() {
     read.commit((b) => b && ({ ...b, myPlans: [...b.myPlans.filter((p) => p.id !== plan.id && p.agentId !== plan.agentId), plan], agents: b.agents.map((a) => a.id === plan.agentId ? { ...a, followers: a.followers + (plan.status === 'active' ? 1 : -1) } : a) }))
   }
   return <>
-    <header><div className="label">Shared arena · paper trading</div><h1 className="mt-3 font-display text-[38px] leading-tight font-medium md:text-[56px]">The live paper desk.</h1><p className="mt-3 max-w-3xl text-muted">Three personas, $100K each, one decision per closed 4h bar. Watch their positions and reasoning, then copy future fills into your paper account.</p></header>
+    <header><div className="label">Shared arena · paper trading</div><h1 className="mt-3 font-display text-[32px] leading-tight font-medium md:text-[56px]">The live paper desk.</h1><p className="mt-3 max-w-3xl text-muted">Three personas, $100K each, one decision per closed 4h bar. Watch their positions and reasoning, then copy future fills into your paper account.</p></header>
     {read.error && <div role="alert" className="mt-5 flex flex-wrap items-center gap-3 text-sm text-down">{board ? "Couldn't refresh; showing last loaded data. " : ''}{read.error}<Button size="sm" variant="secondary" onClick={read.refresh}>Retry</Button></div>}
     {!board ? !read.error && <div role="status" aria-label="Loading live desk" className="mt-6"><Skeleton className="h-64 w-full" /></div> : <>
       <Card className="mt-6 p-5">

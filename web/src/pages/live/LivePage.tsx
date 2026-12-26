@@ -73,7 +73,7 @@ export function LivePage() {
   const full = accounts.length >= MAX_ACCOUNTS
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <PageHeader
         label="Real money · read only"
         title="My trades"

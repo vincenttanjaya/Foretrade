@@ -277,7 +277,7 @@ function NextUpdate({ f, materials, title, flush }: { f: Forecast; materials: Fo
         />
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="primary" loading={busy} disabled={!changed || queue.processing} onClick={update}>
-            Update with these materials <span className="font-mono text-[11.5px] font-normal opacity-70">· {runCost(queue.files.length)} cr</span>
+            Update with these materials <span className="font-mono text-[11.5px] font-normal opacity-85">· {runCost(queue.files.length)} cr</span>
           </Button>
           {queue.processing ? (
             <span role="status" className="text-[12.5px] text-muted">

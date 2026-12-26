@@ -146,7 +146,7 @@ func (e *Engine) history(ctx context.Context, userID string) (Portfolio, []Trade
 	if err != nil {
 		return Portfolio{}, nil, nil, err
 	}
-	p := buildPortfolio(acct, positions, marks)
+	p := buildPortfolio(acct, positions, marks, halted)
 	p.halted = halted
 	for i := range p.Positions {
 		p.Positions[i].Stopped = halted[p.Positions[i].Symbol]

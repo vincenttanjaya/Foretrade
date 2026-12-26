@@ -185,3 +185,29 @@ func TestRebuildIsPure(t *testing.T) {
 		t.Error("the same fills gave different trades, or were changed")
 	}
 }
+
+// Binance and Bitget pay funding on a contract without saying for which side of a hedged account.
+func TestRebuildFundingWithoutASide(t *testing.T) {
+	side := func(f Fill, position string) Fill { f.PositionSide = position; return f }
+	trades, _ := Rebuild([]Fill{side(fill("a", "buy", 0, 1, 100, 0), "long"), side(fill("b", "sell", 100, 1, 110, 0), "long"),
+		side(fill("c", "sell", 200, 1, 100, 0), "short"), side(fill("d", "buy", 300, 1, 100, 0), "long"), side(fill("e", "sell", 400, 1, 110, 0), "long"), side(fill("f", "buy", 500, 1, 90, 0), "short"),
+	}, []Funding{{Symbol: "BTC", At: at(50), Amount: -3}, {Symbol: "BTC", At: at(150), Amount: -100}, {Symbol: "BTC", At: at(250), Amount: 2}, {Symbol: "BTC", At: at(350), Amount: -7}}, nil)
+	for i, want := range []struct {
+		funding float64
+		missing bool
+	}{{-3, false}, {2, true}, {0, true}} { // the long alone; the short, then both; the long beside it
+		if x := trades[i]; x.Funding != want.funding || x.FundingMissing != want.missing {
+			t.Errorf("trade %d: funding %v, missing %v, want %+v", i, x.Funding, x.FundingMissing, want)
+		}
+	}
+}
+
+// What Foretrade calls a contract can change while it is held: Binance's list was not read yet, or no longer has it.
+func TestRebuildFollowsTheContractNotItsName(t *testing.T) {
+	named := func(f Fill, symbol string) Fill { f.Symbol, f.Contract, f.Book = symbol, "NVDAUSDT", "b"; return f }
+	trades, _ := Rebuild([]Fill{named(fill("a", "buy", 0, 1, 100, 0), "NVDAUSDT"), named(fill("b", "sell", 100, 1, 110, 0), "NVDA@BINANCE")},
+		[]Funding{{Symbol: "NVDA@BINANCE", Contract: "NVDAUSDT", Book: "b", At: at(50), Amount: -3}}, nil)
+	if len(trades) != 1 || trades[0].Status != "closed" || trades[0].Pnl != 7 {
+		t.Errorf("%+v", trades)
+	}
+}

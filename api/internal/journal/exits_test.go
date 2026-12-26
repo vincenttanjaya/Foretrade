@@ -322,6 +322,25 @@ func TestExitReviewWithoutALeverage(t *testing.T) {
 	}
 }
 
+// Prices are those of the market traded only where that exchange prices the symbol.
+func TestExitReviewKnowsTheMarketTraded(t *testing.T) {
+	info, _ := market.Lookup("NVDA")
+	bars := tape(point{0, 100}, point{4, 99}, point{5, 99}, point{24 * 25, 110})
+	for _, x := range []struct {
+		id, venue string
+		same      bool
+	}{{"r_popdex:0xa:1", market.PopdexVenue, true}, {"r_binance:NVDAUSDT:1", market.BinanceFuturesVenue, true},
+		{"r_binance:BTCUSDT:1", "binance", false}, // its spot market
+		{"r_popdex:0xa:1", market.BinanceFuturesVenue, false}, {"r_bitget:1", market.BinanceFuturesVenue, false}, {"r_manual:1", market.PopdexVenue, false}} {
+		d := deal(t, Real, "NVDA", 5, "", [3]float64{.5, 10, 100}, [3]float64{4.5, -10, 99})
+		d.ID, info.Venue = x.id, x.venue
+		got, _ := review(d, info, clockOf(info, *d.ClosedAt), "1h", bars, func() ([]yahoo.Split, error) { return nil, nil }, later)
+		if got.Prices.Same != x.same {
+			t.Errorf("%+v: %+v", x, got.Prices)
+		}
+	}
+}
+
 func TestExitReviewOfAnAccountThatCarriedIt(t *testing.T) {
 	// 20× with only its own margin was gone at 97; the trade lived through 90, so the account stood behind it.
 	d := deal(t, Paper, "NVDA", 20, "", [3]float64{.5, 10, 100}, [3]float64{60.5, -10, 95})

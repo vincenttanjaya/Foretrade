@@ -205,7 +205,7 @@ function Odds({ m, desk, refresh, busy }: { m: MarketOdds; desk: number | null; 
                     aria-label="Refresh market odds"
                     disabled={busy}
                     onClick={refresh}
-                    className="tap rounded-sm text-accent-ink hover:underline disabled:text-muted disabled:no-underline"
+                    className="tap z-1 rounded-sm text-accent-ink hover:underline disabled:text-muted disabled:no-underline"
                   >
                     {busy ? 'Refreshing…' : 'Refresh'}
                   </button>

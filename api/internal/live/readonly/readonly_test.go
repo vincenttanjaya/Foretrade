@@ -107,6 +107,7 @@ func TestBitgetSignature(t *testing.T) {
 // Everything this package can send is a read: these paths and no others.
 func TestOnlyReadsCanBeSent(t *testing.T) {
 	want := []string{
+		"api.binance.com/api/v3/account",
 		"api.binance.com/api/v3/time",
 		"api.binance.com/sapi/v1/account/apiRestrictions",
 		"api.bitget.com/api/v2/mix/account/accounts",
