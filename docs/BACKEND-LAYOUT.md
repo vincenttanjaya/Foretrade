@@ -135,6 +135,10 @@ internal/hold/              holding planner: GET /api/hold/survival, /api/hold/p
                             holding time over the listing's own daily history under a venue's margin terms
                             (paper.PerpMargin): who was liquidated, what it took to survive, what funding costs, and the
                             same thesis put on in other ways. No model, no table. Exports New, Survival, Plan
+internal/practice/          practice on past charts: /api/practice*, table practice_rounds. engine.go plays a round (pure,
+                            replayed from what the user did, with strategy's bar rules and paper's margin terms),
+                            history.go picks and cleans the stretch, score.go measures it, service.go stores it and
+                            decides what the browser may see. Touches no other table. Exports New, Register
 internal/chartnotes/        drawings on a symbol's chart: /api/chart/drawings*, table chart_drawings. Capped per symbol
                             and user. Exports New, Service.List, Save, Delete. Its indicators_test.go holds the web
                             chart's indicators and internal/market's to one table of numbers
