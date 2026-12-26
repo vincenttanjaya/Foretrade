@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link } from 'react-router'
 import { PageHeader } from '../../components/layout/AppShell'
 import { AssetIcon } from '../../components/ui/AssetIcon'
 import { Badge } from '../../components/ui/Badge'
@@ -16,6 +16,7 @@ import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
 import { fmtDate, fmtPct, fmtPrice, fmtUsd } from '../../lib/format'
 import { usePoll } from '../../lib/usePoll'
+import { useQuery } from '../../lib/useQuery'
 
 const POLL_MS = 30_000
 
@@ -24,7 +25,7 @@ export function BoardPage() {
   const [data, setData] = useState<Board | null>(null)
   const [error, setError] = useState('')
   const sent = useRef(0) // a slow read answered after a newer one is dropped
-  const [params, setParams] = useSearchParams()
+  const [params, set] = useQuery()
 
   async function load() {
     const n = ++sent.current
@@ -50,15 +51,6 @@ export function BoardPage() {
   }
   const sort = pick<SortKey>('sort', SORTS.map((s) => s.key), 'volume')
   const order = pick<Order>('order', ['high', 'low'], firstOrder(sort))
-  const set = (change: Record<string, string>) =>
-    setParams(
-      (old) => {
-        const next = new URLSearchParams(old)
-        for (const [k, v] of Object.entries(change)) v ? next.set(k, v) : next.delete(k)
-        return next
-      },
-      { replace: true },
-    )
   const sortBy = (key: SortKey) => set({ sort: key, order: key === sort ? (order === 'high' ? 'low' : 'high') : '' })
 
   const rows = data ? sortRows(filterRows(data.rows, filter), sort, order) : []

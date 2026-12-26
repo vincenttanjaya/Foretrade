@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link } from 'react-router'
 import { PageHeader } from '../../components/layout/AppShell'
 import { useToast } from '../../components/toast'
 import { Button, buttonClass } from '../../components/ui/Button'
@@ -12,6 +12,7 @@ import { fmtUsd } from '../../lib/format'
 import { journal, useRead, type Account, type JournalFilter, type JournalTrade, type Stats } from '../../lib/journal'
 import { usePortfolio } from '../../lib/portfolio'
 import { usePoll } from '../../lib/usePoll'
+import { useQuery } from '../../lib/useQuery'
 import { Calendar } from './Calendar'
 import { EarlyNote, Figures, Filters, localDay, useFilter } from './figures'
 import { AccountBadge, Failed, TOUCH, TradeRow } from './parts'
@@ -25,7 +26,7 @@ type Tab = (typeof TABS)[number][0]
 
 /** /journal: every round trip with the user's own notes, what the numbers can say about habits, and a weekly review. */
 export function JournalPage() {
-  const [query, setQuery] = useSearchParams()
+  const [query, go] = useQuery()
   const tab: Tab = TABS.find(([id]) => id === query.get('tab'))?.[0] ?? 'trades'
   const account: Account = query.get('account') === 'real' ? 'real' : 'paper'
   const { portfolio } = usePortfolio()
@@ -34,12 +35,6 @@ export function JournalPage() {
   const all = stats.value?.account === account ? stats.value : null
   // Best and worst prices come from candles read in the background: look again until they are in.
   usePoll(stats.reload, 20_000, !!(all?.measuring || all?.accounts.some((a) => a.reading && !a.limited)) && !stats.error)
-
-  const go = (next: Record<string, string | null>) =>
-    setQuery((q) => {
-      for (const [k, v] of Object.entries(next)) v == null ? q.delete(k) : q.set(k, v)
-      return q
-    }, { replace: true })
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
@@ -51,7 +46,7 @@ export function JournalPage() {
       />
       <div role="group" aria-label="Account" className="mb-4 flex gap-2">
         {(['paper', 'real'] as const).map((a) => (
-          <button key={a} type="button" aria-pressed={a === account} onClick={() => go({ account: a === 'real' ? 'real' : null })} className={cx('flex-1 rounded-lg border px-4 text-sm sm:flex-none', TOUCH, a === account ? 'border-ink bg-surface font-medium text-text' : 'border-border text-muted hover:text-text')}>
+          <button key={a} type="button" aria-pressed={a === account} onClick={() => go({ account: a === 'real' ? 'real' : '' })} className={cx('flex-1 rounded-lg border px-4 text-sm sm:flex-none', TOUCH, a === account ? 'border-ink bg-surface font-medium text-text' : 'border-border text-muted hover:text-text')}>
             {a === 'paper' ? 'Paper account' : 'Real accounts'}
           </button>
         ))}
@@ -59,7 +54,7 @@ export function JournalPage() {
       {account === 'real' && all && all.accounts.length > 0 && <AccountNotes accounts={all.accounts} />}
       <nav aria-label="Journal" className="mb-6 flex border-b border-border">
         {TABS.map(([id, label]) => (
-          <button key={id} type="button" aria-current={id === tab ? 'page' : undefined} onClick={() => go({ tab: id === 'trades' ? null : id })} className={cx('-mb-px min-h-11 flex-1 border-b-2 px-4 text-sm font-medium transition-colors sm:flex-none sm:px-6', id === tab ? 'border-accent text-text' : 'border-transparent text-muted hover:text-text')}>
+          <button key={id} type="button" aria-current={id === tab ? 'page' : undefined} onClick={() => go({ tab: id === 'trades' ? '' : id })} className={cx('-mb-px min-h-11 flex-1 border-b-2 px-4 text-sm font-medium transition-colors sm:flex-none sm:px-6', id === tab ? 'border-accent text-text' : 'border-transparent text-muted hover:text-text')}>
             {label}
           </button>
         ))}
