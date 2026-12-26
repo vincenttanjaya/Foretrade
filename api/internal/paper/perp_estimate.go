@@ -23,12 +23,13 @@ const maintenanceShare = 0.6
 // position may be at another exchange, and at more leverage than PopDEX allows
 // on the contract; then a flat maintenance rate stands in, taken from the
 // leverage, or its 20x stocks' when that is unknown too. ESTIMATE either way.
-func (h PerpHolding) terms() perpTerms {
+// there says that it is at PopDEX, so its table holds whatever the leverage.
+func (h PerpHolding) terms(b *TermsBook, there bool) perpTerms {
 	name, _ := strings.CutSuffix(strings.ToUpper(h.Symbol), "USDT")
 	if info, ok := market.Lookup(h.Symbol); ok {
 		name = market.PopdexName(info.Symbol)
 	}
-	if t, ok := perpContracts[name]; ok && h.Leverage <= float64(t.MaxLeverage) {
+	if t, ok := b.by[name]; ok && (there || h.Leverage <= float64(t.MaxLeverage)) {
 		return t
 	}
 	rate := 0.03
@@ -44,12 +45,17 @@ func (h PerpHolding) terms() perpTerms {
 // the position's own margin plus its open profit. On PopDEX's tables: an
 // estimate for a position anywhere else.
 func EstimateMargin(equity float64, holdings []PerpHolding) (maintenance float64, liquidation []*float64) {
+	return InForce().EstimateMargin(equity, holdings, false)
+}
+
+// EstimateMargin is the same on the terms of b; there says that the positions are at PopDEX.
+func (b *TermsBook) EstimateMargin(equity float64, holdings []PerpHolding, there bool) (maintenance float64, liquidation []*float64) {
 	for _, h := range holdings {
-		maintenance += h.terms().maintenance(math.Abs(h.Qty) * h.Mark)
+		maintenance += h.terms(b, there).maintenance(math.Abs(h.Qty) * h.Mark)
 	}
 	liquidation = make([]*float64, len(holdings))
 	for i, h := range holdings {
-		liquidation[i] = liquidationPrice(equity, maintenance, h.Qty, h.Mark, h.terms())
+		liquidation[i] = liquidationPrice(equity, maintenance, h.Qty, h.Mark, h.terms(b, there))
 	}
 	return maintenance, liquidation
 }

@@ -27,9 +27,9 @@ const (
 	ModePerp     = "perp"
 )
 
-// perpEstimates tells the user where the mode departs from the venue. GET /api/portfolio/perp-rules serves it.
+// perpEstimates tells the user where the mode departs from the venue, after
+// the date of the terms (InForce().Says). GET /api/portfolio/perp-rules serves it.
 var perpEstimates = []string{
-	"Leverage caps, margin tiers, the taker fee and the funding cap are PopDEX's published figures of " + perpTermsAsOf + ". It can change them at any time.",
 	"PopDEX has no contract for some symbols here, such as PLTR and TSM. They use its most cautious table: 5x, and 12% maintenance margin.",
 	"Funding is the hourly rate PopDEX settled for its contract. For symbols it doesn't list, and while its rate can't be read, Hyperliquid's rate within PopDEX's cap stands in.",
 	"Coins are priced at Binance and the stocks Hyperliquid lists at Hyperliquid's marks, not PopDEX's, nights and weekends included. The stocks only PopDEX lists, such as AVGO and QQQ, are priced at its own marks.",
@@ -47,21 +47,39 @@ func PerpRulesText() string {
 }
 
 func perpRulesText() string {
+	caps, rates := laddersText("AAPL")
+	first := perpTermsFor("AAPL").Tiers[0]
+	whole := math.Round(1000/float64(first.MaxLeverage)) / 1000
 	return fmt.Sprintf(`- It uses perp exchange rules modelled on PopDEX, not the standard ones. Still paper: nothing reaches a venue. For this user these rules replace any 2x exposure limit and 0.1%% fee.
 - Fee %.3f%% taker on every fill, plus 0.02%% slippage. Maximum leverage: %s; 5x on everything else. An order that names none opens at %dx, or at the cap where that is lower. Listed stocks without a perp can't be traded.
-- The cap falls as a position grows. A 20x stock takes 20x up to $200,000, 10x on the part up to $500,000, 5x up to $1,000,000 and less above; its maintenance margin is 3%%, 6%% and 12%% of those parts, plus the fee.
+- The cap falls as a position grows. A large US stock such as AAPL takes %s and less above; its maintenance margin is %s of those parts, plus the fee.
 - Margin is shared across every position (cross). An order that grows a position fills only while equity covers the initial margin of all positions. When total maintenance margin reaches equity, the server closes every position at market, checked every 15 seconds.
 - Funding is charged hourly on open positions: longs pay when the rate is positive, shorts receive.
-- get_portfolio returns perp.marginRatioPct (liquidation at 100), perp.freeMargin, and each position's perp.liquidationPrice and perp.funding. Read it before proposing a trade that grows exposure, and name the liquidation price when a stop sits beyond it. At 20x a 5%% move against a full-size position takes its whole margin, and liquidation comes after about 2%%.
-- The caps, tiers and fee are PopDEX's published figures of %s. Funding is the rate PopDEX settled for its contract. For symbols PopDEX doesn't list, the terms and the funding rate are Foretrade's estimates: say so when you quote them.`,
-		PerpFeeRate*100, perpCapsText(), perpDefaultLeverage, perpTermsAsOf)
+- get_portfolio returns perp.marginRatioPct (liquidation at 100), perp.freeMargin, and each position's perp.liquidationPrice and perp.funding. Read it before proposing a trade that grows exposure, and name the liquidation price when a stop sits beyond it. At %dx a %s move against a full-size position in a large US stock takes its whole margin, and liquidation comes after about %s.
+- The caps and tiers are PopDEX's published figures as last read on %s, the fee as of %s. Funding is the rate PopDEX settled for its contract. For symbols PopDEX doesn't list, the terms and the funding rate are Foretrade's estimates: say so when you quote them.`,
+		PerpFeeRate*100, perpCapsText(), perpDefaultLeverage, caps, rates, first.MaxLeverage, percentText(whole), percentText(max(whole-first.MaintenanceRate, 0)), InForce().AsOf(), perpTermsAsOf)
 }
 
-// perpCapsText lists the symbols whose cap is above the lowest: "100x on BTC, ETH and SOL; 50x on …".
+// laddersText is the first three steps of symbol: "20x up to $200,000, 10x on
+// the part up to $500,000, 5x up to $1,000,000", and "3%, 6% and 12%".
+func laddersText(symbol string) (caps, rates string) {
+	var cs, rs []string
+	tiers := perpTermsFor(symbol).Tiers
+	for i, t := range tiers[:min(3, len(tiers))] {
+		cs = append(cs, fmt.Sprintf("%dx %s %s", t.MaxLeverage, []string{"up to", "on the part up to", "up to"}[i], Money(t.UpTo)))
+		rs = append(rs, percentText(t.MaintenanceRate))
+	}
+	if n := len(rs); n > 1 {
+		rs = append(rs[:n-2], rs[n-2]+" and "+rs[n-1])
+	}
+	return strings.Join(cs, ", "), strings.Join(rs, ", ")
+}
+
+// perpCapsText lists the symbols whose cap is not the unlisted ones': "100x on BTC, ETH and SOL; 50x on …".
 func perpCapsText() string {
 	by := map[int][]string{}
 	for _, a := range market.Universe {
-		if t, ok := perpTermsOf(a); ok && t.MaxLeverage > perpUnlisted.MaxLeverage {
+		if t, ok := perpTermsOf(a); ok && t.MaxLeverage != perpUnlisted.MaxLeverage {
 			by[t.MaxLeverage] = append(by[t.MaxLeverage], a.Symbol)
 		}
 	}
@@ -79,9 +97,12 @@ type perpTerms struct {
 	Contract    string     `json:"contract"` // PopDEX's or Venue's, "" where there is none and the terms are our estimate
 	fundingCap  float64    // on the 8-hour rate
 
+	AsOf   string `json:"asOf,omitempty"`   // the day the venue was last seen to publish them
+	Since  string `json:"since,omitempty"`  // the day these figures were first seen: PopDEX's only
+	Status string `json:"status,omitempty"` // Halted or Delisted at PopDEX, "" while it trades or is not known not to
+
 	// Another venue's terms (perp_binance.go); all zero for PopDEX's.
 	Venue        string  `json:"venue,omitempty"`        // "Binance": Contract is its, and so are the rules below
-	AsOf         string  `json:"asOf,omitempty"`         // when its tiers were read
 	FeeRate      float64 `json:"feeRate,omitempty"`      // its taker fee, in place of PerpFeeRate
 	Estimated    bool    `json:"estimated,omitempty"`    // no tiers are recorded for the contract: the most cautious ones stand in
 	WholeTier    bool    `json:"wholeTier,omitempty"`    // the initial margin is the whole position's value ÷ the leverage its own tier allows
@@ -109,14 +130,16 @@ func (t perpTerms) closing() float64 {
 
 // perpTermsOf is info's terms in a perp account; ok is false for what has no
 // perp here (a listed stock priced from Yahoo).
-func perpTermsOf(info market.AssetInfo) (perpTerms, bool) {
+func perpTermsOf(info market.AssetInfo) (perpTerms, bool) { return InForce().of(info) }
+
+func (b *TermsBook) of(info market.AssetInfo) (perpTerms, bool) {
 	if info.Symbol == "" || info.QuoteFeed() {
 		return perpTerms{}, false
 	}
 	if info.Venue == market.BinanceFuturesVenue {
 		return binanceTerms(info), true
 	}
-	if t, ok := perpContracts[market.PopdexName(info.Symbol)]; ok {
+	if t, ok := b.by[market.PopdexName(info.Symbol)]; ok {
 		return t, true
 	}
 	return perpUnlisted, true
@@ -450,13 +473,13 @@ func (e *Engine) handlePerpRules(w http.ResponseWriter, _ *http.Request) {
 			symbols[a.Symbol] = t
 		}
 	}
-	estimates := perpEstimates
+	estimates := slices.Concat([]string{InForce().Says()}, perpEstimates)
 	if at := market.FuturesInstruments(); len(at) > 0 {
 		estimates = slices.Concat(estimates, binanceEstimates)
 		for _, f := range at {
 			symbols[f.Symbol] = binanceTerms(f.AssetInfo)
 		}
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"asOf": perpTermsAsOf, "feeRate": PerpFeeRate, "slippage": Slippage,
+	httpx.JSON(w, http.StatusOK, map[string]any{"asOf": InForce().AsOf(), "feeRate": PerpFeeRate, "slippage": Slippage,
 		"symbols": symbols, "estimates": estimates})
 }

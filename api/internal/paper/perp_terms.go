@@ -2,7 +2,10 @@ package paper
 
 import "strings"
 
-// POPDEX TERMS, as published by the venue on perpTermsAsOf. To refresh them, read again (no key needed)
+// POPDEX TERMS, as published by the venue on perpTermsAsOf. They are where a
+// new server starts, and what it falls back on: internal/venues reads the tiers
+// and funding caps again every day and puts what it finds in force
+// (perp_book.go). To refresh the table itself, read (no key needed)
 //
 //	https://api.popdex.xyz/api/v1/config/futures-tier?limit=100&cursor=0   the tiers; then follow the cursor
 //	https://api.popdex.xyz/api/v1/config/symbols?category=Futures          fundingCap, fundingInterval, defaultLeverage
@@ -27,17 +30,18 @@ type perpTier struct {
 // perpUnlisted are the terms of what PopDEX has no contract for: its most cautious table. ESTIMATE.
 var perpUnlisted perpTerms
 
-// perpContracts are the venue's contracts by the name before "USDT".
+// perpContracts are the recorded contracts by the name before "USDT". Read the ones in force with InForce().
 var perpContracts = map[string]perpTerms{}
 
 func init() {
 	for _, t := range perpTables {
 		for name := range strings.FieldsSeq(t.contracts) {
-			perpContracts[name] = perpTerms{MaxLeverage: t.tiers[0].MaxLeverage, Tiers: t.tiers, Contract: name + "USDT", fundingCap: t.fundingCap}
+			perpContracts[name] = perpTerms{MaxLeverage: t.tiers[0].MaxLeverage, Tiers: t.tiers, Contract: name + "USDT", fundingCap: t.fundingCap, AsOf: perpTermsAsOf, Since: perpTermsAsOf}
 		}
 	}
 	perpUnlisted = perpContracts["GME"]
 	perpUnlisted.Contract = ""
+	SetTerms(nil)
 }
 
 var perpTables = []struct {

@@ -222,7 +222,7 @@ func TestPerpRulesWithBinance(t *testing.T) {
 	}
 	plain, said := read()
 	text := PerpRulesText()
-	if strings.Contains(text, "BINANCE") || len(said) != len(perpEstimates) {
+	if strings.Contains(text, "BINANCE") || len(said) != 1+len(perpEstimates) {
 		t.Errorf("Binance is named while nothing of it is offered: %q", said)
 	}
 	bin := markettest.New(t)
@@ -232,11 +232,11 @@ func TestPerpRulesWithBinance(t *testing.T) {
 	if ko := symbols["KO"]; ko.Venue != "Binance" || !ko.WholeTier || !ko.NoClosingFee || ko.FeeRate != BinanceFeeRate || ko.AsOf != binanceTermsAsOf {
 		t.Errorf("KO %+v", ko)
 	}
-	if len(estimates) != len(perpEstimates)+len(binanceEstimates) || !strings.HasPrefix(PerpRulesText(), text) || !strings.Contains(PerpRulesText(), "@BINANCE") {
+	if len(estimates) != 1+len(perpEstimates)+len(binanceEstimates) || !strings.HasPrefix(PerpRulesText(), text) || !strings.Contains(PerpRulesText(), "@BINANCE") {
 		t.Errorf("estimates %q", estimates)
 	}
 	maps.DeleteFunc(symbols, func(_ string, x perpTerms) bool { return x.Venue != "" })
-	if len(symbols) != len(plain) || len(perpEstimates) != len(said) {
+	if len(symbols) != len(plain) || len(said) != 1+len(perpEstimates) {
 		t.Errorf("%d symbols of their own venues, %d before", len(symbols), len(plain))
 	}
 }
