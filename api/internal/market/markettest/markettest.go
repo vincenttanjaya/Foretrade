@@ -83,7 +83,8 @@ type Binance struct {
 	rows      map[string][]map[string]any
 	funding   map[string]func(time.Time) (float64, bool)
 
-	futuresCode  int // FuturesAnswer
+	depths       map[string][2][][2]string // SetDepth
+	futuresCode  int                       // FuturesAnswer
 	futuresRetry string
 }
 
@@ -360,7 +361,7 @@ func (b *Binance) serve(w http.ResponseWriter, r *http.Request) {
 			ctxs = append(ctxs, x)
 		}
 		json.NewEncoder(w).Encode([]any{map[string]any{"universe": universe}, ctxs})
-	case "/api/v1/market/tickers", "/api/v1/market/candles", "/api/v1/market/history/funding-rate":
+	case "/api/v1/market/tickers", "/api/v1/market/candles", "/api/v1/market/history/funding-rate", "/api/v1/market/orderbook":
 		pair := "popdex:" + q.Get("symbol")
 		what := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 		b.record("popdex:" + what)
@@ -373,6 +374,9 @@ func (b *Binance) serve(w http.ResponseWriter, r *http.Request) {
 		switch what {
 		case "tickers":
 			answer["data"], answer["cursor"] = b.popdexTickers(q.Get("cursor"), limit)
+		case "orderbook": // the shape orderbook.go expects; PopDEX's own was never seen
+			bids, asks := b.depth(pair, min(limit, 100))
+			answer["data"] = map[string]any{"a": asks, "b": bids, "ts": strconv.FormatInt(time.Now().UnixMilli(), 10)}
 		case "candles":
 			end, err := strconv.ParseInt(q.Get("endTime"), 10, 64)
 			if err != nil {
@@ -457,6 +461,33 @@ func (b *Binance) popdexFunding(pair string, start, end int64, limit int) []map[
 		}
 	}
 	return rows
+}
+
+// SetDepth fixes pair's order book ("popdex:NVDAUSDT", "binance-futures:KOUSDT"),
+// best price first. The default is 2.5 units on every 0.01% of the price away from it.
+func (b *Binance) SetDepth(pair string, bids, asks [][2]string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.depths == nil {
+		b.depths = map[string][2][][2]string{}
+	}
+	b.depths[pair] = [2][][2]string{bids, asks}
+}
+
+func (b *Binance) depth(pair string, limit int) (bids, asks [][2]string) {
+	b.mu.Lock()
+	fixed, ok := b.depths[pair]
+	b.mu.Unlock()
+	if ok {
+		return append([][2]string{}, fixed[0]...), append([][2]string{}, fixed[1]...)
+	}
+	bids, asks = [][2]string{}, [][2]string{}
+	p := b.last(pair)
+	for i := range limit {
+		off := p * 0.0001 * float64(i+1)
+		bids, asks = append(bids, [2]string{num(p - off), "2.5"}), append(asks, [2]string{num(p + off), "2.5"})
+	}
+	return bids, asks
 }
 
 func num(x float64) string { return strconv.FormatFloat(x, 'f', -1, 64) }
