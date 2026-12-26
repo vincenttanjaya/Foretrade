@@ -8,13 +8,14 @@ import (
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/alerts"
 	"github.com/vincenttanjaya/Foretrade/api/internal/backups"
+	"github.com/vincenttanjaya/Foretrade/api/internal/bell"
 )
 
 // The watching itself: whether alerts reach the user, and whether the server's
 // data would survive its disk.
 
-// unwatched are the bell's kinds about that. They ask for something to be done, and are about no account.
-var unwatched = map[string]bool{"server_gap": true, "delivery_failed": true, "delivery_stopped": true}
+// unwatched are the bell's kinds about that, and about who can use the account. They ask for something to be done, and are about no account.
+var unwatched = map[string]bool{"server_gap": true, "delivery_failed": true, "delivery_stopped": true, bell.AccessToken: true}
 
 // delivery is each channel with messages it could not hand over yet.
 func (s *Service) delivery(ctx context.Context, userID string, now time.Time) (Found, error) {

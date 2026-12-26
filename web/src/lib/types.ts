@@ -1971,6 +1971,7 @@ export type NotificationKind =
   | 'delivery_stopped' // a channel or device was turned off
   | 'server_gap' // Foretrade was off, or not checking
   | 'alive' // the daily "still running" message
+  | 'access_token' // a new access token to the account
 
 /** One bell item, derived on read from the last 14 days. */
 export type Notification = {

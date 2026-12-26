@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/app/apptest"
 	"github.com/vincenttanjaya/Foretrade/api/internal/hold"
@@ -289,6 +291,30 @@ func TestTokens(t *testing.T) {
 	e.s.using = func(string) bool { return false }
 	if w := e.post(secret, `{"jsonrpc":"2.0","id":1,"method":"ping"}`); w.Code != 429 || w.Header().Get("Retry-After") == "" {
 		t.Errorf("past the user's rate: %d", w.Code)
+	}
+}
+
+// Whoever has a session can make a token, so its owner is told of each: what it is called, until when, where to remove it.
+func TestANewTokenTellsItsOwner(t *testing.T) {
+	e := setup(t)
+	e.Do("POST", "/api/me/tokens", map[string]any{"name": "a", "scope": "admin"}) // refused: nothing to tell
+	secret, made := e.token(e.Cookie, ScopePaper)
+	rows, _ := e.DB.Query(context.Background(), "select user_id::text, kind, title, body, link, urgency from bell_items")
+	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct{ User, Kind, Title, Body, Link, Urgency string }])
+	if err != nil || len(items) != 1 {
+		t.Fatalf("%+v %v", items, err)
+	}
+	it := items[0]
+	if it.User != e.User || it.Kind != "access_token" || it.Urgency != "urgent" || it.Link != "/account#access-tokens" || it.Title != "New access token: “Laptop”" {
+		t.Errorf("%+v", it)
+	}
+	for _, want := range []string{made.CreatedAt.UTC().Format("2 Jan 2006, 15:04 UTC"), made.ExpiresAt.UTC().Format("until 2 Jan 2006"), "trade on paper", "remove it under Account, Security", "change your password"} {
+		if !strings.Contains(it.Body, want) {
+			t.Errorf("lacks %q: %s", want, it.Body)
+		}
+	}
+	if said := it.Title + it.Body; strings.Contains(said, secret) || strings.Contains(said, secret[len(tokenPrefix):]) {
+		t.Error("the message holds the token")
 	}
 }
 

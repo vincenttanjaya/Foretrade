@@ -338,6 +338,28 @@ func TestQuietHoursHoldRetries(t *testing.T) {
 	}
 }
 
+// A new access token is told at once on every channel that is on: at night, and whatever the channel is set to send.
+func TestANewAccessTokenGoesOutAnyway(t *testing.T) {
+	setClock(t)
+	e, _, tg := phoneEnv(t)
+	telegramOn(t, e, tg)
+	if w := e.Do("PUT", "/api/notifications/channels", `{"prefs":{"telegram":{"topics":["signals"]}}}`); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	from := clock().UTC()
+	if _, err := e.DB.Exec(ctx, `insert into notification_quiet (user_id, enabled, from_minute, to_minute, time_zone, urgent_through) values ($1, true, $2, $3, 'UTC', true)`,
+		e.User, from.Hour()*60+from.Minute(), (from.Hour()*60+from.Minute()+120)%1440); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bell.Post(ctx, e.DB, bell.Item{UserID: e.User, Kind: "access_token", Title: "New access token", Link: "/account"}); err != nil {
+		t.Fatal(err)
+	}
+	deliver(t, e)
+	if got := texts(tg.Take()); got != "New access token" {
+		t.Errorf("sent %q", got)
+	}
+}
+
 // One lane that hangs: the others go on, and so does the next pass; stopping
 // the process gives it a moment and then lets go.
 func TestHungLane(t *testing.T) {

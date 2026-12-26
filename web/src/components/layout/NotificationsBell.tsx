@@ -55,6 +55,7 @@ const ICONS: Record<NotificationKind, [ComponentType<{ size?: number }>, string]
   delivery_stopped: [IconAlert, 'text-down'],
   server_gap: [IconAlert, 'text-down'],
   alive: [IconCheck, 'text-muted'],
+  access_token: [IconAlert, 'text-accent-ink'],
   exchange_position: [IconAlert, 'text-accent-ink'],
   exchange_watched: [IconSignal, 'text-muted'],
 }

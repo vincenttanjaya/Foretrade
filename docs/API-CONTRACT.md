@@ -839,7 +839,7 @@ cleared when the next one is made.
 
 `POST /api/me/tokens` `{ "name": string, "scope": "read" | "paper", "days"?: number }` → `200 { "token": AccessToken, "secret": string }`
 `days` is 1..366 (default 90). `secret` (`foretrade_` and 43 characters) is in this answer and nowhere else: only its SHA-256 is
-stored. `400 bad_request`; `409 conflict` past 10 tokens; `429 rate_limited` past 10 new ones in 10 minutes.
+stored. The user is told in the bell and on their channels (`access_token`), in the same transaction. `400 bad_request`; `409 conflict` past 10 tokens; `429 rate_limited` past 10 new ones in 10 minutes.
 
 `DELETE /api/me/tokens/{id}` → `204`, and the next request with it is a 401. `404 not_found` for one that isn't the caller's.
 
@@ -4105,7 +4105,7 @@ type Notification = { id: string; // "<kind>:<row id>"
                           | "stop_loss" | "take_profit" | "liquidation" | "autopilot" | "copy_order" | "copy_stopped"
                           | "forecast_completed" | "forecast_failed" | "forecast_resolved"
                           | "script_alert" | "script_alert_unread" | "script_alert_more" | "strategy_signal"
-                          | "delivery_failed" | "delivery_stopped" | "server_gap" | "alive"
+                          | "delivery_failed" | "delivery_stopped" | "server_gap" | "alive" | "access_token"
                           | "exchange_position" | "exchange_watched"
                           | string; // a posted item's own kind: show it like any other
                       title: string; body: string; symbol: string | null; link: string; at: string;
@@ -4142,12 +4142,13 @@ type Notification = { id: string; // "<kind>:<row id>"
 | `delivery_stopped` | "Telegram notifications were turned off" / "Notifications stopped on iPhone" | what the service said and what to do | `/account#notifications` |
 | `server_gap` (§ "When Foretrade is off") | "Foretrade was off from 14:05 to 17:20" / "Foretrade was not checking from …" | what was not checked, and what the charts say was missed | `/today` |
 | `alive` (one a day, on request) | "Foretrade is running, watching 3 real positions, 2 alerts" | what it can't read or check just now, if anything | `/today` |
+| `access_token` (one was made for the account) | "New access token: “Laptop”" | when it was made, what it can do and until when, and where to remove it; never the token | `/account#access-tokens` |
 | `exchange_position` (an exchange changed what the user holds) | "Paper NVDA long: PopDEX's new terms bring liquidation closer" / "Real AAPL short: PopDEX no longer lists it" | "Estimated liquidation $212.40 before, $217.10 now; the price is $235.00. Maximum leverage 20× → 10×. …" | `/account` or `/live` |
 | `exchange_watched` (what they watch) | "PopDEX changed 3 markets you watch" | "AAPL: maximum leverage 20× → 10×. …" | `/calendar#exchanges` |
 
 `POST /api/notifications/seen` `{}` → `204`; sets `users.notifications_seen_at = now()`.
 
-**Urgency and topic.** `urgent` is what may wake someone: `liquidation`, `stop_loss`, `watch_liquidation`, and an `exchange_position` that brings liquidation closer or puts the leverage above the cap. Low: finished forecasts,
+**Urgency and topic.** `urgent` is what may wake someone: `liquidation`, `stop_loss`, `watch_liquidation`, `access_token` (sent on every channel that is on, whatever its topics), and an `exchange_position` that brings liquidation closer or puts the leverage above the cap. Low: finished forecasts,
 briefs, scheduled research, `reason_due`, `copy_stopped`, `script_alert_unread`, `script_alert_more` and `exchange_watched`. The rest is `normal`. A topic is what
 the user picks per channel (below): `positions` (stops, targets, liquidations, the position watch, autopilot and copied fills, `exchange_position`), `alerts` (price, odds
 and drawdown alerts, scheduled orders, a broken reason), `signals` (followed strategies, script alerts), `reviews` (briefs, research, forecasts, reasons due).

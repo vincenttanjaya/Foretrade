@@ -172,8 +172,8 @@ func enqueueFor(ctx context.Context, d *app.Deps, userID string) error {
 	return errors.Join(errs...)
 }
 
-// always are the items about the watching itself: a channel that is on gets them whatever topics it sends.
-var always = map[string]bool{kindStopped: true, kindFailed: true, "server_gap": true, "alive": true}
+// always are the items about the watching itself and the account's safety: a channel that is on gets them whatever topics it sends.
+var always = map[string]bool{kindStopped: true, kindFailed: true, "server_gap": true, "alive": true, bell.AccessToken: true}
 
 // enqueueOn queues u's fresh items on ch, as far as quiet hours and its digest
 // setting let them go now. recent is how many messages it had in the last digestWindow.
