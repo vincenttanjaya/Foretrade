@@ -18,6 +18,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/guardian"
 	"github.com/vincenttanjaya/Foretrade/api/internal/live"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
+	"github.com/vincenttanjaya/Foretrade/api/internal/reasons"
 	"github.com/vincenttanjaya/Foretrade/api/internal/value"
 )
 
@@ -34,6 +35,7 @@ func (s *Service) sources() []Provider {
 		{Now, "your alerts", s.fired},
 		{Now, "your notification channels", s.delivery}, // health.go
 		{Now, "the backups", s.backup},
+		{Now, "your saved reasons", s.reasons},
 
 		{Happened, "your real results", s.realResult},
 		{Happened, "your paper result", s.paperResult},
@@ -84,7 +86,8 @@ func bellItems(list []alerts.Notification, now time.Time, call bool) []Item {
 		if unwatched[n.Kind] {
 			level, isCall = Careful, true
 		}
-		if isCall != call || now.Sub(n.At) > day || guardian.Kind(n.Kind) { // the watch's are said by the positions, as they are now
+		// The watch's are said by the positions, as they are now; a reason's by its own source, until looked at.
+		if isCall != call || now.Sub(n.At) > day || guardian.Kind(n.Kind) || n.Kind == reasons.KindBroken || n.Kind == reasons.KindDue {
 			continue
 		}
 		i := Item{Key: "bell:" + n.ID, Kind: n.Kind, Level: level, Text: n.Title, Detail: n.Body, At: &n.At, Rank: 20, Action: &Action{"Open", n.Link}}

@@ -17,7 +17,7 @@ cmd/api/main.go             wiring: config → pgx pool → migrate → demo use
                             research → aiconfig.Load (AI provider and search keys) → app.Deps → background tasks →
                             routes → server. Tasks: paper (TP/SL watcher), alerts, watchdog, research (news loop),
                             scheduled_research, signals, forecast_recovery, arena_recovery, live_arena, autopilot,
-                            screener, value, quote_feeds, realtime_quotes,
+                            screener, value, reasons, quote_feeds, realtime_quotes,
                             calendar_reminders, position_watch. main → start (config.Load; listens on PORT and,
                             when set, ADMIN_PORT) → runWithOptions; run(ctx, cfg, listener) is the seam the
                             integration suite boots. Mounts GET /healthz (X-Api-Commit, X-Quote-Sources) and
@@ -192,7 +192,10 @@ internal/value/             Conviction ideas: /api/value/*. facts.go and periods
                             value.go (Of, Ideas, Snapshot and the handlers). "Has this worked?": proof.go (pure maths:
                             results, ranges, what may be claimed), keep.go (picks and verdicts kept, results falling due),
                             replay.go (the same rules on past dates, in the background). Change a threshold in judge.go
-                            and rulesVersion together
+                            and rulesVersion together. basis.go: Company, the figures to keep and compare
+internal/reasons/           "Is my reason still true?": /api/reasons*. judge.go (then against now: plain rules), choices.go (what
+                            can be a condition today), job.go (the daily check and its bell items), note.go (the change in
+                            words), reasons.go (the rows and the handlers). Register + Run
 internal/board/             GET /api/market/order-cost (cost.go: Walk and the cost of an order on the real order book, pure)
                             and GET /api/board (board.go: every stock perp on PopDEX and Binance). days.go: the worker
                             for daily histories, exchange rates and Binance's open interest, in memory. Reads

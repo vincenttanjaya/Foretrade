@@ -13,6 +13,7 @@ import { fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
 import { usePortfolio } from '../../lib/portfolio'
 import { alreadySent, useRetryId } from '../../lib/retryId'
 import type { Position } from '../../lib/types'
+import { SaveReason } from '../ideas/reasons/SaveReason'
 import { Affix, ExitsFields, useFeeRate } from './ExitsFields'
 
 /** One table row across every column; its content keeps to the visible width of the scrolling table (its `@container`). */
@@ -64,6 +65,9 @@ export function PositionExitsRow({ position: p, cols, onChanged }: { position: P
               <div id={id} key={p.qty} className="grid gap-6 border-t border-border p-3 @3xl:grid-cols-2">
                 <ClosePart position={p} onClosed={onChanged} />
                 <ExitsEditor position={p} />
+                <div className="@3xl:col-span-2">
+                  <SaveReason symbol={p.symbol} side={p.qty > 0 ? 'long' : 'short'} origin="paper" size="sm" className="min-h-11" />
+                </div>
               </div>
             )}
           </div>

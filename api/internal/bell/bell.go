@@ -78,6 +78,9 @@ var kinds = map[string]struct {
 	"forecast_completed": {Reviews, Low, false},
 	"forecast_failed":    {Reviews, Low, false},
 	"forecast_resolved":  {Reviews, Low, false},
+
+	"reason_broken": {Alerts, Normal, false}, // a condition the user set on a saved reason
+	"reason_due":    {Reviews, Low, false},   // its review date came
 }
 
 // Defaults are a kind's topic and urgency: "" and Normal for a kind this package does not list.

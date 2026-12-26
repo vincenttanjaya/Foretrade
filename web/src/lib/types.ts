@@ -1958,6 +1958,8 @@ export type NotificationKind =
   | 'script_alert'
   | 'script_alert_unread' // one that could not be read
   | 'script_alert_more' // an hour's alerts past the ten announced one by one
+  | 'reason_broken' // something the user named as proof against a saved reason happened
+  | 'reason_due' // the day they wanted to look at it again
   | 'strategy_signal' // a followed strategy turned long, short or flat
   | 'delivery_failed' // something was not delivered on a channel
   | 'delivery_stopped' // a channel or device was turned off

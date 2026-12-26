@@ -8,6 +8,7 @@ import { PriceChange } from '../../components/ui/PriceChange'
 import { cx } from '../../lib/cx'
 import { fmtDate, fmtPct, fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
 import type { LiveAccount, LivePosition } from '../../lib/live'
+import { SaveReason } from '../ideas/reasons/SaveReason'
 import { danger, exitText, liquidationText } from './words'
 
 /** Beside every number from a real account, so it is never taken for a paper one. */
@@ -130,6 +131,7 @@ export function PositionCard({ p, account, showAccount, stale, watch, onEdit, on
           <Fact label="Opened" value={fmtDate(p.openedAt, { time: true })} wide />
         </dl>
       )}
+      {p.known && <SaveReason symbol={p.symbol} side={p.side} origin="real" size="sm" className="mt-3 min-h-11 self-start" />}
       {p.id && (
         <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
           <Button variant="secondary" className="min-h-11" onClick={onClose} aria-label={`Close ${name}`}>

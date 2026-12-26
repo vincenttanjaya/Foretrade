@@ -15,6 +15,7 @@ import { Measures } from './Fundamentals'
 import { Evidence, FitBadge, Fold, PartCard, QUESTIONS } from './parts'
 import { useSave } from './useSave'
 import { HoldCheck } from '../hold/HoldCheck'
+import { SaveReason } from './reasons/SaveReason'
 import { WhyDown } from './WhyDown'
 
 const MEANING: Record<Fit, string> = {
@@ -85,6 +86,7 @@ export function IdeaPage() {
           <Button variant="secondary" className="min-h-11" aria-pressed={s.saved !== null} disabled={busy !== null} onClick={() => toggle(s.symbol, s.saved !== null)}>
             {s.saved ? <IconCheck size={16} /> : <IconPlus size={16} />} {s.saved ? 'Saved' : 'Save'}
           </Button>
+          <SaveReason symbol={s.symbol} side="long" origin="idea" className="min-h-11" />
           {tradable && <Link to={`/trade/${encodeURIComponent(s.symbol)}`} className={buttonClass('secondary', 'md', 'min-h-11')}>Open chart <IconArrowRight size={16} /></Link>}
         </div>
       </header>

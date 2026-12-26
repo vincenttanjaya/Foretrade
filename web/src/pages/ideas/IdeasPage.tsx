@@ -13,6 +13,7 @@ import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
 import { fmtPct } from '../../lib/format'
 import { fmtDay, fmtLocal, fmtTimes, valueApi, type Idea, type IdeaBoard, type IdeaQuery } from '../../lib/value'
+import { IdeasTabs } from './IdeasTabs'
 import { FitBadge, PartAnswer, QUESTIONS } from './parts'
 import { Proof } from './Proof'
 import { useSave } from './useSave'
@@ -112,6 +113,7 @@ export function IdeasPage() {
         title="Conviction ideas"
         subtitle="Good businesses that are cheap and under pressure, each with the case against it. Measured from reported accounts and prices; not advice."
       />
+      <IdeasTabs />
 
       <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
         {VIEWS.map((v) => (

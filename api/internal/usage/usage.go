@@ -31,6 +31,7 @@ const (
 	CostPortfolio = 2
 	CostJournal   = 2 // a written weekly review; refunded when it fails
 	CostValueNote = 3 // a "Why is it down?" note; refunded when it fails
+	CostReason    = 1 // the change since a reason was saved, in words; refunded when it fails
 )
 
 type Credits struct {

@@ -19,6 +19,7 @@ import {
   IconBolt,
   IconCheck,
   IconForecast,
+  IconIdea,
   IconSignal,
 } from '../ui/icons'
 
@@ -47,6 +48,8 @@ const ICONS: Record<NotificationKind, [ComponentType<{ size?: number }>, string]
   script_alert: [IconSignal, 'text-accent-ink'],
   script_alert_unread: [IconAlert, 'text-muted'],
   script_alert_more: [IconSignal, 'text-muted'],
+  reason_broken: [IconIdea, 'text-down'],
+  reason_due: [IconIdea, 'text-muted'],
   strategy_signal: [IconSignal, 'text-accent-ink'],
   delivery_failed: [IconAlert, 'text-down'],
   delivery_stopped: [IconAlert, 'text-down'],

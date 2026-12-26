@@ -228,6 +228,7 @@ func TestBellItems(t *testing.T) {
 	list := []alerts.Notification{ // newest first, as the feed is
 		n("1", "alert", "BTC", time.Hour), n("2", "stop_loss", "ETH", 2*time.Hour), n("3", "alert", "BTC", 3*time.Hour), n("4", "alert_failed", "SOL", 4*time.Hour),
 		n("5", "alert", "NOSUCH", 5*time.Hour), n("6", "alert", "BTC", 6*time.Hour), n("7", "forecast_completed", "", 7*time.Hour), n("8", "alert", "ETH", 25*time.Hour),
+		n("9", "reason_broken", "BTC", 26*time.Minute), n("10", "reason_due", "BTC", 27*time.Minute), // said by their own source
 	}
 	show := func(items []Item) string {
 		var out []string

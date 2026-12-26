@@ -44,6 +44,8 @@ const RiskPage = page(() => import('./pages/risk/RiskPage'), 'RiskPage')
 const IdeasPage = page(() => import('./pages/ideas/IdeasPage'), 'IdeasPage')
 const IdeaPage = page(() => import('./pages/ideas/IdeaPage'), 'IdeaPage')
 const BoardPage = page(() => import('./pages/board/BoardPage'), 'BoardPage')
+const ReasonsPage = page(() => import('./pages/ideas/reasons/ReasonsPage'), 'ReasonsPage')
+const ReasonPage = page(() => import('./pages/ideas/reasons/ReasonPage'), 'ReasonPage')
 const LivePage = page(() => import('./pages/live/LivePage'), 'LivePage')
 const CalendarPage = page(() => import('./pages/calendar/CalendarPage'), 'CalendarPage')
 const AutomationsPage = page(() => import('./pages/automations/AutomationsPage'), 'AutomationsPage')
@@ -97,6 +99,8 @@ export function App() {
         <Route path="hold" element={<HoldPage />} />
         <Route path="risk" element={<RiskPage />} />
         <Route path="ideas" element={<IdeasPage />} />
+        <Route path="ideas/reasons" element={<ReasonsPage />} />
+        <Route path="ideas/reasons/:id" element={<ReasonPage />} />
         <Route path="ideas/:symbol" element={<IdeaPage />} />
         <Route path="board" element={<BoardPage />} />
         <Route path="live" element={<LivePage />} />

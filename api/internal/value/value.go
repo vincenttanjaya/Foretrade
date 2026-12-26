@@ -10,8 +10,10 @@
 //	(*Service).Ideas(ctx, Filter) (Board, error)     the ranked list, lighter rows
 //	(*Service).Snapshot(ctx, symbol) (Snapshot, error) one company in full; app.ErrNotFound
 //	    when the symbol is not a company we cover (a coin, a fund, an index)
+//	(*Service).Company(ctx, symbol) (*Company, error) its figures as plain numbers, to keep
+//	    and compare later (basis.go; saved reasons); app.ErrNotFound the same
 //
-// Both read the database (and a copy in memory) only: no upstream, no credits.
+// All read the database (and a copy in memory) only: no upstream, no credits.
 package value
 
 import (
