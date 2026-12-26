@@ -509,7 +509,7 @@ var runEvery = 15 * time.Second
 // ponytail: checks the last price only, so a wick between ticks is missed (as the stop watcher does).
 func Run(ctx context.Context, d *app.Deps) {
 	var sends sync.WaitGroup
-	sends.Go(func() { every(ctx, "notification delivery", func() error { return Deliver(ctx, d) }) })
+	sends.Go(func() { runDeliveries(ctx, d) })
 	every(ctx, "alerts check", func() error { return Check(ctx, d) })
 	sends.Wait()
 }
@@ -537,7 +537,11 @@ func every(ctx context.Context, name string, pass func() error) {
 // triggers (drawdown.go) and, hourly, prunes old schedule runs. With none
 // active it makes no market call.
 func Check(ctx context.Context, d *app.Deps) error {
-	return errors.Join(expire(ctx, d), checkPrices(ctx, d), runSchedules(ctx, d), checkOdds(ctx, d), checkDrawdowns(ctx, d), prune(ctx, d))
+	prices := errors.Join(expire(ctx, d), checkPrices(ctx, d))
+	if prices == nil {
+		d.Pulse.Mark("price alerts") // the ones that matter by the minute; odds and highs have sources of their own
+	}
+	return errors.Join(prices, runSchedules(ctx, d), checkOdds(ctx, d), checkDrawdowns(ctx, d), prune(ctx, d))
 }
 
 func checkPrices(ctx context.Context, d *app.Deps) error {

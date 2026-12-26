@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 	"uuid"
 
@@ -32,8 +31,9 @@ type Device struct {
 	ID        string     `json:"id"`
 	Name      string     `json:"name"` // "iPhone, Safari"
 	CreatedAt time.Time  `json:"createdAt"`
-	SentAt    *time.Time `json:"sentAt"` // the last message its push service took
-	Error     *string    `json:"error"`  // the last send's failure, null once one works
+	SentAt    *time.Time `json:"sentAt"`   // the last message its push service took
+	FailedAt  *time.Time `json:"failedAt"` // the last one it did not
+	Error     *string    `json:"error"`    // why, in plain words; null once one works
 
 	sub notify.PushSubscription
 	key notify.PushKey
@@ -162,13 +162,13 @@ func Reseal(ctx context.Context, d *app.Deps) error {
 
 // devices are the user's, oldest first. One whose key pair no longer opens says so and is not sent to.
 func devices(ctx context.Context, d *app.Deps, userID string) ([]Device, error) {
-	rows, _ := d.DB.Query(ctx, `select id::text, name, created_at, sent_at, error, endpoint, p256dh, auth, key_id
+	rows, _ := d.DB.Query(ctx, `select id::text, name, created_at, sent_at, failed_at, error, endpoint, p256dh, auth, key_id
 		from push_subscriptions where user_id = $1 order by created_at, id`, userID)
 	var keyIDs []int
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Device, error) {
 		var v Device
 		var key int
-		err := r.Scan(&v.ID, &v.Name, &v.CreatedAt, &v.SentAt, &v.Error, &v.sub.Endpoint, &v.sub.P256DH, &v.sub.Auth, &key)
+		err := r.Scan(&v.ID, &v.Name, &v.CreatedAt, &v.SentAt, &v.FailedAt, &v.Error, &v.sub.Endpoint, &v.sub.P256DH, &v.sub.Auth, &key)
 		keyIDs = append(keyIDs, key)
 		return v, err
 	})
@@ -201,48 +201,6 @@ func reachable(list []Device) []Device {
 		}
 	}
 	return out
-}
-
-// sendPush sends m to every device at once. It fails only when none took it:
-// each device keeps its own error, and one its push service has dropped is forgotten.
-func sendPush(ctx context.Context, d *app.Deps, to []Device, m notify.Message) error {
-	p := d.Push
-	if p == nil {
-		p = &notify.WebPush{}
-	}
-	if len(to) == 0 {
-		return errors.New("no device takes notifications")
-	}
-	errs := make([]error, len(to))
-	var wg sync.WaitGroup
-	for i, v := range to {
-		wg.Go(func() {
-			errs[i] = p.Send(ctx, v.key, contact(d.AppURL), v.sub, m)
-			// What happened is stored even when the pass is cancelled meanwhile, against the
-			// subscription it happened to: the device may have renewed its address since.
-			ctx, cancel := app.Cleanup(ctx)
-			defer cancel()
-			var err error
-			switch {
-			case errors.Is(errs[i], notify.ErrPushGone):
-				_, err = d.DB.Exec(ctx, "delete from push_subscriptions where id = $1 and endpoint = $2", v.ID, v.sub.Endpoint)
-			case errs[i] != nil:
-				_, err = d.DB.Exec(ctx, "update push_subscriptions set error = $3 where id = $1 and endpoint = $2", v.ID, v.sub.Endpoint, clip(errs[i].Error(), 300))
-			default:
-				_, err = d.DB.Exec(ctx, "update push_subscriptions set error = null, sent_at = now() where id = $1 and endpoint = $2", v.ID, v.sub.Endpoint)
-			}
-			if err != nil {
-				slog.Warn("push subscription", "device", v.ID, "err", err)
-			}
-		})
-	}
-	wg.Wait()
-	for _, err := range errs {
-		if err == nil {
-			return nil
-		}
-	}
-	return errors.Join(errs...)
 }
 
 // contact is how a push service's operator can reach this server's: its own

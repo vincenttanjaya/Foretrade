@@ -125,11 +125,6 @@ func TestPushDevices(t *testing.T) {
 	if len(list) != 2 || list[0].ID != phoneID || list[0].Name != "iPhone, Safari" || list[0].Error != nil || list[0].SentAt == nil || list[1].Error == nil || !strings.Contains(*list[1].Error, "403") {
 		t.Fatalf("devices %+v", list)
 	}
-	var stored int
-	e.DB.QueryRow(ctx, "select count(*) from notification_deliveries where user_id = $1 and error is not null", e.User).Scan(&stored)
-	if stored != 0 {
-		t.Fatal("one device took it: the item is delivered")
-	}
 	svc.Answer(laptop, 410)
 	svc.Take()
 	w := e.Do("POST", "/api/notifications/channels/test", map[string]any{"device": laptopID})
@@ -511,7 +506,7 @@ func TestTelegramLink(t *testing.T) {
 	tg.Refuse("Forbidden: bot was blocked by the user")
 	post(t, e, "", "", "blocked")
 	deliver(t, e)
-	if c := getChannels(t, e).Telegram; c.Error == nil || !strings.Contains(*c.Error, "blocked by the user") {
+	if c := getChannels(t, e).Telegram; c.Enabled || c.Error == nil || !strings.Contains(*c.Error, "press Start") {
 		t.Fatalf("blocked %+v", c)
 	}
 	reply("PUT", link, map[string]any{"chatId": "42"}, 400)

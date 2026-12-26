@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf16"
 )
 
@@ -34,6 +35,7 @@ func ValidTelegramChat(s string) bool { return telegramChat.MatchString(s) }
 type TelegramError struct {
 	Code        int
 	Description string
+	After       time.Duration // how long it asked to wait (429), else 0
 }
 
 func (e *TelegramError) Error() string {
@@ -78,27 +80,36 @@ func (t *Telegram) call(ctx context.Context, token, method string, in, out any) 
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := pinned(t.Client).Do(req)
 	if err != nil {
-		return fmt.Errorf("telegram: %s", scrub(withoutURL(err).Error(), token))
+		err = withoutURL(err)
+		return &linkError{"telegram: " + scrub(err.Error(), token), err}
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return fmt.Errorf("telegram: %s", scrub(withoutURL(err).Error(), token))
+		err = withoutURL(err)
+		return &linkError{"telegram: " + scrub(err.Error(), token), err}
 	}
 	var reply struct {
 		OK          bool            `json:"ok"`
 		Result      json.RawMessage `json:"result"`
 		Code        int             `json:"error_code"`
 		Description string          `json:"description"`
+		Parameters  struct {
+			RetryAfter int `json:"retry_after"` // seconds
+		} `json:"parameters"`
 	}
 	if json.Unmarshal(raw, &reply) != nil || !reply.OK && reply.Code == 0 {
-		return fmt.Errorf("telegram: unreadable reply (HTTP %d)", resp.StatusCode)
+		if resp.StatusCode == http.StatusOK {
+			return fmt.Errorf("telegram: %w", errUnreadable)
+		}
+		return &StatusError{Service: "telegram", Code: max(resp.StatusCode, http.StatusInternalServerError), Detail: "unreadable reply"} // not Telegram itself: something on the way
 	}
 	if !reply.OK {
-		return &TelegramError{reply.Code, clipText(scrub(reply.Description, token), 200)}
+		after := pause(time.Duration(min(max(reply.Parameters.RetryAfter, 0), 1<<20)) * time.Second)
+		return &TelegramError{reply.Code, clipText(scrub(reply.Description, token), 200), after}
 	}
 	if json.Unmarshal(reply.Result, out) != nil {
-		return errors.New("telegram: unreadable reply")
+		return fmt.Errorf("telegram: %w", errUnreadable)
 	}
 	return nil
 }

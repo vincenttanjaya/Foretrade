@@ -28,7 +28,7 @@ import (
 // any other feature posts with bell.Post.
 type Notification struct {
 	ID     string    `json:"id"`   // "<kind>:<row id>"
-	Kind   string    `json:"kind"` // alert | alert_order | alert_failed | order_expired | odds_alert | drawdown_alert | drawdown_order | drawdown_failed | workflow | workflow_order | workflow_failed | stop_loss | take_profit | liquidation | autopilot | copy_order | copy_stopped | forecast_completed | forecast_failed | forecast_resolved | script_alert | script_alert_unread | script_alert_more | strategy_signal, or a poster's own
+	Kind   string    `json:"kind"` // alert | alert_order | alert_failed | order_expired | odds_alert | drawdown_alert | drawdown_order | drawdown_failed | workflow | workflow_order | workflow_failed | stop_loss | take_profit | liquidation | autopilot | copy_order | copy_stopped | forecast_completed | forecast_failed | forecast_resolved | script_alert | script_alert_unread | script_alert_more | strategy_signal | delivery_failed | delivery_stopped | server_gap | alive, or a poster's own
 	Title  string    `json:"title"`
 	Body   string    `json:"body"`
 	Symbol *string   `json:"symbol"`

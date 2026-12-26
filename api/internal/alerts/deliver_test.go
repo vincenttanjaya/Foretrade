@@ -86,8 +86,8 @@ func (host rewrite) RoundTrip(r *http.Request) (*http.Response, error) {
 const hook = "https://open.larksuite.com/open-apis/bot/v2/hook/0a1b2c3d-4e5f"
 
 // Channels: settings round-trip, new bell items go out once per channel with
-// absolute links, nothing from before a channel was turned on, a failed send
-// keeps its error, and a disabled account gets nothing.
+// absolute links, nothing from before a channel was turned on, a refused one
+// keeps its error and is told of, and a disabled account gets nothing.
 func TestDeliver(t *testing.T) {
 	e := apptest.New(t, Register, apptest.Options{})
 	mail := &fakeMailer{}
@@ -146,7 +146,7 @@ func TestDeliver(t *testing.T) {
 		t.Fatalf("sent twice: %v", err)
 	}
 
-	// Lark refuses: the error is kept, email still goes, neither retries.
+	// Lark refuses for good: the error is kept, email still goes.
 	lark.mu.Lock()
 	lark.reply = `{"code":19021,"msg":"sign match fail"}`
 	lark.mu.Unlock()
@@ -155,12 +155,22 @@ func TestDeliver(t *testing.T) {
 		t.Fatalf("refused: %v", err)
 	}
 	var errText string
-	e.DB.QueryRow(ctx, `select coalesce(error, '') from notification_deliveries where user_id = $1 and channel = 'lark' order by sent_at desc limit 1`, e.User).Scan(&errText)
+	e.DB.QueryRow(ctx, `select error from notification_outbox where user_id = $1 and channel = 'lark' and state = 'failed'`, e.User).Scan(&errText)
 	if !strings.Contains(errText, "19021") {
 		t.Fatalf("stored error %q", errText)
 	}
-	if err := Deliver(ctx, e.Deps); err != nil || len(lark.take()) != 0 {
-		t.Fatalf("retried: %v", err)
+	if h := get().Health["lark"]; !h.Failing || h.Error == nil || !strings.Contains(*h.Error, "signing secret") || h.Undelivered != 1 || h.Waiting != 0 || h.SentAt == nil {
+		t.Fatalf("health %+v", h)
+	}
+	// It never will: no second try. The channel that works carries the news of it.
+	lark.mu.Lock()
+	lark.reply = `{"code":0}`
+	lark.mu.Unlock()
+	if err := Deliver(ctx, e.Deps); err != nil {
+		t.Fatal(err)
+	}
+	if got, tried := mail.take(), lark.take(); len(got) != 1 || !strings.Contains(got[0], "did not reach you on Lark") || len(tried) != 1 || !strings.Contains(tried[0], "did not reach you on Lark") {
+		t.Fatalf("told %v %v", got, tried)
 	}
 
 	// A busy account: 10 per pass per channel, the rest next pass.
