@@ -5719,7 +5719,11 @@ A rule that needs something the account does not show (its worth, a stop, a pric
 one broken position makes the rule `broken`. `unread`: an imported account, one never read, or one not read for 5 minutes with
 something open (40 without). The day's result is worked back from what is held now: the fills since are taken back, and what
 was held at the start is priced from the 15-minute candle that ended then (`estimated`), unless our candles are of something
-else than the exchange's price says. There is no latch here: the result is the one now.
+else than the exchange's price says. A reached loss limit latches here too (`live_latches`), for each account read from an
+exchange: it is looked at every minute and on each read of the report, the finding says "You were down $300 earlier today",
+and `day` and `week` stay the result now. Resetting the paper account doesn't touch it. Nothing latches while the
+executions known don't add up to what is held (a fill not read yet, or a position older than the history), nor for an account
+entered by hand, where a loss can be a typing mistake: those show the result now.
 
 `POST /api/plan/check` `{ "symbol", "side": "buy"|"sell", "notional"?|"qty"?, "price"?, "stopLoss"?, "takeProfit"?, "leverage"? }`
 checks a paper order without placing it. `price` is a limit order's; without it the mark now. Bad input 400, no price 502 →
@@ -7605,6 +7609,13 @@ create table plan_baselines (user_id uuid not null references users on delete ca
 create table plan_latches (user_id uuid not null references users on delete cascade, key text not null check (key in ('dayLoss', 'weekLoss')),
   at timestamptz not null, until timestamptz not null, reached_at timestamptz not null, loss double precision not null,
   limit_usd double precision not null, primary key (user_id, key, at));
+-- 0073_pauses_and_latches.sql: since when a missing price holds up the paper liquidation (null: nothing does), and the loss
+-- limits a followed real account reached
+alter table accounts add column liquidation_paused_at timestamptz;
+create table live_latches (account_id uuid not null, user_id uuid not null, key text not null check (key in ('dayLoss', 'weekLoss')),
+  at timestamptz not null, until timestamptz not null, reached_at timestamptz not null, loss double precision not null,
+  limit_usd double precision not null, estimated boolean not null, primary key (account_id, key, at),
+  foreign key (account_id, user_id) references live_accounts (id, user_id) on delete cascade);
 -- 0054_value.sql: conviction ideas (§3). Accounts point in time, one row per company, the forward record, saves and notes
 create table value_facts (symbol text not null, source text not null check (source in ('yahoo', 'sec')), concept text not null,
   period_start date not null, period_end date not null, value double precision not null, filed date not null, estimated boolean not null,

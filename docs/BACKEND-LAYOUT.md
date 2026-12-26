@@ -134,9 +134,11 @@ internal/paper/             the simulated ledger: market orders at the latest ma
 internal/plan/              "My rules": /api/plan/*. check.go (Check) and size.go (Size) are pure functions of plain data;
                             rules.go says what a rule may be and what counts from tomorrow; service.go stands guard in
                             the paper engine and keeps the reminders a trade went past; latch.go keeps a reached loss limit
-                            reached until the day or week ends (Run, every 15 s); real.go (CheckReal) judges a real account
+                            reached until the day or week ends (Run, every 15 s); real.go (CheckReal) judges a real account,
+                            and Reach (latch.go) keeps its reached loss limits
 internal/realrules/         GET /api/plan/real: the user's rules against each real account (live + journal + plan.CheckReal).
-                            Reads only. Exports New, Service.Report (Today uses it)
+                            Run looks at the loss limits every minute, so that a reached one stays reached (plan.Reach).
+                            Exports New, Service.Report (Today uses it), Service.Run
 internal/research/          market intelligence: Brave Search, article reads (crawl4ai, else an SSRF-guarded direct
                             fetch), the stored news wire a background loop refreshes every 2 h, the AI market brief;
                             GET /api/news, /api/news/brief, /api/news/pulse; SetSearch takes new keys at runtime
