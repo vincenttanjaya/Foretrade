@@ -862,14 +862,15 @@ tool is a result with `isError: true` and a sentence the model can act on.
 
 Every result is one object, as `structuredContent` and as the same JSON in `content[0].text`. Numbers carry where they come from:
 `account` is `paper` or `real` and the two never share a list or a sum; `basis` is `measured`, `estimate` or `unknown`; `null` is unknown,
-never zero. Text others wrote (news, scripts, notes) comes inside `<untrusted_web_content>`.
+never zero. A position whose price has stopped moving has a `price_note`, a paper stop beyond the liquidation a `stop_note` and no result at the
+stop, and a journal a `missing` list of what its figures leave out. Text others wrote (news, scripts, notes) comes inside `<untrusted_web_content>`.
 
 | Tools of every token (read-only) | |
 |---|---|
 | `today`, `positions`, `rules`, `alerts` | what needs attention; paper and real positions; the user's rules, where the paper account stands and what each real account breaks; active alerts and watchlists |
 | `quote`, `company`, `ideas`, `calendar`, `news` | one market; one company; beaten-down companies; coming events; the brief and headlines |
-| `position_size`, `hold_survival` | the size a stop allows, with the rules' verdict; whether a leveraged hold would have survived |
-| `journal`, `strategies` | the record of past trades with what the price did after the exits, one account kind at a time, paper's since its last reset, in the user's time zone; saved strategies with their stored backtest |
+| `position_size`, `hold_survival` | the size a stop allows, with the rules' verdict (risk per trade: the one given, else the user's own rule, else 1%; `risk_from` says which); whether a leveraged hold would have survived |
+| `journal`, `strategies` | the record of past trades with what the price did after the exits, one account kind at a time, paper's since its last reset, in the user's time zone, for any market the user has a trade in, listed here or not; saved strategies with their stored backtest |
 
 | Tools of a `paper` token | |
 |---|---|
@@ -1580,9 +1581,9 @@ real are labelled and never added up. Text a person or a site wrote (notes, titl
 | Reading tool | |
 | --- | --- |
 | `check_hold(symbol, side?, days? = 60, leverage? = 20, money? = 1000, exposure?, mode?, target?, wrong?)` | "Can it be held?" for one stock, in brief, and a `hold_plan` card |
-| `size_position(symbol, side, stop_loss?, risk_pct?, entry?, leverage?, equity?)` | `POST /api/plan/size` for the paper account, or for `equity` |
+| `size_position(symbol, side, stop_loss?, risk_pct?, entry?, leverage?, equity?)` | `POST /api/plan/size` for the paper account, or for `equity` (then on isolated margin, which the answer says) |
 | `get_my_desk(view, symbol?, days?)` | `view`: `attention` (Today's list), `real_positions` (read-only accounts), `rules` (and today's and this week's loss, on paper and in each real account), `calendar`, `watchlists` |
-| `get_journal(view, account?, weeks_ago?, days?, symbol?, limit?)` | `view`: `week`, `stats` (with how sure they were), `trades` (with the ids `propose_note` takes), `exits` (the exit review's summary). `account` is `paper` (default) or `real` |
+| `get_journal(view, account?, weeks_ago?, days?, symbol?, limit?)` | `view`: `week`, `stats` (with how sure they were), `trades` (with the ids `propose_note` takes), `exits` (the exit review's summary). `account` is `paper` (default) or `real`, whose answer has `missing`: a sentence for each thing the figures leave out |
 | `get_value(symbol?, region?, perp?, limit?)` | The value ideas, or one company's case |
 
 `propose_exits`, `propose_close`, `propose_watch`, `propose_rule` and `propose_note` check a change and show it as a card.
@@ -6178,7 +6179,7 @@ type LiveAccount = {
   notional: number; effectiveLeverage: number | null // Σ |size| × mark, and that / equity
   unrealizedPnl: number | null; fundingPerDay: number | null // < 0 = pays
   positions: LivePosition[] // closest to liquidation first, unknown last
-  history: { fills: number; first: string | null; last: string | null; complete: boolean; limited: boolean }
+  history: { fills: number; first: string | null; last: string | null; complete: boolean; limited: boolean } // complete: false too while a changed position's fills, or a page that failed, are still to be read
 }
 type LivePosition = {
   id: string // of one entered by hand, else ''
@@ -6281,8 +6282,8 @@ type RiskBook = RiskSummary & {
   id: string; account: "paper" | "real"; label: string
   liquidates: boolean              // false: the paper account on standard rules
   estimated: boolean               // equity and margin worked out here, not read from the exchange
-  syncedAt: string | null; problem: string // of a followed real account, as in "My trades"
-  answer: string[]                 // the result in one or two sentences; [] with nothing open
+  syncedAt: string | null; problem: string // of a followed real account, as in "My trades"; of the paper account while its prices can't be read
+  answer: string[]                 // the result in one or two sentences; [] with nothing open or nothing priced
   positions: RiskPosition[]        // the largest first
   leftOutPct: number               // share of the exposure no past day could be played for
   cut: RiskCut | null              // the half-close that takes most off the worst day per dollar closed; null with one position, or when none helps
@@ -6330,6 +6331,9 @@ type RiskTrial = { book: string; account: "paper" | "real"; before: RiskCompared
 type RiskCompared = RiskSummary & { leftOut: string[]; shock: RiskPast | null }
 ```
 
+- **Prices down.** While the paper account's prices can't be read the answer is still `200` with every real account. The paper
+  book then names its positions with `value: null` and `leftOut: "unpriced"`, `equity: null`, `roomKnown: false` and a `problem`
+  that says so; a what-if on it is `502 upstream`. With nothing open it needs no price.
 - **One clock.** A day ends at midnight UTC. A coin is then at its bar's close, a stock in New York or Europe at that date's
   close, and a stock in Asia at the **open of its next session**, up to two hours later: its close of the same date is from
   before New York opened, and close to close would put one fall on two days. On a Friday that open is Monday's; before a

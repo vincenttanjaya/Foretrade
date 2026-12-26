@@ -21,6 +21,9 @@ type Week struct {
 	Unrated  int       `json:"unrated"`  // of them, by hand and without a rating of the decision
 	Patterns []Pattern `json:"patterns"` // over All
 	Reviews  []Review  `json:"reviews"`  // the AI's, of this week, newest first
+
+	missing  []string // what the figures leave out (Stats.Missing)
+	unfunded bool     // funding isn't known for all of them
 }
 
 // monday is midnight of the Monday of at's week, in zone.
@@ -59,6 +62,8 @@ func (h *history) week(start time.Time) Week {
 	trades, all := closed(start, next), closed(time.Time{}, next)
 	w := Week{Account: h.account, Start: start.Format(time.DateOnly), Zone: start.Location().String(), Over: !time.Now().Before(next),
 		Summary: sum(trades), Previous: sum(closed(start.AddDate(0, 0, -7), start)), All: sum(all), Trades: trades, Reviews: []Review{}}
+	st := h.stats(Filter{})
+	w.missing, w.unfunded = st.Missing(), st.FundingMissing > 0
 	picked := map[string]bool{}
 	for _, t := range all {
 		picked[t.ID] = true

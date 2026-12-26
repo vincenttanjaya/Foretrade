@@ -241,6 +241,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 	}
 }
 
+// OldPrice is what is said beside a position whose price no longer moves (Position.Stopped).
+const OldPrice = "Its price has stopped moving, so it may be wrong."
+
 const fillColumns = `account_id::text, ext_id, symbol, venue_symbol, side, position_side, qty, price, fee, fee_asset, realized_pnl, order_id, maker, cause, at`
 
 // Fills are the user's real executions since since, oldest first, over every

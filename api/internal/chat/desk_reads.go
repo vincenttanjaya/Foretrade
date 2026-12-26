@@ -355,19 +355,15 @@ func (a *agentRun) sizePosition(ctx context.Context, input json.RawMessage) (str
 	if a.d.Plan == nil {
 		return "", errors.New("position sizing is unavailable right now")
 	}
-	risk, from := 1.0, "assumed: 1% is a common starting point, not the user's own rule"
-	if in.Risk != nil {
-		risk, from = *in.Risk, "given"
-	} else if rules, err := a.d.Plan.Rules(ctx, a.userID); err != nil {
+	risk, from, err := a.d.Plan.RiskFor(ctx, a.userID, in.Risk)
+	if err != nil {
 		return "", deskErr("The user's rules", err)
-	} else if i := slices.IndexFunc(rules, func(r plan.Rule) bool { return r.Key == plan.RiskPerTrade }); i >= 0 {
-		risk, from = rules[i].Value, "the user's own rule"
 	}
-	ans, err := a.d.Plan.SizeOrder(ctx, a.userID, plan.SizeRequest{Symbol: symbol, Side: side, RiskPct: risk, Entry: in.Entry, StopLoss: in.Stop, Leverage: in.Leverage, Equity: in.Equity})
+	ans, err := a.d.Plan.SizeOrder(ctx, a.userID, plan.SizeRequest{Symbol: symbol, Side: side, RiskPct: risk, Entry: in.Entry, StopLoss: in.Stop, Leverage: in.Leverage, Equity: in.Equity, Margin: "isolated"})
 	if err != nil {
 		return "", deskErr("The size", err)
 	}
-	out := map[string]any{"symbol": symbol, "side": in.Side, "account": map[bool]string{true: "paper", false: "the equity you gave, not the paper account"}[in.Equity == nil],
+	out := map[string]any{"symbol": symbol, "side": in.Side, "account": map[bool]string{true: "paper", false: "the equity you gave, not the paper account; isolated margin and a 0.05% fee assumed"}[in.Equity == nil],
 		"equity": round2(ans.Equity), "entry": sig(ans.Entry), "riskPct": risk, "riskFrom": from}
 	if ans.Range != nil {
 		out["averageDailyMovePct"] = round2(ans.Range.Pct)
@@ -483,6 +479,7 @@ func (a *agentRun) realPositions(ctx context.Context) (string, error) {
 		Qty         float64  `json:"qty"`
 		Entry       float64  `json:"entry"`
 		Mark        *float64 `json:"mark"`
+		MarkNote    string   `json:"priceNote,omitempty"`
 		Notional    *float64 `json:"positionUsd"`
 		Leverage    *float64 `json:"leverageSetting"`
 		MarginMode  string   `json:"marginMode"`
@@ -530,6 +527,9 @@ func (a *agentRun) realPositions(ctx context.Context) (string, error) {
 			z := position{Symbol: clip(p.Symbol, 24), Side: p.Side, Qty: sig(p.Qty), Entry: sig(p.Entry), Mark: sigP(p.Mark), Notional: round2P(p.Notional), Leverage: p.Leverage, MarginMode: cmp.Or(p.MarginMode, "unknown"),
 				Pnl: round2P(p.UnrealizedPnl), Liquidation: sigP(p.LiquidationPrice), LiqMove: round2P(p.LiquidationMovePct), LiqEstimate: p.LiquidationEstimated, Stops: p.Stops,
 				FundingDay: round2P(p.FundingPerDay), Partial: p.Partial}
+			if p.Stopped {
+				z.MarkNote = live.OldPrice
+			}
 			if p.LiquidationPrice == nil {
 				z.LiqNote = p.NoLiquidation()
 			}
@@ -764,11 +764,12 @@ type journalTrade struct {
 	Mistakes []string   `json:"mistakes,omitempty"`
 	Note     string     `json:"note,omitempty"`
 	Sure     *int       `json:"saidChancePct,omitempty"` // before the result was known
+	Missing  []string   `json:"missing,omitempty"`       // from its figures
 }
 
 func viewTrade(t journal.Trade, cut *bool) journalTrade {
 	x := journalTrade{ID: t.ID, Account: t.Account, Symbol: clip(t.Symbol, 24), Side: t.Side, Status: t.Status, Opened: t.OpenedAt, Closed: t.ClosedAt, Entry: sig(t.Entry), Exit: sigP(t.Exit),
-		Notional: round2(t.Notional), Leverage: t.Leverage, Pnl: round2(t.Pnl), R: round2P(t.R), Stop: sigP(t.Stop), StopSeen: t.StopsKnown, Flags: t.Flags}
+		Notional: round2(t.Notional), Leverage: t.Leverage, Pnl: round2(t.Pnl), R: round2P(t.R), Stop: sigP(t.Stop), StopSeen: t.StopsKnown, Flags: t.Flags, Missing: t.Missing()}
 	if t.Sure != nil {
 		x.Sure = &t.Sure.Pct
 	}
@@ -931,6 +932,15 @@ func (a *agentRun) readJournal(ctx context.Context, input json.RawMessage) (stri
 		a.summary = fmt.Sprintf("%s · exits%s · %s judged", label, since, plural(x.Judged, "trade"))
 	default:
 		return "", errors.New("view must be week, stats, trades or exits")
+	}
+	if in.Account == journal.Real {
+		gone, err := a.book.Missing(ctx, a.userID, f)
+		if err != nil {
+			return "", deskErr("The journal", err)
+		}
+		if len(gone) > 0 {
+			out["missing"] = gone
+		}
 	}
 	out["textCut"] = cut
 	return toJSON(out)

@@ -1,5 +1,5 @@
 import { fmtDate, fmtPct, fmtUsd } from '../../lib/format'
-import type { RiskPast, RiskPosition, RiskSummary } from '../../lib/risk'
+import type { RiskBook, RiskPast, RiskPosition, RiskSummary } from '../../lib/risk'
 
 export const usd = (x: number) => fmtUsd(x, { decimals: Math.abs(x) >= 100 || Number.isInteger(x) ? 0 : 2 })
 /** Collateral that would have been enough: rounded up, so that the figure shown still is. */
@@ -25,7 +25,7 @@ export function ending(p: RiskPast): string {
     case 'kept':
       return p.kind === 'shock' ? 'Not liquidated.' : 'It would have lasted.'
     case 'unknown':
-      return 'Whether it lasts is unknown: the money behind it is not known.'
+      return 'Whether it lasts is unknown: the money behind it, or a price, is missing.'
     default:
       return ''
   }
@@ -56,4 +56,11 @@ export const LEFT_OUT: Record<Exclude<RiskPosition['leftOut'], ''>, (p: RiskPosi
   unread: () => 'its history could not be read just now',
   unpriced: () => 'no price just now',
   small: () => 'smaller than the 40 largest',
+}
+
+/** Why no past day could be played on what an account holds. */
+export function noAnswer(b: RiskBook) {
+  if (b.positions.every((p) => p.leftOut === 'unpriced')) return 'There is no live price for what is open here, so no past day can be played on it.'
+  if (b.positions.some((p) => p.leftOut === 'unread')) return 'No past day could be played on these positions just now: the daily prices could not be read. Try again in a few minutes.'
+  return 'No past day can be played on these positions: none of them has a year of daily prices here.'
 }

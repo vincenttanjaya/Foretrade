@@ -27,6 +27,9 @@ describe('quote', () => {
     const q = quote(round(), 'long', { leverage: 10, size: { by: 'risk', pct: 2 }, stop: 96, target: 110 })
     expect(q.lossPct).toBeCloseTo(2, 6)
     expect(q.liquidation).toBeNull() // under $5,000 on $10,000: no price takes it
+    const late = quote(round(), 'long', { leverage: 20, size: { by: 'margin', pct: 100 }, stop: 90, target: null })
+    expect(late.liquidation!).toBeGreaterThan(90) // it is gone before the stop: no loss at the stop to name
+    expect([late.late, late.lossPct, q.late]).toEqual([true, null, false])
     const full = quote(round(), 'long', { leverage: 20, size: { by: 'margin', pct: 100 }, stop: null, target: null })
     expect(full.lossPct).toBeNull()
     expect(full.liquidation).toBeGreaterThan(97)

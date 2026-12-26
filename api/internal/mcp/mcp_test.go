@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -38,7 +39,7 @@ func setup(t *testing.T) *env {
 	e.Env = apptest.New(t, func(mux *http.ServeMux, d *app.Deps) {
 		d.Plan = plan.New(d.DB, d.Market, d.Paper)
 		d.Paper.Guard = d.Plan
-		e.s = New(d, hold.New(d), journal.New(d))
+		e.s = New(d, hold.New(d), journal.New(d, journal.Live{Service: live.New(d)}))
 		e.s.Register(mux)
 	}, apptest.Options{})
 	return e
@@ -425,6 +426,31 @@ func TestReadTools(t *testing.T) {
 	}
 }
 
+// A trade is sized on the risk the user set, like in the chat, and the answer says whose number it was.
+func TestSizedOnTheUsersOwnRule(t *testing.T) {
+	e := setup(t)
+	token, _ := e.token(e.Cookie, ScopeRead)
+	ask := func(risk any, want float64, from string) {
+		t.Helper()
+		args := map[string]any{"symbol": "BTC", "side": "long", "stop_loss": 95000}
+		if risk != nil {
+			args["risk_pct"] = risk
+		}
+		out := e.ok(token, "position_size", args)
+		lost := out["size"].(map[string]any)["riskUsd"].(float64)
+		if said, _ := out["risk_from"].(string); out["risk_pct"] != want || !strings.HasPrefix(said, from) || math.Abs(lost-want*1000) > 1 {
+			t.Errorf("risk %v: %v%% from %q loses %v, want %v%% from %q", risk, out["risk_pct"], said, lost, want, from)
+		}
+	}
+	ask(nil, 1, "assumed: ")
+	if _, err := e.Plan.Save(t.Context(), e.User, "UTC", []plan.Rule{{Key: plan.RiskPerTrade, Mode: plan.Remind, Value: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	ask(nil, 2, "the user's own rule")
+	ask(0.5, 0.5, "given")
+	e.refused(token, "position_size", map[string]any{"symbol": "BTC", "side": "long", "stop_loss": 95000, "risk_pct": 0}, "")
+}
+
 // "Am I within my rules?" and "how did I trade?" have the answers the web app and the chat give.
 func TestRulesAndJournalLikeTheApp(t *testing.T) {
 	e := setup(t)
@@ -459,6 +485,34 @@ func TestRulesAndJournalLikeTheApp(t *testing.T) {
 	if n := out["record"].(map[string]any)["trades"]; n != 1.0 || out["zone"] != "Asia/Jakarta" || out["reading"] == nil {
 		t.Errorf("%v trades since the reset, zone %v, %v", n, out["zone"], out["reading"])
 	}
+}
+
+// A real trade can be in a market Foretrade doesn't list: the user's own record answers for it, anyone else's doesn't.
+func TestJournalOfAMarketNotListed(t *testing.T) {
+	e := setup(t)
+	live.New(e.Deps).Register(e.Mux)
+	token, _ := e.token(e.Cookie, ScopeRead)
+	add := func(cookie *http.Cookie, symbol string) {
+		t.Helper()
+		if w := e.DoAs(cookie, "POST", "/api/live/positions", map[string]any{"symbol": symbol, "side": "long", "qty": 2, "entry": 10, "leverage": 5}); w.Code != 201 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	add(e.Cookie, "MYSTERY")
+	add(e.Session(storetest.User(t, e.DB)), "SECRETCO")
+
+	out := e.ok(token, "journal", map[string]any{"symbol": " mystery ", "account": "real"})
+	if out["open"] != 1.0 || out["symbol"] != "MYSTERY" {
+		t.Errorf("%v", out)
+	}
+	if out = e.ok(token, "journal", map[string]any{"symbol": "MYSTERY"}); out["open"] != 0.0 || !strings.Contains(fmt.Sprint(out["note"]), "real") {
+		t.Errorf("asked of the paper account, which has none: %v", out)
+	}
+	if out = e.ok(token, "journal", map[string]any{"symbol": "NVDA"}); out["symbol"] != "NVDA" || out["note"] != nil {
+		t.Errorf("a listed market without a trade: %v", out)
+	}
+	e.refused(token, "journal", map[string]any{"symbol": "SECRETCO", "account": "real"}, "no market")
+	e.refused(token, "journal", map[string]any{"symbol": "NOPE"}, "no market")
 }
 
 // Paper prices that can't be read are said to be unknown, and hide neither the real accounts nor themselves behind an empty list.

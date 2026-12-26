@@ -94,6 +94,9 @@ func (s *Service) WhatIf(ctx context.Context, userID string, a Ask) (Trial, erro
 		return Trial{}, app.ErrNotFound
 	}
 	b := books[i]
+	if b.unread != nil {
+		return Trial{}, b.unread
+	}
 	out := Trial{Book: b.ID, Account: b.Account}
 	var with Book
 	if a.Symbol != "" {
@@ -263,7 +266,7 @@ func (b Book) margined() Book {
 
 // fits reports whether the shared margin covers what every position asks for when it is opened.
 func (b *Book) fits() *bool {
-	if !b.Liquidates || b.h.equity == nil {
+	if !b.Liquidates || b.h.equity == nil || slices.ContainsFunc(b.h.legs, func(l leg) bool { return !l.isolated && l.value == 0 }) {
 		return nil
 	}
 	asked := 0.0

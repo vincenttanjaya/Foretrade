@@ -161,7 +161,7 @@ function Result({ trial: { before, after, account }, liquidates }: { trial: Risk
           )}
         </div>
       )}
-      {last.leftOut.length > 0 && <p className="mt-2 text-[13px] leading-snug text-muted">Not in the past days: {last.leftOut.join(', ')}. Too little history to play.</p>}
+      {last.leftOut.length > 0 && <p className="mt-2 text-[13px] leading-snug text-muted">Not in the past days: {last.leftOut.join(', ')}. There is no price, or too little history to play.</p>}
     </>
   )
 }

@@ -149,7 +149,7 @@ func (s *Service) runPreview(ctx context.Context, c caller, in struct {
 	} else {
 		p := after.Positions[i]
 		view := paperPosition(p)
-		view["result_at_stop_usd"], view["result_at_target_usd"] = resultAt(after, p, p.StopLoss), resultAt(after, p, p.TakeProfit)
+		view["result_at_stop_usd"], view["result_at_target_usd"] = stopResult(after, p), resultAt(after, p, p.TakeProfit)
 		view["result_basis"] = "estimate: the whole position from its entry to that price, closing fee and slippage included, the opening fee not; a gap can fill worse"
 		if p.StopLoss == nil {
 			view["warning"] = "No stop: nothing limits the loss before " + map[bool]string{true: "liquidation.", false: "the position is worth nothing."}[p.Perp != nil]
@@ -178,6 +178,14 @@ func resultAt(of paper.Portfolio, p paper.Position, price *float64) *float64 {
 	}
 	f := paper.BookAt(p.Qty, p.AvgPrice, -p.Qty, paper.FillPrice(*price, p.Qty < 0), of.FeeRateOn(p.Symbol))
 	return new(round2(f.Realized))
+}
+
+// stopResult is the result at the position's stop; nil when it is liquidated first.
+func stopResult(of paper.Portfolio, p paper.Position) *float64 {
+	if stopTooLate(p) {
+		return nil
+	}
+	return resultAt(of, p, p.StopLoss)
 }
 
 // draft stores a previewed order for the token that asked, and clears away old ones.

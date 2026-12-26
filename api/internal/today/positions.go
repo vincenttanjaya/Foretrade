@@ -32,7 +32,7 @@ const (
 // stale is how old a followed account may be: one with open positions is read every minute.
 const stale = 5 * time.Minute
 
-const stopped = "Its price has stopped moving, so it may be wrong."
+const stopped = live.OldPrice
 
 // holding is an open position of either kind, as far as its danger goes.
 type holding struct {

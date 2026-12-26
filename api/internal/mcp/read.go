@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/hold"
 	"github.com/vincenttanjaya/Foretrade/api/internal/journal"
 	"github.com/vincenttanjaya/Foretrade/api/internal/live"
+	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
 	"github.com/vincenttanjaya/Foretrade/api/internal/realrules"
@@ -59,7 +61,7 @@ func (s *Service) tools() []tool {
 		{name: "position_size", title: "Size a trade", outside: true,
 			description: "How large a position may be so that hitting the stop loses only the given share of the account, fees and slippage included, and whether that order would pass the user's rules. Without a stop it suggests stops from the market's daily range. Uses the paper account unless equity is given. Places nothing.",
 			schema: object(m{"symbol": symbolArg, "side": choice("Direction.", "long", "short"),
-				"risk_pct":  number("Loss at the stop, in percent of the account. 1 when left out."),
+				"risk_pct":  number("Loss at the stop, in percent of the account. When left out, the user's own rule for risk per trade, or 1 without one; the answer says which."),
 				"stop_loss": number("Stop price in USD."), "entry": number("Entry price in USD. The price now when left out."),
 				"leverage": whole("Leverage setting, for a perpetual.", 1, 125),
 				"equity":   number("USD in an account Foretrade doesn't see, to size for that instead of the paper account.")}, "symbol", "side"),
@@ -88,7 +90,7 @@ func (s *Service) tools() []tool {
 			run: bind(s.runCalendar)},
 		{name: "journal", title: "Trading record",
 			description: "How the user's past trades did: win rate, average result, costs, habits and what the price did after the exits, with the range each figure could be off by, and the newest trades with their ids and notes. One account kind at a time.",
-			schema: object(m{"account": choice("paper when left out.", "paper", "real"), "symbol": symbolArg, "days": whole("Only trades of the last so many days.", 1, 3650),
+			schema: object(m{"account": choice("paper when left out.", "paper", "real"), "symbol": text("Ticker, such as NVDA, or any other market the user has traded."), "days": whole("Only trades of the last so many days.", 1, 3650),
 				"limit": whole("Newest trades to list. 5 when left out.", 1, 30)}),
 			run: bind(s.runJournal)},
 		{name: "news", title: "Market news", outside: true,
@@ -246,6 +248,12 @@ func paperPosition(x paper.Position) m {
 	if x.StopLoss != nil {
 		out["stop_move_pct"] = pct(x.MarkPrice, *x.StopLoss)
 	}
+	if stopTooLate(x) {
+		out["stop_note"] = "Liquidation comes before this stop, so it would not protect the account."
+	}
+	if x.Stopped {
+		out["price_note"] = live.OldPrice
+	}
 	if e := x.Exits; e != nil {
 		steps := []m{}
 		for _, t := range e.Targets {
@@ -262,6 +270,15 @@ func paperPosition(x paper.Position) m {
 		}
 	}
 	return out
+}
+
+// stopTooLate reports a stop that sits beyond the position's liquidation.
+func stopTooLate(x paper.Position) bool {
+	if x.StopLoss == nil || x.Perp == nil || x.Perp.LiquidationPrice == nil {
+		return false
+	}
+	at := *x.Perp.LiquidationPrice
+	return x.Qty > 0 && *x.StopLoss <= at || x.Qty < 0 && *x.StopLoss >= at
 }
 
 // basisOf says how a figure of a real account was come by.
@@ -287,6 +304,9 @@ func realAccount(a live.Account) m {
 		p := m{"account": "real", "symbol": x.Symbol, "side": x.Side, "qty": x.Qty, "entry": x.Entry, "price": x.Mark, "price_from": x.MarkSource, "value": x.Notional, "pnl": x.UnrealizedPnl,
 			"leverage": x.Leverage, "margin_mode": x.MarginMode, "funding_per_day": x.FundingPerDay,
 			"liquidation": liquidation}
+		if x.Stopped {
+			p["price_note"] = live.OldPrice
+		}
 		switch {
 		case x.Stop != nil:
 			p["stop"] = m{"price": x.Stop.Price, "covers_pct": x.Stop.CoversPct, "past_liquidation": x.Stop.PastLiquidation}
@@ -356,7 +376,7 @@ func (s *Service) runRules(ctx context.Context, c caller, _ none) (any, error) {
 func (s *Service) runSize(ctx context.Context, c caller, in struct {
 	Symbol   string   `json:"symbol"`
 	Side     string   `json:"side"`
-	RiskPct  float64  `json:"risk_pct"`
+	RiskPct  *float64 `json:"risk_pct"`
 	Entry    *float64 `json:"entry"`
 	StopLoss *float64 `json:"stop_loss"`
 	Leverage int      `json:"leverage"`
@@ -373,12 +393,16 @@ func (s *Service) runSize(ctx context.Context, c caller, in struct {
 	if err != nil {
 		return nil, err
 	}
-	a, err := s.d.Plan.SizeOrder(ctx, c.user, plan.SizeRequest{Symbol: info.Symbol, Side: side, RiskPct: cmp.Or(in.RiskPct, 1), Entry: in.Entry, StopLoss: in.StopLoss,
+	risk, from, err := s.d.Plan.RiskFor(ctx, c.user, in.RiskPct)
+	if err != nil {
+		return nil, err
+	}
+	a, err := s.d.Plan.SizeOrder(ctx, c.user, plan.SizeRequest{Symbol: info.Symbol, Side: side, RiskPct: risk, Entry: in.Entry, StopLoss: in.StopLoss,
 		Leverage: in.Leverage, Equity: in.Equity, Margin: "isolated"})
 	if err != nil {
 		return nil, err
 	}
-	out := m{"symbol": info.Symbol, "account": "paper", "basis": estimate, "equity": a.Equity, "entry": a.Entry, "size": a.Size, "average_daily_range": a.Range, "stop_ideas": a.Stops}
+	out := m{"symbol": info.Symbol, "account": "paper", "basis": estimate, "risk_pct": risk, "risk_from": from, "equity": a.Equity, "entry": a.Entry, "size": a.Size, "average_daily_range": a.Range, "stop_ideas": a.Stops}
 	if in.Equity != nil {
 		out["account"] = "one the user described; isolated margin and a 0.05% fee assumed"
 	}
@@ -587,6 +611,31 @@ func (s *Service) runCalendar(ctx context.Context, c caller, in struct {
 	return m{"from": cal.From, "to": cal.To, "events": events, "left_out": max(len(cal.Events)-maxEvents, 0), "next_reports": next, "schedules_that_end": ends}, nil
 }
 
+// traded is symbol as the user's journal has it. A market Foretrade doesn't
+// list counts when they have a trade in it: a real account can hold any. note
+// says when those are in the account that wasn't asked for.
+func (s *Service) traded(ctx context.Context, user, account, symbol string) (name, note string, err error) {
+	if info, ok := market.Lookup(symbol); ok {
+		return info.Symbol, "", nil
+	}
+	name = strings.ToUpper(strings.TrimSpace(symbol))
+	for _, kind := range []string{account, map[string]string{journal.Paper: journal.Real, journal.Real: journal.Paper}[account]} {
+		trades, err := s.journal.Trades(ctx, user, journal.Filter{Account: kind, Symbol: name})
+		if err != nil {
+			return "", "", err
+		}
+		if len(trades) == 0 {
+			continue
+		}
+		if kind != account {
+			note = fmt.Sprintf("None in the %s account. The user's %s account has trades in %s: ask with account %s.", account, kind, name, kind)
+		}
+		return name, note, nil
+	}
+	_, err = known(symbol)
+	return "", "", err
+}
+
 func (s *Service) runJournal(ctx context.Context, c caller, in struct {
 	Account string `json:"account"`
 	Symbol  string `json:"symbol"`
@@ -601,12 +650,11 @@ func (s *Service) runJournal(ctx context.Context, c caller, in struct {
 	if f.Account != journal.Paper && f.Account != journal.Real {
 		return nil, bad("account must be paper or real.")
 	}
+	note := ""
 	if in.Symbol != "" {
-		info, err := known(in.Symbol)
-		if err != nil {
+		if f.Symbol, note, err = s.traded(ctx, c.user, f.Account, in.Symbol); err != nil {
 			return nil, err
 		}
-		f.Symbol = info.Symbol
 	}
 	if in.Days < 0 || in.Days > 3650 {
 		return nil, bad("days must be 1 to 3650.")
@@ -641,11 +689,23 @@ func (s *Service) runJournal(ctx context.Context, c caller, in struct {
 		if t.Note != nil && t.Note.Text != "" {
 			x["note"] = theirs(t.Note.Text, 600)
 		}
+		if gone := t.Missing(); len(gone) > 0 {
+			x["missing"] = gone
+		}
 		list = append(list, x)
 	}
 	out := m{"account": f.Account, "zone": f.Zone.String(), "basis": measured, "record": st.Summary, "open": st.Open, "habits": habits, "exits": exits.Brief(), "newest": list}
+	if f.Symbol != "" {
+		out["symbol"] = f.Symbol
+	}
+	if note != "" {
+		out["note"] = note
+	}
 	if f.Account == journal.Paper {
 		out["reading"] = "Since the paper account's last reset."
+	}
+	if gone := st.Missing(); len(gone) > 0 {
+		out["missing"] = gone
 	}
 	if st.Early {
 		out["warning"] = "Too few closed trades to judge by: the figures say what happened, not how good the trading is."

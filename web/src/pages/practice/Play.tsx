@@ -262,14 +262,16 @@ function Preview({ side, quote: q, add }: { side: Side; quote: Quote; add: boole
     <p className="leading-relaxed text-muted">
       <b className={cx('font-medium', side === 'long' ? 'text-up' : 'text-down')}>{name}</b> about <span className="font-mono text-text">{usd(q.usd)}</span> with{' '}
       <span className="font-mono text-text">{usd(q.margin)}</span> margin.{' '}
-      {q.stop != null ? (
+      {q.late ? (
+        <span className="text-down">Liquidated near {fmtPx(q.liquidation)}, before the stop at {fmtPx(q.stop)}: it would not protect you.</span>
+      ) : q.stop != null ? (
         <>
           Stop {fmtPx(q.stop)}, {add ? 'which costs this part' : 'which costs'} about {fmtPct(q.lossPct, { decimals: 1 })} of the account.
         </>
       ) : (
         <span className="text-down">No stop: this breaks your discipline score.</span>
       )}{' '}
-      {q.liquidation != null && <>Liquidated near {fmtPx(q.liquidation)}.</>}
+      {q.liquidation != null && !q.late && <>Liquidated near {fmtPx(q.liquidation)}.</>}
     </p>
   )
 }
