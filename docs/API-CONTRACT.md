@@ -6265,8 +6265,8 @@ type RiskBook = RiskSummary & {
   id: string; account: "paper" | "real"; label: string
   liquidates: boolean              // false: the paper account on standard rules
   estimated: boolean               // equity and margin worked out here, not read from the exchange
-  syncedAt: string | null; problem: string // of a followed real account, as in "My trades"
-  answer: string[]                 // the result in one or two sentences; [] with nothing open
+  syncedAt: string | null; problem: string // of a followed real account, as in "My trades"; of the paper account while its prices can't be read
+  answer: string[]                 // the result in one or two sentences; [] with nothing open or nothing priced
   positions: RiskPosition[]        // the largest first
   leftOutPct: number               // share of the exposure no past day could be played for
   cut: RiskCut | null              // the half-close that takes most off the worst day per dollar closed; null with one position, or when none helps
@@ -6314,6 +6314,9 @@ type RiskTrial = { book: string; account: "paper" | "real"; before: RiskCompared
 type RiskCompared = RiskSummary & { leftOut: string[]; shock: RiskPast | null }
 ```
 
+- **Prices down.** While the paper account's prices can't be read the answer is still `200` with every real account. The paper
+  book then names its positions with `value: null` and `leftOut: "unpriced"`, `equity: null`, `roomKnown: false` and a `problem`
+  that says so; a what-if on it is `502 upstream`. With nothing open it needs no price.
 - **One clock.** A day ends at midnight UTC. A coin is then at its bar's close, a stock in New York or Europe at that date's
   close, and a stock in Asia at the **open of its next session**, up to two hours later: its close of the same date is from
   before New York opened, and close to close would put one fall on two days. On a Friday that open is Monday's; before a

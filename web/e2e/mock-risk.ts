@@ -6,7 +6,7 @@ import type { Portfolio } from '../src/lib/types'
 
 type On = (method: string, path: string, handler: (c: { s: any; q: URLSearchParams }) => unknown) => void
 type Held = { symbol: string; name: string; value: number; own: number | null } // own: an isolated position's money
-type Account = { id: string; account: 'paper' | 'real'; label: string; liquidates: boolean; estimated: boolean; syncedAt: string | null; equity: number | null; held: Held[]; unpriced: string[] }
+type Account = { id: string; account: 'paper' | 'real'; label: string; liquidates: boolean; estimated: boolean; syncedAt: string | null; equity: number | null; held: Held[]; unpriced: string[]; problem?: string }
 type Mark = { symbol: string; name: string; price: number }
 
 const CHIPS = ['NVDA', 'AMD', 'TSM', 'SMSN', 'SKHX', 'AVGO', 'MU', 'INTC', 'ASML']
@@ -61,7 +61,7 @@ function summary(a: Account): RiskSummary {
   const all = seen.length ? DAYS.map((d) => play(a, d)) : []
   const worst = (kind: string) => all.filter((p) => p.kind === kind && p.pnl < 0).sort((x, y) => x.pnl - y.pnl)
   const days = all.filter((p) => p.kind === 'day')
-  const known = !a.liquidates || (a.equity != null && a.held.length > 0) || a.held.every((h) => h.own != null)
+  const known = !a.liquidates || (a.equity != null && a.held.length > 0) || (a.unpriced.length === 0 && a.held.every((h) => h.own != null))
   const maintenance = gross * RATE
   const groups = [...new Set(seen.map((h) => groupOf(h.symbol)))]
   const size = seen.reduce((n, h) => n + Math.abs(h.value), 0)
@@ -119,7 +119,7 @@ function bookOf(a: Account): RiskBook {
   if (now)
     answer.push(`The worst day since 6 Oct 2016 for what you hold now was 16 Mar 2020: it would have cost ${usd(-now.pnl)}${now.equityPct != null ? `, ${Math.round(-now.equityPct)}% of the account` : ''}.${now.fate === 'liquidated' ? ` It ends in a liquidation; ${usd(Math.ceil(now.need))} more collateral would have prevented it.` : ''}`)
   return {
-    ...s, id: a.id, account: a.account, label: a.label, liquidates: a.liquidates, estimated: a.estimated, syncedAt: a.syncedAt, problem: '', answer, positions: rows,
+    ...s, id: a.id, account: a.account, label: a.label, liquidates: a.liquidates, estimated: a.estimated, syncedAt: a.syncedAt, problem: a.problem ?? '', answer, positions: rows,
     leftOutPct: s.gross ? (a.held.filter((h) => NEW.includes(h.symbol)).reduce((n, h) => n + Math.abs(h.value), 0) / s.gross) * 100 : 0,
     cut: cuts[0]?.saves > 0 ? cuts[0] : null, cuts,
     notes: rows.length ? ['The past is not a limit: a day worse than all of these can come.', 'A stock perp is played with the history of the stock itself: an estimate.'] : [],
@@ -130,9 +130,12 @@ export function registerRisk(on: On, d: { paper: (s: any) => Portfolio; real: (s
   const bad = (message: string) => d.refuse(400, 'bad_request', message)
   const accounts = (s: any): Account[] => {
     const p = d.paper(s)
+    const unread = p.positions.filter((x) => x.marketValue == null).map((x) => x.symbol) // its prices can't be read
     const name = (symbol: string) => d.tradable.find((t) => t.symbol === symbol)?.name ?? symbol
     return [
-      { id: 'paper', account: 'paper', label: 'Paper account', liquidates: p.mode === 'perp', estimated: false, syncedAt: null, equity: p.equity, unpriced: [], held: p.positions.map((x) => ({ symbol: x.symbol, name: name(x.symbol), value: x.marketValue, own: null })) },
+      { id: 'paper', account: 'paper', label: 'Paper account', liquidates: p.mode === 'perp', estimated: false, syncedAt: null, equity: unread.length ? null : p.equity, unpriced: unread,
+        problem: unread.length ? "Live prices can't be read right now. What this account is worth and what a fall would do to it are unknown until they are back." : '',
+        held: p.positions.filter((x) => x.marketValue != null).map((x) => ({ symbol: x.symbol, name: name(x.symbol), value: x.marketValue, own: null })) },
       ...d.real(s).map((a): Account => ({
         id: a.id, account: 'real', label: a.label, liquidates: true, estimated: a.estimated, syncedAt: a.syncedAt, equity: a.equity,
         unpriced: a.positions.filter((x) => x.mark == null || !x.known).map((x) => x.symbol),

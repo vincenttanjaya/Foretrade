@@ -26,11 +26,19 @@ func (s *Service) pastDays(ctx context.Context, userID string, _ time.Time) (Fou
 		if i, ok := pastItem(b, len(books) > 2); ok {
 			out.Items = append(out.Items, i)
 		}
-		if b.Liquidates && slices.ContainsFunc(b.Positions, func(p stress.Position) bool { return p.LeftOut == "unread" }) {
+		if unplayed(b) {
 			err = errUnplayed
 		}
 	}
 	return out, err
+}
+
+// unplayed reports that something b could be liquidated by is missing from its
+// past days, for now: a history, or the paper account's prices.
+func unplayed(b stress.Book) bool {
+	return b.Liquidates && slices.ContainsFunc(b.Positions, func(p stress.Position) bool {
+		return p.LeftOut == "unread" || p.LeftOut == "unpriced" && b.Account == stress.Paper
+	})
 }
 
 // pastItem is the one line of an account; named when there is more than one real account.

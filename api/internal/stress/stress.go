@@ -199,7 +199,7 @@ type Book struct {
 	Liquidates bool       `json:"liquidates"` // false: the paper account on standard rules
 	Estimated  bool       `json:"estimated"`  // margin and equity are worked out here, not read from the exchange
 	SyncedAt   *time.Time `json:"syncedAt"`   // real accounts read from an exchange
-	Problem    string     `json:"problem"`    // the last read failed
+	Problem    string     `json:"problem"`    // the last read failed, or the paper account's prices can't be read
 	Summary
 	Answer     []string   `json:"answer"` // the result in short sentences
 	Positions  []Position `json:"positions"`
@@ -210,6 +210,7 @@ type Book struct {
 
 	h         holding
 	elsewhere string // the exchange of a real account whose margin table isn't known here
+	unread    error  // why the paper account has no prices: nothing can be tried on it
 }
 
 // Books is every account of the user, the paper one first.
@@ -227,17 +228,28 @@ func (s *Service) Books(ctx context.Context, userID string) ([]Book, error) {
 	return books, nil
 }
 
-// accounts reads what is held, without any history.
+// accounts reads what is held, without any history. The real accounts don't
+// wait for the paper account's prices.
 func (s *Service) accounts(ctx context.Context, userID string) ([]Book, error) {
+	var mine Book
 	p, err := s.d.Paper.Portfolio(ctx, userID)
-	if err != nil {
+	switch {
+	case err == nil:
+		mine = paperBook(p)
+	case errors.Is(err, market.ErrUpstream):
+		held, dbErr := s.d.Paper.Held(ctx, userID)
+		if dbErr != nil {
+			return nil, dbErr
+		}
+		mine = heldBook(held, err)
+	default:
 		return nil, err
 	}
 	snap, err := s.live.Snapshot(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	out := []Book{paperBook(p)}
+	out := []Book{mine}
 	for _, a := range snap.Accounts {
 		out = append(out, realBook(a))
 	}
@@ -261,6 +273,27 @@ func paperBook(p paper.Portfolio) Book {
 		b.add(l, true)
 		if p.Perp != nil && slices.Contains(p.Perp.Unpriced, x.Symbol) {
 			b.Notes = append(b.Notes, x.Symbol+" has no live price right now, so it is taken at the price it was bought at.")
+		}
+	}
+	return b
+}
+
+// heldBook is the paper account while its prices can't be read (unread says
+// why): what is open is named, what it is worth and risks is unknown.
+func heldBook(p paper.Held, unread error) Book {
+	b := Book{ID: Paper, Account: Paper, Label: "Paper account", Liquidates: p.Mode == paper.ModePerp, Estimated: true}
+	b.h.unmargined = !b.Liquidates
+	if len(p.Positions) == 0 {
+		b.h.equity, b.Equity = &p.Cash, &p.Cash
+		return b
+	}
+	b.unread = unread
+	b.Problem = "Live prices can't be read right now. What this account is worth and what a fall would do to it are unknown until they are back."
+	for _, x := range p.Positions {
+		b.add(leg{Symbol: x.Symbol}, true)
+		l := &b.Positions[len(b.Positions)-1]
+		if l.Value, l.LeftOut = nil, leftUnpriced; x.Qty < 0 {
+			l.Side = live.Short
 		}
 	}
 	return b

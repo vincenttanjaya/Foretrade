@@ -94,6 +94,9 @@ func (s *Service) WhatIf(ctx context.Context, userID string, a Ask) (Trial, erro
 		return Trial{}, app.ErrNotFound
 	}
 	b := books[i]
+	if b.unread != nil {
+		return Trial{}, b.unread
+	}
 	out := Trial{Book: b.ID, Account: b.Account}
 	var with Book
 	if a.Symbol != "" {
