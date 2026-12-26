@@ -222,6 +222,13 @@ func TestSureOnARealTrade(t *testing.T) {
 	e := newReal(t)
 	zero := new(0.0)
 	account := e.account(e.User, "popdex", wallet)
+	hold := func(positions string) { // what the exchange says is held now
+		t.Helper()
+		if _, err := e.DB.Exec(t.Context(), `update live_accounts set synced_at = now(), state = jsonb_build_object('positions', $2::jsonb, 'Positions', $2::jsonb) where id = $1`, account, positions); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hold(`[{"VenueSymbol":"ETHUSDT","Symbol":"ETH","Side":"long","Qty":1,"Entry":3010,"Leverage":10}]`)
 	e.fills(account, exec{id: "102", side: "buy", ago: 50 * time.Minute, qty: 1, price: 3010, realized: zero})
 	x := e.list()[0]
 	path := "/api/journal/trades/" + x.ID + "/sure"
@@ -233,6 +240,7 @@ func TestSureOnARealTrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	do(t, e.Env, "PUT", path, `{"pct":90}`, 200)
+	hold("[]")
 	e.fills(account, exec{id: "103", side: "sell", ago: 10 * time.Minute, qty: 1, price: 3100, realized: new(90.0)})
 	if x = e.list()[0]; x.Status != "closed" || x.Sure == nil || x.Sure.Pct != 60 {
 		t.Fatalf("%+v %+v", x, x.Sure)
@@ -242,9 +250,11 @@ func TestSureOnARealTrade(t *testing.T) {
 	}
 	do(t, e.Env, "PUT", path, `{"pct":90}`, 409)
 
+	hold(`[{"VenueSymbol":"ETHUSDT","Symbol":"ETH","Side":"long","Qty":1,"Entry":3010,"Leverage":10}]`)
 	e.fills(account, exec{id: "104", side: "buy", ago: 5 * time.Minute, qty: 1, price: 3010, realized: zero})
 	// The past arrives in pieces: the trade began earlier than was known, and keeps what was said.
 	do(t, e.Env, "PUT", "/api/journal/trades/"+e.list()[0].ID+"/sure", `{"pct":80}`, 200)
+	hold(`[{"VenueSymbol":"ETHUSDT","Symbol":"ETH","Side":"long","Qty":2,"Entry":3010,"Leverage":10}]`)
 	e.fills(account, exec{id: "1039", side: "buy", ago: 6 * time.Minute, qty: 1, price: 3010, realized: zero})
 	if y := e.list()[0]; y.Sure == nil || y.Sure.Pct != 80 || y.Fills != 2 {
 		t.Fatalf("%+v %+v", y, y.Sure)
