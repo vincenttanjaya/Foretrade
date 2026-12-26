@@ -164,7 +164,7 @@ func (e *Engine) PreviewSteps(ctx context.Context, userID string, p StagedPlan) 
 	}
 	out := StagedPreview{Symbol: info.Symbol, Side: p.Side, Mark: mark, Steps: []StagedStep{}, Warnings: []string{}}
 	warn := func(format string, args ...any) { out.Warnings = append(out.Warnings, fmt.Sprintf(format, args...)) }
-	perp, before := acct.Mode == ModePerp, buildPortfolio(acct, positions, marks).Equity
+	perp, before := acct.Mode == ModePerp, buildPortfolio(acct, positions, marks, nil).Equity
 	at := maps.Clone(marks)
 	entryFees, lastLiq, gone, refused := 0.0, (*float64)(nil), false, 0
 	prices := p.prices(first)
@@ -198,7 +198,7 @@ func (e *Engine) PreviewSteps(ctx context.Context, userID string, p StagedPlan) 
 		pos := positions[info.Symbol]
 		s.Qty, s.AvgPrice, s.Value = pos.Qty, pos.AvgPrice, math.Abs(pos.Qty)*price
 		if perp {
-			for _, x := range buildPortfolio(acct, positions, at).Positions {
+			for _, x := range buildPortfolio(acct, positions, at, nil).Positions {
 				if x.Symbol == info.Symbol {
 					s.Margin, s.LiquidationPrice = &x.Perp.MarginUsed, x.Perp.LiquidationPrice
 				}

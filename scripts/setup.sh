@@ -16,6 +16,7 @@ for pair in "$@"; do
 done
 
 [ -f .env ] || cp .env.example .env
+chmod 600 .env || echo "setup.sh: .env may be readable by others: close it yourself" >&2 # one made by hand
 
 # hex N: N random bytes as lower-case hex.
 hex() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
@@ -28,7 +29,9 @@ value() { sed -n "s/^$1=//p" .env | tail -n 1 | sed "s/^'\(.*\)'\$/\1/"; }
 fill() {
 	[ -n "$(value "$1")" ] && return 0
 	if grep -q "^$1=" .env; then
-		sed "s|^$1=.*|$1=$2|" .env > .env.tmp && mv .env.tmp .env
+		rm -f .env.tmp # an old one would keep its mode: a new one is its owner's only (umask)
+		# On standard input: a command line is readable by every user of this machine.
+		printf 's|^%s=.*|%s=%s|\n' "$1" "$1" "$2" | sed -f /dev/stdin .env > .env.tmp && mv .env.tmp .env
 	else
 		printf '%s=%s\n' "$1" "$2" >> .env
 	fi

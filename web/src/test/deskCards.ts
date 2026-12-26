@@ -30,11 +30,11 @@ export const closeCard = (over: Partial<CloseCardData> = {}): CloseCardData => (
 })
 
 export const watchCard = (over: Partial<WatchCardData> = {}): WatchCardData => ({
-  listId: 'default', listName: 'Watchlist', symbol: 'NVDA', name: 'NVIDIA', note: 'Wait for a pullback', target: 160, currency: 'USD', listed: false, ...over,
+  listId: 'default', listName: 'Watchlist', symbol: 'NVDA', name: 'NVIDIA', note: 'Wait for a pullback', target: 160, currency: 'USD', listed: false, was: { listed: false, note: '', target: null }, ...over,
 })
 
 export const ruleCard = (over: Partial<RuleCardData> = {}): RuleCardData => ({
-  key: 'riskPerTrade', current: null, proposed: rule('riskPerTrade', 'stop', 1), waitsTo: null, rationale: 'Your three largest losses each cost over 2% of the account.', ...over,
+  key: 'riskPerTrade', current: null, asked: over.current ?? null, proposed: rule('riskPerTrade', 'stop', 1), waitsTo: null, rationale: 'Your three largest losses each cost over 2% of the account.', ...over,
 })
 
 export const noteCard = (over: Partial<NoteCardData> = {}): NoteCardData => ({

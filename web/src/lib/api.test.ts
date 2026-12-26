@@ -246,7 +246,7 @@ describe('api client', () => {
 
   it('falls back to code "internal" when the error body is not JSON', async () => {
     fetchMock().mockResolvedValue(new Response('<html>Bad gateway</html>', { status: 502 }))
-    await expect(api.assets()).rejects.toMatchObject({ status: 502, code: 'internal', message: 'Request failed (502)' })
+    await expect(api.assets()).rejects.toMatchObject({ status: 502, code: 'internal', message: 'The server had a problem. Try again in a moment.' })
   })
 
   it('turns a network failure into ApiError status 0', async () => {

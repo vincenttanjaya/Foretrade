@@ -36,6 +36,7 @@ cmd/forecast-replay/        one-off tool: re-runs the forecast panel as of past 
 cmd/genlisted/              writes internal/market/listed.json: build (offline; TestListedUpToDate pins it) and
                             measure (hand-run, networked, never in CI)
 ci/check_go_results.py      fails CI's integration job on a failed, skipped or missing required test
+ci/no_network.py           `go test -exec` wrapper of CI's unit job: fails a package whose tests call the internet
 
 internal/config/            Load() reads the environment (its only source): AI_* (env mode for the AI settings),
                             SECRET_KEY, PORT / ADMIN_PORT, WEB_DIR / ADMIN_DIR, origins, feature switches.
@@ -124,7 +125,7 @@ internal/yahoo/             keyless Yahoo Finance client (charts, quotes, FX) be
                             helpers over daily bars; yahootest fakes it
 internal/paper/             the simulated ledger: market orders at the latest mark ± 2 bps with a 0.1% fee, signed
                             average-cost positions in Postgres, exits and the watcher that works them (exits.go),
-                            staged-entry previews (staged.go), history and P&L by source,
+                            staged-entry previews (staged.go), the chance said with an order (sure.go), history and P&L by source,
                             prediction stakes, portfolio review, overlap. Nothing reaches a real venue.
                             perp*.go are the perp exchange rules: perp_terms.go the terms as written down,
                             perp_book.go the ones in force (one atomic snapshot; internal/venues replaces it).
@@ -133,9 +134,11 @@ internal/paper/             the simulated ledger: market orders at the latest ma
 internal/plan/              "My rules": /api/plan/*. check.go (Check) and size.go (Size) are pure functions of plain data;
                             rules.go says what a rule may be and what counts from tomorrow; service.go stands guard in
                             the paper engine and keeps the reminders a trade went past; latch.go keeps a reached loss limit
-                            reached until the day or week ends (Run, every 15 s); real.go (CheckReal) judges a real account
-internal/realrules/         GET /api/plan/real: the user's rules against each real account (live + journal + plan.CheckReal).
-                            Reads only. Exports New, Service.Report (Today uses it)
+                            reached until the day or week ends (Run, every 15 s); real.go (CheckReal) judges a real account,
+                            and Reach (latch.go) keeps its reached loss limits
+internal/realrules/         GET /api/plan/real: the user's rules against each real account (live + journal + plan.CheckReal); told.go has it in few words for the chat and the MCP tools.
+                            Run looks at the loss limits every minute, so that a reached one stays reached (plan.Reach).
+                            Exports New, Service.Report (Today uses it), Service.Run
 internal/research/          market intelligence: Brave Search, article reads (crawl4ai, else an SSRF-guarded direct
                             fetch), the stored news wire a background loop refreshes every 2 h, the AI market brief;
                             GET /api/news, /api/news/brief, /api/news/pulse; SetSearch takes new keys at runtime
@@ -150,6 +153,9 @@ internal/hold/              holding planner: GET /api/hold/survival, /api/hold/p
                             holding time over the listing's own daily history under a venue's margin terms
                             (paper.PerpMargin): who was liquidated, what it took to survive, what funding costs, and the
                             same thesis put on in other ways. No model, no table. Exports New, Survival, Plan
+internal/seams/             tests only: one fixture account asked of My trades, the paper account, the ticket, the watch, Today, /risk, the
+                            calendar, the rules, the hold planner, the journal, the chat's tools and the MCP tools, before and after a
+                            change of terms, and synced Binance and Bitget accounts from fixtures.
 internal/stress/            risk of everything together: GET /api/risk, /api/risk/what-if. Replays past days, weeks and
                             closures on each account's open positions. days.go puts markets that close at different
                             hours on one clock, replay.go says what would have been liquidated (paper.PerpMargin),
@@ -167,7 +173,9 @@ internal/forecast/          forecast desk: /api/forecasts*, /api/predictions/mar
                             a probability estimate with an audit trail. Register + Recover
 internal/strategy/          strategy studio: /api/strategies*. A strategy is a JSON rule spec (never generated code)
                             that Backtest runs; the model writes the spec and explains the numbers Go computed.
-                            Exports Backtest, Decide, Find
+                            Exports Backtest, Decide, LoadOthers, Find. filters.go: bars of a longer timeframe or an
+                            index that a rule reads; check.go: could a run be luck (check_run.go the endpoint and its
+                            turns, scan_luck.go the same over a scan)
 internal/aipf/              AI portfolios: /api/ai-portfolios*. The model picks a weighted basket; Go cleans the
                             weights, backtests against a saved BTC/SP500 benchmark and invests through the paper engine
 internal/arena/             AI backtest arena: /api/arena/*. Persona agents trade a past window step by step, each
@@ -175,7 +183,10 @@ internal/arena/             AI backtest arena: /api/arena/*. Persona agents trad
                             (copy.go, /api/copy-plans*). Register, Recover, RunLive
 internal/journal/           /api/journal/*: rebuild.go turns any account's fills into round trips (pure); real.go reads the real
                             accounts of internal/live and names their fills so that notes survive a re-sync; notes, statistics
-                            with their ranges, habits, weekly reviews. Other packages read Trades, Stats, Week, LatestReview
+                             with their ranges, habits, how sure the user was against what happened (sure.go, scored with
+                             forecast.ScoreChances), weekly reviews. missing.go: what a real record leaves out, in sentences. exits.go: "was it the stock or the leverage?", the price
+                             1, 5 and 20 days after a trade (exitpath.go: the replay, exitverdict.go: the words and the
+                             summary). Other packages read Trades, Stats, Week, Exits, LatestReview
 internal/autopilot/         /api/autopilots*: runs a saved or built-in strategy on the paper engine each closed bar
                             with strategy.Decide; Go rules only, no model call, no credits
 internal/alerts/            Automations: /api/alerts*, /api/notifications*. Price, schedule, odds and drawdown triggers
@@ -190,9 +201,14 @@ internal/scriptalerts/      Script alerts: the public POST /api/hooks/alerts/{to
                             message from OpenMarket or TradingView into a buy/sell/close signal (parse.go), maps its
                             symbol (symbols.go) and feeds the bell (bell.go); no model or market call, never an order
 internal/live/              My trades: /api/live*, the user's real positions, read-only. venue.go holds the reader
-                            interface and PopDEX's (by public address); sync.go reads due accounts and their past;
-                            manual.go positions by hand; importcsv.go files of fills; view.go the maths. Exports
+                            interface and PopDEX's (by public address); binance.go, bitget.go (classic) and
+                            bitget_unified.go read with the user's key; rights.go says whether a key can only read, keys.go
+                            stores it sealed and checks it hourly; sync.go reads due accounts and their past;
+                            manual.go positions by hand; importcsv.go files of fills; view.go the maths. Ask Synced
+                            whether an account is read from an exchange, not for a venue by name. Exports
                             Snapshot, Fills, Funding. Register + Run; never an order, and a private key is refused
+  readonly/                 the one client that signs a request to Binance or Bitget: GET only, fixed hosts, the paths in
+                            endpoints.go, no redirects. Add a path there only if it reads
 internal/mcp/               Foretrade from a terminal (docs/CODEX.md): POST /mcp, a Model Context Protocol server opened by an
                             access token, and /api/me/tokens*. mcp.go the protocol; tokens.go; read.go and write.go the tools,
                             thin wrappers over what the pages use (add one to tools() or writes()); bridge.go `api mcp`.

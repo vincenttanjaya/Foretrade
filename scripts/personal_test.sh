@@ -38,6 +38,7 @@ run() { # run WANT_STATUS ARGS...: runs personal.sh
 }
 env_is() { [ "$(sed -n "s/^$1=//p" "$tmp/app/.env")" = "$2" ] || fail "$1 is not $2 (exactly once)"; }
 said() { grep -qF -- "$1" "$tmp/out" || fail "it didn't say: $1"; }
+not_said() { ! grep -qF -- "$1" "$tmp/out" || fail "it said what it should not"; }
 called() { grep -qF -- "$1" "$tmp/calls" || fail "docker was not asked to: $1"; }
 not_called() { ! grep -qF -- "$1" "$tmp/calls" || fail "docker was asked to: $1"; }
 
@@ -56,6 +57,8 @@ called "compose up -d --build --wait --wait-timeout 180"
 called "compose exec -T app /api doctor --ai"
 said "Web app:        http://localhost:8080"
 said "me@example.com"
+password=$(sed -n 's/^ADMIN_PASSWORD=//p' "$tmp/app/.env")
+said "  $password"
 order=$(grep -nE 'build app|device-auth|up -d|doctor' "$tmp/calls" | cut -d: -f1 | tr '\n' ' ')
 [ "$order" = "$(echo "$order" | tr ' ' '\n' | sort -n | grep . | tr '\n' ' ')" ] || fail "out of order: $order"
 
@@ -65,6 +68,8 @@ run 0 --email me@example.com
 cmp "$tmp/before" "$tmp/app/.env" || fail "a second run changed .env"
 not_called device-auth
 not_called "doctor --ai"
+not_said "$password"
+said "grep ADMIN_PASSWORD .env"
 
 # A phone's address, set over what was there, and kept by the next plain run.
 run 0 --url https://desk.tailnet-name.ts.net/
@@ -115,4 +120,43 @@ env_is WEB_PORT 81
 for bad in 'A=x y' 'A=$HOME' 'a=1' 'A' 'A='; do
 	! "$tmp/app/scripts/setup.sh" "$bad" > "$tmp/out" 2>&1 || fail "setup.sh took: $bad"
 done
+
+# Secrets stay with their owner: no command line carries one, and an .env others could read is closed.
+fresh
+cat > "$tmp/bin/sed" <<FAKE
+#!/bin/sh
+echo "\$*" >> "$tmp/sed-args"
+exec $(command -v sed) "\$@"
+FAKE
+chmod +x "$tmp/bin/sed"
+: > "$tmp/sed-args"
+printf 'ADMIN_EMAIL=me@example.com\nSECRET_KEY=\n' > "$tmp/app/.env"
+chmod 644 "$tmp/app/.env"
+"$tmp/app/scripts/setup.sh" > /dev/null
+rm "$tmp/bin/sed"
+[ -s "$tmp/sed-args" ] || fail "the stand-in for sed was not used"
+for key in SECRET_KEY POSTGRES_PASSWORD ADMIN_PASSWORD; do
+	secret=$(sed -n "s/^$key=//p" "$tmp/app/.env")
+	[ -n "$secret" ] || fail "$key was not filled"
+	! grep -qF -- "$secret" "$tmp/sed-args" || fail "$key was on a command line"
+done
+chmod 644 "$tmp/app/.env"
+"$tmp/app/scripts/setup.sh" > /dev/null
+[ -z "$(find "$tmp/app/.env" -perm /077)" ] || fail "an .env that others could read was left so"
+
+# Nor can others read the file the new values are written to first, even where an earlier one was left open to them.
+fresh
+printf '#!/bin/sh\nfind "$1" -perm /077 >> "%s/open"\nexec %s "$@"\n' "$tmp" "$(command -v mv)" > "$tmp/bin/mv"
+chmod +x "$tmp/bin/mv"
+: > "$tmp/open"
+touch "$tmp/app/.env.tmp"
+chmod 644 "$tmp/app/.env.tmp"
+"$tmp/app/scripts/setup.sh" > /dev/null
+touch "$tmp/app/.env.tmp"
+chmod 644 "$tmp/app/.env.tmp"
+printf 'APP_URL=\n' >> "$tmp/app/.env"
+run 0 --url https://desk.tailnet-name.ts.net
+rm "$tmp/bin/mv"
+[ ! -s "$tmp/open" ] || fail "$(cat "$tmp/open") was readable by others"
+[ -z "$(find "$tmp/app/.env" -perm /077)" ] || fail ".env took over the mode of an old .env.tmp"
 echo "ok: personal.sh and setup.sh"

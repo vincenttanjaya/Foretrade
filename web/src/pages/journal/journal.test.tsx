@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../../lib/api'
 import { fmtHold, fmtR, groupKey, journal, type NotePatch } from '../../lib/journal'
 import { charts } from '../../test/chart'
+import { exitReview, exitSummary } from '../../test/exits'
 import * as fx from '../../test/fixtures'
 import { countsOf, fillsOf, journalTrade, journalTrades, note, reviewOf, SETUPS, statsOf, weekOf } from '../../test/journal'
 import { creditsUsed, currentPath, renderPage, stubSession } from '../../test/utils'
@@ -19,6 +20,10 @@ const page = (trades = journalTrades(34), over = {}) => {
   vi.spyOn(journal, 'trades').mockImplementation(async (f = {}) => ({ trades: trades.filter((t) => !f.from || t.closedAt?.startsWith(f.from)).slice(0, 5), nextCursor: null, total: trades.length, counts: countsOf(trades), measuring: 0, skipped: 0 }))
 }
 const open = (route = '/journal') => renderPage(<JournalPage />, { route, path: '/journal', routes: { '/journal/trades/:id': <JournalTradePage /> } })
+beforeEach(() => { // the exit review has its own tests (exit.test.tsx)
+  vi.spyOn(journal, 'exit').mockResolvedValue({ exit: exitReview() })
+  vi.spyOn(journal, 'exits').mockResolvedValue(exitSummary([]))
+})
 afterEach(() => vi.useRealTimers())
 
 describe('words', () => {
@@ -63,6 +68,17 @@ describe('JournalPage', () => {
     expect(currentPath()).toBe('/journal?account=real')
   })
 
+  it('names the exchange a real account is read from, and says when its key stopped working', async () => {
+    const account = { name: 'Main', venue: 'binance' as const, since: '2026-11-02T00:00:00Z', reading: false, limited: false, problem: '', syncedAt: null }
+    page([journalTrade({ id: 'r_1', account: 'real', venue: 'Binance', fundingMissing: true })], { account: 'real', accounts: [account, { ...account, name: 'Second', venue: 'bitget', problem: 'key_refused' }, { ...account, name: 'Notes', venue: 'manual' }] })
+    open('/journal?account=real')
+    const list = await screen.findByRole('list', { name: 'Real accounts read' })
+    expect(list).toHaveTextContent('Main (Binance): trades from')
+    expect(list).toHaveTextContent('Second (Bitget): Foretrade can’t use its key now, so newer trades are missing. Open My trades to see why.')
+    expect(list).toHaveTextContent('Notes (typed in by you)')
+    expect(screen.getByText(/^1 trade has funding costs that aren’t known/)).toBeVisible()
+  })
+
   it('says how to add a real account, and what is missing from the real figures', async () => {
     const real = [
       journalTrade({ id: 'r_1', account: 'real', venue: 'Main', feesMissing: true }),
@@ -71,6 +87,8 @@ describe('JournalPage', () => {
     page([], { account: 'real' })
     const { unmount } = open('/journal?account=real')
     expect(await screen.findByRole('link', { name: 'Add a real account' })).toHaveAttribute('href', '/live')
+    expect(screen.getByText(/a key from Binance or Bitget that can only read/)).toBeVisible()
+    expect(screen.queryByText(/never asks for a key\./)).toBeNull()
     unmount()
     page(real, { account: 'real', unverified: 1, accounts: [{ name: 'Main', venue: 'popdex', since: '2026-11-02T00:00:00Z', reading: true, limited: false, problem: '', syncedAt: null }] })
     open('/journal?account=real')

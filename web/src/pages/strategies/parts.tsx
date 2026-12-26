@@ -143,7 +143,7 @@ export function PromptCard({
           className="w-full sm:ml-auto sm:w-auto"
         >
           {busy ? busyLabel : submitLabel}
-          <span className="font-mono text-[11px] font-normal opacity-70">· {AI_COST} cr</span>
+          <span className="font-mono text-[11px] font-normal opacity-85">· {AI_COST} cr</span>
         </Button>
       </div>
     </Card>

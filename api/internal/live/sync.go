@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
+	"github.com/vincenttanjaya/Foretrade/api/internal/live/readonly"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 )
 
@@ -30,8 +31,7 @@ const (
 	readLimit = 45 * time.Second
 	syncBatch = 6 // accounts read at once
 
-	historyBack  = 89 * 24 * time.Hour // PopDEX serves 90 days
-	historySpan  = 30 * 24 * time.Hour // read in pieces of this
+	historyBack  = 89 * 24 * time.Hour // PopDEX and Bitget serve 90 days, Binance 3 months
 	historyPages = 6                   // per account and read, fills and funding together
 	overlap      = 2 * time.Minute     // read again: a row can appear a moment after its time
 	fillsEvery   = 10 * time.Minute    // when no position changed
@@ -44,6 +44,9 @@ type history struct {
 	// Limited: the account has maxFills, so no more are read.
 	// ponytail: nobody who trades by hand gets there; the wallet of a bot does.
 	Limited bool `json:"limited,omitempty"`
+	// Moved: a position changed and the fills that did it are not read yet. It
+	// is stored with that position, so a read that fails or stops doesn't lose it.
+	Moved bool `json:"moved,omitempty"`
 }
 
 type progress struct {
@@ -58,9 +61,11 @@ type page struct {
 	Failed int       `json:"failed,omitempty"` // reads in a row
 }
 
-// complete reports that the past has been read up to about the last read of the account.
+// complete reports that the past has been read up to about the last read of the
+// account, and that nothing known to be missing is still to come.
 func (h history) complete(syncedAt *time.Time) bool {
-	return syncedAt != nil && !h.Limited && syncedAt.Sub(h.Fills.To) < 2*fillsEvery && syncedAt.Sub(h.Funding.To) < 2*time.Hour
+	return syncedAt != nil && !h.Limited && !h.Moved && h.Fills.Page == nil && h.Funding.Page == nil &&
+		syncedAt.Sub(h.Fills.To) < 2*fillsEvery && syncedAt.Sub(h.Funding.To) < 2*time.Hour
 }
 
 // Run reads the accounts that are due until ctx ends.
@@ -126,27 +131,42 @@ func (s *Service) sync(ctx context.Context, a row, past bool) error {
 	if !ok {
 		return errors.New("no reader for venue " + a.Venue) // the claim runs out
 	}
-	r := open(a)
-	now, err := read(ctx, r)
+	var err error
+	if withKey(a.Venue) {
+		a.key, err = s.keyFor(ctx, a)
+	}
+	var r reader
+	var now state
+	if err == nil {
+		r = open(a)
+		now, err = read(ctx, r)
+	}
 	if err != nil {
-		if errors.Is(err, market.ErrPopdexBusy) || errors.Is(err, context.Canceled) { // nothing was asked: not the venue's fault
+		if notAsked(err) || errors.Is(err, context.Canceled) { // nothing was asked: not the venue's fault
 			dbErr := s.keep(ctx, "update live_accounts set claimed_until = null, next_sync_at = now() + interval '20 seconds' where id = $1", a.ID)
 			return dbErr
 		}
-		problem, wait := "unreachable", min(watchedEvery<<min(a.Failures, 8), 5*time.Minute)
-		if errors.Is(err, errNoAccount) {
-			problem, wait = "no_account", idleEvery
-		}
+		problem, wait, stop := problemOf(err, a.Failures)
+		// A key entered meanwhile is not stopped for the one before it.
 		dbErr := s.keep(ctx, `update live_accounts set failures = failures + 1, problem = $2, claimed_until = null,
-			next_sync_at = now() + make_interval(secs => $3) where id = $1`, a.ID, problem, wait.Seconds())
+			next_sync_at = case when not $4 or exists (select from live_keys where account_id = live_accounts.id and sealed is not null)
+				then now() + make_interval(secs => $3) end where id = $1`, a.ID, problem, wait.Seconds(), stop)
+		if readonly.KindOf(err) == readonly.Unified { // Bitget moved the account: asking for its rights again tells where it is now
+			dbErr = errors.Join(dbErr, s.keep(ctx, "update live_keys set checked_at = checked_at - make_interval(secs => $2) where account_id = $1", a.ID, rightsEvery.Seconds()))
+		}
 		return errors.Join(err, dbErr)
 	}
+	a.History.Moved = a.History.Moved || changed(a.State, now)
 	stored, err := json.Marshal(now)
 	if err != nil {
 		return err
 	}
+	before, err := json.Marshal(a.History)
+	if err != nil {
+		return err
+	}
 	// The claim stays while history is read.
-	if err := s.keep(ctx, "update live_accounts set state = $2, synced_at = now(), failures = 0, problem = '' where id = $1", a.ID, stored); err != nil {
+	if err := s.keep(ctx, "update live_accounts set state = $2, history = $3, synced_at = now(), failures = 0, problem = '' where id = $1", a.ID, stored, before); err != nil {
 		return err
 	}
 	soon := time.Second // the past of an account just added
@@ -168,6 +188,11 @@ func (s *Service) sync(ctx context.Context, a row, past bool) error {
 			else $9 end) where id = $1`,
 		a.ID, hist, soon.Seconds(), watchedFor.Seconds(), watchedEvery.Seconds(), len(now.Positions) > 0, activeFor.Seconds(), activeEvery.Seconds(), idleEvery.Seconds())
 	return errors.Join(historyErr, err)
+}
+
+// notAsked reports that a venue's request limit kept the question here.
+func notAsked(err error) bool {
+	return errors.Is(err, market.ErrPopdexBusy) || readonly.KindOf(err) == readonly.Busy
 }
 
 // keep writes what was read, also when ctx has ended: at shutdown, or after a slow venue.
@@ -219,7 +244,7 @@ func (s *Service) readHistory(ctx context.Context, r reader, a *row, now state) 
 	pages := historyPages
 	start := now.At.Add(-historyBack)
 	h := &a.History
-	fillsDue := changed(a.State, now) || now.At.Sub(h.Fills.To) >= fillsEvery
+	fillsDue := h.Moved || now.At.Sub(h.Fills.To) >= fillsEvery
 	fundingDue := now.At.Add(-time.Minute).Truncate(time.Hour).After(h.Funding.To.Truncate(time.Hour))
 	if fillsDue || h.Fills.Page != nil {
 		if err := s.d.DB.QueryRow(ctx, "select count(*) >= $2 from (select from live_fills where account_id = $1 limit $2) f", a.ID, maxFills).Scan(&h.Limited); err != nil {
@@ -227,17 +252,20 @@ func (s *Service) readHistory(ctx context.Context, r reader, a *row, now state) 
 		}
 	}
 	if !h.Limited {
-		err = follow(ctx, &h.Fills, fillsDue, start, now.At, &pages, r.Fills, func(rows []Fill) error {
+		err = follow(ctx, &h.Fills, fillsDue, start, now.At, r.span(), &pages, r.Fills, func(rows []Fill) error {
 			return kept(insertFills(ctx, s.d.DB, *a, rows, "on conflict do nothing"))
 		})
 	}
+	if h.Limited || h.Fills.Page == nil && !h.Fills.To.Before(now.At) {
+		h.Moved = false
+	}
 	if err == nil {
-		err = follow(ctx, &h.Funding, fundingDue, start, now.At, &pages, r.Funding, func(rows []Funding) error {
+		err = follow(ctx, &h.Funding, fundingDue, start, now.At, r.span(), &pages, r.Funding, func(rows []Funding) error {
 			return kept(insertFunding(ctx, s.d.DB, *a, rows))
 		})
 	}
 	pending = err == nil && (!h.Limited && h.Fills.behind(now.At) || h.Funding.behind(now.At))
-	if errors.Is(err, market.ErrPopdexBusy) {
+	if notAsked(err) {
 		err = nil // the next read goes on
 	}
 	return pending, err
@@ -257,7 +285,7 @@ func (p progress) behind(now time.Time) bool { return p.Page != nil || now.Sub(p
 // follow reads p's kind of history on from where it stopped, page by page,
 // saving each: a window interrupted by the page limit or an error goes on with
 // its next page. Rows are keyed, so reading one twice stores it once.
-func follow[T any](ctx context.Context, p *progress, due bool, start, now time.Time, pages *int,
+func follow[T any](ctx context.Context, p *progress, due bool, start, now time.Time, span time.Duration, pages *int,
 	fetch func(context.Context, time.Time, time.Time, string) ([]T, string, error), save func([]T) error) error {
 	if p.Page != nil && p.Page.From.Before(start.Add(-12*time.Hour)) { // put down for days: the venue no longer goes back that far
 		p.Page, due = nil, true
@@ -268,7 +296,7 @@ func follow[T any](ctx context.Context, p *progress, due bool, start, now time.T
 			if from.Before(start) {
 				from = start
 			}
-			to := from.Add(historySpan)
+			to := from.Add(span)
 			if to.After(now) {
 				to = now
 			}
@@ -283,7 +311,7 @@ func follow[T any](ctx context.Context, p *progress, due bool, start, now time.T
 		*pages--
 		rows, next, err := fetch(ctx, p.Page.From, p.Page.To, p.Page.Cursor)
 		if err != nil {
-			if !errors.Is(err, market.ErrPopdexBusy) {
+			if !notAsked(err) {
 				if p.Page.Failed++; p.Page.Failed%3 == 0 {
 					p.Page.Cursor = "" // it may be the cursor that the venue refuses
 				}

@@ -14,7 +14,7 @@ import { asked, readBooks, readRisk, writeRisk, type RiskBook, type RiskQuery } 
 import { RealBadge } from '../live/PositionCard'
 import { PastDays } from './PastDays'
 import { WhatIf } from './WhatIf'
-import { bets, collateral, LEFT_OUT, liquidated, room, share, usd } from './words'
+import { bets, collateral, LEFT_OUT, liquidated, noAnswer, room, share, usd } from './words'
 
 /** "/risk": the worst past days on everything one account holds, how many bets that is, and what a move or a trade would change. */
 export function RiskPage() {
@@ -138,6 +138,7 @@ function Books({ books, book, onChange }: { books: RiskBook[]; book: RiskBook; o
 /** The answer in two sentences, four figures, then the days it comes from. */
 function Answer({ book: b }: { book: RiskBook }) {
   const real = b.account === 'real'
+  const priced = b.positions.some((p) => p.value != null)
   return (
     <Card className="p-5">
       <div className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-muted">
@@ -166,18 +167,22 @@ function Answer({ book: b }: { book: RiskBook }) {
           ))}
         </>
       ) : (
-        <p className="text-[15px] leading-relaxed text-text">No past day can be played on these positions: none of them has a year of daily prices here.</p>
+        <p className="text-[15px] leading-relaxed text-text">{noAnswer(b)}</p>
       )}
       <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3">
         {b.liquidates && (
           <>
-            <Figure label="Move that liquidates it" value={room(b)} hint={!b.roomKnown ? 'The money behind it is not known' : b.roomPct == null ? undefined : `every price against you at once${b.roomOf ? `; ${b.roomOf} first` : ''}`} />
+            <Figure label="Move that liquidates it" value={room(b)} hint={!b.roomKnown ? 'The money behind it, or a price, is missing' : b.roomPct == null ? undefined : `every price against you at once${b.roomOf ? `; ${b.roomOf} first` : ''}`} />
             <Figure label="Past days liquidated" value={liquidated(b)} hint={b.past.days ? `since ${fmtDate(b.past.from)}` : undefined} />
             <Figure label="Collateral to outlast them all" value={collateral(b)} hint={b.past.need > 0 ? 'on top of what is there' : undefined} />
           </>
         )}
-        <Figure label="Separate bets" value={bets(b)} hint={b.bets ? 'positions, counted by how they move' : 'too few days in common'} />
-        <Figure label="Net" value={`${fmtUsd(b.net, { decimals: 0, sign: true })}`} hint={`${usd(b.gross)} in all, ${b.net < 0 ? 'more short than long' : 'more long than short'}`} />
+        <Figure label="Separate bets" value={bets(b)} hint={b.bets ? 'positions, counted by how they move' : priced ? 'too few days in common' : undefined} />
+        <Figure
+          label="Net"
+          value={priced ? fmtUsd(b.net, { decimals: 0, sign: true }) : 'Unknown'}
+          hint={priced ? `${usd(b.gross)} in all, ${b.net < 0 ? 'more short than long' : 'more long than short'}${b.positions.some((p) => p.value == null) ? '; without what has no price' : ''}` : undefined}
+        />
         <Figure
           label="Like the S&P 500"
           value={b.market ? `${usd(Math.abs(b.market.usd))} ${b.market.usd < 0 ? 'short' : 'long'}` : 'Unknown'}

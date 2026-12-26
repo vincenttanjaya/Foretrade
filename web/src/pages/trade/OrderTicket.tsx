@@ -26,6 +26,7 @@ import { HoldCheck } from '../hold/HoldCheck'
 import { HoldNote } from '../hold/HoldNote'
 import type { TicketDraft } from './chart/levels'
 import { useTicketExits } from './ExitsFields'
+import { useHowSure } from './HowSure'
 import { useExpiry, usePair } from './LimitTerms'
 import { OpenOrders } from './OpenOrders'
 import { OrderCost } from './OrderCost'
@@ -168,6 +169,9 @@ export function OrderTicket({
     ...(second && { pair: { price: second.price!, stop: second.stopLoss ?? null } }),
   })
   const expiry = useExpiry()
+  const sure = useHowSure(`${symbol} ${ticket.side}`)
+  const opens = posQty === 0 || after * posQty < 0 // only the order that opens a position is asked about
+  const sureOf = opens ? sure.pct : undefined
   const ready = portfolio != null && (!perp || terms != null) && px > 0 && Object.keys(errors).length === 0 && !triggerError && !exits.error && !(limit && (expiry.error || pair.error))
   const amountError = ticket.amount !== '' ? errors.amount : undefined
   const qty = fillPx > 0 && amount > 0 ? amount / fillPx : NaN
@@ -185,6 +189,7 @@ export function OrderTicket({
       exits.reset()
       expiry.reset()
       pair.reset()
+      sure.reset()
       onChange(limit ? blankTicket(ticket.side) : { ...blankTicket(ticket.side), leverage: ticket.leverage })
       if (!limit) return onFilled()
       setTrigger(null)
@@ -206,6 +211,7 @@ export function OrderTicket({
           proposalId,
           exits: exits.plan,
           expiresAt: expiry.expiresAt(),
+          sure: sureOf,
         }
         if (second) await exitsApi.pair([first, { ...first, proposalId: undefined, ...second }]) // both or neither, so the first one's id covers both
         else await api.createAlert(first)
@@ -226,6 +232,7 @@ export function OrderTicket({
         exits: exits.plan,
         note: ticket.note || (lev > 1 ? `${lev}× leverage (paper)` : undefined),
         accept: gate.accept,
+        sure: sureOf,
       })
       setPortfolio(next)
       const levText = lev > 1 ? ` · ${lev}×${stopAtLiq ? ` · stop at liquidation ${fmtPrice(liq)}` : ''}` : ''
@@ -313,7 +320,7 @@ export function OrderTicket({
                 aria-pressed={active}
                 onClick={() => set({ side: s })}
                 className={cx(
-                  'inline-flex h-9 items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors',
+                  'inline-flex h-9 items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors pointer-coarse:h-11',
                   active ? 'bg-surface text-text shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-muted hover:text-text',
                 )}
               >
@@ -375,7 +382,7 @@ export function OrderTicket({
                 type="button"
                 disabled={!portfolio || room < MIN_NOTIONAL}
                 onClick={() => set({ amount: chip(p) })}
-                className="h-7 rounded-md border border-border font-mono text-[11.5px] text-muted transition-colors hover:border-muted/50 hover:bg-surface-2 hover:text-text disabled:pointer-events-none disabled:opacity-45"
+                className="h-7 pointer-coarse:h-11 rounded-md border border-border font-mono text-[11.5px] text-muted transition-colors hover:border-muted/50 hover:bg-surface-2 hover:text-text disabled:pointer-events-none disabled:opacity-45"
               >
                 {p === 100 ? 'Max' : `${p}%`}
               </button>
@@ -471,6 +478,8 @@ export function OrderTicket({
         />
 
         {perp && rules && (terms ? <PerpNotes rules={rules} terms={terms} leverage={perpLev} /> : <NoPerp symbol={symbol} />)}
+
+        {opens && sure.field}
 
         <div>
           <Button type="submit" size="lg" className="w-full" loading={busy} disabled={!ready || gate.blocked}>

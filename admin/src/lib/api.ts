@@ -100,7 +100,7 @@ export const api = {
   /** No `password` → the server generates one. */
   setPassword: (id: string, password?: string) =>
     post<WithPassword<{ user: AdminUser }>>(`${user(id)}/password`, password === undefined ? {} : { password }),
-  revokeSessions: (id: string) => post<{ user: AdminUser; revoked: number }>(`${user(id)}/sessions/revoke`),
+  revokeSessions: (id: string) => post<{ user: AdminUser; revoked: number; tokens: number }>(`${user(id)}/sessions/revoke`),
   resetPortfolio: (id: string) => post<{ user: AdminUser; portfolio: Portfolio | null }>(`${user(id)}/reset-portfolio`),
   resetCredits: (id: string) => post<{ user: AdminUser }>(`${user(id)}/reset-credits`),
   /** Copies `from`'s showcase content into the account again (no dedupe). */

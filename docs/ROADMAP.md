@@ -5,45 +5,39 @@ owner.
 
 ## Next
 
-The goal: a partner for trading US and Asian stock perps with leverage, on PopDEX or Binance, from a phone. It plans with
-you, watches the position, speaks up, and reviews afterwards. It never places a real order.
+The goal: a partner for trading US and Asian stock perps with leverage, on PopDEX, Binance or Bitget, from a phone or the
+Codex CLI. It plans with you, watches the position, speaks up, and reviews afterwards. It never places a real order.
 
-Started, not finished and not in this repository's main line. [HANDOVER.md](../HANDOVER.md) says how far each got and where the
-code is:
-
-- The agent chat using every new feature: "can I hold NVDA 20×?", "how am I doing this week?".
-- A watch on open positions that speaks up: liquidation close, no stop, before a weekend.
-- Real trades in the journal, and the owner's rules checked against the real account.
-- What an order would cost on the real order book, and a board of all stock perps.
-- "Is my reason still true?": the business behind a saved idea, then against now.
-- Practice on past charts, bar by bar.
-
-Then a full review of the money maths, the security and the phone screens.
-
-Follow-ups of what is done below:
-
-- Real accounts: a Binance account, read-only, needs a key that can only read. Decide with the owner, and only if
-  Binance allows such a key to see futures positions.
-- Conviction ideas: test the picks against the past. The company's accounts beside the chart on the trade page.
-- Backtests: a luck check (would random entries have done as well?), and higher-timeframe and benchmark filters.
-- Calendar: Asian report dates the company itself confirmed, and a user's own date in the "before earnings" rule.
-- PopDEX's margin steps are typed into the code. Read its public list once a day and say when a stock's terms change.
-- Phones: a position's profit, stop and Close button are off-screen in the positions table.
-- Phone alerts: a changed password should drop the old devices; a failed push is not tried again.
+- *Needs you:* try a real read-only Binance and Bitget key, and a PopDEX account with open positions, and compare the figures
+  with the exchange's own app. All three were written from documentation. Binance may not show futures to such a key.
+- *Needs you:* read the Ideas' test on the past once the server can reach Yahoo. It has no result yet.
+- *Needs you:* the first look at the app on a real phone, with push and Telegram on.
 - Never seen live, because this project's machines can't reach them: Binance futures, Yahoo's earnings dates, SEC filings,
-  a PopDEX account with open positions. Compare each with the source on first use.
-
+  PopDEX's order book and margin list. Compare each with the source on first use.
+- The company's accounts beside the chart on the trade page.
+- Calendar: Asian report dates the company itself confirmed.
 - *Needs you:* a real alert from OpenMarket. Its message format is not published, so the reader was written from the
   documentation of others.
 
 ## Done
 
+- The six features that were left half-done: the agent chat reads everything the app knows, a watch on every open position,
+  real trades in the journal and the rules checked against them, the order's real cost with a board of all stock perps, "Is my
+  reason still true?", and practice on past charts.
+- For one person with the Codex CLI: one setup script, a doctor, an MCP server with access tokens, nightly backups.
+- Binance and Bitget futures accounts with a key that can only read. A key that can trade, transfer or withdraw is refused.
+- The worst past days replayed on everything held, a notice when an exchange changes a stock's terms, "Was it the stock or the
+  leverage?" after each exit, "How sure are you?" before a trade, and a record of whether the Ideas worked.
+- Backtests: a check against luck, longer timeframes and index filters.
+- Notifications that failed are tried again, an outage is told afterwards, and a changed password drops the old devices.
+- Reviews of the money maths, the security and every screen at phone width; positions are cards on a phone.
 - Today, a page to start the day on: danger first, then what happened, what is coming and watchlists. The navigation is
   grouped, with four tabs and "More" on a phone.
 - The chart: drawings that are saved, indicators, comparison with another market, and stops, targets and alerts moved by
   dragging.
 - A journal of every paper trade, with notes, habits (once there are 20 trades), a profit calendar and a weekly review.
-- Real positions, read-only: a PopDEX account by its public address, positions typed in by hand, fills from a CSV file.
+- Real positions, read-only: a PopDEX account by its public address, Binance and Bitget futures with a key that can
+  only read, positions typed in by hand, fills from a CSV file.
 - Rules you set for yourself: risk per trade, daily and weekly loss, cool-down, a stop on every position, no new trade
   before earnings. Each reminds you or stops you, a looser rule waits for tomorrow, and the ticket works out the size from
   your stop. An order that takes risk off always goes through.

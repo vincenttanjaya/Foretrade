@@ -288,6 +288,93 @@
   }
 }
 
+/* A wide table on a phone: each row reads as a small card, so nothing that matters stands off the screen. Two columns;
+   a cell names itself with data-label (the header row stays where it sorts, else max-md:sr-only), and a cell
+   takes the whole line with max-md:col-span-2. */
+@utility phone-cards {
+  @media (width < 48rem) {
+    display: block;
+    & > :where(thead) {
+      display: block;
+      overflow-x: auto;
+    }
+    & > :where(thead) > :where(tr) {
+      display: flex;
+    }
+    & > tbody {
+      display: block;
+    }
+    & > tbody > tr {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 16px;
+      padding: 14px 16px;
+    }
+    & > tbody > tr > :is(td, th) {
+      position: static;
+      min-width: 0;
+      max-width: none;
+      padding: 0 !important;
+      border: 0;
+      text-align: left;
+      white-space: normal;
+    }
+    & > tbody > tr > [data-label]::before {
+      content: attr(data-label);
+      display: block;
+      margin-bottom: 2px;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--muted);
+    }
+  }
+}
+
+/* The buttons of a dialog that is taller than the phone stay in sight, or it would look finished without them. Inside p-6. */
+@utility dialog-foot {
+  @media (width < 48rem) and (height >= 520px) {
+    position: sticky;
+    bottom: -24px;
+    z-index: 2;
+    margin-inline: -24px;
+    margin-bottom: -24px;
+    padding: 12px 24px 16px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+}
+@media (width < 48rem) and (height >= 520px) {
+  dialog:has(.dialog-foot) {
+    scroll-padding-bottom: 80px; /* a field that takes focus stops above them */
+  }
+}
+
+/* The Trade page has a second bar above the bottom one: a field that takes focus stops above both. */
+@media (width < 48rem) {
+  main:has([aria-label='Trade actions']) {
+    scroll-padding-bottom: 72px;
+  }
+}
+
+/* On a phone no text is under 12 px, whatever a class asks for: the desktop's micro-labels are too small at arm's length. */
+@media (width < 48rem) {
+  .label,
+  .md th,
+  :is([class^='text-[8px'], [class*=' text-[8px'], [class^='text-[8.'], [class*=' text-[8.']),
+  :is([class^='text-[9px'], [class*=' text-[9px'], [class^='text-[9.'], [class*=' text-[9.']),
+  :is([class^='text-[10px'], [class*=' text-[10px'], [class^='text-[10.'], [class*=' text-[10.']),
+  :is([class^='text-[11px'], [class*=' text-[11px'], [class^='text-[11.'], [class*=' text-[11.']) {
+    font-size: 12px;
+  }
+  .label {
+    letter-spacing: 0.06em;
+  }
+  .uppercase[class*='tracking-'] {
+    letter-spacing: 0.04em;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,

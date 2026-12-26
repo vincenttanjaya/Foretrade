@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useLocation } from 'react-router'
 import { useToast } from '../../components/toast'
 import { Button } from '../../components/ui/Button'
 import { Input, Label, Select } from '../../components/ui/Input'
 import { errorMessage } from '../../lib/errors'
 import { fmtDate, timeAgo } from '../../lib/format'
 import { connectAddress, SCOPES, tokensApi, type AccessToken, type TokenScope } from '../../lib/tokens'
+import { useArrive } from '../../lib/useArrive'
 
 const LIFETIMES = [
   [30, '30 days'],
@@ -40,6 +42,11 @@ export function AccessTokens() {
     shown.current?.focus()
     shown.current?.select()
   }, [secret])
+
+  // "/account#access-tokens", from the message about a new one: the page is long and loads late.
+  const { hash } = useLocation()
+  const loaded = data != null
+  useArrive(section, loaded && hash === '#access-tokens')
 
   async function create(e: FormEvent) {
     e.preventDefault()
@@ -88,7 +95,7 @@ export function AccessTokens() {
 
   const full = !!data && data.tokens.length >= data.max
   return (
-    <section ref={section} tabIndex={-1} aria-labelledby={`${id}-title`} className="space-y-4 border-t border-border pt-5 outline-none">
+    <section ref={section} tabIndex={-1} aria-labelledby={`${id}-title`} className="scroll-mt-20 space-y-4 border-t border-border pt-5 outline-none">
       <div>
         <h4 id={`${id}-title`} className="text-sm font-semibold">
           Access tokens

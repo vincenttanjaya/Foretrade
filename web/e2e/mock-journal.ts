@@ -13,10 +13,13 @@ type Fail = new (status: number, code: string, message: string) => Error
 
 type Mock = { trades: JournalTrade[]; real: JournalTrade[]; settings: JournalSettings; reviews: Review[]; ask: string; polls: number }
 const mocks = new WeakMap<State, Mock>()
-const of = (s: State) => {
+export const of = (s: State) => {
   if (!mocks.has(s)) mocks.set(s, { trades: [], real: [], settings: { setups: [...SETUPS], prompt: true }, reviews: [], ask: '', polls: 0 })
   return mocks.get(s)!
 }
+
+/** Its trades, for mock-exit-review.ts. */
+export const booksOf = (s: State): Pick<Mock, 'trades' | 'real'> => of(s)
 
 export function seedJournal(s: State, scenario: 'many' | 'few' | 'real' | 'ask') {
   const m = of(s)
@@ -66,7 +69,7 @@ export function registerJournal(on: On, Fail: Fail) {
   })
   on('GET', '/api/journal/stats', ({ s, q }): Res<'stats'> => statsOf(picked(s, q), counts(s), {
     account: q.get('account') === 'real' ? 'real' : 'paper',
-    accounts: q.get('account') === 'real' && of(s).real.length ? [{ name: 'Main', venue: 'popdex', since: '2026-12-02T10:00:00Z', reading: false, limited: false, problem: '', syncedAt: JOURNAL_NOW }] : [],
+    accounts: q.get('account') === 'real' && of(s).real.length ? [{ name: 'Main', venue: 'binance', since: '2026-12-02T10:00:00Z', reading: false, limited: false, problem: '', syncedAt: JOURNAL_NOW }] : [],
   }))
   on('GET', '/api/journal/settings', ({ s }): Res<'settings'> => ({ settings: of(s).settings }))
   on('PUT', '/api/journal/settings', ({ s, body }): Res<'saveSettings'> => {

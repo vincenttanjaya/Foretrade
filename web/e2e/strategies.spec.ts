@@ -292,7 +292,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expectAccessible(page)
     await expectNoHorizontalScroll(page)
 
-    // A narrow metrics table scrolls inside its own card, without widening main or the document.
+    // The metrics table stays inside its own card, without widening main or the document.
     const scroll = await metrics.locator('xpath=..').evaluate((element) => ({
       overflowX: getComputedStyle(element).overflowX,
       extra: element.scrollWidth - element.clientWidth,
@@ -300,7 +300,7 @@ for (const theme of ['light', 'dark'] as const) {
     }))
     expect(['auto', 'scroll']).toContain(scroll.overflowX)
     expect(scroll.right).toBeLessThanOrEqual(page.viewportSize()!.width)
-    if (page.viewportSize()!.width === 375) expect(scroll.extra).toBeGreaterThan(0)
+    if (page.viewportSize()!.width === 375) expect(scroll.extra).toBe(0) // its rows are cards there
 
     await forward.evaluate((element) => element.scrollIntoView({ block: 'start' }))
     await page.screenshot({ path: testInfo.outputPath(`forward-${theme}-overview.png`) })

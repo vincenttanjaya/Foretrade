@@ -66,11 +66,21 @@ func withStop(p live.Position, price, covers float64, past bool) live.Position {
 
 // blind is a position with no price; unlevered one with no leverage and no liquidation.
 func blind(symbol string, leverage *float64) live.Position {
-	return live.Position{Symbol: symbol, Side: live.Long, Stops: "unknown", Leverage: leverage}
+	return live.Position{Symbol: symbol, Side: live.Long, Stops: "unknown", Leverage: leverage, LiquidationUnknown: live.UnknownPrice}
 }
 
 func unlevered(symbol string) live.Position {
 	return live.Position{Symbol: symbol, Side: live.Long, Stops: "unknown", Mark: new(100.0)}
+}
+
+func still(p live.Position) live.Position {
+	p.Stopped = true
+	return p
+}
+
+func missing(p live.Position, what string) live.Position {
+	p.LiquidationUnknown = what
+	return p
 }
 
 func TestDangers(t *testing.T) {
@@ -105,8 +115,16 @@ func TestDangers(t *testing.T) {
 		{"no price is not safety", live.Account{Positions: []live.Position{blind("SMSN", new(10.0))}},
 			[]said{{"unknown", Careful, "SMSN long 10×: how close it is to liquidation is unknown.", "There is no price here to tell. Look at the exchange."}}, ""},
 		{"no price without leverage", live.Account{Positions: []live.Position{blind("SMSN", new(1.0))}}, nil, ""},
-		{"an imported position whose leverage nobody knows", live.Account{Estimated: true, Positions: []live.Position{unlevered("A"), unlevered("B")}},
+		{"an imported position whose leverage nobody knows", live.Account{Estimated: true, Positions: []live.Position{missing(unlevered("A"), live.UnknownLeverage), missing(unlevered("B"), live.UnknownLeverage)}},
 			[]said{{"unknown", Careful, "How close 2 positions are to liquidation is unknown: A and B.", "The leverage is not known. State the account's balance on My trades to have it estimated."}}, ""},
+		{"one its exchange gives no liquidation price for", live.Account{Venue: live.VenueBinance, Positions: []live.Position{missing(unlevered("A"), live.UnknownExchange)}},
+			[]said{{"unknown", Careful, "A long: how close it is to liquidation is unknown.", "The exchange gives no liquidation price for it now. Look at its margin there."}}, ""},
+		{"one beside another without a price", live.Account{Estimated: true, Positions: []live.Position{missing(unlevered("A"), live.UnknownOthers)}},
+			[]said{{"unknown", Careful, "A long: how close it is to liquidation is unknown.", "Another position on the same balance has no price, so what is left of the balance is not known."}}, ""},
+		{"close by a price that has stopped", live.Account{Positions: []live.Position{still(position("TSLA", live.Short, 10, 8.4, "none"))}},
+			[]said{{"liquidation", Careful, "TSLA short 10×: an 8.4% rise liquidates it.", "Liquidation at $100.00. No stop is set. Its price has stopped moving, so it may be wrong."}}, "8.4%"},
+		{"far away by a price that has stopped", live.Account{Positions: []live.Position{withStop(still(position("TSLA", live.Short, 10, 30, "")), 105, 100, false)}},
+			[]said{{"unknown", Careful, "TSLA short 10×: how close it is to liquidation is unknown.", "Its price has stopped moving, so it may be wrong."}}, ""},
 		{"an exchange that gives no liquidation price", live.Account{Positions: []live.Position{unlevered("BTC")}}, nil, ""},
 		{"the account as a whole", live.Account{MarginRatioPct: new(83.0), Positions: []live.Position{position("BTC", live.Long, 5, -19, "unknown")}},
 			[]said{{"margin", Danger, "Main: your positions together are near their limit.", "They need 83% of the equity as margin. At 100% they are liquidated."}}, "83%"},
@@ -155,9 +173,17 @@ func TestPaperBook(t *testing.T) {
 			t.Errorf("%s: %+v, want %q", tc.name, got, tc.want)
 		}
 	}
-	unpriced := paperBook(paper.Portfolio{Perp: &paper.PerpAccount{Unpriced: []string{"NVDA"}}, Positions: []paper.Position{perp(1, 199, nil)}}).dangers()
-	if len(unpriced) != 1 || unpriced[0].Kind != "unknown" || unpriced[0].Level != Careful || unpriced[0].Value != "" {
-		t.Errorf("a position without a live price must not claim a distance: %+v", unpriced)
+	since := ago(time.Hour)
+	paused := paperBook(paper.Portfolio{Perp: &paper.PerpAccount{MarginRatioPct: new(99.0), Paused: &paper.LiquidationPause{Symbols: []string{"TSLA"}, Since: since}},
+		Positions: []paper.Position{perp(1, 199, nil), perp(1, 199, new(150.0))}}).dangers()
+	if len(paused) != 2 || paused[0].Text != "Paper account: liquidation is paused." || paused[0].Kind != "unknown" || paused[0].Level != Careful || paused[0].At != since ||
+		!strings.HasPrefix(paused[0].Detail, "TSLA is halted, so its price is old. Until that changes nothing") || paused[1].Text != "NVDA long 20× has no stop." || paused[1].Value != "" {
+		t.Errorf("an account that waits for a price must say so and claim no distance: %+v", paused)
+	}
+	halted := perp(1, 201, nil)
+	halted.Stopped = true
+	if got := paperBook(paper.Portfolio{Perp: &paper.PerpAccount{}, Positions: []paper.Position{halted}}).dangers(); len(got) != 1 || got[0].Detail != stopped {
+		t.Errorf("nothing is closed at a price that has stopped: %+v", got) // the liquidation waits for one that moves
 	}
 }
 
@@ -175,6 +201,7 @@ func TestUnreadAccount(t *testing.T) {
 		{"the exchange is silent", live.Account{Venue: live.VenuePopdex, SyncedAt: ago(3 * time.Hour), Problem: "unreachable", Positions: open}, "Main: these positions are not up to date."},
 		{"never answered", live.Account{Venue: live.VenuePopdex, Problem: "unreachable"}, "Main has not been read yet."},
 		{"gone", live.Account{Venue: live.VenuePopdex, SyncedAt: ago(time.Hour), Problem: "no_account"}, "The exchange no longer finds Main."},
+		{"its key was refused", live.Account{Venue: live.VenueBinance, SyncedAt: ago(time.Minute), Problem: "key_refused", Positions: open}, "Foretrade can no longer read Main."},
 	} {
 		tc.a.Label = "Main"
 		i, old := unread(tc.a, at)
@@ -624,6 +651,10 @@ func TestWatchingItems(t *testing.T) {
 	gap := bellItems([]alerts.Notification{{ID: "server_gap:1", Kind: "server_gap", Title: "Foretrade was off", Body: "b", Link: "/today", At: at}}, at, true)
 	if len(gap) != 1 || gap[0].Kind != "server_gap" || gap[0].Level != Careful || gap[0].Account != "" {
 		t.Fatalf("%+v", gap)
+	}
+	token := []alerts.Notification{{ID: "access_token:1", Kind: "access_token", Title: "New access token", Link: "/account#access-tokens", At: at}}
+	if got := bellItems(token, at, true); len(got) != 1 || got[0].Kind != "access_token" || got[0].Level != Careful || got[0].Account != "" || !got[0].Quotes() {
+		t.Fatalf("a new access token: %+v", got)
 	}
 	if items := backupItems(backups.Status{LastAt: &at}, at); items != nil {
 		t.Fatalf("a good backup is no item: %+v", items)

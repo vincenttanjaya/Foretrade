@@ -17,6 +17,15 @@ function open(tokens: AccessToken[] = [], max = 10) {
 const section = () => screen.getByRole('region', { name: 'Access tokens' })
 
 describe('Access tokens', () => {
+  it('is what a message about a new token opens', async () => {
+    const seen = vi.fn()
+    Element.prototype.scrollIntoView = seen
+    stubSession().accessTokens.mockResolvedValue({ tokens: [token()], max: 10 })
+    renderPage(<Security />, { route: '/account#access-tokens' })
+    await screen.findByText('Old laptop')
+    await waitFor(() => expect(seen.mock.contexts).toContain(section()))
+  })
+
   it('makes a token, shows it once with where to connect, and forgets it', async () => {
     const create = vi.spyOn(tokensApi, 'create').mockResolvedValue({ token: token({ id: 't2', name: 'My laptop', scope: 'paper', hint: 'wxyz' }), secret: SECRET })
     const { user } = open()

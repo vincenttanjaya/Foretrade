@@ -227,6 +227,14 @@ func theirs(s string, most int) string {
 	return research.Untrusted(clip(s, most))
 }
 
+// link is an article's address, "" where it is too long to be only that.
+func link(url string) string {
+	if len(url) > 1000 {
+		return ""
+	}
+	return url
+}
+
 func clip(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s

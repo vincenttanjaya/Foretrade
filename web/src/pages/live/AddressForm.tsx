@@ -90,7 +90,7 @@ export function AddressForm({ onDone }: { onDone: () => void }) {
       <div id={`${id}-about`} className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-muted">
         <p>The address is public: PopDEX shows any account to anyone who knows it. Foretrade's server sends it to PopDEX to read your positions, stops, fills and funding.</p>
         <p>
-          <strong className="font-medium text-text">Never enter a private key or a seed phrase</strong>, here or anywhere else. Foretrade does not need one and refuses it.
+          <strong className="font-medium text-text">Never enter a private key or a seed phrase</strong>, here or anywhere else. Foretrade refuses it.
         </p>
       </div>
       <Label htmlFor={`${id}-label`} className="mt-4">

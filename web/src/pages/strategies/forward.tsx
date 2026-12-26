@@ -109,7 +109,7 @@ export function ForwardCard({ s, modified, onRefresh, refreshing }: { s: Strateg
         </div>}
         {!fm ? <p className="text-[13.5px] text-muted">{f ? reason(f) || 'Live forward is unavailable.' : 'Live forward is unavailable.'} No measured window.</p> : <>
           <div className="relative overflow-x-auto">
-            <table aria-label="Saved backtest and live forward metrics" className="w-full min-w-[420px] text-[13.5px]">
+            <table aria-label="Saved backtest and live forward metrics" className="w-full text-[13.5px] sm:min-w-[420px]">
               <thead><tr className="border-b border-border">
                 <td />
                 <th scope="col" className="label px-3 pb-2 text-right font-medium">Saved backtest · in-sample</th>

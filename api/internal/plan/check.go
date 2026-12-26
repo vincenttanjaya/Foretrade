@@ -46,6 +46,8 @@ type Reached struct {
 	At    time.Time
 	Loss  float64 // the largest seen, > 0
 	Limit float64 // in USD, as it was then
+	// Estimated: a real account's loss that stands on a candle's price, or leaves a cost out.
+	Estimated bool
 }
 
 // past is whether r's loss reaches limit, a limit in force now; nil when that can't be worked out.

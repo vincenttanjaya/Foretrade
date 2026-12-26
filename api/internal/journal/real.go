@@ -28,7 +28,7 @@ var _ interface {
 // Account is a real account as the journal reads it: how far its history goes, and what it holds.
 type Account struct {
 	Name     string     `json:"name"`
-	Venue    string     `json:"venue"`   // popdex | manual | import
+	Venue    string     `json:"venue"`   // popdex | binance | bitget | manual | import
 	Since    *time.Time `json:"since"`   // its first known fill
 	Reading  bool       `json:"reading"` // its past is still being read: the newest fills may be missing
 	Limited  bool       `json:"limited"` // more fills than are kept
@@ -57,9 +57,10 @@ func (l Live) Fills(ctx context.Context, userID string, since time.Time) ([]Fill
 	if err != nil {
 		return nil, err
 	}
-	// Within one second, what opens comes before what closes: a file knows no better, nor does a hand-entered time.
+	// A hand-entered time can be the same for both ends of a position: it opened first. Anything else is in order already
+	// (live.Fills), and putting what opens first would break an order that turned a position around.
 	rank := func(f live.Fill) int {
-		if accounts[f.AccountID].Venue != live.VenuePopdex && (f.RealizedPnl != nil && *f.RealizedPnl != 0 || strings.Contains(f.ExtID, ":close:")) {
+		if accounts[f.AccountID].Venue == live.VenueManual && strings.Contains(f.ExtID, ":close:") {
 			return 1
 		}
 		return 0
@@ -74,7 +75,7 @@ func (l Live) Fills(ctx context.Context, userID string, since time.Time) ([]Fill
 		}
 		x := Fill{ID: fillID(a, f.ExtID), Symbol: f.Symbol, Side: f.Side, PositionSide: f.PositionSide, Qty: f.Qty, Price: f.Price, Fee: f.Fee,
 			RealizedPnL: f.RealizedPnl, At: f.At, Source: cmp.Or(causes[f.Cause], f.Cause), Book: a.ID, Contract: f.VenueSymbol, Venue: a.Label,
-			NoFunding: a.Venue != live.VenuePopdex}
+			NoFunding: !a.Synced()}
 		// ponytail: one file imported into two accounts gives the same names; the second copy's notes move if the first
 		// account is removed.
 		if used[x.ID]++; used[x.ID] > 1 {
@@ -117,7 +118,7 @@ func (l Live) Accounts(ctx context.Context, userID string) ([]Account, error) {
 	for i, a := range snap.Accounts {
 		out[i] = Account{Name: a.Label, Venue: a.Venue, Since: a.History.First, Reading: !a.History.Complete, Limited: a.History.Limited, Problem: a.Problem,
 			SyncedAt: a.SyncedAt, book: a.ID, held: a.Positions, asOf: a.SyncedAt}
-		if a.Venue != live.VenuePopdex {
+		if !a.Synced() {
 			out[i].asOf = &snap.At
 		}
 	}

@@ -113,7 +113,7 @@ func Register(mux *http.ServeMux, d *app.Deps) {
 		for i, c := range list {
 			a := mine[user]
 			_, held := a.paper[c.Symbol]
-			out[i] = changeView{c.ID, c.Venue, c.Contract, c.Symbol, c.Kind, c.Direction(), c.Says(), c.BeforeAt, c.At, held || a.watched[c.Symbol] || a.real[c.Symbol] || c.Venue == PopDEX && a.real[c.Contract]}
+			out[i] = changeView{c.ID, c.Venue, c.Contract, c.Symbol, c.Kind, c.Direction(), c.Says(), c.BeforeAt, c.At, held || a.watched[c.Symbol] || a.holds(c)}
 			if _, ok := market.Lookup(c.Symbol); !ok {
 				out[i].Symbol = ""
 			}

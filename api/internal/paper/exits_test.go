@@ -619,3 +619,49 @@ func TestExitsHandler(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
+
+// Exits drafted earlier never undo those the user has set since; what moves by itself is no change of theirs.
+func TestSetExitsExpect(t *testing.T) {
+	eachMode(t, func(t *testing.T, r *exitRig) {
+		ctx := t.Context()
+		r.open("buy", 10, ptr(180), &ExitPlan{Trail: &TrailPlan{Pct: 10}, Targets: []ExitTarget{{Price: 260, SharePct: 50}}})
+		see := func() *SeenExits {
+			p := r.pos()
+			return &SeenExits{levels{p.StopLoss, p.TakeProfit}, p.Exits}
+		}
+		set := func(req ExitRequest) error { _, err := r.e.SetExits(ctx, r.user, "NVDA", req); return err }
+		card := ExitRequest{Expect: see(), StopLoss: LevelAt(ptr(170)), DryRun: true}
+		r.tick(220) // the trail moves the stop
+		if err := set(card); err != nil {
+			t.Fatalf("only the trail moved: %v", err)
+		}
+		for name, change := range map[string]ExitRequest{
+			"another stop":     {StopLoss: LevelAt(ptr(205)), ExitPlan: ExitPlan{Trail: &TrailPlan{Pct: 10}, Targets: []ExitTarget{{Price: 260, SharePct: 50}}}},
+			"a final target":   {TakeProfit: LevelAt(ptr(300)), ExitPlan: ExitPlan{Trail: &TrailPlan{Pct: 10}, Targets: []ExitTarget{{Price: 260, SharePct: 50}}}},
+			"another trail":    {ExitPlan: ExitPlan{Trail: &TrailPlan{Pct: 12}, Targets: []ExitTarget{{Price: 260, SharePct: 50}}}},
+			"another target":   {ExitPlan: ExitPlan{Trail: &TrailPlan{Pct: 10}, Targets: []ExitTarget{{Price: 270, SharePct: 50}}}},
+			"no exits at all":  {StopLoss: LevelAt(nil)},
+			"a break-even too": {ExitPlan: ExitPlan{BreakEven: true, Trail: &TrailPlan{Pct: 10}, Targets: []ExitTarget{{Price: 260, SharePct: 50}}}},
+		} {
+			seen := see()
+			if err := set(change); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if err := set(ExitRequest{Expect: seen, StopLoss: LevelAt(ptr(170))}); !errors.Is(err, ErrLevelsChanged) {
+				t.Errorf("%s: %v", name, err)
+			}
+			if err := set(ExitRequest{Expect: see(), DryRun: true}); err != nil {
+				t.Errorf("%s, seen as it is now: %v", name, err)
+			}
+			if err := set(ExitRequest{StopLoss: LevelAt(ptr(180)), TakeProfit: LevelAt(nil), ExitPlan: ExitPlan{Trail: &TrailPlan{Pct: 10}, Targets: []ExitTarget{{Price: 260, SharePct: 50}}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, _, err := r.e.ClosePart(ctx, r.user, CloseRequest{Symbol: "NVDA", Pct: ptr(50), ExpectQty: ptr(12)}); !errors.Is(err, ErrPositionChanged) || r.pos().Qty != 10 {
+			t.Errorf("a close of another size: %v", err)
+		}
+		if _, _, err := r.e.ClosePart(ctx, r.user, CloseRequest{Symbol: "NVDA", Pct: ptr(50), ExpectQty: ptr(10)}); err != nil || r.pos().Qty != 5 {
+			t.Errorf("a close of the size seen: %v", err)
+		}
+	})
+}

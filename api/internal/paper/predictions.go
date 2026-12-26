@@ -16,7 +16,7 @@ import (
 // ErrInsufficient. insert writes the position row in the same transaction, so
 // cash and the stake commit together; an insert error rolls both back.
 func (e *Engine) Stake(ctx context.Context, userID string, cost float64, insert func(context.Context, pgx.Tx) error) (Portfolio, error) {
-	marks, _, err := e.marks(ctx)
+	marks, halted, err := e.marks(ctx)
 	if err != nil {
 		return Portfolio{}, err
 	}
@@ -29,7 +29,7 @@ func (e *Engine) Stake(ctx context.Context, userID string, cost float64, insert 
 	if err != nil {
 		return Portfolio{}, err
 	}
-	if p := buildPortfolio(acct, positions, marks); acct.Mode == ModePerp { // leveraged cash is mostly borrowed: free margin is what a stake can spend
+	if p := buildPortfolio(acct, positions, marks, halted); acct.Mode == ModePerp { // leveraged cash is mostly borrowed: free margin is what a stake can spend
 		if !(cost <= p.Perp.FreeMargin) {
 			return Portfolio{}, &MarginError{Need: p.Perp.MarginUsed + cost, Have: p.Perp.MarginEquity}
 		}
@@ -49,7 +49,7 @@ func (e *Engine) Stake(ctx context.Context, userID string, cost float64, insert 
 	acct.Cash -= cost
 	acct.Staked += cost
 	acct.Revision++
-	return buildPortfolio(acct, positions, marks), nil
+	return buildPortfolio(acct, positions, marks, halted), nil
 }
 
 // SettleTx settles the open positions on forecastIDs at outcome inside the

@@ -4,13 +4,20 @@ import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { cx } from '../../lib/cx'
 import { fmtDate, fmtPct, fmtQty, fmtUsd } from '../../lib/format'
-import { shortAddress, type LiveAccount } from '../../lib/live'
+import { EXCHANGES, isRead, needsKey, shortAddress, type LiveAccount } from '../../lib/live'
 import { RealBadge } from './PositionCard'
 import type { Freshness } from './words'
 
-const KIND = { popdex: 'PopDEX', manual: 'By hand', import: 'From a file' }
+const KIND = { ...EXCHANGES, manual: 'By hand', import: 'From a file' }
 
-export function AccountCard({ a, fresh, onManage, onRemove }: { a: LiveAccount; fresh: Freshness | null; onManage: () => void; onRemove: () => void }) {
+export function AccountCard({ a, fresh, keyNote, onManage, onKey, onRemove }: {
+  a: LiveAccount
+  fresh: Freshness | null
+  keyNote: string
+  onManage: () => void
+  onKey: () => void
+  onRemove: () => void
+}) {
   const [open, setOpen] = useState(false)
   const settings = [...new Set(a.positions.map((p) => p.leverage).filter((x) => x != null))].sort((x, y) => x - y)
   const { history: h } = a
@@ -38,6 +45,11 @@ export function AccountCard({ a, fresh, onManage, onRemove }: { a: LiveAccount; 
           {fresh.text}
         </p>
       )}
+      {a.problem.startsWith('key_') && (
+        <Button variant="secondary" className="mt-3 min-h-11" onClick={onKey}>
+          Enter a new key<span className="sr-only"> for {a.label}</span>
+        </Button>
+      )}
       <dl className={cx('mt-4 grid grid-cols-2 gap-x-4 gap-y-3.5', fresh?.stale && 'opacity-70')}>
         <Number label={a.estimated ? 'Equity, estimated' : 'Equity'} value={fmtUsd(a.equity)} sub={a.equity == null && a.estimated ? 'add the balance to see it' : undefined} />
         <Number
@@ -60,7 +72,7 @@ export function AccountCard({ a, fresh, onManage, onRemove }: { a: LiveAccount; 
           <Number label="Funding a day" value={fmtUsd(a.fundingPerDay, { sign: true })} sub={a.fundingPerDay < 0 ? 'you pay, at the current rates' : 'you receive, at the current rates'} />
         )}
       </dl>
-      {a.venue === 'popdex' && a.syncedAt && !h.complete && (
+      {isRead(a.venue) && a.syncedAt && !h.complete && (
         <p className="mt-3 text-[13px] text-muted">
           {h.limited ? `This account trades more than Foretrade follows: its newest trades after ${fmtDate(h.last)} are missing.` : 'Reading your past trades. This takes a few minutes.'}
         </p>
@@ -71,10 +83,16 @@ export function AccountCard({ a, fresh, onManage, onRemove }: { a: LiveAccount; 
             {h.fills ? `${h.fills.toLocaleString('en-US')} trades stored, ${fmtDate(h.first)} to ${fmtDate(h.last)}.` : 'No trades stored yet.'}
             {a.balance != null && ` Balance ${fmtUsd(a.balance)}, from what you stated on ${fmtDate(a.balanceAt)}.`}
           </p>
+          {keyNote && <p className="mt-2 text-[13px] leading-relaxed text-muted">{keyNote}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             <Button variant="secondary" className="min-h-11" onClick={onManage}>
-              {a.venue === 'popdex' ? 'Rename' : 'Name and balance'}
+              {isRead(a.venue) ? 'Rename' : 'Name and balance'}
             </Button>
+            {needsKey(a.venue) && (
+              <Button variant="secondary" className="min-h-11" onClick={onKey}>
+                Replace the key
+              </Button>
+            )}
             <Button variant="danger" className="min-h-11" onClick={onRemove}>
               Remove account
             </Button>

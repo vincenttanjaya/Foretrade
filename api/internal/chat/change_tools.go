@@ -34,7 +34,7 @@ const notChanged = "Card shown to the user. NOTHING has changed: it happens only
 type exitsCard struct {
 	Symbol    string              `json:"symbol"`
 	Side      string              `json:"side"`
-	Qty       float64             `json:"qty"` // signed, sent back as expectQty
+	Qty       float64             `json:"qty"` // signed, sent back as expectQty; current goes back as expect
 	MarkPrice float64             `json:"markPrice"`
 	AvgPrice  float64             `json:"avgPrice"`
 	Current   exitLevels          `json:"current"`
@@ -74,12 +74,15 @@ type watchCard struct {
 	Target   *float64 `json:"target"` // null: left as it is
 	Currency string   `json:"currency"`
 	Listed   bool     `json:"listed"` // on the list already: the note or target changes
+	// The entry as it stood when the card was made, sent back as expect.
+	Was today.WatchSeen `json:"was"`
 }
 
 // ruleCard is the "rule" card: PUT /api/plan/rules with this one changed.
 type ruleCard struct {
 	Key       plan.Key   `json:"key"`
 	Current   *plan.Rule `json:"current"`  // in force; null = off
+	Asked     *plan.Rule `json:"asked"`    // what they asked for last: a change that waits, else current
 	Proposed  *plan.Rule `json:"proposed"` // null = turn it off
 	WaitsTo   *time.Time `json:"waitsTo"`  // it loosens a commitment, so it counts from the next day
 	Rationale string     `json:"rationale"`
@@ -408,6 +411,7 @@ func (a *agentRun) proposeWatch(ctx context.Context, input json.RawMessage) (str
 		i := slices.IndexFunc(l.Items, func(i today.WatchItem) bool { return i.Symbol == symbol })
 		if card.Listed = i >= 0; card.Listed {
 			was := l.Items[i]
+			card.Was = today.WatchSeen{Listed: true, Note: was.Note, Target: was.Target}
 			if (in.Note == nil || *in.Note == was.Note) && (in.Target == nil || was.Target != nil && *in.Target == *was.Target) {
 				a.summary = symbol + " is already watched"
 				return fmt.Sprintf("%s is on that list already with the same note and target. No card was shown.", symbol), nil
@@ -468,7 +472,7 @@ func (a *agentRun) proposeRule(ctx context.Context, input json.RawMessage) (stri
 		a.summary = "Nothing to change"
 		return "That rule is like this already, or will be from the user's next day. No card was shown.", nil
 	}
-	card := ruleCard{Key: in.Rule, Current: c.Now, Proposed: c.Next, WaitsTo: c.From, Rationale: in.Rationale}
+	card := ruleCard{Key: in.Rule, Current: c.Now, Asked: c.Wish, Proposed: c.Next, WaitsTo: c.From, Rationale: in.Rationale}
 	a.card = &Card{Type: "rule", Data: card}
 	out := map[string]any{"status": notChanged, "now": "off", "afterTap": "off", "countsFrom": "the moment they tap"}
 	if c.Now != nil {

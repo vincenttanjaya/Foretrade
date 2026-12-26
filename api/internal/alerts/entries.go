@@ -45,10 +45,17 @@ func (g *Group) step() string {
 // entry checks what only an order that waits for a price may carry, and
 // resolves its exits at that price: it fills later without a market call.
 func entry(ctx context.Context, d *app.Deps, userID string, in *Input) error {
+	order := in.Trigger == "price" && (in.Action == "buy" || in.Action == "sell")
+	if in.Sure != nil && !order {
+		return bad("Only a buy or sell at a price takes sure.")
+	}
+	if err := paper.CheckSure(in.Sure); err != nil {
+		return err
+	}
 	if in.Exits == nil && in.ExpiresAt == nil {
 		return nil
 	}
-	if in.Trigger != "price" || in.Action != "buy" && in.Action != "sell" {
+	if !order {
 		return bad("Only a buy or sell at a price takes exits or an expiry.")
 	}
 	if at := in.ExpiresAt; at != nil {
@@ -86,6 +93,7 @@ type StagedRequest struct {
 	Note       string     `json:"note"`       // of each of them
 	Source     string     `json:"source"`     // manual (default) | ticket | agent
 	ProposalID *string    `json:"proposalId"` // a client's own id: a second send is refused
+	Sure       *int       `json:"sure"`       // of the whole position: whichever step fills first and opens it brings the answer
 }
 
 // StagedEntry is what was placed.
@@ -115,7 +123,7 @@ func CreateStaged(ctx context.Context, d *app.Deps, userID string, req StagedReq
 			continue
 		}
 		in := Input{Symbol: preview.Symbol, Op: op, Price: s.Price, Action: req.Side, Notional: new(s.Notional), StopLoss: req.StopLoss, TakeProfit: req.TakeProfit,
-			Leverage: req.Leverage, ExpiresAt: req.ExpiresAt, Note: req.Note, Source: req.Source}
+			Leverage: req.Leverage, ExpiresAt: req.ExpiresAt, Note: req.Note, Source: req.Source, Sure: req.Sure}
 		if len(drafts) == 0 {
 			in.ProposalID = req.ProposalID
 		}
@@ -141,7 +149,7 @@ func CreateStaged(ctx context.Context, d *app.Deps, userID string, req StagedReq
 				return err
 			}
 			t, err := ledger.Order(ctx, paper.OrderRequest{Symbol: preview.Symbol, Side: req.Side, Notional: &s.Notional, StopLoss: req.StopLoss, TakeProfit: req.TakeProfit,
-				Exits: preview.Exits, Leverage: req.Leverage, ProposalID: req.ProposalID, Note: fmt.Sprintf("Step 1 of %d", len(preview.Steps))})
+				Exits: preview.Exits, Leverage: req.Leverage, ProposalID: req.ProposalID, Note: fmt.Sprintf("Step 1 of %d", len(preview.Steps)), Sure: req.Sure})
 			if errors.Is(err, paper.ErrProposalFilled) {
 				return &app.Conflict{Msg: "This entry was already placed."}
 			}

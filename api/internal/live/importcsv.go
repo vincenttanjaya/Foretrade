@@ -32,7 +32,7 @@ const (
 
 // dollars are the assets counted as US dollars. BNFCR is what Binance futures
 // credits European users with, at one dollar.
-var dollars = []string{"", "USD", "USDT", "USDC", "FDUSD", "BUSD", "TUSD", "BNFCR"}
+var dollars = []string{"", "USD", "USDT", "USDC", "FDUSD", "BUSD", "TUSD", "USD1", "BNFCR"}
 
 // Dollar reports that an amount in asset counts as US dollars.
 func Dollar(asset string) bool { return slices.Contains(dollars, asset) }

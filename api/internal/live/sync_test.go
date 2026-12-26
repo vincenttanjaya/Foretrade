@@ -354,6 +354,91 @@ func TestInterruptedReadKeepsItsProgress(t *testing.T) {
 	}
 }
 
+// The position of a new trade is stored before its fill is read: until the fill
+// is there the past is not whole, and a read that failed is tried at once
+// again, not only when the next one is due.
+func TestThePastIsNotWholeWhileAReadIsPending(t *testing.T) {
+	e := newEnv(t)
+	now := e.v.now
+	e.v.accounts[wallet] = map[string]any{"overview": overviewOf("1000", "0")}
+	e.follow(t, wallet)
+	e.due(t)
+	e.sweep(t)
+	if !e.only(t).History.Complete {
+		t.Fatalf("%+v", e.only(t).History)
+	}
+
+	var during []bool
+	refuse := func(kind string) func() {
+		return func() {
+			e.v.fail = func(_, path string) int {
+				if path != kind {
+					return 0
+				}
+				during = append(during, e.only(t).History.Complete)
+				return http.StatusInternalServerError
+			}
+		}
+	}
+	e.v.set(refuse("trade/fills"))
+	e.v.set(func() {
+		e.v.now = now.Add(time.Minute)
+		e.v.accounts[wallet]["positions"] = []any{positionOf("NVDAUSDT", "Long", "2", "100", "100", "80")}
+		e.v.fills[wallet] = []map[string]any{fillOf("new", now.Add(50*time.Second), "NVDAUSDT", "Buy", "2", "100")}
+	})
+	e.due(t)
+	e.sweep(t)
+	if a := e.only(t); len(a.Positions) != 1 || a.History.Fills != 0 || a.History.Complete || !slices.Equal(during, []bool{false}) {
+		t.Errorf("a position whose fill was refused: complete %v, while it was asked for %v", a.History.Complete, during)
+	}
+	e.v.set(func() { e.v.fail, e.v.now = nil, now.Add(2*time.Minute) })
+	e.due(t)
+	e.sweep(t)
+	if a := e.only(t); a.History.Fills != 1 || !a.History.Complete {
+		t.Errorf("after the next read: %+v", a.History)
+	}
+
+	// An hour later its funding is due, and refused.
+	e.v.set(refuse("history/funding-rate"))
+	e.v.set(func() { e.v.now = now.Add(70 * time.Minute) })
+	e.due(t)
+	e.sweep(t)
+	if e.only(t).History.Complete {
+		t.Error("complete without the funding that was refused")
+	}
+}
+
+// What was changed and not read yet outlives a server that stops between the two writes.
+func TestAStoredPositionRemembersItsFills(t *testing.T) {
+	e := newEnv(t)
+	now := e.v.now
+	e.v.accounts[wallet] = map[string]any{"overview": overviewOf("1000", "0")}
+	e.follow(t, wallet)
+	e.due(t)
+	e.sweep(t)
+	e.v.set(func() {
+		e.v.now = now.Add(time.Minute)
+		e.v.accounts[wallet]["positions"] = []any{positionOf("NVDAUSDT", "Long", "2", "100", "100", "80")}
+		e.v.fills[wallet] = []map[string]any{fillOf("new", now.Add(50*time.Second), "NVDAUSDT", "Buy", "2", "100")}
+	})
+	e.due(t)
+	rows, err := e.claim(t.Context(), "", 1)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("claimed %d %v", len(rows), err)
+	}
+	if err := e.sync(t.Context(), rows[0], false); err != nil { // the state alone
+		t.Fatal(err)
+	}
+	if e.only(t).History.Complete {
+		t.Error("complete without the new position's fill")
+	}
+	e.due(t)
+	e.sweep(t)
+	if a := e.only(t); a.History.Fills != 1 || !a.History.Complete {
+		t.Errorf("%+v", a.History)
+	}
+}
+
 func TestHistoryLimit(t *testing.T) {
 	e := newEnv(t)
 	e.v.accounts[wallet] = map[string]any{"overview": overviewOf("1000", "0")}

@@ -70,8 +70,9 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
       - name: Unit tests with race detection
         # Without INTEGRATION_DATABASE_URL the integration suite skips; the other job runs it.
+        # ci/no_network.py fails a package whose tests call the internet.
         if: matrix.suite == 'unit'
-        run: go test -race -count=1 -timeout=10m -coverprofile=coverage.out ./...
+        run: go test -race -count=1 -timeout=10m -coverprofile=coverage.out -exec "python3 $PWD/ci/no_network.py" ./...
       - name: Coverage gate
         if: matrix.suite == 'unit'
         env:
@@ -83,7 +84,7 @@ jobs:
             echo "::error::total coverage ${total}% is below ${MIN_COVERAGE}%"
             exit 1
           fi
-      - name: Test the results checker
+      - name: Test the CI scripts
         if: matrix.suite == 'integration'
         run: python3 -m unittest discover -s ci -p 'test_*.py'
       - name: Integration suite with race detection

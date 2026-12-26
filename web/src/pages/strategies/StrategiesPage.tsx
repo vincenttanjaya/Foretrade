@@ -40,7 +40,7 @@ export function StrategiesPage() {
   const tab: Tab = t === 'top' || t === 'arena' ? t : 'studio'
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <RunningAutopilot />
       <Tabs
         value={tab}
@@ -172,17 +172,17 @@ function Studio({ onBrowseTop }: { onBrowseTop: () => void }) {
     <>
       <header className="max-w-3xl">
         <div className="label">Strategy studio · rule-based backtests</div>
-        <h1 className="mt-3 font-display text-[38px] leading-[1.04] font-medium tracking-[-0.02em] text-balance text-text md:text-[56px]">
+        <h1 className="mt-1.5 md:mt-3 font-display text-[30px] leading-[1.08] md:leading-[1.04] font-medium tracking-[-0.02em] text-balance text-text md:text-[56px]">
           Turn ideas into strategies.
         </h1>
-        <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-pretty text-muted">
+        <p className="mt-2 max-w-2xl text-sm leading-normal md:mt-4 md:text-[16px] md:leading-relaxed text-pretty text-muted">
           Describe a setup, build one with a form or paste a chart script. The AI writes it as explicit rules, then the engine backtests them on real
-          venue candles: Binance crypto, or Hyperliquid and PopDEX stock and index perps. Every rule is readable and every number is computed. Deploy one
+          venue candles<span className="max-md:hidden">: Binance crypto, or Hyperliquid and PopDEX stock and index perps. Every rule is readable and every number is computed</span>. Deploy one
           to a paper autopilot and it trades by itself.
         </p>
       </header>
 
-      <ol aria-label="How it works" className="mt-6 flex flex-wrap items-center gap-1.5">
+      <ol aria-label="How it works" className="mt-6 flex flex-wrap items-center gap-1.5 max-md:hidden">
         {STEPS.map((s, i) => (
           <li key={s} className="flex items-center gap-1.5">
             <span
@@ -509,11 +509,11 @@ function TopStrategies() {
     <>
       <header className="max-w-3xl">
         <div className="label">Foretrade Labs · {rows.length || 10} built-in strategies</div>
-        <h1 className="mt-3 font-display text-[38px] leading-[1.04] font-medium tracking-[-0.02em] text-balance text-text md:text-[56px]">
+        <h1 className="mt-1.5 md:mt-3 font-display text-[30px] leading-[1.08] md:leading-[1.04] font-medium tracking-[-0.02em] text-balance text-text md:text-[56px]">
           Top strategies, measured honestly.
         </h1>
-        <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-pretty text-muted">
-          Rule-based strategies backtested on venue candles (Binance crypto / Hyperliquid and PopDEX perps) with fees on both sides, ranked by risk-adjusted return
+        <p className="mt-2 max-w-2xl text-sm leading-normal md:mt-4 md:text-[16px] md:leading-relaxed text-pretty text-muted">
+          Rule-based strategies backtested on venue candles <span className="max-md:hidden">(Binance crypto / Hyperliquid and PopDEX perps) </span>with fees on both sides, ranked by risk-adjusted return
           (Sharpe), not by the luckiest headline number. Open one to read its rules and tune it.
         </p>
       </header>
@@ -565,8 +565,8 @@ function TopStrategies() {
           <p className="px-5 py-12 text-center text-sm text-muted">No built-in strategies are available right now.</p>
         ) : (
           <div className="relative overflow-x-auto">
-            <table className="w-full min-w-[920px] text-[13.5px]">
-              <thead className="border-b border-border bg-surface-2/70">
+            <table className="phone-cards w-full text-[13.5px] md:min-w-[920px]">
+              <thead className="border-b border-border bg-surface-2/70 max-md:sr-only">
                 <tr>
                   {head('rank', '#')}
                   {head('name', 'Strategy')}
@@ -588,14 +588,15 @@ function TopStrategies() {
                         onClick={() => navigate(`/strategies/${r.id}`)}
                         className="group cursor-pointer transition-colors hover:bg-surface-2/60"
                       >
-                        <td className="py-3 pr-3 pl-5 font-mono text-muted tabular-nums">
+                        <td className="py-3 pr-3 pl-5 font-mono text-muted tabular-nums max-md:hidden">
                           <span className="inline-flex items-center gap-2">
                             <span aria-hidden="true" className="h-2.5 w-1 rounded-full" style={{ background: colorOf(r.id) }} />
                             {r.rank}
                           </span>
                         </td>
-                        <td className="max-w-[20rem] px-3 py-3">
-                          <span className="flex min-w-0 items-center gap-2">
+                        <td className="max-w-[20rem] px-3 py-3 max-md:col-span-2">
+                          <span className="flex min-w-0 items-center gap-2 max-md:flex-wrap">
+                            <span className="font-mono text-muted md:hidden">{r.rank}</span>
                             <Link
                               to={`/strategies/${r.id}`}
                               onClick={(e) => e.stopPropagation()}
@@ -607,30 +608,30 @@ function TopStrategies() {
                           </span>
                           <ForwardLine f={r.forward} symbol={r.symbol} className="mt-2" />
                         </td>
-                        <td className="px-3 py-3 whitespace-nowrap">
+                        <td className="px-3 py-3 whitespace-nowrap max-md:hidden">
                           {r.author === LABS ? <Badge tone="accent">{r.author}</Badge> : <span className="text-muted">{r.author}</span>}
                         </td>
-                        <td className="px-3 py-3 whitespace-nowrap">
+                        <td className="px-3 py-3 whitespace-nowrap max-md:col-span-2">
                           <span className="inline-flex items-center gap-2 font-mono text-[12.5px] text-text">
                             <AssetIcon symbol={r.symbol} size={18} />
                             {r.symbol} · {r.interval}
                           </span>
                         </td>
-                        <td className="px-3 py-3 text-right">
+                        <td data-label="Ann. return" className="px-3 py-3 text-right">
                           <PriceChange value={r.metrics?.annualizedReturnPct} decimals={1} />
                         </td>
-                        <td className="px-3 py-3 text-right">
+                        <td data-label="Total return" className="px-3 py-3 text-right">
                           <PriceChange value={r.metrics?.totalReturnPct} decimals={1} />
                         </td>
-                        <td className="px-3 py-3 text-right font-mono font-medium text-text tabular-nums">{fmtNum(r.metrics?.sharpe)}</td>
-                        <td className="px-3 py-3 text-right font-mono text-muted tabular-nums">{fmtWindow(r.metrics)}</td>
-                        <td className="px-3 py-3 text-right font-mono text-text tabular-nums">{fmtDD(r.metrics?.maxDrawdownPct)}</td>
-                        <td className="py-3 pr-5 pl-3 text-right font-mono text-muted tabular-nums">{r.metrics?.trades ?? '—'}</td>
+                        <td data-label="Sharpe" className="px-3 py-3 text-right font-mono font-medium text-text tabular-nums">{fmtNum(r.metrics?.sharpe)}</td>
+                        <td data-label="Window" className="px-3 py-3 text-right font-mono text-muted tabular-nums">{fmtWindow(r.metrics)}</td>
+                        <td data-label="Worst fall" className="px-3 py-3 text-right font-mono text-text tabular-nums">{fmtDD(r.metrics?.maxDrawdownPct)}</td>
+                        <td data-label="Trades" className="py-3 pr-5 pl-3 text-right font-mono text-muted tabular-nums">{r.metrics?.trades ?? '—'}</td>
                       </tr>
                     ))
                   : Array.from({ length: 10 }, (_, i) => (
                       <tr key={i}>
-                        <td colSpan={10} className="px-5 py-3">
+                        <td colSpan={10} className="px-5 py-3 max-md:col-span-2">
                           <Skeleton className="h-5 w-full" />
                         </td>
                       </tr>

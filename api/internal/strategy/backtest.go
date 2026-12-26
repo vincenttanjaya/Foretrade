@@ -83,13 +83,20 @@ const (
 // paper engine's slippage against us. Equity starts at 100 and is marked to
 // market at every close; the benchmark buys at the first open the strategy
 // could have traded and holds.
-func Backtest(s Spec, candles []market.Candle) (Result, error) { return backtestFrom(s, candles, 0) }
+//
+// A spec whose rules read other bars needs them (LoadOthers) and is refused here: see BacktestWith.
+func Backtest(s Spec, candles []market.Candle) (Result, error) { return BacktestWith(s, candles, nil) }
+
+// BacktestWith is Backtest for rules that also read other bars.
+func BacktestWith(s Spec, candles []market.Candle, o Others) (Result, error) {
+	return backtestFrom(s, candles, o, 0)
+}
 
 // backtestFrom is Backtest with the window starting no earlier than
 // candles[from]: the bars before it only warm the indicators up (the
 // live-forward run).
-func backtestFrom(s Spec, candles []market.Candle, from int) (Result, error) {
-	ev := newEvaluator(candles)
+func backtestFrom(s Spec, candles []market.Candle, o Others, from int) (Result, error) {
+	ev := newEvaluatorWith(s, candles, o)
 	sig := ev.signals(s)
 	start, err := ev.start(s, from)
 	if err != nil {
@@ -102,8 +109,14 @@ func backtestFrom(s Spec, candles []market.Candle, from int) (Result, error) {
 // indicator has a value there.
 func (ev *evaluator) start(s Spec, from int) (int, error) {
 	n := len(ev.candles)
+	if len(ev.missing) > 0 {
+		return 0, fmt.Errorf("no %s bars could be read for the rules that need them", ev.missing[0].name(s))
+	}
 	start := max(ev.warmup, from)
 	if start > n-3 {
+		if ev.short != nil {
+			return 0, fmt.Errorf("not enough history: %s has too few bars for the rules that read it", ev.short.name(s))
+		}
 		if ev.warmup >= n { // an indicator never got a value: warmup only says where the candles end
 			start = max(start, lookback(s))
 		}
@@ -138,8 +151,13 @@ type outcome struct {
 // simulate trades sig over candles[start:]. p is the exchange's rules; nil is
 // the plain engine: no leverage, the spec's own fee, no funding, no liquidation.
 func simulate(s Spec, candles []market.Candle, sig decider, start int, p *perp) simulation {
+	return simulateAt(s, candles, sig, start, p, paper.Slippage)
+}
+
+// simulateAt is simulate with another slippage per fill in the plain engine; perp rules bring their own.
+func simulateAt(s Spec, candles []market.Candle, sig decider, start int, p *perp, slip float64) simulation {
 	n := len(candles)
-	fee, size, slip := s.FeePct/100, s.PositionPct/100, paper.Slippage
+	fee, size := s.FeePct/100, s.PositionPct/100
 	if p != nil {
 		fee, size, slip = p.terms.FeeRate, p.share, p.slip
 	}
@@ -204,6 +222,7 @@ func simulate(s Spec, candles []market.Candle, sig decider, start int, p *perp) 
 			if side != 0 {
 				closeAt(c.O, c.T, "signal")
 			}
+			want = min(max(want, -1), 1) // 2 and -2 (a schedule's): opened anew, even on the side it was on
 			if want != 0 && cash > 0 {
 				u, e := 0.0, c.O*(1+float64(want)*slip)
 				if p == nil {
@@ -367,8 +386,17 @@ func Decide(s Spec, closed []market.Candle, pos string) string {
 // the side the one before left: what a run that slept through some of them
 // should hold now.
 func DecideFrom(s Spec, closed []market.Candle, pos string, from int) string {
-	ev := newEvaluator(closed)
+	return DecideWith(s, closed, nil, pos, from)
+}
+
+// DecideWith is DecideFrom for rules that also read other bars. Without the
+// bars they need it holds pos: what is unknown neither opens nor closes.
+func DecideWith(s Spec, closed []market.Candle, o Others, pos string, from int) string {
+	ev := newEvaluatorWith(s, closed, o)
 	sig := ev.signals(s)
+	if len(ev.missing) > 0 {
+		return pos
+	}
 	side := map[string]int{"long": 1, "short": -1}[pos]
 	for i := max(1, ev.warmup, from); i < len(closed); i++ {
 		side = sig.next(side, i)
@@ -460,6 +488,19 @@ type evaluator struct {
 	close, high, low, volume []float64
 	cache                    map[string][]float64
 	warmup                   int // first bar where every compiled series has a value
+
+	// For rules that read other bars (filters.go).
+	sec     int64 // the candles' interval
+	others  Others
+	subs    map[BarSource]*evaluator
+	missing []BarSource // named by the rules, but not there
+	short   *BarSource  // there, but without a value until the end
+}
+
+func newEvaluatorWith(s Spec, c []market.Candle, o Others) *evaluator {
+	ev := newEvaluator(c)
+	ev.sec, ev.others = market.BarSeconds(s.Interval), o
+	return ev
 }
 
 func newEvaluator(c []market.Candle) *evaluator {
@@ -476,10 +517,17 @@ func (ev *evaluator) series(in Indicator) []float64 {
 	if in.Value != nil {
 		key += fmt.Sprintf("/%g", *in.Value)
 	}
+	src := in.source()
+	if src != (BarSource{}) {
+		key += "/" + src.Symbol + "/" + src.Interval
+	}
 	if s, ok := ev.cache[key]; ok {
 		return s
 	}
 	var s []float64
+	if src != (BarSource{}) {
+		s, in.Kind = ev.foreign(in), "" // no kind: computed
+	}
 	switch in.Kind {
 	case "price":
 		s = ev.close
@@ -536,6 +584,9 @@ func (ev *evaluator) series(in Indicator) []float64 {
 	first := slices.IndexFunc(s, func(x float64) bool { return !math.IsNaN(x) })
 	if first < 0 {
 		first = len(s)
+	}
+	if src != (BarSource{}) && first > len(s)-4 {
+		ev.short = &src
 	}
 	ev.warmup = max(ev.warmup, first)
 	ev.cache[key] = s

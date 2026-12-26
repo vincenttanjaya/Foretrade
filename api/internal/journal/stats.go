@@ -104,6 +104,8 @@ type Stats struct {
 	Groups         []Group   `json:"groups"`
 	Patterns       []Pattern `json:"patterns"`
 	Daily          []Day     `json:"daily"`
+
+	Sure Calibration `json:"sure"` // how sure the user was against what happened (sure.go)
 }
 
 // Stats measures the round trips f picks. f.Status is ignored: only closed ones have a result.
@@ -147,6 +149,7 @@ func (h *history) stats(f Filter) Stats {
 	out.Groups = groups(closed, zone)
 	out.Patterns = patterns(h.trades, picked)
 	out.Daily = daily(closed, zone)
+	out.Sure = calibrate(h.pick(f))
 	return out
 }
 

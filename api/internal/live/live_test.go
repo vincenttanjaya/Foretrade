@@ -280,7 +280,7 @@ func TestFollowPopdex(t *testing.T) {
 	for _, p := range a.Positions {
 		order = append(order, p.VenueSymbol)
 	}
-	if !slices.Equal(order, []string{"NVDAUSDT", "SAMSUNGUSDT", "NEWCOUSDT"}) { // 3% away, 5% away, no liquidation price
+	if !slices.Equal(order, []string{"NVDAUSDT", "SAMSUNGUSDT", "NEWCOUSDT"}) { // 3% away, 5% away, far
 		t.Fatalf("order %v", order)
 	}
 	nvda, smsn, newco := a.Positions[0], a.Positions[1], a.Positions[2]
@@ -293,7 +293,7 @@ func TestFollowPopdex(t *testing.T) {
 	near(t, "pnl of equity", smsn.UnrealizedPctEquity, -20)
 	near(t, "funding", smsn.FundingPaid, -1.5)
 	near(t, "fees", smsn.Fees, 0.4)
-	if smsn.Stops != "set" || smsn.Stop == nil || smsn.Target == nil || newco.Stops != "none" || newco.LiquidationPrice != nil {
+	if smsn.Stops != "set" || smsn.Stop == nil || smsn.Target == nil || newco.Stops != "none" || newco.LiquidationPrice == nil || !newco.LiquidationEstimated || smsn.LiquidationEstimated {
 		t.Fatalf("stops %+v %+v", smsn, newco)
 	}
 	near(t, "stop", &smsn.Stop.Price, 97)

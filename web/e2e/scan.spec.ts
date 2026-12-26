@@ -6,7 +6,9 @@ test('one strategy read over a group: who it is in now, what failed, the chart a
   await page.getByRole('button', { name: 'Scan', exact: true }).click()
   await expect(page.getByRole('progressbar', { name: 'Markets read' })).toBeVisible()
   await expect(page.getByText(/^Of \d+ markets, the rules are long on \d+/)).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByText(/can look good by luck alone/)).toBeVisible()
+  await expect(page.getByText(/^The best of \d+ markets always looks good/)).toBeVisible()
+  await expect(page.getByText(/^One stands out beyond that/)).toBeVisible()
+  await expect(page.getByText(/better than \d+% of random dates/).first()).toBeVisible()
   await expect(page.getByText('Not read:')).toBeVisible()
 
   const now = page.getByRole('list', { name: 'Long or short now' })

@@ -285,6 +285,7 @@ export type Position = {
   qty: number // negative = short
   avgPrice: number
   markPrice: number
+  stopped?: boolean // the mark no longer moves: its market is halted or its feed late
   marketValue: number
   unrealizedPnl: number
   unrealizedPnlPct: number
@@ -322,7 +323,9 @@ export type PerpAccount = {
   marginRatioPct: number | null // maintenance / marginEquity; liquidated at 100, null with nothing open
   funding: number // net since the reset, < 0 = paid
   fundingMissedHours: number // position-hours with no rate: nothing was charged
-  unpriced: string[] // positions without a live mark: liquidation waits for them
+  unpriced: string[] // positions without any mark: valued at their entry
+  /** Set while the account can't be liquidated: these positions have no live price. One not in `unpriced` is halted. `since`: null until the next check. */
+  liquidationPaused?: { symbols: string[]; since: string | null } | null
 }
 export type PerpPosition = {
   leverage: number
@@ -396,6 +399,7 @@ export type OrderRequest = {
   exits?: ExitPlan
   proposalId?: string // the agent card being confirmed, or a ticket's own id (lib/retryId.ts): a repeat is 409 conflict
   accept?: string[] // the user's own reminders they ticked to go past (lib/plan.ts)
+  sure?: number // the chance the user gives the trade, kept when the order opens a position (lib/sure.ts)
 }
 
 // ── Agent chat ──────────────────────────────────────────────────────────────
@@ -1045,7 +1049,10 @@ export type TrackClaim = {
 }
 
 // ── Strategy studio ─────────────────────────────────────────────────────────
-export type Indicator =
+export type Indicator = {
+  interval?: Interval // a longer timeframe than the spec's; its bars count once closed
+  symbol?: string // another market, or an index by its daily close: SPX, NDX...
+} & (
   | { kind: 'price' } // close
   | { kind: 'sma' | 'ema' | 'wma' | 'hma' | 'rsi' | 'roc' | 'atr' | 'adx' | 'highest' | 'lowest' | 'volume_sma'; period: number }
   | { kind: 'supertrend' | 'atr_stop'; period: number; multiplier: number } // the trailing line, `multiplier` ATRs away
@@ -1055,6 +1062,7 @@ export type Indicator =
   | { kind: 'macd' | 'macd_signal'; fast: number; slow: number; signal: number }
   | { kind: 'volume' }
   | { kind: 'const'; value: number }
+)
 
 export type Condition = { left: Indicator; op: '>' | '<' | 'crosses_above' | 'crosses_below'; right: Indicator }
 export type RuleSet = { all?: Condition[]; any?: Condition[] } // both present → all AND (any)
@@ -1840,6 +1848,7 @@ export type Alert = {
   exits?: ExitPlan // price orders: set on the position once it fills
   expiresAt?: string // price orders; absent = until cancelled
   group?: OrderGroup // price orders placed together
+  sure?: number // price orders: the chance the user gave the trade (lib/sure.ts)
 }
 
 /**
@@ -1895,7 +1904,8 @@ export type AlertRequest = {
   note?: string // ≤ 200 chars
   source?: Alert['source'] // default manual
   proposalId?: string
-  exits?: ExitPlan // a buy/sell at a price only, as expiresAt
+  exits?: ExitPlan // a buy/sell at a price only, as expiresAt and sure
+  sure?: number
   expiresAt?: string
   forecastId?: string // odds only
   marketSlug?: string // direct odds: exactly one of marketSlug or forecastId
@@ -1969,8 +1979,10 @@ export type NotificationKind =
   | 'strategy_signal' // a followed strategy turned long, short or flat
   | 'delivery_failed' // something was not delivered on a channel
   | 'delivery_stopped' // a channel or device was turned off
+  | 'exchange_key' // an exchange key can do more than read, or nobody can tell
   | 'server_gap' // Foretrade was off, or not checking
   | 'alive' // the daily "still running" message
+  | 'access_token' // a new access token to the account
 
 /** One bell item, derived on read from the last 14 days. */
 export type Notification = {

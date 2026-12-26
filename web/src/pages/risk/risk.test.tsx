@@ -98,6 +98,20 @@ describe('RiskPage', () => {
     await waitFor(() => expect(currentPath()).toBe('/risk?book=r1'))
   })
 
+  it('says what is missing without paper prices, and still answers for the real account', async () => {
+    paper = { ...paper, positions: paper.positions!.map((p) => ({ ...p, marketValue: null as never })) }
+    real = [{ id: 'r1', label: 'Main', estimated: false, equity: 5_000, syncedAt: null, positions: [{ symbol: 'NVDA', known: true, side: 'long', qty: 100, mark: 180, marginMode: 'cross' }] as LiveAccount['positions'] }]
+    const { user } = renderPage(<RiskPage />, { route: '/risk' })
+    expect(await screen.findByText(/^Live prices can't be read right now\./)).toBeVisible()
+    expect(screen.getByText('There is no live price for what is open here, so no past day can be played on it.')).toBeVisible()
+    expect(screen.getAllByText('Unknown')).toHaveLength(6) // every figure, the net size too
+    expect(screen.getAllByText('no price just now')).toHaveLength(3)
+    expect(screen.queryByText(/None|\$0|a year of daily prices/)).toBeNull()
+    await user.click(screen.getByRole('button', { name: /Main/ }))
+    expect(screen.getByText(/^The worst day since/)).toBeVisible()
+    expect(screen.queryByText(/can't be read/)).toBeNull()
+  })
+
   it('has no liquidation to tell of on standard rules, and tries a trade on an empty account', async () => {
     paper = { ...paper, mode: 'standard' as Portfolio['mode'] }
     const first = renderPage(<RiskPage />, { route: '/risk' })

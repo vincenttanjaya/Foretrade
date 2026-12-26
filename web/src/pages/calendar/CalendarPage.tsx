@@ -1,5 +1,4 @@
 import { useEffect, useId, useState } from 'react'
-import { useSearchParams } from 'react-router'
 import { PageHeader } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
@@ -9,6 +8,7 @@ import { Skeleton } from '../../components/ui/Spinner'
 import { addDays, byDay, calendarApi, fmtEventDay, fmtShortDay, isPast, localDay, monday, relativeDay, SHOW, shows, type Calendar, type CalendarEvent, type EarningsReport } from '../../lib/calendar'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
+import { useQuery } from '../../lib/useQuery'
 import { DateDialog } from './DateDialog'
 import { EventRow } from './EventRow'
 import { ExchangeChanges } from './ExchangeChanges'
@@ -18,7 +18,7 @@ const SPAN = 14 // days on screen: this week and the next
 
 /** "/calendar": what is coming that can move a position, day by day in the reader's own time. */
 export function CalendarPage() {
-  const [params, setParams] = useSearchParams()
+  const [params, change] = useQuery()
   const today = localDay()
   const show = SHOW.find((s) => s.key === params.get('show'))?.key ?? 'all'
   const asked = params.get('from') ?? ''
@@ -42,13 +42,7 @@ export function CalendarPage() {
     return () => ctrl.abort()
   }, [start, end, attempt])
 
-  const set = (name: string, value: string) =>
-    setParams((prev) => {
-      const next = new URLSearchParams(prev)
-      if (value) next.set(name, value)
-      else next.delete(name)
-      return next
-    }, { replace: true })
+  const set = (name: string, value: string) => change({ [name]: value })
   const go = (day: string) => set('from', day === monday(today) ? '' : day)
 
   const fresh = data?.start === start
@@ -61,7 +55,7 @@ export function CalendarPage() {
   const report = editing ? (reports[editing] ?? asReport(calendar?.events.find((e) => e.symbol === editing && !isPast(e)))) : undefined
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <PageHeader title="Calendar" subtitle="Earnings, central banks and market holidays ahead, and how far prices moved on such days before. Times are yours." />
 
       {calendar && <Unknown reports={unknown} holding={calendar.holding} onSet={setEditing} />}

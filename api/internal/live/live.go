@@ -1,11 +1,12 @@
 // Package live follows the trades a user really holds on an exchange (contract
 // "My trades"), so Foretrade can speak about the real thing and not only about
 // paper. It is read-only by design: it holds no key that could trade or
-// withdraw, has no code that places an order, and refuses a private key or a
-// seed phrase instead of storing it.
+// withdraw (keys.go asks the exchange before it keeps one), has no code that
+// places an order (readonly is all that can be sent with a key), and refuses a
+// private key or a seed phrase instead of storing it.
 //
 // An account is read from a venue (venue.go: PopDEX by its public wallet
-// address), entered by hand (manual.go) or imported from a file of fills
+// address; binance.go and bitget.go: with a read-only API key), entered by hand (manual.go) or imported from a file of fills
 // (importcsv.go). Fills and funding of all three end up in one place, for the
 // journal and the chat; Snapshot is what the user holds now.
 package live
@@ -21,6 +22,7 @@ import (
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/auth"
+	"github.com/vincenttanjaya/Foretrade/api/internal/live/readonly"
 )
 
 const (
@@ -51,7 +53,7 @@ type Fill struct {
 	RealizedPnl  *float64  `json:"realizedPnl"` // before fees; nil when the source does not say
 	OrderID      string    `json:"orderId"`
 	Maker        *bool     `json:"maker"`
-	Cause        string    `json:"cause"` // liquidation | adl | stop | delisting, "" for an ordinary order
+	Cause        string    `json:"cause"` // liquidation | adl | stop | delisting, "" for an ordinary order and where the source does not say
 	At           time.Time `json:"at"`
 }
 
@@ -62,8 +64,8 @@ type Funding struct {
 	Symbol       string    `json:"symbol"`
 	VenueSymbol  string    `json:"venueSymbol"`
 	PositionSide string    `json:"positionSide"`
-	Qty          float64   `json:"qty"`
-	Rate         float64   `json:"rate"`   // of that settlement, a fraction
+	Qty          float64   `json:"qty"`    // 0 when the source does not say
+	Rate         float64   `json:"rate"`   // of that settlement, a fraction; 0 too
 	Amount       float64   `json:"amount"` // < 0 = paid
 	At           time.Time `json:"at"`
 }
@@ -79,13 +81,14 @@ type Account struct {
 	ID        string    `json:"id"`
 	Venue     string    `json:"venue"`
 	Label     string    `json:"label"`
-	Address   string    `json:"address"` // public wallet address; "" for manual and import
+	Address   string    `json:"address"` // public wallet address; "" for the others
+	Key       *KeyInfo  `json:"key"`     // of an account read with an API key; nil without one, and once it was deleted
 	CreatedAt time.Time `json:"createdAt"`
 
 	// Estimated: equity, margin and liquidation prices are worked out here, not read from the venue.
 	Estimated bool       `json:"estimated"`
 	SyncedAt  *time.Time `json:"syncedAt"` // when the venue was last read whole; nil when it never was, and for manual and import
-	Problem   string     `json:"problem"`  // why the last read failed: unreachable | no_account, "" when it did not
+	Problem   string     `json:"problem"`  // why the last read failed: unreachable | no_account | restricted | key_refused | key_rights | key_unclear | key_unreadable, "" when it did not (ProblemText)
 
 	Balance   *float64   `json:"balance"` // manual, import: stated by the user, realized results since then added
 	BalanceAt *time.Time `json:"balanceAt"`
@@ -124,6 +127,7 @@ type Position struct {
 	Entry      float64  `json:"entry"`
 	Mark       *float64 `json:"mark"`
 	MarkSource string   `json:"markSource"` // whose price Mark is
+	Stopped    bool     `json:"stopped"`    // Mark no longer moves: the market is halted, or its feed is late
 	Notional   *float64 `json:"notional"`
 	Leverage   *float64 `json:"leverage"`   // the setting, not the account's effective one
 	MarginMode string   `json:"marginMode"` // cross | isolated, "" when unknown
@@ -136,6 +140,7 @@ type Position struct {
 	LiquidationPrice     *float64 `json:"liquidationPrice"`
 	LiquidationMovePct   *float64 `json:"liquidationMovePct"` // from the mark; < 0 = a fall
 	LiquidationEstimated bool     `json:"liquidationEstimated"`
+	LiquidationUnknown   string   `json:"liquidationUnknown"` // price | leverage | others | exchange: what is missing to tell; "" with no LiquidationPrice: no price does
 
 	Stops  string `json:"stops"` // set | none | unknown: whether a stop is set
 	Stop   *Exit  `json:"stop"`
@@ -149,6 +154,29 @@ type Position struct {
 	OpenedAt *time.Time `json:"openedAt"`
 	// Partial: the imported file starts after this position was opened, so its size and entry may be wrong.
 	Partial bool `json:"partial"`
+}
+
+// What is missing to tell where a position is liquidated.
+const (
+	UnknownPrice    = "price"    // the position's own price
+	UnknownLeverage = "leverage" // its leverage, and the account's balance is not stated
+	UnknownOthers   = "others"   // the price of another position on the same balance
+	UnknownExchange = "exchange" // the exchange gives none, and its margin steps are not known here
+)
+
+// NoLiquidation says why p has no liquidation price.
+func (p Position) NoLiquidation() string {
+	switch p.LiquidationUnknown {
+	case UnknownPrice:
+		return "Unknown: there is no price for this symbol here."
+	case UnknownLeverage:
+		return "Unknown: its leverage is not known, and the account's balance is not stated."
+	case UnknownOthers:
+		return "Unknown: another position on the same balance has no price."
+	case UnknownExchange:
+		return "Unknown: the exchange gives no liquidation price for it now."
+	}
+	return "By the estimate, no price of this market alone would liquidate it."
 }
 
 // Exit is a stop or a target on a position, before fees and slippage.
@@ -167,12 +195,28 @@ type Service struct {
 	d       *app.Deps
 	adding  func(key string) bool // rate limit of what calls a venue on request, by user
 	readers map[string]func(row) reader
+	// exchange asks Binance and Bitget; every Service shares one, for the limits.
+	exchange *readonly.Client
 }
 
 func New(d *app.Deps) *Service {
-	s := &Service{d: d, adding: auth.NewLimiter(10, time.Minute)}
+	s := &Service{d: d, adding: auth.NewLimiter(10, time.Minute), exchange: readonly.Default}
 	s.readers = map[string]func(row) reader{
 		VenuePopdex: func(a row) reader { return popdex{d.Market, a.Address} },
+		VenueBinance: func(a row) reader {
+			b := &binance{ask: s.exchange, market: d.Market, key: a.key.Key}
+			if a.State != nil {
+				b.before = a.State.Positions
+			}
+			return b
+		},
+		VenueBitget: func(a row) reader {
+			if b := (bitget{ask: s.exchange, key: a.key.Key}); a.key.unified {
+				return &unified{b}
+			} else {
+				return &b
+			}
+		},
 	}
 	return s
 }
@@ -185,6 +229,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		"POST /api/live/accounts":             s.handleAdd,
 		"PATCH /api/live/accounts/{id}":       s.handleUpdate,
 		"DELETE /api/live/accounts/{id}":      s.handleRemove,
+		"PUT /api/live/accounts/{id}/key":     s.handleKey,
 		"POST /api/live/positions":            s.handleOpen,
 		"PUT /api/live/positions/{id}":        s.handleEdit,
 		"POST /api/live/positions/{id}/close": s.handleClose,
@@ -196,16 +241,41 @@ func (s *Service) Register(mux *http.ServeMux) {
 	}
 }
 
+// OldPrice is what is said beside a position whose price no longer moves (Position.Stopped).
+const OldPrice = "Its price has stopped moving, so it may be wrong."
+
 const fillColumns = `account_id::text, ext_id, symbol, venue_symbol, side, position_side, qty, price, fee, fee_asset, realized_pnl, order_id, maker, cause, at`
 
-// Fills are the user's real executions since since, oldest first, over every account.
+// Fills are the user's real executions since since, oldest first, over every
+// account. The slices of an order share a moment: there an exchange's ids count
+// up, so a longer one is later (NVDAUSDT:9, then NVDAUSDT:10).
 func (s *Service) Fills(ctx context.Context, userID string, since time.Time) ([]Fill, error) {
-	rows, err := s.d.DB.Query(ctx, "select "+fillColumns+" from live_fills where user_id = $1 and at >= $2 order by at, ext_id", userID, since)
+	rows, err := s.d.DB.Query(ctx, "select "+fillColumns+" from live_fills where user_id = $1 and at >= $2 order by at, length(ext_id), ext_id", userID, since)
 	if err != nil {
 		return nil, err
 	}
 	fills, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Fill])
 	return inOrder(fills), err
+}
+
+// Net is what the user's executions before before come to, signed, by account and contract.
+func (s *Service) Net(ctx context.Context, userID string, before time.Time) (map[string]map[string]float64, error) {
+	rows, err := s.d.DB.Query(ctx, `select account_id::text, venue_symbol, sum(case when side = 'sell' then -qty else qty end) from live_fills
+		where user_id = $1 and at < $2 group by 1, 2`, userID, before)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[string]float64{}
+	var id, contract string
+	var qty float64
+	_, err = pgx.ForEachRow(rows, []any{&id, &contract, &qty}, func() error {
+		if out[id] == nil {
+			out[id] = map[string]float64{}
+		}
+		out[id][contract] = qty
+		return nil
+	})
+	return out, err
 }
 
 // Funding is the user's real funding payments since since, oldest first, over
@@ -230,6 +300,8 @@ type row struct {
 	Problem                           string
 	State                             *state
 	History                           history
+
+	key *stored // set for a read, never scanned with the row
 }
 
 const rowColumns = `id::text, user_id::text, venue, label, address, balance, balance_at, created_at, synced_at, failures, problem, state, history`
@@ -269,10 +341,14 @@ func (s *Service) snapshot(ctx context.Context, userID, only string) (Snapshot, 
 	if err != nil {
 		return out, err
 	}
+	keys, err := s.keyInfos(ctx, userID)
+	if err != nil {
+		return out, err
+	}
 	prices := &pricer{market: s.d.Market, by: map[string]quote{}}
 	for _, a := range accounts {
 		view := Account{ID: a.ID, Venue: a.Venue, Label: a.Label, Address: a.Address, CreatedAt: a.CreatedAt, SyncedAt: a.SyncedAt,
-			Problem: a.Problem, Positions: []Position{}, History: stats[a.ID]}
+			Problem: a.Problem, Key: keys[a.ID], Positions: []Position{}, History: stats[a.ID]}
 		if _, read := s.readers[a.Venue]; read {
 			view.History.Complete, view.History.Limited = a.History.complete(a.SyncedAt), a.History.Limited
 			if a.State != nil {

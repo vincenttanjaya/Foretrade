@@ -1,6 +1,6 @@
 // Package realrules holds the user's own rules (package plan) against their
 // real accounts (package live): which ones what they hold breaks, and what
-// today and this week came to there. It only reads and says. It stops nothing:
+// today and this week came to there. It says and stops nothing:
 // an order on an exchange never passes through Foretrade. What an account
 // doesn't show is said to be unknown, never fine.
 package realrules
@@ -9,10 +9,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"slices"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
@@ -46,7 +49,7 @@ type Report struct {
 type Account struct {
 	ID       string     `json:"id"`
 	Name     string     `json:"name"`
-	Venue    string     `json:"venue"`    // popdex | manual | import
+	Venue    string     `json:"venue"`    // popdex | binance | bitget | manual | import
 	SyncedAt *time.Time `json:"syncedAt"` // null: entered, or never read
 	// Unread is why none of the rules could be held against it, a sentence; "" when they were. Findings is empty then.
 	Unread   string         `json:"unread"`
@@ -102,11 +105,7 @@ func (s *Service) Report(ctx context.Context, userID string) (Report, error) {
 	if err != nil || len(snap.Accounts) == 0 {
 		return out, err
 	}
-	fills, err := s.live.Fills(ctx, userID, f.Week)
-	if err != nil {
-		return out, err
-	}
-	funding, err := s.live.Funding(ctx, userID, f.Week)
+	h, err := s.history(ctx, userID, f)
 	if err != nil {
 		return out, err
 	}
@@ -121,19 +120,163 @@ func (s *Service) Report(ctx context.Context, userID string) (Report, error) {
 			out.Accounts = append(out.Accounts, x)
 			continue
 		}
-		mine := func(id string) bool { return id == a.ID }
-		x.Day = s.result(ctx, a, f.Day, pick(fills, func(v live.Fill) bool { return mine(v.AccountID) && !v.At.Before(f.Day) }),
-			pick(funding, func(v live.Funding) bool { return mine(v.AccountID) && !v.At.Before(f.Day) }))
-		x.Week = s.result(ctx, a, f.Week, pick(fills, func(v live.Fill) bool { return mine(v.AccountID) }), pick(funding, func(v live.Funding) bool { return mine(v.AccountID) }))
+		x.Day, x.Week = s.results(ctx, a, f, h)
 		if len(f.Rules) > 0 {
 			st := state(a, trades, f)
 			st.Day, st.Week = x.Day.plan(), x.Week.plan()
+			if err := s.reach(ctx, userID, a, f, h, &st); err != nil {
+				return out, err
+			}
 			s.d.Plan.Facts(ctx, f, &st)
 			x.Findings = plan.CheckReal(f.Rules, st)
 		}
 		out.Accounts = append(out.Accounts, x)
 	}
 	return out, ctx.Err()
+}
+
+// history is what the user's real accounts did since the week began, and what they came to before it.
+type history struct {
+	fills   []live.Fill
+	funding []live.Funding
+	before  map[string]map[string]float64 // signed size by account and contract
+}
+
+func (s *Service) history(ctx context.Context, userID string, f plan.Frame) (h history, err error) {
+	if h.fills, err = s.live.Fills(ctx, userID, f.Week); err != nil {
+		return h, err
+	}
+	if h.funding, err = s.live.Funding(ctx, userID, f.Week); err != nil {
+		return h, err
+	}
+	h.before, err = s.live.Net(ctx, userID, f.Week)
+	return h, err
+}
+
+// results are what a came to since the day and the week of f began.
+func (s *Service) results(ctx context.Context, a live.Account, f plan.Frame, h history) (day, week Result) {
+	since := func(at time.Time) Result {
+		return s.result(ctx, a, at, pick(h.fills, func(v live.Fill) bool { return v.AccountID == a.ID && !v.At.Before(at) }),
+			pick(h.funding, func(v live.Funding) bool { return v.AccountID == a.ID && !v.At.Before(at) }))
+	}
+	return since(f.Day), since(f.Week)
+}
+
+// reach has a's loss limits stay reached (plan.Reach). Only an account that is read from an exchange: what was entered by
+// hand can be a slip of the finger, corrected a minute later.
+func (s *Service) reach(ctx context.Context, userID string, a live.Account, f plan.Frame, h history, st *plan.RealState) error {
+	if !a.Synced() {
+		return nil
+	}
+	return s.d.Plan.Reach(ctx, userID, a.ID, f, st, func() bool { return h.explains(a) })
+}
+
+// explains is whether the executions known add up to what a holds. When a position was read a moment before the fill
+// that made it, its result is off, and a limit must not count as reached for that.
+// ponytail: a position older than the history read never adds up, so its account shows the result now and no more.
+func (h history) explains(a live.Account) bool {
+	net, size := map[string]float64{}, map[string]float64{}
+	add := func(contract string, q float64) {
+		net[contract] += q
+		size[contract] += math.Abs(q)
+	}
+	for k, q := range h.before[a.ID] {
+		add(k, q)
+	}
+	for _, v := range h.fills {
+		if v.AccountID == a.ID {
+			add(v.VenueSymbol, signed(v.Qty, v.Side == "sell"))
+		}
+	}
+	for _, p := range a.Positions {
+		add(p.VenueSymbol, -signed(p.Qty, p.Side == live.Short))
+	}
+	for k, q := range net {
+		if math.Abs(q) > 1e-6*size[k] {
+			return false
+		}
+	}
+	return true
+}
+
+func signed(qty float64, short bool) float64 {
+	if short {
+		return -qty
+	}
+	return qty
+}
+
+// watchEvery is how often the loss limits are looked at: an account that holds something is read as often.
+const watchEvery = time.Minute
+
+// Run watches the loss limits of every followed account until ctx ends, so that one reached while nobody is looking counts
+// too. ponytail: a loss that comes and goes between two reads isn't seen.
+func (s *Service) Run(ctx context.Context) {
+	t := time.NewTicker(watchEvery)
+	defer t.Stop()
+	for {
+		if err := s.watch(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("real accounts: watching loss limits", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// watch looks once at every account that was read lately, of the users with a loss limit.
+func (s *Service) watch(ctx context.Context) error {
+	if s.d.Plan == nil {
+		return nil
+	}
+	rows, err := s.d.DB.Query(ctx, `select user_id::text from (
+			select distinct on (user_id, key) user_id, mode from plan_rules
+			where key in ('dayLoss', 'weekLoss') and effective_at <= now() order by user_id, key, effective_at desc, id desc) r
+		where mode <> 'off' and exists (select from live_accounts a where a.user_id = r.user_id and a.venue not in ('manual', 'import')
+			and a.synced_at > now() - make_interval(secs => $1)) group by 1`, staleIdle.Seconds())
+	if err != nil {
+		return err
+	}
+	users, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, u := range users {
+		if ctx.Err() != nil {
+			break
+		}
+		errs = append(errs, s.look(ctx, u))
+	}
+	return errors.Join(errs...)
+}
+
+// look holds userID's accounts against their loss limits alone.
+func (s *Service) look(ctx context.Context, userID string) error {
+	f, err := s.d.Plan.Frame(ctx, userID)
+	if err != nil {
+		return err
+	}
+	snap, err := s.live.Snapshot(ctx, userID)
+	if err != nil {
+		return err
+	}
+	h, err := s.history(ctx, userID, f)
+	if err != nil {
+		return err
+	}
+	for _, a := range snap.Accounts {
+		if unread(a, f.Now) != "" {
+			continue
+		}
+		day, week := s.results(ctx, a, f, h)
+		if err := s.reach(ctx, userID, a, f, h, &plan.RealState{Equity: a.Equity, Day: day.plan(), Week: week.plan()}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r Result) plan() plan.RealPnl {

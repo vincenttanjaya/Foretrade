@@ -21,11 +21,11 @@ Every pull request runs `.github/workflows/ci.yml`. Run the same checks locally 
 - `go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...`: no known vulnerability the code reaches, in a module or
   in the Go release that `go.mod`'s `toolchain` line pins
 - `go test -race -count=1 ./...` with a Postgres service, and a coverage gate: total statement coverage must stay
-  at or above 75%
+  at or above 75%. CI adds `-exec "python3 $PWD/ci/no_network.py"`, which fails a package whose tests call the internet
 
 **API**, integration job:
 
-- `python3 -m unittest discover -s ci -p 'test_*.py'` (the results checker's own tests)
+- `python3 -m unittest discover -s ci -p 'test_*.py'` (the CI scripts' own tests)
 - the integration suite, `go test -race -count=1 ./cmd/api/` with `INTEGRATION_DATABASE_URL` set
 - `ci/check_go_results.py`, which fails on any failed, skipped or missing required test. A new
   `TestIntegration*` test must be added to `REQUIRED_TESTS` in `api/ci/check_go_results.py`.

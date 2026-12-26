@@ -2,7 +2,6 @@ package calendar
 
 import (
 	"context"
-	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
+	"github.com/vincenttanjaya/Foretrade/api/internal/live"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 )
@@ -170,31 +170,35 @@ func (s *Service) own(ctx context.Context, userID string) (map[string]dated, err
 // positions, the closest of a symbol's. A position without a known one is left out.
 func (s *Service) liquidations(ctx context.Context, userID string) map[string]Liquidation {
 	out := map[string]Liquidation{}
-	add := func(symbol string, l Liquidation) {
+	add := func(symbol, held, side string, leverage, move float64) {
 		info, ok := market.Lookup(symbol)
-		if was, have := out[info.Symbol]; ok && l.Pct > 0 && (!have || l.Pct < was.Pct) {
-			l.Pct = round2(l.Pct)
-			out[info.Symbol] = l
+		away := live.Against(move, side)
+		if was, have := out[info.Symbol]; ok && away != nil && (!have || *away < was.Pct) {
+			out[info.Symbol] = Liquidation{held, side, leverage, round2(*away)}
 		}
 	}
 	// An error leaves the comparison out, not the event.
 	if snap, err := s.live.Snapshot(ctx, userID); err == nil {
 		for _, a := range snap.Accounts {
 			for _, p := range a.Positions {
-				if p.LiquidationMovePct != nil && p.Leverage != nil {
-					add(p.Symbol, Liquidation{"real", p.Side, *p.Leverage, math.Abs(*p.LiquidationMovePct)})
+				if p.LiquidationMovePct != nil {
+					leverage := 0.0
+					if p.Leverage != nil {
+						leverage = *p.Leverage
+					}
+					add(p.Symbol, "real", p.Side, leverage, *p.LiquidationMovePct)
 				}
 			}
 		}
 	}
-	if p, err := s.d.Paper.Portfolio(ctx, userID); err == nil {
+	if p, err := s.d.Paper.Portfolio(ctx, userID); err == nil && p.Perp.Waiting() == "" { // else its distances are unknown
 		for _, x := range p.Positions {
 			if x.Perp != nil && x.Perp.LiquidationPrice != nil && x.MarkPrice > 0 {
-				side := "long"
+				side := live.Long
 				if x.Qty < 0 {
-					side = "short"
+					side = live.Short
 				}
-				add(x.Symbol, Liquidation{"paper", side, float64(x.Perp.Leverage), math.Abs(*x.Perp.LiquidationPrice/x.MarkPrice-1) * 100})
+				add(x.Symbol, "paper", side, float64(x.Perp.Leverage), (*x.Perp.LiquidationPrice/x.MarkPrice-1)*100)
 			}
 		}
 	}

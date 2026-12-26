@@ -85,6 +85,23 @@ text-accent bg-accent-soft text-up text-down`. Fonts (self-hosted: `src/fonts.cs
 - **Installable** (`public/manifest.json`, icons drawn from the logo). `public/sw.js` shows pushes, opens what they point to
   in the window that is there, and has an offline page; it stores nothing. It is registered only once this browser takes
   notifications or runs from the home screen (`src/lib/push.ts`, `usePush.ts`). `theme-color` follows the theme in use.
+- **Fresh numbers** (`src/components/layout/freshness.tsx`). Polls rest while the app is hidden and read at once on return.
+  A strip under the top bar says "Prices are 3 h old. Reading new ones…" whenever the last prices are over 45 s old. After
+  half an hour away the page starts over, except a conversation, an open dialog or a page with something typed on it. A pull
+  down from the top does the same by hand. A live chart price that has been silent for 30 s gives way to the polled one.
+
+## Phones
+The owner mostly uses a phone, so each page is made for 360 px first.
+- **Tables become cards.** `phone-cards` on a `<table>` shows each row as a two-column card below 768 px; a cell names itself
+  with `data-label`, and takes the whole line with `max-md:col-span-2`. The header row stays only where it sorts. Open
+  positions have their own card (`pages/trade/PositionCards.tsx`, chosen by `usePhone()`): result first, distance to the
+  liquidation, stop and target, and Close, which asks once more.
+- No text under 12 px (`index.css` lifts the smaller sizes), no field under 16 px (iOS zooms into it), no control under 40 px
+  (`tap` gives a small one a larger target), and no number cut off.
+- `dialog-foot` on the buttons of a dialog that can be taller than the screen keeps them in sight.
+- **`e2e/phone.spec.ts` measures all this** with `e2e/phone-measures.ts` on every page of `nav.ts` and every route of
+  `App.tsx`, light at 375 px and dark at 360 px, and in the dialogs named there. A new page is covered without a line; a new
+  route with a parameter needs an example address there, and the test says so.
 
 ## Shared code
 ```
@@ -113,8 +130,10 @@ src/lib/format.ts                    fmtUsd(n, opts?), fmtPrice(n) (precision by
                                      fmtDate(iso)
 src/lib/auth.tsx                     AuthProvider/useAuth(): { user, credits, setCredits, refresh, login, logout }
 src/lib/portfolio.tsx                PortfolioProvider/usePortfolio(): { portfolio, refresh } (polls 30 s)
-src/lib/assets.tsx                   AssetsProvider/useAssets(): { assets, bySymbol } (polls /api/market/assets every 10 s)
+src/lib/assets.tsx                   AssetsProvider/useAssets(): { assets, bySymbol } (polls /api/market/assets every 10 s);
+                                     readAt = when the newest prices came
 src/lib/theme.tsx                    ThemeProvider/useTheme()
+src/lib/usePhone.ts                  usePhone() (below 768 px), useMedia(query): for a layout that is another structure, not a style
 src/components/ui/Button.tsx         variants: primary (ink), secondary (outline), ghost, accent (gold), danger; sizes sm/md/lg; loading
 src/components/ui/Card.tsx           Card, CardHeader (title + optional mono label + actions)
 src/components/ui/Badge.tsx          Badge (neutral/accent/up/down/outline)
@@ -154,7 +173,7 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 | `/portfolios`, `/portfolios/:id` | `PortfoliosPage`, `PortfolioDetailPage` (`src/pages/portfolios/*.tsx`) |
 | `/automations` (`?symbol=SOL` preselects; `?create=drawdown&symbol=SOL` opens the Drawdown form) | `AutomationsPage` (`src/pages/automations/AutomationsPage.tsx`) |
 | `/journal` (`?tab=patterns` or `reviews`, `?account=real`), `/journal/trades/:id` | `JournalPage`, `JournalTradePage` (`src/pages/journal/*.tsx`) |
-| `/live` ("My trades": real positions, the closest to liquidation first; its client and types are `src/lib/live.ts`, its mock `e2e/mock-live.ts`) | `LivePage` (`src/pages/live/LivePage.tsx`) |
+| `/live` ("My trades": real positions, the closest to liquidation first; its client and types are `src/lib/live.ts`, its mock `e2e/mock-live.ts`; `KeyForm.tsx` takes a Binance or Bitget key that can only read, mock `e2e/mock-exchange-keys.ts`) | `LivePage` (`src/pages/live/LivePage.tsx`) |
 | `/screener` (`?filter=&market=&q=&sort=`) | `ScreenerPage` (`src/pages/screener/ScreenerPage.tsx`) |
 | `/ideas/reasons` (`?show=closed`), `/ideas/reasons/:id` (my reasons: the list, one then and now) | `ReasonsPage`, `ReasonPage` (`src/pages/ideas/reasons/*.tsx`) |
 | `/ideas` (`?show=&region=&sector=&q=&sort=&perp=`), `/ideas/:symbol` (conviction ideas: the ranked list, one company in full) | `IdeasPage`, `IdeaPage` (`src/pages/ideas/*.tsx`) |
@@ -170,8 +189,10 @@ src/pages/LoginPage.tsx              split layout: left editorial hero ("Trade w
 Each area keeps its files in its own `src/pages/<area>/` folder and imports the shared code above.
 
 The journal's client, types and words are in `src/lib/journal.ts`, its test data (used by the unit tests and the mock)
-in `src/test/journal.ts`. A Paper / Real switch is always there; what only real accounts need said (how far a history goes, what the
-figures leave out) is in `Real.tsx`. `JournalPrompt` is mounted next to the shell in `App.tsx`: it asks three questions after a
+in `src/test/journal.ts`. "How sure are you?" is `src/lib/sure.ts`: asked by `pages/trade/HowSure.tsx` on the ticket and answered by
+`pages/journal/HowSure.tsx` on a trade's page and in Patterns. A Paper / Real switch is always there; what only real accounts need said (how far a history goes, what the
+figures leave out) is in `Real.tsx`. `Exit.tsx` is "Was it the stock or the leverage?": the card on a closed trade's page and the
+panel on the Patterns tab; its test data is in `src/test/exits.ts`. `JournalPrompt` is mounted next to the shell in `App.tsx`: it asks three questions after a
 trade closes, on whatever page the user is, and shows nothing when the journal can't be reached.
 After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfolio().refresh()`.
 
@@ -253,8 +274,7 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   A row with `tradableSymbol` offers **Set drawdown alert** (`/automations?create=drawdown&symbol=X`) and **Trade**
   ("via ADR" when through the US listing); others **View**, which opens the agent with an analysis prompt of the row's
   measured facts. Footer: not-financial-advice note, data as-of, last/next run, price and FX sources, each index list's
-  source and as-of. The table scrolls sideways inside its card on phones (sticky first column), where the market moves
-  under the ticker so the price and its distance from the average show first.
+  source and as-of. On phones each row is a card: ticker and market, price, distance from the average, direction.
 - **Practice** (contract "Practice"; client and types in `src/lib/practice.ts`, the ticket's sums in `src/lib/practiceQuote.ts`)
   — `Start` picks a hidden stretch of the past and shows the record so far, `Play` is a round (Next, Buy, Sell, Close in a row
   that stays at the bottom; space, B, S, C), `Score` a finished one. The API sends only the bars the user has come to:
@@ -344,7 +364,10 @@ After AI calls, pages call `setCredits(res.credits)`; after orders, `usePortfoli
   chart of the top 8 + table: rank, name, author, symbol·interval, Ann. return, Total, Sharpe, Max DD, Trades).
   **Detail**: metrics row, equity vs buy-and-hold LineChart, spec rendered as readable rules ("Enter long when
   EMA(20) crosses above EMA(50)…"), editable params (stop/take-profit/position %) with Re-run backtest (free),
-  trades table, explanation.
+  trades table, explanation. Under the chart "Could this be luck?" (`src/pages/strategies/check.tsx`, `src/lib/check.ts`): the verdict
+  in one sentence, then random dates on a line, the earlier and later part side by side, the best trades left out, a 5×5 grid of
+  nearby settings and doubled costs; asked again for every run shown, and folded inside the leverage card for a leveraged one.
+  The scan marks what goes "beyond luck" for that many markets.
 - **Portfolios** — prompt ("Describe a portfolio… e.g. 'Layer-1s with less drawdown than BTC'"), example chips;
   result/detail card: name, thesis, prompt as a quote bubble, donut or stacked bar of weights with AssetIcons,
   holdings with rationale, backtest LineChart vs saved BTC/SP500 with 1M/3M/6M tabs (slice client-side only within

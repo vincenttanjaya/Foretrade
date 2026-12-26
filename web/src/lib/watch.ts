@@ -4,6 +4,8 @@ import { get, request } from './api'
 import { fmtPct } from './format'
 
 export type WatchItem = { symbol: string; name: string; note: string; target: number | null; currency: string }
+/** How a market stood on a list when a change to it was drafted: the API refuses the change once that is no longer so. */
+export type WatchSeen = { listed: boolean; note: string; target: number | null }
 export type Watchlist = { id: string; name: string; items: WatchItem[] }
 export type WatchRow = WatchItem & {
   known: boolean
@@ -30,7 +32,7 @@ export const watch = {
   create: (name: string) => request<{ list: Watchlist }>('POST', '/api/watchlists', { name }).then(one),
   edit: (id: string, change: { name?: string; order?: string[] }) => request<{ list: Watchlist }>('PATCH', list(id), change).then(one),
   drop: (id: string) => request<void>('DELETE', list(id)),
-  put: (id: string, symbol: string, change: { note?: string; target?: number | null } = {}) => request<{ list: Watchlist }>('PUT', item(id, symbol), change).then(one),
+  put: (id: string, symbol: string, change: { note?: string; target?: number | null; expect?: WatchSeen } = {}) => request<{ list: Watchlist }>('PUT', item(id, symbol), change).then(one),
   remove: (id: string, symbol: string) => request<{ list: Watchlist }>('DELETE', item(id, symbol)).then(one),
 }
 

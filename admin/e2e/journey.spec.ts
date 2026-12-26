@@ -81,8 +81,8 @@ test.describe('journey', () => {
     await dialog(page, 'New password set.').getByRole('button', { name: "I've saved it" }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
 
-    await confirm(page, 'Revoke sessions', 'Revoke all sessions?', 'Revoke sessions')
-    await expect(page.getByText('Revoked 0 sessions.')).toBeVisible()
+    await confirm(page, 'Revoke sessions and tokens', 'Revoke all sessions and access tokens?', 'Revoke sessions and tokens')
+    await expect(page.getByText('Revoked 0 sessions and removed 0 access tokens.')).toBeVisible()
     await confirm(page, "Reset today's credits", "Reset today's AI credits?", 'Reset credits')
     await confirm(page, 'Reset portfolio', 'Reset the paper portfolio?', 'Reset portfolio')
     await expect(page.getByText('Reset the paper portfolio of ann.lee@example.com.')).toBeVisible()

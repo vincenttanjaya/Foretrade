@@ -59,12 +59,12 @@ export function Chips({
 }
 
 /** A figure and the range the sample leaves open, drawn on one scale. The words beside it say the same. */
-export function RangeBar({ range, min, max, mid }: { range: Range; min: number; max: number; mid: number }) {
+export function RangeBar({ range, min, max, mid }: { range: Range; min: number; max: number; mid?: number }) {
   const at = (x: number) => `${Math.min(Math.max(((x - min) / (max - min || 1)) * 100, 0), 100)}%`
   const [low, high] = [range.low ?? range.value, range.high ?? range.value]
   return (
     <span aria-hidden="true" className="relative block h-3 w-full min-w-16 rounded-full bg-surface-2">
-      <span className="absolute inset-y-0 w-px bg-muted/60" style={{ left: at(mid) }} />
+      {mid != null && <span className="absolute inset-y-0 w-px bg-muted/60" style={{ left: at(mid) }} />}
       <span className="absolute top-1 h-1 rounded-full bg-accent/55" style={{ left: at(low), right: `calc(100% - ${at(high)})` }} />
       <span className="absolute top-0.5 size-2 -translate-x-1/2 rounded-full bg-accent-ink" style={{ left: at(range.value) }} />
     </span>

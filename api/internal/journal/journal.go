@@ -47,6 +47,7 @@ type Service struct {
 	paper Source
 	real  []Source
 
+	now       func() time.Time
 	work      sync.WaitGroup // background work; tests wait for it
 	mu        sync.Mutex
 	measuring map[string]bool      // users whose excursions are being read
@@ -56,7 +57,7 @@ type Service struct {
 
 // New is a journal of d's paper account and of the real accounts given.
 func New(d *app.Deps, real ...Source) *Service {
-	return &Service{d: d, paper: paperSource{d.DB}, real: real, measuring: map[string]bool{}, resting: map[string]time.Time{}, reads: make(chan struct{}, 1)}
+	return &Service{d: d, paper: paperSource{d.DB}, real: real, now: time.Now, measuring: map[string]bool{}, resting: map[string]time.Time{}, reads: make(chan struct{}, 1)}
 }
 
 // Register mounts the endpoints of a journal of d and the real accounts given.
@@ -211,6 +212,10 @@ func (s *Service) load(ctx context.Context, userID, account string) (*history, e
 	if err != nil {
 		return nil, err
 	}
+	sure, err := readSure(ctx, s.d.DB, userID)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	for i := range h.trades {
 		t := &h.trades[i]
@@ -227,6 +232,7 @@ func (s *Service) load(ctx context.Context, userID, account string) (*history, e
 			}
 		}
 		t.Note = notes[t.noteID]
+		t.setSure(sure, now)
 		t.planRisk()
 		t.setExcursion(seen[t.ID])
 	}

@@ -39,10 +39,11 @@ Out of scope:
 Foretrade only trades on paper. No code path can place a real order or move real money, so a finding cannot lead to a
 real trade.
 
-It can read a real exchange account, if a user adds one under My trades: by its public wallet address, which gives no
-control over the account. No key is asked for, and a private key or seed phrase typed there is refused, not stored and
-not logged. What is stored (the address, positions, trades and funding) shows what a person owns, so a way to read
-another user's is a serious finding. Removing the account deletes it.
+It can read a real exchange account, if a user adds one under My trades: a PopDEX account by its public wallet address,
+which gives no control over it, or a Binance or Bitget account with an API key that can only read (see "Exchange keys"
+below). A wallet's private key or seed phrase typed there is refused, not stored and not logged. What is stored (the
+address, positions, trades and funding) shows what a person owns, so a way to read another user's is a serious finding.
+Removing the account deletes it.
 
 ## Deploying safely
 
@@ -86,6 +87,17 @@ The settings API returns only whether a key is set and a hint: the last 4 charac
 characters long. The audit log records which fields changed, never their values. If `SECRET_KEY` changes, the stored
 secrets can no longer be decrypted and must be entered again, unless you rotate it as below.
 
+**Exchange keys can only read.** For Binance and Bitget a user enters an API key. Before it is stored, the server asks the
+exchange what the key may do, and refuses one that can trade, transfer or withdraw. It also refuses when the exchange does not
+answer, or answers with a right this version does not know. The question is asked again every hour: a key that gained a right is
+deleted here and its owner gets an urgent notification; while the exchange can't be asked, the last good answer counts for a day.
+Until the next check a key that was widened at the exchange is still stored, so a leak in that time would be of a key that can trade.
+Keys are encrypted under `SECRET_KEY`, bound to their account, never returned (the last 4 characters of the API key are), never logged,
+and deleted with the account. All requests that use one go through one small package, `api/internal/live/readonly`: it can send
+`GET` only, to `api.binance.com`, `fapi.binance.com` and `api.bitget.com`, on a fixed list of paths that read, follows no redirect,
+and its tests fail if any other request could leave. Limit the key to your server's IP address at the exchange: then a stolen one
+is of no use elsewhere. A way to make Foretrade store or use a key that can do more is a serious finding.
+
 **Notifications outside the app.** The server's push key pair and each user's Telegram bot token are encrypted under
 `SECRET_KEY` too. A token is never returned or logged (it is part of Telegram's URLs, so errors are stripped of them), and
 a bot answers only the chat its owner connected: the one that sent a one-time code, or one the owner picked. The server
@@ -98,6 +110,14 @@ Account > Notifications. A password change, *Sign out other sessions* and an adm
 end notifications on every other phone and browser too, and drop what was still waiting for them. They do not touch Telegram,
 Lark and email: when a phone with Telegram on it is lost, sign that phone out of Telegram as well. The app's service worker shows notifications and an offline page and stores nothing.
 
+**Access tokens.** A token made under Account > Security lets an assistant use `/mcp` as its owner, and opens nothing else: no page,
+no other route and no admin action. It is 256 random bits, kept only as a SHA-256 hash, shown once, and ends within a year. `/mcp` takes
+it from the `Authorization` header only, never a session cookie, so another site can't use a signed-in browser to call it. Whoever has
+a session can make one, so its owner is told at once, in the bell and on every notification channel that is on. Removing it, a new
+password, disabling or deleting the account and an admin revoking the user's sessions end it at once. *Sign out other sessions* does
+**not**: look through the list as well, or change the password.
+What a planted instruction could do through one is in `docs/CODEX.md`.
+
 **The heartbeat.** With `HEARTBEAT_URL` set, the server fetches that address every five minutes while its checks work. The request
 carries nothing about users or accounts, but its host learns your server's address and when it is up. The address is never logged:
 whoever knows it can keep the alarm silent.
@@ -105,8 +125,8 @@ whoever knows it can keep the alarm silent.
 **Rotating `SECRET_KEY`.** In `.env`, move the old value to `SECRET_KEY_PREVIOUS`, set `SECRET_KEY` to a new one
 (`openssl rand -hex 32`) and run `docker compose up -d`. At start the API stores every secret that only the old key
 opens again under the new one, in one transaction, and logs which. Then remove `SECRET_KEY_PREVIOUS` and run the
-command again. Old database backups still open with the old key: if it leaked, also replace the provider keys and sign
-in to ChatGPT again. To restore such a backup, set `SECRET_KEY_PREVIOUS` to the key it was made under.
+command again. Old database backups still open with the old key: if it leaked, also replace the provider and exchange keys and
+sign in to ChatGPT again. To restore such a backup, set `SECRET_KEY_PREVIOUS` to the key it was made under.
 
 **Keys in the environment.** When `AI_PROVIDER` is set, the AI key comes from `.env`, and the console shows it
 read-only, with the same hint. Anyone who can read `.env` or the container's environment can read those keys.
@@ -156,8 +176,10 @@ non-public addresses. A `CRAWL_TOKEN` from the environment is sent only to `CRAW
 email, password hash, chats and portfolio, and notification webhooks, in the clear. Encrypt it before it leaves your
 machines. Provider keys, the ChatGPT sign-in, Telegram bot tokens and the push key inside it stay encrypted under `SECRET_KEY`, so back up `.env` too
 (no backup script copies it, the nightly service included),
-and store the two apart: together they open everything. Restoring also brings back the passwords, accounts and
-sessions of the time of the backup, so disable again anyone you have removed since.
+and store the two apart: together they open everything. Restoring also brings back the passwords, accounts,
+sessions and access tokens of the time of the backup, so disable again anyone, and remove again any token, you have removed
+since. Restore only a file you made and kept yourself: loading a dump runs the SQL in it as the database's superuser, so a
+planted one can do anything the database container can.
 
 **Script alerts: one public route.** `POST /api/hooks/alerts/{token}` takes alerts from OpenMarket or TradingView
 without a session, and is the only route outside the `Origin` and JSON rule above. The token in the address stands in

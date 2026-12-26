@@ -20,6 +20,7 @@ import { optimizePerp, type PerpOptions } from '../../lib/perpBacktest'
 import type { Autopilot, BacktestResult, Metrics, OptimizeCell, Strategy, StrategySpec } from '../../lib/types'
 import { AutopilotCard, DeployButton } from './autopilot'
 import { byline, CopiedFrom, CopyButton, PublishControl, StarButton } from './Community'
+import { CheckCard } from './check'
 import { BackLink, LoadError, useLoad } from './parts'
 import { ForwardCard } from './forward'
 import { ImportCard, SignalLine } from './imported'
@@ -65,7 +66,7 @@ function Detail({ id }: { id: string }) {
     s?.community && !s.community.mine ? '/strategies?tab=top&top=community' : s && !s.community && s.author === LABS ? '/strategies?tab=top' : '/strategies'
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <BackLink to={back}>Strategies</BackLink>
       {s ? (
         <Loaded s={s} />
@@ -198,6 +199,8 @@ function Loaded({ s: initial }: { s: Strategy }) {
           <p className="grid h-[300px] place-items-center rounded-lg bg-surface-2/60 text-sm text-muted">No equity curve for this backtest.</p>
         )}
       </Card>
+
+      {(shown.metrics?.trades ?? 0) > 0 && <CheckCard spec={shown.spec} endT={shown.metrics?.endT} />}
 
       <LeverageCard spec={shown.spec} onRules={setPerp} />
 
@@ -465,7 +468,7 @@ function Tune({
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button type="submit" variant="primary" loading={busy} disabled={!changed} className="flex-1 sm:flex-none">
             {busy ? 'Backtesting…' : 'Re-run backtest'}
-            <span className="font-mono text-[11px] font-normal opacity-70">· free</span>
+            <span className="font-mono text-[11px] font-normal opacity-85">· free</span>
           </Button>
           {onReset && (
             <Button variant="ghost" onClick={onReset} disabled={busy}>

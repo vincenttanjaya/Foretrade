@@ -16,6 +16,7 @@ import (
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/auth"
+	"github.com/vincenttanjaya/Foretrade/api/internal/bell"
 	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
 )
 
@@ -180,10 +181,26 @@ func (s *Service) create(ctx context.Context, user string, session []byte, name,
 		if err != nil {
 			return err
 		}
-		made, err = pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Token])
-		return err
+		if made, err = pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Token]); err != nil {
+			return err
+		}
+		return tell(ctx, tx, user, made)
 	})
 	return made, token, err
+}
+
+// tell says in the bell, and so on the user's channels, that t was made: it may not have been them. In the transaction
+// that makes it, so there is no token its owner was not told of.
+func tell(ctx context.Context, tx pgx.Tx, user string, t Token) error {
+	can := "read your desk"
+	if t.Scope == ScopePaper {
+		can = "read your desk and trade on paper"
+	}
+	_, err := bell.Post(ctx, tx, bell.Item{UserID: user, Kind: bell.AccessToken, Key: t.ID, Link: "/account#access-tokens",
+		Title: "New access token: “" + t.Name + "”",
+		Body: fmt.Sprintf("Made on %s. An assistant that has it can %s until %s. If this wasn't you, remove it under Account, Security, Access tokens, and change your password.",
+			t.CreatedAt.UTC().Format("2 Jan 2006, 15:04 UTC"), can, t.ExpiresAt.UTC().Format("2 Jan 2006"))})
+	return err
 }
 
 // handleRevoke deletes one of the user's tokens: the next request with it is a 401.

@@ -23,8 +23,11 @@ import (
 const (
 	Low    = "low"    // arrives without a sound; waits for quiet hours to end
 	Normal = "normal" // waits for quiet hours to end, and is grouped when many come at once
-	Urgent = "urgent" // money is at risk now: through quiet hours, at once, on its own
+	Urgent = "urgent" // money, or the account, is at risk now: through quiet hours, at once, on its own
 )
+
+// AccessToken is the kind that tells a user of a new access token to their account (internal/mcp).
+const AccessToken = "access_token"
 
 // Topics are what a user can choose per channel. An item with no topic goes
 // only to channels set to everything.
@@ -54,6 +57,7 @@ var kinds = map[string]struct {
 	// What an exchange changed about a contract (internal/venues). The title says Paper or Real: it is no fill.
 	"exchange_position": {Positions, Normal, false},
 	"exchange_watched":  {"", Low, false},
+	"exchange_key":      {Positions, Urgent, false}, // an API key that Foretrade must not use any more (internal/live)
 
 	"alert":           {Alerts, Normal, false},
 	"alert_order":     {Alerts, Normal, true},
@@ -70,6 +74,8 @@ var kinds = map[string]struct {
 	"delivery_stopped": {"", Normal, false},
 	"server_gap":       {"", Normal, false},
 	"alive":            {"", Low, false},
+	// Whoever has a session can make one: its owner is told on every channel that is on, at night too.
+	AccessToken: {"", Urgent, false},
 
 	"script_alert":        {Signals, Normal, false},
 	"script_alert_unread": {Signals, Low, false},

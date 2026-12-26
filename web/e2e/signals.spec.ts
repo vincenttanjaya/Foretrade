@@ -75,13 +75,13 @@ test("the track record shows each side's verdict and the out-of-sample replay", 
   await expectNoHorizontalScroll(page)
   await expectAccessible(page)
 
-  // On a phone the wide table scrolls inside its card while each side's name and verdict line stay in view.
+  // On a phone each side is a card: nothing of it stands off to the side.
   await record.getByRole('rowheader', { name: 'Bearish' }).scrollIntoViewIfNeeded()
   const scrolled = await record.getByRole('table').evaluate((t) => {
     t.parentElement!.scrollBy({ left: 400 })
     return t.parentElement!.scrollLeft
   })
-  if (isMobile) expect(scrolled).toBeGreaterThan(0)
+  if (isMobile) expect(scrolled).toBe(0)
   await expect(record.getByText('Not enough scored picks yet (21 of 200) to compare with a random pick.')).toBeInViewport({ ratio: 1 })
   await expect(record.getByRole('rowheader', { name: 'Bearish' })).toBeInViewport({ ratio: 1 })
   await expectNoHorizontalScroll(page)

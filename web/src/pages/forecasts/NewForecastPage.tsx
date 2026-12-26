@@ -303,7 +303,7 @@ function IdeaStep({
     <div className="mx-auto max-w-5xl px-4 py-8 md:px-8 md:py-12">
       <header className="max-w-3xl">
         <div className="label">Forecast desk · New forecast</div>
-        <h1 className="mt-3 font-display text-[38px] leading-[1.04] font-medium tracking-[-0.02em] text-balance text-text md:text-[56px]">
+        <h1 className="mt-3 font-display text-[32px] leading-[1.04] font-medium tracking-[-0.02em] text-balance text-text md:text-[56px]">
           Point it at the future.
         </h1>
         <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-pretty text-muted">
@@ -341,7 +341,7 @@ function IdeaStep({
             </Button>
             <Button variant="accent" onClick={onDraft} loading={drafting} disabled={!ready}>
               {drafting ? 'Drafting…' : 'Draft with AI'}
-              <span className="font-mono text-[11px] font-normal opacity-70">1 cr</span>
+              <span className="font-mono text-[11px] font-normal opacity-85">1 cr</span>
             </Button>
           </div>
         </div>
@@ -477,7 +477,7 @@ function Review({
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <button
         type="button"
         onClick={onBack}
@@ -739,7 +739,7 @@ function Review({
             ) : (
               <Button variant="primary" size="lg" className="mt-5 w-full" onClick={run} loading={running} disabled={!!problem || preparing}>
                 {running ? 'Starting the run…' : 'Run forecast'}
-                <span className="font-mono text-[11.5px] font-normal opacity-70">· {runCost(files)} cr</span>
+                <span className="font-mono text-[11.5px] font-normal opacity-85">· {runCost(files)} cr</span>
               </Button>
             )}
             {manual && step > 0 && (

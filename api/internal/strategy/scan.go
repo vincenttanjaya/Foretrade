@@ -48,7 +48,8 @@ type Scan struct {
 	Total      int          `json:"total"`
 	Rows       []ScanRow    `json:"rows"` // long, short, then flat; the newest signal first
 	Failed     []ScanFailed `json:"failed"`
-	Read       []string     `json:"read"` // what it comes to, in plain sentences; empty while it runs
+	Chance     *ScanChance  `json:"chance"` // nil while it runs, with too few trades to tell, and for scans from before it was measured
+	Read       []string     `json:"read"`   // what it comes to, in plain sentences; empty while it runs
 	CreatedAt  time.Time    `json:"createdAt"`
 	FinishedAt *time.Time   `json:"finishedAt"`
 }
@@ -68,7 +69,9 @@ type ScanRow struct {
 	WinRatePct       *float64 `json:"winRatePct"`
 	Trades           int      `json:"trades"`
 	ShortSample      bool     `json:"shortSample"`
-	Watching         bool     `json:"watching"` // the user hears when this one changes
+	// BetterThanPct is the share of the same trades at random dates it did better than; nil when they are too few to tell.
+	BetterThanPct *float64 `json:"betterThanPct"`
+	Watching      bool     `json:"watching"` // the user hears when this one changes
 }
 
 // ScanFailed is a market that could not be read, and why.
@@ -114,7 +117,9 @@ func newBucket(burst, perMinute float64) *bucket {
 	return &bucket{have: burst, burst: burst, perMinute: perMinute, at: time.Now()}
 }
 
-// take waits until weight may be spent. Spending ahead keeps the callers in order.
+// take waits until weight may be spent. Spending ahead keeps the callers in
+// order; one that gives up gets its weight back, or a stopped scan would leave
+// the next one waiting for reads that never happened.
 func (b *bucket) take(ctx context.Context, weight float64) error {
 	b.mu.Lock()
 	now := time.Now()
@@ -131,8 +136,23 @@ func (b *bucket) take(ctx context.Context, weight float64) error {
 	case <-t.C:
 		return nil
 	case <-ctx.Done():
+		b.mu.Lock()
+		b.have = min(b.have+weight, b.burst)
+		b.mu.Unlock()
 		return ctx.Err()
 	}
+}
+
+// weight is what reading bars of a market costs there: 20 a page of 1,000 and 1
+// per 60 of its bars. One bar more than asked for is read, the one still open.
+func weight(bars int) float64 { return float64((bars+1000)/1000) * 40 }
+
+// admit waits for a turn to read bars of symbol from a venue that counts weight.
+func (s *scanner) admit(ctx context.Context, symbol string, bars int) error {
+	if info, _ := market.Lookup(symbol); info.Venue != "hyperliquid" {
+		return nil
+	}
+	return s.pace.take(ctx, weight(bars))
 }
 
 // scanBars is h.closed for a scan: bars it has read stay good until the next
@@ -145,12 +165,8 @@ func (h *handler) scanBars(ctx context.Context, s Spec) ([]market.Candle, error)
 	if ok && time.Now().Before(k.until) && (len(k.closed) >= s.Bars || k.asked >= s.Bars) { // asked: a young market has no more
 		return k.closed[max(0, len(k.closed)-s.Bars):], nil
 	}
-	info, _ := market.Lookup(s.Symbol)
-	if info.Venue == "hyperliquid" {
-		pages := float64((s.Bars + 1000) / 1000)
-		if err := h.scans.pace.take(ctx, pages*40); err != nil { // a page of 1,000 bars: 20, and 1 per 60 of them
-			return nil, err
-		}
+	if err := h.scans.admit(ctx, s.Symbol, s.Bars); err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, scanTimeout)
 	defer cancel()
@@ -174,15 +190,26 @@ func (h *handler) scanBars(ctx context.Context, s Spec) ([]market.Candle, error)
 	return closed, nil
 }
 
+// scanOthers is LoadOthers at a scan's pace. A market every row reads, such as
+// a benchmark, is paid for once: the market client keeps its bars.
+func (h *handler) scanOthers(ctx context.Context, s Spec, closed []market.Candle, shared *sync.Map) (Others, error) {
+	return loadOthers(ctx, h.d, s, closed, func(symbol string, bars int) error {
+		if _, paid := shared.LoadOrStore(symbol, true); paid && symbol != s.Symbol {
+			return nil
+		}
+		return h.scans.admit(ctx, symbol, bars)
+	})
+}
+
 // scanRow reads s on its market's last closed bar.
-func scanRow(s Spec, closed []market.Candle) (ScanRow, error) {
-	res, err := Backtest(s, closed)
+func scanRow(s Spec, closed []market.Candle, o Others) (ScanRow, error) {
+	res, err := BacktestWith(s, closed, o)
 	if err != nil {
 		return ScanRow{}, err
 	}
 	info, _ := market.Lookup(s.Symbol)
 	m, last := res.Metrics, closed[len(closed)-1]
-	row := ScanRow{Symbol: s.Symbol, Name: info.Name, Signal: *signalFrom(res, s, closed), Price: last.C,
+	row := ScanRow{Symbol: s.Symbol, Name: info.Name, Signal: *signalFrom(res, s, closed, o), Price: last.C,
 		TotalReturnPct: m.TotalReturnPct, BuyHoldReturnPct: m.BuyHoldReturnPct, MaxDrawdownPct: m.MaxDrawdownPct,
 		WinRatePct: m.WinRatePct, Trades: m.Trades, ShortSample: shortSample(m)}
 	if n := len(res.Trades); n > 0 && res.Trades[n-1].Reason == "end" && res.Trades[n-1].Side == row.Side {
@@ -342,6 +369,8 @@ func (h *handler) scan(ctx context.Context, id string, s Spec, symbols []string)
 		}
 	}()
 	var wg sync.WaitGroup
+	var shared sync.Map
+	var luck scanLuck
 	for _, symbol := range symbols {
 		s := s
 		s.Symbol = symbol
@@ -356,10 +385,18 @@ func (h *handler) scan(ctx context.Context, id string, s Spec, symbols []string)
 			if err == nil {
 				closed, err = h.scanBars(work, s)
 			}
+			var others Others
 			if err == nil {
-				if row, err = scanRow(s, closed); err != nil {
+				others, err = h.scanOthers(work, s, closed, &shared)
+			}
+			if err == nil {
+				if row, err = scanRow(s, closed, others); err != nil {
 					add("failed", ScanFailed{symbol, "Too little price history for these rules."})
 					return
+				}
+				if done, err := h.checks.turn(work); err == nil { // else the scan was stopped: the row stands without it
+					row.BetterThanPct, _ = luck.add(work, s, closed, others)
+					done()
 				}
 				add("rows", row)
 				return
@@ -382,7 +419,7 @@ func (h *handler) scan(ctx context.Context, id string, s Spec, symbols []string)
 	}
 	end, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()
-	if _, err := h.d.DB.Exec(end, "update strategy_scans set status = $2, finished_at = now() where id = $1 and status = 'running'", id, status); err != nil {
+	if _, err := h.d.DB.Exec(end, "update strategy_scans set status = case when status = 'running' then $2 else status end, finished_at = coalesce(finished_at, now()), chance = $3 where id = $1", id, status, luck.chance()); err != nil {
 		slog.Error("strategy scan", "scan", id, "err", err)
 	}
 }
@@ -393,10 +430,10 @@ func (h *handler) readScan(ctx context.Context, uid, where string, arg any) (*Sc
 	var spec Spec
 	var watching []string
 	var beat time.Time
-	err := h.d.DB.QueryRow(ctx, `select s.id::text, s.strategy_id::text, s.name, s.spec, s.market_group, s.status, s.total, s.rows, s.failed, s.created_at, s.finished_at, s.beat_at,
+	err := h.d.DB.QueryRow(ctx, `select s.id::text, s.strategy_id::text, s.name, s.spec, s.market_group, s.status, s.total, s.rows, s.failed, s.chance, s.created_at, s.finished_at, s.beat_at,
 			array(select coalesce(nullif(w.symbol, ''), w.spec->>'symbol') from strategy_watches w where w.user_id = $1 and w.strategy_id = s.strategy_id)
 		from strategy_scans s where s.user_id = $1 and `+where+` order by s.created_at desc limit 1`, uid, arg).
-		Scan(&s.ID, &s.StrategyID, &s.Name, &spec, &s.Group, &s.Status, &s.Total, &s.Rows, &s.Failed, &s.CreatedAt, &s.FinishedAt, &beat, &watching)
+		Scan(&s.ID, &s.StrategyID, &s.Name, &spec, &s.Group, &s.Status, &s.Total, &s.Rows, &s.Failed, &s.Chance, &s.CreatedAt, &s.FinishedAt, &beat, &watching)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, app.ErrNotFound
 	}
@@ -460,6 +497,9 @@ func (s *Scan) read() []string {
 			line += fmt.Sprintf(", with a short record on %d", thin)
 		}
 		out = append(out, line+".")
+	}
+	if s.Chance != nil {
+		return append(out, s.Chance.read()...)
 	}
 	if traded > 1 {
 		out = append(out, fmt.Sprintf("With %d markets tried, the best one can look good by luck alone: expect less from it than its past shows.", traded))

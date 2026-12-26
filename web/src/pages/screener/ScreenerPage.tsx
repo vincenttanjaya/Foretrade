@@ -138,13 +138,18 @@ export function ScreenerPage() {
 
   return (
     // Wider than the other pages: the table needs about 1,240 px for every column and its actions.
-    <div className="mx-auto max-w-[90rem] px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-[90rem] px-4 pt-5 pb-8 md:px-8 md:py-10">
       <PageHeader
         label="Asia screener · 200-week moving average"
         title="Asia screener"
-        subtitle={`North Asia and Southeast Asia index stocks against their 200-week moving average, with the 14-week RSI and the drawdown from each one's all-time high. ${
-          page && page.pollSeconds == null ? 'Recomputed every Saturday.' : LIVE_SUBTITLE
-        }`}
+        subtitle={
+          <>
+            North Asia and Southeast Asia index stocks against their 200-week moving average
+            <span className="max-md:hidden">
+              , with the 14-week RSI and the drawdown from each one's all-time high. {page && page.pollSeconds == null ? 'Recomputed every Saturday.' : LIVE_SUBTITLE}
+            </span>
+          </>
+        }
       />
 
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -215,7 +220,7 @@ export function ScreenerPage() {
             <LiveNote seconds={page!.pollSeconds!} at={load.at} moved={moved} error={refreshError} resorting={resorting} onResort={resort} />
           )}
           <div className="relative overflow-x-auto">
-            <table className="w-full md:min-w-[1100px] text-[13px]">
+            <table className="phone-cards w-full text-[13px] md:min-w-[1100px]">
               <thead className="bg-surface-2">
                 <tr>
                   <Th sort={query.sort} col="ticker" onSort={(s) => set({ sort: s })} sticky>
@@ -242,7 +247,7 @@ export function ScreenerPage() {
                   <Th sort={query.sort} col="updated" onSort={(s) => set({ sort: s })}>
                     Updated
                   </Th>
-                  <th className={cx(th, 'text-right', stickyEnd, 'bg-surface-2')}>
+                  <th className={cx(th, 'text-right', stickyEnd, 'bg-surface-2', wide)}>
                     <span className="sr-only">Actions</span>
                   </th>
                 </tr>
@@ -287,9 +292,9 @@ export function ScreenerPage() {
 
 const th = 'label px-2.5 py-2.5 text-left font-medium whitespace-nowrap first:pl-4 last:pr-5 sm:first:pl-5'
 const td = 'px-2.5 py-3 align-top whitespace-nowrap first:pl-4 last:pr-5 sm:first:pl-5'
-// On a phone the price and its distance from the average come first: the market moves under the ticker.
+// On a phone a row is a card (phone-cards) and the header row a strip of sort buttons; the market stands beside the ticker.
 const wide = 'max-md:hidden'
-const sticky = 'sticky left-0 z-10 bg-surface'
+const sticky = 'md:sticky md:left-0 md:z-10 bg-surface'
 // The actions stay in view from md up: the table is wider than the page, and they are what a row is for.
 const stickyEnd = 'md:sticky md:right-0 md:z-10'
 
@@ -351,7 +356,7 @@ function Row({ row: r, marketName, now }: { row: ScreenerRow; marketName: string
   )
   return (
     <tr aria-label={`${r.ticker} ${r.name}`} className={cx(stale && 'opacity-90')}>
-      <td className={cx(td, sticky, 'max-w-[8.25rem] sm:max-w-[12rem]')}>
+      <td className={cx(td, sticky, 'max-w-[8.25rem] max-md:self-center sm:max-w-[12rem]')}>
         {r.tradableSymbol ? (
           // The stock cell opens its Trade page too, like the Trade button at the row's end.
           <Link
@@ -375,7 +380,7 @@ function Row({ row: r, marketName, now }: { row: ScreenerRow; marketName: string
           </span>
         </div>
       </td>
-      <td className={cx(td, 'text-right font-mono tabular-nums')}>
+      <td data-label="Price" className={cx(td, 'text-right font-mono tabular-nums')}>
         {r.price != null ? (
           <>
             <div className="text-text" title={r.quote ? `${quoteLabel(r.quote)} · ${quoteTitle(r.quote)}` : undefined}>
@@ -402,7 +407,7 @@ function Row({ row: r, marketName, now }: { row: ScreenerRow; marketName: string
           <span className="text-muted">—</span>
         )}
       </td>
-      <td className={cx(td, 'text-right font-mono tabular-nums')}>
+      <td data-label="From 200-week average" className={cx(td, 'text-right font-mono tabular-nums')}>
         {r.pctVsSma != null ? (
           <span className={r.pctVsSma < 0 ? 'text-down' : 'text-up'} title={r.sma200w != null ? `200-week average ${fmtLocal(r.sma200w, r.currency)}` : undefined}>
             {fmtPct(r.pctVsSma, { sign: true, decimals: 1 })}
@@ -413,17 +418,17 @@ function Row({ row: r, marketName, now }: { row: ScreenerRow; marketName: string
           </span>
         )}
       </td>
-      <td className={td}>
+      <td data-label="Direction" className={td}>
         <Direction row={r} />
       </td>
-      <td className={cx(td, 'text-right font-mono tabular-nums')}>
+      <td data-label="RSI, 14 weeks" className={cx(td, 'text-right font-mono tabular-nums')}>
         {r.rsi14w != null ? (
           <span className={r.rsi14w < 30 ? 'font-semibold text-down' : r.rsi14w > 70 ? 'text-up' : 'text-text'}>{r.rsi14w.toFixed(1)}</span>
         ) : (
           <span className="text-muted">—</span>
         )}
       </td>
-      <td className={cx(td, 'text-right font-mono tabular-nums')}>
+      <td data-label="From its high" className={cx(td, 'text-right font-mono tabular-nums')}>
         {athHidden(r) ? (
           <span className="text-[12px] text-muted" title={ATH_WITHHELD}>
             n/a
@@ -442,11 +447,11 @@ function Row({ row: r, marketName, now }: { row: ScreenerRow; marketName: string
           <span className="text-muted">—</span>
         )}
       </td>
-      <td className={td}>
+      <td data-label="Updated" className={td}>
         <Updated row={r} now={now} />
       </td>
-      <td className={cx(td, 'text-right', stickyEnd, 'bg-surface')}>
-        <div className="flex items-stretch justify-end gap-1.5 md:flex-col">
+      <td className={cx(td, 'text-right max-md:self-end', r.tradableSymbol && 'max-md:col-span-2', stickyEnd, 'bg-surface')}>
+        <div className="flex items-stretch gap-1.5 md:flex-col md:justify-end">
           {r.tradableSymbol ? (
             <>
               <AlertDialog
@@ -575,7 +580,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (q: string) =
     <Input
       type="search"
       aria-label="Search stocks"
-      placeholder="Ticker or country"
+      placeholder="Search"
       maxLength={64}
       value={text}
       onChange={(e) => setText(e.target.value)}

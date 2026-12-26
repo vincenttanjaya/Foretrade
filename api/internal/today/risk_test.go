@@ -24,3 +24,22 @@ func TestPastItem(t *testing.T) {
 		t.Errorf("%+v", i)
 	}
 }
+
+// No past day that liquidates it is only good news when the days could be played.
+func TestUnplayed(t *testing.T) {
+	for _, x := range []struct {
+		account, leftOut string
+		want             bool
+	}{
+		{Paper, "", false}, {Paper, "unread", true}, {Paper, "unpriced", true}, {Real, "unread", true},
+		{Real, "unpriced", false}, // a symbol Foretrade has no price for: never one, not for now
+	} {
+		b := stress.Book{Account: x.account, Liquidates: true, Positions: []stress.Position{{Symbol: "NVDA", LeftOut: x.leftOut}}}
+		if unplayed(b) != x.want {
+			t.Errorf("%+v", x)
+		}
+		if b.Liquidates = false; unplayed(b) {
+			t.Errorf("%+v can't be liquidated", x)
+		}
+	}
+}

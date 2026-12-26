@@ -22,6 +22,7 @@ import { feeText } from '../../lib/perp'
 import { usePortfolio } from '../../lib/portfolio'
 import { useUnsent } from '../../lib/unsent'
 import type { Asset, ChartInterval, Instrument, Interval, Plan } from '../../lib/types'
+import { useMedia } from '../../lib/usePhone'
 import { CandleChart } from './CandleChart'
 import type { TicketPatch } from './chart/ChartLayer'
 import type { ChartEvent } from './chart/events'
@@ -66,7 +67,8 @@ export function TradePage() {
 function Trade() {
   const { symbol: raw = 'BTC' } = useParams()
   const symbol = SYMBOL_ALIAS[raw.toUpperCase()] ?? raw.toUpperCase()
-  const { assets, bySymbol, answeredWith } = useAssets()
+  const { assets, bySymbol, answeredWith, readAt } = useAssets()
+  const noList = useMedia('(width < 80rem)') // hidden below xl: a phone need not draw 300 rows and fetch their icons
   const catalogue = useInstruments()
   const row = catalogue.bySymbol[symbol] // the catalogue's row: a listed stock's name and venue before its first quote
   useActiveSymbol(symbol) // a listed symbol on screen rides the 10 s price poll
@@ -74,7 +76,7 @@ function Trade() {
   const [interval, setChartInterval] = useState<ChartInterval>('1h')
   const [originalCurrency, setOriginalCurrency] = useState(true)
   const [plan, setPlan] = useState<Plan | null>(null)
-  const [live, setLive] = useState<{ symbol: string; price: number } | null>(null)
+  const [live, setLive] = useState<{ symbol: string; price: number; at: number } | null>(null)
   const [bottom, setBottom] = useState<'positions' | 'history' | 'news'>('positions')
   const trades = useTrades(50)
   const { closing, close } = useClosePosition(trades.reload)
@@ -101,7 +103,9 @@ function Trade() {
   const binance = onBinance(symbol, asset?.venue ?? row?.venue)
   // A listed stock with no quote yet: the 10 s poll has not answered for it, or answered without it (no fresh quote).
   const waiting = feed && !asset && !!row?.listed && answeredWith !== symbol
-  const quoted = !perp && !feed && live?.symbol === symbol ? live.price : asset?.price
+  // The chart's stream leads while it speaks; once it has been silent for a while, the polled price is the newer one.
+  const streams = live?.symbol === symbol && live.at > (readAt ?? 0) - 30_000
+  const quoted = !perp && !feed && streams ? live.price : asset?.price
   const price = quoted != null && Number.isFinite(quoted) && quoted > 0 ? quoted : undefined
   const positions = portfolio?.positions ?? null
   const position = positions?.find((p) => p.symbol === symbol)
@@ -127,7 +131,7 @@ function Trade() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr] xl:grid-cols-[240px_minmax(0,1fr)_360px]">
         {/* Sticky under the top bar: the capped list stays in reach while the page scrolls to positions. */}
         <aside className="hidden self-start xl:sticky xl:top-5 xl:col-start-1 xl:row-span-2 xl:row-start-1 xl:block" aria-label="Markets">
-          <MarketList active={symbol} assets={assets} originalCurrency={originalCurrency} />
+          {!noList && <MarketList active={symbol} assets={assets} originalCurrency={originalCurrency} />}
         </aside>
 
         <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-1 xl:col-start-2">
@@ -143,7 +147,7 @@ function Trade() {
               lines={levels}
               events={events}
               tools={{ user: user?.id ?? null, holdings, levels, onTicket: (patch, show) => panel.current?.edit(patch, show) }}
-              onPrice={(p) => setLive(p == null ? null : { symbol, price: p })}
+              onPrice={(p) => setLive(p == null ? null : { symbol, price: p, at: Date.now() })}
               tick={tick}
               priceScale={priceScale}
               currency={currency}
@@ -277,8 +281,8 @@ function AssetHeader({ symbol, asset, row, price, waiting, assets, originalCurre
   ]
 
   return (
-    <Card className="flex flex-wrap items-center gap-x-8 gap-y-4 p-4 sm:px-5">
-      <div className="flex min-w-0 items-center gap-3">
+    <Card className="flex flex-wrap items-center gap-x-8 gap-y-4 p-4 max-sm:gap-x-3 max-sm:gap-y-3 sm:px-5">
+      <div className="flex min-w-0 items-center gap-3 max-sm:flex-1 max-sm:basis-40">
         <AssetIcon symbol={symbol} name={name} size={40} />
         <div className="min-w-0">
           <h1 className="truncate font-display text-[22px] leading-tight font-medium text-text">
@@ -293,16 +297,16 @@ function AssetHeader({ symbol, asset, row, price, waiting, assets, originalCurre
         </div>
       </div>
 
-      <div className="min-w-[10rem]">
+      <div className="max-sm:text-right sm:min-w-[10rem]">
         <div
           className={cx(
-            'font-mono text-[28px] leading-none font-semibold tracking-tight tabular-nums transition-colors duration-500',
+            'font-mono text-[20px] sm:text-[28px] leading-none font-semibold tracking-tight tabular-nums transition-colors duration-500',
             flash === 'up' ? 'text-up' : flash === 'down' ? 'text-down' : 'text-text',
           )}
         >
-          {price != null ? <span title={currency !== 'USD' ? `Original ${currency} listing price from ${sourceShort(asset?.quoteFeed)}.` : feed ? feedPriceTitle(asset?.quoteFeed) : perp ? `${exchange} perp mark used for paper fills; distinct from the chart close. Oracle update age and underlying-price tracking are not verified.` : 'Binance spot last price'}>{fmtIn(currency !== 'USD' && local ? local.localPrice : price, currency)}</span> : <span className="text-[16px] text-muted">{waiting ? 'Waiting for the first Yahoo quote' : 'Price unavailable'}</span>}
+          {price != null ? <span title={currency !== 'USD' ? `Original ${currency} listing price from ${sourceShort(asset?.quoteFeed)}.` : feed ? feedPriceTitle(asset?.quoteFeed) : perp ? `${exchange} perp mark used for paper fills; distinct from the chart close. Oracle update age and underlying-price tracking are not verified.` : 'Binance spot last price'}>{fmtIn(currency !== 'USD' && local ? local.localPrice : price, currency)}</span> : <span className="text-[16px] text-muted">{waiting ? 'Waiting for the first Yahoo quote' : assets.length ? 'Price unavailable' : 'No price yet'}</span>}
         </div>
-        <div className="mt-1.5 flex items-center gap-1.5 text-[12.5px]">
+        <div className="mt-1.5 flex items-center gap-1.5 text-[12.5px] max-sm:justify-end">
           {asset ? <PriceChange value={asset.change24hPct} /> : <Skeleton className="h-3.5 w-14" />}
           <span className="text-muted">{feed ? 'vs prev. close' : '24h'}</span>
         </div>
@@ -311,7 +315,7 @@ function AssetHeader({ symbol, asset, row, price, waiting, assets, originalCurre
         {local && <Tabs value={currency} onChange={(c) => onCurrency(c !== 'USD')} items={[local.currency, 'USD']} size="sm" aria-label="Display currency" className="mt-2" />}
       </div>
 
-      <dl className="grid grid-cols-3 gap-x-6 gap-y-1">
+      <dl className="grid grid-cols-3 gap-x-6 gap-y-1 max-sm:w-full max-sm:gap-x-3">
         {stats.map((s) => (
           <div key={s.label} className="min-w-0">
             <dt className="label">{s.label}</dt>
@@ -320,19 +324,21 @@ function AssetHeader({ symbol, asset, row, price, waiting, assets, originalCurre
         ))}
       </dl>
 
-      {/* A price or drawdown alert, set in a dialog without leaving the page. */}
-      <span className="flex items-center gap-1">
-        <AlertDialog symbol={symbol} asset={asset} />
-        <WatchStar symbol={symbol} />
-      </span>
+      {/* Below xl the market list is hidden; this searchable picker switches markets instead. */}
+      <div className="flex w-full items-center gap-3 max-sm:relative sm:contents">
+        <MarketPicker symbol={symbol} name={name} assets={assets} originalCurrency={originalCurrency} />
+
+        {/* A price or drawdown alert, set in a dialog without leaving the page. */}
+        <span className="flex items-center gap-1">
+          <AlertDialog symbol={symbol} asset={asset} />
+          <WatchStar symbol={symbol} />
+        </span>
+      </div>
 
       {perp && <p className="w-full text-[11.5px] text-muted">{unavailableRange ? '24h range unavailable' : asset.venue === 'binance-futures' ? '24h range from Binance' : 'Approx. 24h range · hourly candles'} · Paper perps trade 24/7, including outside the regular {session.venue ?? 'exchange'} session.</p>}
       {feed && <p className="w-full text-[11.5px] text-muted">{quoteFeedNote(listing)}{quoteFeedFx(listing) && ` ${quoteFeedFx(listing)}.`}</p>}
 
       <VenueSwitch symbol={symbol} venue={asset?.venue ?? row?.venue} />
-
-      {/* Below xl the market list is hidden; this searchable picker switches markets instead. */}
-      <MarketPicker symbol={symbol} name={name} assets={assets} originalCurrency={originalCurrency} />
 
       <EventNotice symbol={symbol} />
 
@@ -391,7 +397,7 @@ function MarketPicker({ symbol, name, assets, originalCurrency }: { symbol: stri
   return (
     <div
       ref={root}
-      className="relative w-full sm:ml-auto sm:w-56 xl:hidden"
+      className="min-w-0 flex-1 sm:relative sm:ml-auto sm:w-56 sm:flex-none xl:hidden"
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || !open) return
         setOpen(false)

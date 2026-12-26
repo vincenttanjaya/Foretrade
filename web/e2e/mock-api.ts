@@ -12,10 +12,13 @@ import { registerChart } from './mock-chart'
 import { registerCalendar } from './mock-calendar'
 import { registerExchanges } from './mock-exchanges'
 import { deskTurn } from './mock-desk-chat'
+import { registerExitReview } from './mock-exit-review'
 import { registerJournal } from './mock-journal'
+import { registerSure } from './mock-sure'
 import { registerBoard } from './mock-board'
 import { registerHold } from './mock-hold'
 import { registerPractice } from './mock-practice'
+import { registerCheck } from './mock-check'
 import { leveraged } from './mock-leverage'
 import { mockPlan } from './mock-plan'
 import { endOtherDevices, registerPush } from './mock-push'
@@ -1039,6 +1042,8 @@ const on = (method: string, path: string, handler: Route['handler'], status = 20
   routes.push({ method, re: new RegExp(`^${path.replace(':id', '([^/]+)')}$`), status, handler })
 
 registerJournal(on, Fail)
+registerExitReview(on, Fail)
+registerSure(on, Fail)
 
 const sessions = new Map<string, State>()
 registerHold(on, tradable, (status, code, message) => new Fail(status, code, message))
@@ -1819,6 +1824,7 @@ on('POST', '/api/strategies/backtest', ({ body }): Res<'backtest'> => {
   const plain = { metrics: cell ? { ...metrics, sharpe: cell.sharpe, totalReturnPct: cell.totalReturnPct } : metrics, equity, benchmark, trades }
   return body.perp ? leveraged(body.spec, body.perp, plain, (message) => new Fail(400, 'bad_request', message)) : plain
 })
+registerCheck(on, (message) => new Fail(400, 'bad_request', message))
 on('POST', '/api/strategies/optimize', ({ body }): Res<'optimize'> => {
   if (!body.spec) throw new Fail(400, 'bad_request', 'spec is required.')
   if (!body.perp) return fx.optimizeResult

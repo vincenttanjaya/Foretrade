@@ -118,6 +118,13 @@ describe('the rules on real money', () => {
     expect(within(screen.getByRole('region', { name: 'Old file' })).getByText('Not checked. This account comes from a file.')).toBeVisible()
   })
 
+  it('names the exchange an account is read from', async () => {
+    vi.mocked(plan.real).mockResolvedValue({ timeZone: '', rules: 3, accounts: [{ ...account, venue: 'binance' }, { ...account, id: 'a2', name: 'Second', venue: 'bitget' }] })
+    renderPage(<RulesPage />)
+    expect(await screen.findByRole('region', { name: 'Main' })).toHaveTextContent('Binance')
+    expect(screen.getByRole('region', { name: 'Second' })).toHaveTextContent('Bitget')
+  })
+
   it('keeps the last answer when the next read fails, and says so', async () => {
     vi.mocked(plan.real).mockRejectedValueOnce(new ApiError(500, 'internal', 'Something went wrong.'))
     const { user } = renderPage(<RulesPage />)

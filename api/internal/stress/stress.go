@@ -199,7 +199,7 @@ type Book struct {
 	Liquidates bool       `json:"liquidates"` // false: the paper account on standard rules
 	Estimated  bool       `json:"estimated"`  // margin and equity are worked out here, not read from the exchange
 	SyncedAt   *time.Time `json:"syncedAt"`   // real accounts read from an exchange
-	Problem    string     `json:"problem"`    // the last read failed
+	Problem    string     `json:"problem"`    // the last read failed, or the paper account's prices can't be read
 	Summary
 	Answer     []string   `json:"answer"` // the result in short sentences
 	Positions  []Position `json:"positions"`
@@ -208,7 +208,9 @@ type Book struct {
 	Cuts       []Cut      `json:"cuts"`       // all of them, the best first
 	Notes      []string   `json:"notes"`
 
-	h holding
+	h         holding
+	elsewhere string // the exchange of a real account whose margin table isn't known here
+	unread    error  // why the paper account has no prices: nothing can be tried on it
 }
 
 // Books is every account of the user, the paper one first.
@@ -226,17 +228,28 @@ func (s *Service) Books(ctx context.Context, userID string) ([]Book, error) {
 	return books, nil
 }
 
-// accounts reads what is held, without any history.
+// accounts reads what is held, without any history. The real accounts don't
+// wait for the paper account's prices.
 func (s *Service) accounts(ctx context.Context, userID string) ([]Book, error) {
+	var mine Book
 	p, err := s.d.Paper.Portfolio(ctx, userID)
-	if err != nil {
+	switch {
+	case err == nil:
+		mine = paperBook(p)
+	case errors.Is(err, market.ErrUpstream):
+		held, dbErr := s.d.Paper.Held(ctx, userID)
+		if dbErr != nil {
+			return nil, dbErr
+		}
+		mine = heldBook(held, err)
+	default:
 		return nil, err
 	}
 	snap, err := s.live.Snapshot(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	out := []Book{paperBook(p)}
+	out := []Book{mine}
 	for _, a := range snap.Accounts {
 		out = append(out, realBook(a))
 	}
@@ -254,7 +267,7 @@ func paperBook(p paper.Portfolio) Book {
 	for _, x := range p.Positions {
 		l := leg{Symbol: x.Symbol, value: x.Qty * x.MarkPrice}
 		if x.Perp != nil {
-			l.lev = x.Perp.Leverage
+			l.lev = float64(x.Perp.Leverage)
 			l.terms, _ = paper.TradedMargin(x.Symbol)
 		}
 		b.add(l, true)
@@ -265,8 +278,32 @@ func paperBook(p paper.Portfolio) Book {
 	return b
 }
 
+// heldBook is the paper account while its prices can't be read (unread says
+// why): what is open is named, what it is worth and risks is unknown.
+func heldBook(p paper.Held, unread error) Book {
+	b := Book{ID: Paper, Account: Paper, Label: "Paper account", Liquidates: p.Mode == paper.ModePerp, Estimated: true}
+	b.h.unmargined = !b.Liquidates
+	if len(p.Positions) == 0 {
+		b.h.equity, b.Equity = &p.Cash, &p.Cash
+		return b
+	}
+	b.unread = unread
+	b.Problem = "Live prices can't be read right now. What this account is worth and what a fall would do to it are unknown until they are back."
+	for _, x := range p.Positions {
+		b.add(leg{Symbol: x.Symbol}, true)
+		l := &b.Positions[len(b.Positions)-1]
+		if l.Value, l.LeftOut = nil, leftUnpriced; x.Qty < 0 {
+			l.Side = live.Short
+		}
+	}
+	return b
+}
+
 func realBook(a live.Account) Book {
 	b := Book{ID: a.ID, Account: Real, Label: a.Label, Liquidates: true, Estimated: a.Estimated, SyncedAt: a.SyncedAt, Problem: a.Problem}
+	if a.Venue == live.VenueBinance || a.Venue == live.VenueBitget {
+		b.elsewhere = a.VenueName()
+	}
 	if a.Equity != nil {
 		b.h.equity = new(*a.Equity)
 	}
@@ -275,11 +312,10 @@ func realBook(a live.Account) Book {
 		if p.Side == live.Short {
 			sign = -1
 		}
-		l := leg{Symbol: p.Symbol, isolated: p.MarginMode == "isolated"}
+		l := leg{Symbol: p.Symbol, contract: p.VenueSymbol, isolated: p.MarginMode == "isolated"}
 		if p.Leverage != nil {
-			l.lev = int(math.Round(*p.Leverage))
+			l.lev = *p.Leverage
 		}
-		l.terms = paper.PerpHolding{Symbol: p.VenueSymbol, Leverage: float64(l.lev)}.Terms()
 		if p.Notional != nil {
 			l.value = sign * *p.Notional
 		}
@@ -297,7 +333,28 @@ func realBook(a live.Account) Book {
 		}
 	}
 	b.Equity = a.Equity
+	b.margins()
 	return b
+}
+
+// margins gives the legs of a real account the terms "My trades" estimates
+// them with. They hang on the whole of what is held, so a leg that is added or
+// changed asks for them again.
+func (b *Book) margins() {
+	there := !b.Estimated && b.elsewhere == "" // read from PopDEX
+	var shared []paper.PerpHolding
+	var of []int
+	for i := range b.h.legs {
+		l := &b.h.legs[i]
+		x := paper.PerpHolding{Symbol: cmp.Or(l.contract, l.Symbol), Qty: l.value, Mark: 1, Leverage: l.lev}
+		if l.terms = x.Terms(there); !l.isolated {
+			shared, of = append(shared, x), append(of, i)
+		}
+	}
+	sides, at := paper.Sides(shared)
+	for k, i := range of {
+		b.h.legs[i].terms = sides[at[k]].Terms(there)
+	}
 }
 
 // add puts a position in the account.
@@ -534,6 +591,8 @@ func (b *Book) notes() []string {
 		out = append(out, "Margin is the paper account's own: the published margin table of the exchange each position is priced at.")
 	case b.Estimated:
 		out = append(out, "Margin is an estimate on PopDEX's published table, from the balance and leverage you entered.")
+	case b.elsewhere != "":
+		out = append(out, "Equity is as "+b.elsewhere+" states it. The margin on a past day is an estimate on PopDEX's published table, not on "+b.elsewhere+"'s own.")
 	default:
 		out = append(out, "Equity is as the exchange states it. The margin on a past day is an estimate on its published table.")
 	}

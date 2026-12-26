@@ -125,17 +125,27 @@ func step(ctx context.Context, d *app.Deps, p *pilot, now time.Time) (fills []pa
 				from--
 			}
 		}
-		want, prev, t := strategy.DecideFrom(s, closed, p.side(), from), p.LastBarT, closed[n-1].T
-		p.LastBarT = &t // stored with the fills, so a crash never decides the bar twice
-		if want != p.side() {
-			trades, after, err := p.trade(ctx, d, want, mark, now)
-			if err != nil {
-				p.LastBarT = prev // the bar is retried next tick
-				return nil, pf, err
+		others, err := filters(ctx, d, s, closed)
+		if err != nil {
+			// No decision without its filters. The bar stays open for the next tick, and
+			// the stop and the drawdown cap below still hold.
+			slog.Warn("autopilot filters", "id", p.ID, "err", err)
+			if len(p.Log) == 0 || p.Log[0].Text != noFilters { // once, not every tick
+				p.log(now, "error", noFilters)
 			}
-			fills = append(fills, trades...)
-			if after != nil {
-				pf = after
+		} else {
+			want, prev, t := strategy.DecideWith(s, closed, others, p.side(), from), p.LastBarT, closed[n-1].T
+			p.LastBarT = &t // stored with the fills, so a crash never decides the bar twice
+			if want != p.side() {
+				trades, after, err := p.trade(ctx, d, want, mark, now)
+				if err != nil {
+					p.LastBarT = prev // the bar is retried next tick
+					return nil, pf, err
+				}
+				fills = append(fills, trades...)
+				if after != nil {
+					pf = after
+				}
 			}
 		}
 	}
@@ -171,6 +181,15 @@ func step(ctx context.Context, d *app.Deps, p *pilot, now time.Time) (fills []pa
 		p.log(now, "stop", text)
 	}
 	return fills, pf, nil
+}
+
+const noFilters = "The other market or timeframe these rules read is unavailable right now, so nothing is decided. The next check retries."
+
+// filters are the other bars the rules read, had quickly or not at all: every autopilot waits for this one.
+func filters(ctx context.Context, d *app.Deps, s strategy.Spec, closed []market.Candle) (strategy.Others, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return strategy.LoadOthers(ctx, d, s, closed)
 }
 
 // trade moves the autopilot from its side to want in one atomic basket:

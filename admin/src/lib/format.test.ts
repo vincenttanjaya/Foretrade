@@ -73,6 +73,7 @@ describe('audit labels', () => {
     ['user.password', { generated: false, sessionsRevoked: 0 }, 'Set password', 'set by admin · 0 sessions revoked'],
     ['user.disable', { sessionsRevoked: 1, devicesRemoved: 2 }, 'Disabled user', '1 session revoked · 2 devices off notifications'],
     ['user.sessions_revoke', { sessionsRevoked: 3 }, 'Revoked sessions', '3 sessions revoked'],
+    ['user.sessions_revoke', { sessionsRevoked: 0, devicesRemoved: 1, tokensRemoved: 2 }, 'Revoked sessions', '0 sessions revoked · 1 device off notifications · 2 access tokens removed'],
     ['user.portfolio_reset', {}, 'Reset portfolio', ''],
     ['user.credits_reset', { creditsBefore: 42 }, "Reset today's credits", '42 credits used before'],
     ['user.delete', { name: 'Ann', role: 'user' }, 'Deleted user', 'Ann · user'],

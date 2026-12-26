@@ -607,14 +607,23 @@ func TestPasswordAndSessions(t *testing.T) {
 		t.Errorf("unknown user: %d", w.Code)
 	}
 
-	// Revoke: all of the target's sessions, audited even when there were none.
+	// Revoke: all of the target's sessions and access tokens, nobody else's, audited even when there were none.
 	e.Session(target)
 	e.Session(target)
-	if w, res := post(target+"/sessions/revoke", `{}`); w.Code != 200 || *res.Revoked != 2 || res.User.Sessions != 0 {
+	for i, user := range []string{target, target, e.User} {
+		exec(t, e, `insert into access_tokens (user_id, name, token_hash, hint, scope, expires_at) values ($1, 'x', sha256($2::text::bytea), 'abcd', 'read', now() + interval '1 day')`, user, fmt.Sprint(i))
+	}
+	if w, res := post(target+"/sessions/revoke", `{}`); w.Code != 200 || *res.Revoked != 2 || res.User.Sessions != 0 || !strings.Contains(w.Body.String(), `"tokens":2`) {
 		t.Fatalf("revoke: %d %s", w.Code, w.Body)
 	}
+	if a := audits(t, e)[0]; !reflect.DeepEqual(detail(t, a), map[string]any{"sessionsRevoked": 2.0, "devicesRemoved": 0.0, "tokensRemoved": 2.0}) {
+		t.Fatalf("revoke audit: %s", a.Detail)
+	}
+	if left := scalar[string](t, e, "select string_agg(user_id::text, ',') from access_tokens"); left != e.User {
+		t.Fatalf("access tokens left: %s", left)
+	}
 	if w, res := post(target+"/sessions/revoke", `{}`); w.Code != 200 || *res.Revoked != 0 ||
-		audits(t, e)[0].Action != "user.sessions_revoke" || !reflect.DeepEqual(detail(t, audits(t, e)[0]), map[string]any{"sessionsRevoked": 0.0, "devicesRemoved": 0.0}) {
+		audits(t, e)[0].Action != "user.sessions_revoke" || !reflect.DeepEqual(detail(t, audits(t, e)[0]), map[string]any{"sessionsRevoked": 0.0, "devicesRemoved": 0.0, "tokensRemoved": 0.0}) {
 		t.Fatalf("revoke again: %d %s %s", w.Code, w.Body, audits(t, e)[0].Detail)
 	}
 	if w, _ := post(e.User+"/sessions/revoke", `{}`); w.Code != 200 || me(e, e.Cookie) != 200 {

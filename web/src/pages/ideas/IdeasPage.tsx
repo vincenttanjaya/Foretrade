@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link } from 'react-router'
 import { PageHeader } from '../../components/layout/AppShell'
 import { AssetIcon } from '../../components/ui/AssetIcon'
 import { Button } from '../../components/ui/Button'
@@ -13,6 +13,7 @@ import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
 import { fmtPct } from '../../lib/format'
 import { fmtDay, fmtLocal, fmtTimes, valueApi, type Idea, type IdeaBoard, type IdeaQuery } from '../../lib/value'
+import { useQuery } from '../../lib/useQuery'
 import { IdeasTabs } from './IdeasTabs'
 import { FitBadge, PartAnswer, QUESTIONS } from './parts'
 import { Proof } from './Proof'
@@ -37,7 +38,7 @@ const SORTS = [
 
 /** "/ideas": good businesses that are cheap and under pressure, ranked by stated rules. Everything here is measured. */
 export function IdeasPage() {
-  const [params, setParams] = useSearchParams()
+  const [params, change] = useQuery()
   const view = VIEWS.find((v) => v.key === params.get('show'))?.key ?? 'ideas'
   const query: IdeaQuery = {
     fit: view === 'all' || view === 'saved' ? undefined : view, saved: view === 'saved', perp: params.has('perp'), region: params.get('region') ?? '',
@@ -65,13 +66,7 @@ export function IdeasPage() {
     return () => ctrl.abort()
   }, [key, attempt]) // `key` is the query
 
-  const set = (name: string, value: string) =>
-    setParams((prev) => {
-      const next = new URLSearchParams(prev)
-      if (value) next.set(name, value)
-      else next.delete(name)
-      return next
-    }, { replace: true })
+  const set = (name: string, value: string) => change({ [name]: value })
 
   const [text, setText] = useState(query.q ?? '')
   const typing = useRef(0)
@@ -84,7 +79,7 @@ export function IdeasPage() {
   const clear = () => {
     clearTimeout(typing.current)
     setText('')
-    setParams(view === 'ideas' ? {} : { show: view }, { replace: true })
+    change({ perp: '', region: '', sector: '', q: '', sort: '' })
   }
 
   async function loadMore() {
@@ -108,7 +103,7 @@ export function IdeasPage() {
   const fresh = board?.key === key
   const filtered = Boolean(query.perp || query.region || query.sector || query.q)
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10">
       <PageHeader
         title="Conviction ideas"
         subtitle="Good businesses that are cheap and under pressure, each with the case against it. Measured from reported accounts and prices; not advice."

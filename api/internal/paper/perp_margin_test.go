@@ -73,7 +73,7 @@ func TestMarginOfTheEnginesTerms(t *testing.T) {
 	if m, ok := TradedMargin("TSM"); !ok || m.MaxLeverage != 5 {
 		t.Errorf("a stock PopDEX doesn't list: %+v", m)
 	}
-	if m := (PerpHolding{Symbol: "NVDAUSDT", Leverage: 50}).Terms(); math.Abs(m.Maintenance(10_000)-10_000*(0.6/50+PerpFeeRate)) > 1e-9 {
+	if m := (PerpHolding{Symbol: "NVDAUSDT", Leverage: 50}).Terms(false); math.Abs(m.Maintenance(10_000)-10_000*(0.6/50+PerpFeeRate)) > 1e-9 {
 		t.Errorf("50× elsewhere asks %v", m.Maintenance(10_000))
 	}
 }

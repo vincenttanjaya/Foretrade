@@ -85,6 +85,12 @@ type Item struct {
 	Rank float64 `json:"-"` // orders items of one level and account: the smaller, the closer
 }
 
+// ownWords are the kinds whose words are Foretrade's own. Any other can quote a headline, a note or a question.
+var ownWords = []string{"liquidation", "stop", "margin", "unknown", "stale", "rule", "earnings", "macro"}
+
+// Quotes says that i may hold words Foretrade did not write: whoever hands it to a model marks them as data.
+func (i Item) Quotes() bool { return !slices.Contains(ownWords, i.Kind) }
+
 // Action is the one link of an item.
 type Action struct {
 	Label string `json:"label"`

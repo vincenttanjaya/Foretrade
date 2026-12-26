@@ -839,13 +839,13 @@ cleared when the next one is made.
 
 `POST /api/me/tokens` `{ "name": string, "scope": "read" | "paper", "days"?: number }` → `200 { "token": AccessToken, "secret": string }`
 `days` is 1..366 (default 90). `secret` (`foretrade_` and 43 characters) is in this answer and nowhere else: only its SHA-256 is
-stored. `400 bad_request`; `409 conflict` past 10 tokens; `429 rate_limited` past 10 new ones in 10 minutes.
+stored. The user is told in the bell and on their channels (`access_token`), in the same transaction. `400 bad_request`; `409 conflict` past 10 tokens; `429 rate_limited` past 10 new ones in 10 minutes.
 
 `DELETE /api/me/tokens/{id}` → `204`, and the next request with it is a 401. `404 not_found` for one that isn't the caller's.
 
 A token ends at `expiresAt`, when it is removed, and with whatever it was made under: **any** change of the password (by the user,
 an admin, or the environment at boot) and disabling the account delete all of the user's tokens in the same transaction (a trigger
-on `users`), and enabling the account doesn't bring them back. "Sign out other sessions" leaves them: they are not sessions.
+on `users`), and enabling the account doesn't bring them back. "Sign out other sessions" leaves them: they are not sessions. An admin who revokes the user's sessions removes them too.
 
 ### POST /mcp (access token, 0 credits)
 
@@ -862,14 +862,15 @@ tool is a result with `isError: true` and a sentence the model can act on.
 
 Every result is one object, as `structuredContent` and as the same JSON in `content[0].text`. Numbers carry where they come from:
 `account` is `paper` or `real` and the two never share a list or a sum; `basis` is `measured`, `estimate` or `unknown`; `null` is unknown,
-never zero. Text others wrote (news, scripts, notes) comes inside `<untrusted_web_content>`.
+never zero. A position whose price has stopped moving has a `price_note`, a paper stop beyond the liquidation a `stop_note` and no result at the
+stop, and a journal a `missing` list of what its figures leave out. Text others wrote (news, scripts, notes) comes inside `<untrusted_web_content>`.
 
 | Tools of every token (read-only) | |
 |---|---|
-| `today`, `positions`, `rules`, `alerts` | what needs attention; paper and real positions; the user's rules and where the account stands; active alerts and watchlists |
+| `today`, `positions`, `rules`, `alerts` | what needs attention; paper and real positions; the user's rules, where the paper account stands and what each real account breaks; active alerts and watchlists |
 | `quote`, `company`, `ideas`, `calendar`, `news` | one market; one company; beaten-down companies; coming events; the brief and headlines |
-| `position_size`, `hold_survival` | the size a stop allows, with the rules' verdict; whether a leveraged hold would have survived |
-| `journal`, `strategies` | the record of past trades, one account kind at a time; saved strategies with their stored backtest |
+| `position_size`, `hold_survival` | the size a stop allows, with the rules' verdict (risk per trade: the one given, else the user's own rule, else 1%; `risk_from` says which); whether a leveraged hold would have survived |
+| `journal`, `strategies` | the record of past trades with what the price did after the exits, one account kind at a time, paper's since its last reset, in the user's time zone, for any market the user has a trade in, listed here or not; saved strategies with their stored backtest |
 
 | Tools of a `paper` token | |
 |---|---|
@@ -1129,7 +1130,7 @@ Everything in this section up to here is the `standard` account mode. An account
 a position, which is worth its cash.
 
 ```ts
-type Position = { symbol: string; qty: number; avgPrice: number; markPrice: number; marketValue: number;
+type Position = { symbol: string; qty: number; avgPrice: number; markPrice: number; marketValue: number; stopped?: true /* in GET: the mark no longer moves */;
                   unrealizedPnl: number; unrealizedPnlPct: number; stopLoss: number | null; takeProfit: number | null;
                   exits?: PositionExits; // "Exits and staged entries"
                   perp?: PerpPosition }  // perp accounts only
@@ -1208,6 +1209,8 @@ changes nothing. `Trade` JSON is unchanged. A portfolio reset deletes trades, so
 confirmable (and read `open`) again. A client may send its own random UUID with any other order (the ticket does):
 an order sent again because its answer never arrived then can't fill twice. `POST /api/alerts` takes `proposalId` the
 same way ("This alert was already set.").
+
+Optional `"sure"?: 30 | 40 | 50 | 60 | 70 | 80 | 90` (else 400): the chance the user gives the trade of working (§3 "How sure you were").
 
 Optional `"accept"?: string[]`: the user's own reminders they ticked to go past; an order that breaks a rule is
 `409 rule_blocked` or `409 rule_reminder` (§3 "My rules").
@@ -1310,7 +1313,10 @@ type PerpAccount = { feeRate: number;
                      marginRatioPct: number | null; // maintenanceMargin / marginEquity × 100, capped at 1000; null = no position
                      funding: number;            // net funding since the reset, < 0 = paid (already in cash and realizedPnl)
                      fundingMissedHours: number; // position-hours no rate could be had for: nothing was charged
-                     unpriced: string[] }        // positions with no live mark: liquidation waits while there are any
+                     unpriced: string[];         // positions with no mark at all: valued at their entry
+                     // set while a position has no live price (none, or halted): the whole account isn't checked for liquidation then,
+                     // since its equity is unknown. `since` null = the next check, within 15 s, notes it
+                     liquidationPaused: { symbols: string[]; since: string | null } | null }
 type PerpPosition = { leverage: number; maxLeverage: number; marginUsed: number; maintenanceMargin: number;
                       liquidationPrice: number | null; // this symbol's mark at which the account is liquidated, every
                                                        // other mark unchanged; null = no price of it alone does that
@@ -1576,9 +1582,9 @@ real are labelled and never added up. Text a person or a site wrote (notes, titl
 | Reading tool | |
 | --- | --- |
 | `check_hold(symbol, side?, days? = 60, leverage? = 20, money? = 1000, exposure?, mode?, target?, wrong?)` | "Can it be held?" for one stock, in brief, and a `hold_plan` card |
-| `size_position(symbol, side, stop_loss?, risk_pct?, entry?, leverage?, equity?)` | `POST /api/plan/size` for the paper account, or for `equity` |
-| `get_my_desk(view, symbol?, days?)` | `view`: `attention` (Today's list), `real_positions` (read-only accounts), `rules` (and today's and this week's loss), `calendar`, `watchlists` |
-| `get_journal(view, account?, weeks_ago?, days?, symbol?, limit?)` | `view`: `week`, `stats`, `trades` (with the ids `propose_note` takes). `account` is `paper` (default) or `real` |
+| `size_position(symbol, side, stop_loss?, risk_pct?, entry?, leverage?, equity?)` | `POST /api/plan/size` for the paper account, or for `equity` (then on isolated margin, which the answer says) |
+| `get_my_desk(view, symbol?, days?)` | `view`: `attention` (Today's list), `real_positions` (read-only accounts), `rules` (and today's and this week's loss, on paper and in each real account), `calendar`, `watchlists` |
+| `get_journal(view, account?, weeks_ago?, days?, symbol?, limit?)` | `view`: `week`, `stats` (with how sure they were), `trades` (with the ids `propose_note` takes), `exits` (the exit review's summary). `account` is `paper` (default) or `real`, whose answer has `missing`: a sentence for each thing the figures leave out |
 | `get_value(symbol?, region?, perp?, limit?)` | The value ideas, or one company's case |
 
 `propose_exits`, `propose_close`, `propose_watch`, `propose_rule` and `propose_note` check a change and show it as a card.
@@ -1589,10 +1595,10 @@ symbol up on the paper account only (a note may be on a real trade, and its card
 | Card | Its button sends |
 | --- | --- |
 | `hold_plan` | nothing: it links to `/hold` and to the paper ticket, filled in |
-| `exits` | `PUT /api/portfolio/positions/{symbol}/exits` with `plan`, `set` and `expectQty: qty`. A position of another size is `409` |
-| `close` | `POST /api/portfolio/close` with `pct` and `proposalId`: it fills once. The web refuses it when the position's size changed. `GET /api/chats/{id}` fills in `status` and `trade` like a trade card's |
-| `watch` | `PUT /api/watchlists/{id}/items/{symbol}` (the card's `listId`) with the note and target that are not null |
-| `rule` | `PUT /api/plan/rules` with the user's rules as they are now and this one changed. A looser limit waits for the user's next day (`waitsTo`). Refused by the web when the rule in force is no longer `current` |
+| `exits` | `PUT /api/portfolio/positions/{symbol}/exits` with `plan`, `set`, `expectQty: qty` and `expect: current`. A position of another size, or with other exits by now, is `409` |
+| `close` | `POST /api/portfolio/close` with `pct`, `proposalId` and `expectQty: qty`: it fills once, and a position of another size is `409`. `GET /api/chats/{id}` fills in `status` and `trade` like a trade card's |
+| `watch` | `PUT /api/watchlists/{id}/items/{symbol}` (the card's `listId`) with the note and target that are not null and `expect: was`. An entry that changed since is `409`; the web refuses a change on a card stored without `was` |
+| `rule` | `PUT /api/plan/rules` with the user's rules as they are now and this one changed. A looser limit waits for the user's next day (`waitsTo`). Refused by the web when the rule in force is no longer `current`, or what waits for tomorrow is no longer `asked` |
 | `journal_note` | `PATCH /api/journal/trades/{id}/note` (the card's `tradeId`) with `patch`, whose `text` holds the old text and the `added` words. Refused by the web when the note is no longer `before` |
 
 ```ts
@@ -1608,8 +1614,8 @@ type ExitLevels = { stopLoss: number | null; takeProfit: number | null; exits: P
   | { type: "close"; data: { proposalId: string; symbol: string; side: "long" | "short"; qty: number /* signed */; pct: number; markPrice: number;
         value: number; pnl: number /* estimate, closing costs included */; rationale: string; status: "open" | "filled"; trade: Trade | null } }
   | { type: "watch"; data: { listId: string; listName: string; symbol: string; name: string; note: string | null; target: number | null;
-        currency: string; listed: boolean } }
-  | { type: "rule"; data: { key: RuleKey; current: Rule | null; proposed: Rule | null /* off */; waitsTo: string | null; rationale: string } }
+        currency: string; listed: boolean; was: WatchSeen } }
+  | { type: "rule"; data: { key: RuleKey; current: Rule | null; asked: Rule | null /* asked for last: a change that waits, else current */; proposed: Rule | null /* off */; waitsTo: string | null; rationale: string } }
   | { type: "journal_note"; data: { tradeId: string; account: "paper" | "real"; symbol: string; side: "long" | "short"; openedAt: string;
         pnl: number | null; before: NotePatch; patch: NotePatch; added: string } }
 ```
@@ -3620,6 +3626,9 @@ type Indicator =
   | { kind: "macd" | "macd_signal"; fast: number; slow: number; signal: number }
   | { kind: "volume" }
   | { kind: "const"; value: number }
+// Every kind but const may also name the bars it reads; absent = the spec's own. "Filters" below.
+//   interval?: "15m" | "1h" | "4h" | "1d"   // the spec's or longer
+//   symbol?: string                         // another market of the universe, or an index: SPX NDX N225 KOSPI HSI TWII STI ("1d" only)
 type Condition = { left: Indicator; op: ">" | "<" | "crosses_above" | "crosses_below"; right: Indicator }
 type RuleSet = { all?: Condition[]; any?: Condition[] }   // all: AND, any: OR; both present → all AND (any)
 type StrategySpec = {
@@ -3640,6 +3649,15 @@ behind price and jumps to the other side when a close passes it. `price crosses_
 bar after the chart's flip: none to 2 in 5,000 flips at 3 ATRs, 0.4% at 1 ATR (synthetic candles); `atr_stop` fires on the
 flip bar. Both use Pine's ATR seed (the first bar's high − low counts), one bar earlier than the `atr` kind, which starts at
 the second bar's true range; the two agree once the seed has faded. `adx` smooths DI and DX with the one `period`.
+
+**Filters.** `{ kind: "sma", period: 50, interval: "1d" }` in a 1h spec is the 50-day average, and `symbol: "SPX"` reads the S&P 500's
+daily closes. Such a bar counts only once it has closed, in a backtest, a signal, a followed strategy and an autopilot alike: at each bar's
+close the rules read the newest other bar that had closed by then. The last one closed more than 12 days before is unknown, and
+its condition does not hold. `400`: an interval shorter than the spec's, an index by another interval or its volume, a price compared with
+another market's price, more than 4 different others, or too little history of one. When a filter's bars cannot be read, a backtest is an
+error (`502`), and an autopilot decides nothing, says so once in its log and asks again on its next tick; its stop, target and drawdown
+limit hold meanwhile. A spec without these fields is saved, read and run exactly as before.
+
 Signals evaluate on bar close; fills at the next bar's open. One position at a time. Every fill (entry and every exit:
 signal, stop, target, end) pays `feePct` plus the paper engine's 2 bps slippage against the position; trade `entry`/`exit`
 are the slipped prices.
@@ -3746,6 +3764,40 @@ the same history is in-sample: the UI says to expect worse live.
 type OptimizeCell = { stopLossPct: number | null; takeProfitPct: number | null; // null = none
                       sharpe: number; totalReturnPct: number; maxDrawdownPct: number; trades: number }
 ```
+
+`POST /api/strategies/check` `{ "spec": StrategySpec, "perp"?: PerpOptions, "endT"?: number }` (0 credits, not saved) → `200 { "check": StrategyCheck }`:
+could that backtest be luck. `endT` is the run's `metrics.endT`, so the answer is about the run on screen; without it, the last closed bar.
+When the feed no longer has those bars the newest are used and the first note says so. `400` like `/backtest`, `503` when no turn
+came free in 45 s.
+
+```ts
+type StrategyCheck = {
+  startT: number; endT: number; bars: number; trades: number; totalReturnPct: number; buyHoldReturnPct: number
+  leverage: number                   // 0: no exchange rules
+  verdict: "none" | "few" | "lost" | "luck" | "unclear" | "fragile" | "passed"
+  headline: string                   // the verdict in one plain sentence; every `read` is one too
+  luck: { runs: number; betterThanPct: number | null; // of 1,000 runs with the same trades at random dates; null under 10 trades
+          medianPct: number; lowPct: number; highPct: number; flag: boolean; read: string } | null // their returns: middle, 5th and 95th percentile
+  parts: { earlier: CheckPart; later: CheckPart; flag: boolean; read: string } | null // the first 70% of the bars and the rest
+  best: { count: number; withoutPct: number; flag: boolean; read: string } | null     // the return without the best 2 trades
+  nearby: { rows: CheckSetting | null; cols: CheckSetting; cells: { returnPct: number | null; trades: number }[][] // rows, then columns
+            tried: number; gained: number; medianPct: number; flag: boolean; read: string } | null
+  costs: { returnPct: number; flag: boolean; read: string } | null                    // fees and slippage doubled
+  notes: string[] }
+type CheckPart = { startT: number; endT: number; totalReturnPct: number; buyHoldReturnPct: number; maxDrawdownPct: number
+                   trades: number; perTradePct: number | null } // perTradePct: the average trade, in % of the account
+type CheckSetting = { label: string; values: number[]; now: number } // "EMA of 20 bars", its value ±20% in steps, the spec's own
+```
+**Random runs.** Same number of trades on the same sides, each held as long as the rules would have held it, in a random order at random
+dates of the same stretch, through the same engine: stop, target, trail, fees, slippage, leverage, funding and liquidation. The seed comes from
+the spec and its bars, so the same run always gets the same answer. `luck` is under 80%, `unclear` under 97%. 97 and not 95: on made-up
+prices without a pattern, rules that buy dips pass 95% up to 8% of the time and 97% up to 5% (500 histories per rule and length; the
+average lands between 43% and 54%). A rule that happened to trade far more often than it usually does passes more often than that.
+`fragile`: better than luck, but a flag is up. **Nearby**: the first two numbers of the rules (a period moves everywhere it stands), 5 values each;
+it is flagged when the middle neighbour keeps under a quarter of the gain or under two thirds of them made money.
+
+An answer is kept in memory for 6 hours (300 of them), two who ask at once share one, and at most half the processors work on checks and
+scans' random runs together.
 
 `GET /api/strategies?scope=mine|top` → `200 { "strategies": StrategySummary[] }`.
 `top` = 10 built-in "Foretrade Labs" strategies (defined in Go, backtested lazily, cached 1 h, stable IDs
@@ -3976,7 +4028,8 @@ type Alert = { id: string; symbol: string; // optional (empty) for general resea
                firedPrice: number | null; createdAt: string; firedAt: string | null;
                currency: string | null;   // price triggers: the level's currency when not USD (price, firedPrice in it); null is USD
                leverage?: number;         // a buy/sell in a perp account that asked for one (Paper trading, "Perp accounts")
-               exits?: ExitPlan; expiresAt?: string; group?: object } // "Exits and staged entries"
+               exits?: ExitPlan; expiresAt?: string; group?: object; // "Exits and staged entries"
+               sure?: number } // "How sure you were"
 ```
 
 `GET /api/alerts?status=active|all` (default `all`; anything else 400) → `200 { "alerts": Alert[] }`: active first, then
@@ -4106,7 +4159,7 @@ type Notification = { id: string; // "<kind>:<row id>"
                           | "stop_loss" | "take_profit" | "liquidation" | "autopilot" | "copy_order" | "copy_stopped"
                           | "forecast_completed" | "forecast_failed" | "forecast_resolved"
                           | "script_alert" | "script_alert_unread" | "script_alert_more" | "strategy_signal"
-                          | "delivery_failed" | "delivery_stopped" | "server_gap" | "alive"
+                          | "delivery_failed" | "delivery_stopped" | "server_gap" | "alive" | "exchange_key" | "access_token"
                           | "exchange_position" | "exchange_watched"
                           | string; // a posted item's own kind: show it like any other
                       title: string; body: string; symbol: string | null; link: string; at: string;
@@ -4141,14 +4194,16 @@ type Notification = { id: string; // "<kind>:<row id>"
 | `strategy_signal` (a followed strategy) | "Signal: NVDA is now long" | "NVDA SuperTrend · was flat · last 1h close $180.50 · nothing is ordered" | `/strategies/<id>` |
 | `delivery_failed` (one per channel and UTC day) | "Some notifications did not reach you on Telegram" | the first one's title, and why | `/account#notifications` |
 | `delivery_stopped` | "Telegram notifications were turned off" / "Notifications stopped on iPhone" | what the service said and what to do | `/account#notifications` |
+| `exchange_key` (§ "My trades") | "Real: your Binance key can now do more than read" / "Foretrade stopped reading Bitget" | what to change, and that the key was deleted here | `/live` |
 | `server_gap` (§ "When Foretrade is off") | "Foretrade was off from 14:05 to 17:20" / "Foretrade was not checking from …" | what was not checked, and what the charts say was missed | `/today` |
 | `alive` (one a day, on request) | "Foretrade is running, watching 3 real positions, 2 alerts" | what it can't read or check just now, if anything | `/today` |
+| `access_token` (one was made for the account) | "New access token: “Laptop”" | when it was made, what it can do and until when, and where to remove it; never the token | `/account#access-tokens` |
 | `exchange_position` (an exchange changed what the user holds) | "Paper NVDA long: PopDEX's new terms bring liquidation closer" / "Real AAPL short: PopDEX no longer lists it" | "Estimated liquidation $212.40 before, $217.10 now; the price is $235.00. Maximum leverage 20× → 10×. …" | `/account` or `/live` |
 | `exchange_watched` (what they watch) | "PopDEX changed 3 markets you watch" | "AAPL: maximum leverage 20× → 10×. …" | `/calendar#exchanges` |
 
 `POST /api/notifications/seen` `{}` → `204`; sets `users.notifications_seen_at = now()`.
 
-**Urgency and topic.** `urgent` is what may wake someone: `liquidation`, `stop_loss`, `watch_liquidation`, and an `exchange_position` that brings liquidation closer or puts the leverage above the cap. Low: finished forecasts,
+**Urgency and topic.** `urgent` is what may wake someone: `liquidation`, `stop_loss`, `watch_liquidation`, an `exchange_key` that was deleted, `access_token` (sent on every channel that is on, whatever its topics), and an `exchange_position` that brings liquidation closer or puts the leverage above the cap. Low: finished forecasts,
 briefs, scheduled research, `reason_due`, `copy_stopped`, `script_alert_unread`, `script_alert_more` and `exchange_watched`. The rest is `normal`. A topic is what
 the user picks per channel (below): `positions` (stops, targets, liquidations, the position watch, autopilot and copied fills, `exchange_position`), `alerts` (price, odds
 and drawdown alerts, scheduled orders, a broken reason), `signals` (followed strategies, script alerts), `reviews` (briefs, research, forecasts, reasons due).
@@ -5427,15 +5482,17 @@ Auth required. Free except the written review. The journal reads fills and never
 rebuilds round trips, keeps the user's notes on them, and measures how they trade.
 
 **Account kinds.** Every trade is `paper` or `real`; each read is of one kind (`account`, default `paper`) and no figure
-mixes them. Real fills and funding are what "My trades" stored: an exchange account read by its public address, positions
+mixes them. Real fills and funding are what "My trades" stored: an exchange account read by its public address or with a key that can only read, positions
 typed in and imported files (`journal.Live`). `counts` gives both kinds on every list: `{ "paper": { closed, open } | null, "real": … }`, null when
 that account could not be read just now.
 
 **Round trip.** A position from flat to flat; an order that crosses zero closes one and opens the next, its fee split by
 quantity. Fills less than a minute apart are slices of one order, not a scale-in. In hedge mode the long and the short
 side are separate. The id is `p_<fill id>` or `r_<fill id>`, after the opening fill, so it never changes. A real fill's id
-is `popdex:<hash of the address>:<execution id>`, `manual:<position id>:…` or `import:<row hash>`: it comes from what the exchange
-or the file says, so a new sync, a new import, or removing an account and adding it back keeps the notes. (An account typed in
+is `popdex:<hash of the address>:<execution id>`, `binance:<contract>:<trade id>` (Binance counts trades within a contract), `bitget:<trade id>`,
+`manual:<position id>:…` or `import:<row hash>`: it comes from what the exchange
+or the file says, so a new sync, a new import, another key, or removing an account and adding it back keeps the notes. Binance and Bitget do not say which
+side of a hedged contract a funding payment was for: it goes to the only side open then, and with both open `fundingMissing` is true on both. (An account typed in
 is gone with its positions when it is removed.)
 
 ```ts
@@ -5446,7 +5503,8 @@ JournalTrade = { id, account: "paper" | "real", venue: string, beforeReset: bool
   fills, adds, reduces, leverage: number | null, stop: number | null, stopFrom: "order" | "later" | "plan" | "",
   stopsKnown: boolean, target: number | null, riskUsd: number | null, r: number | null,
   stopMoves: { closer, further, removed }, source, exitSource: string, flags: string[], excursion: Excursion, note: Note | null,
-  partial: boolean, feesMissing: boolean, fundingMissing: boolean }
+  partial: boolean, feesMissing: boolean, fundingMissing: boolean,
+  sure: { pct: number, at } | null, sureUntil: string | null } // "How sure you were"
 Excursion = { status: "measured" | "pending" | "unknown", reason: "" | "short" | "candles" | "symbol" | "mismatch" | "open" | "reset" | "partial",
   bar, best, worst, bestPct, worstPct, bestR, worstR, keptPct } // numbers null unless measured
 Note = { setup, planStop: number | null, planTarget: number | null, planStopLate: boolean, invalidation, feeling, mistakes: string[],
@@ -5485,7 +5543,10 @@ Note = { setup, planStop: number | null, planTarget: number | null, planStopLate
 | `GET /api/journal/trades` | `{ trades: JournalTrade[], nextCursor: string \| null, total, counts, measuring, skipped }`: open first, then the last closed. `limit` 1–200 (50), `before` = nextCursor. `skipped` = fills that closed something older than the history |
 | `GET /api/journal/trades.csv` | the same filter, every row; a free-text cell that starts like a formula gets a leading `'` |
 | `GET /api/journal/trades/{id}` | `{ trade, fills: { id, side, qty, price, fee, feeOther, at, source, stop, target, leverage, note, … }[], levels: { at, stop, target, auto }[], setups: string[] }`; its excursion is read now if it is pending or the trade is open |
+| `GET /api/journal/trades/{id}/exit` | `{ exit: ExitReview }`: "was it the stock or the leverage?", below. Read now when it is not stored yet or a day has passed |
+| `GET /api/journal/exits` | `ExitSummary` over the closed trades the filter picks (the newest 1,000). What is not read yet is read in the background, a market at a time, and counted in `pending` |
 | `PATCH /api/journal/trades/{id}/note` | body: any of `setup` (≤ 40), `planStop`, `planTarget` (> 0 or null), `invalidation` (≤ 500), `feeling`, `mistakes`, `rating`, `text` (≤ 4,000), `skipped`; what is absent stays. `{ trade }` |
+| `PUT /api/journal/trades/{id}/sure` | `{ pct: 30 \| 40 \| 50 \| 60 \| 70 \| 80 \| 90 \| null }`, null takes the answer back ("How sure you were"). `{ trade }`. 409 once its time is over, the trade is not open, or it was changed 20 times |
 | `GET /api/journal/stats` | `Stats` plus `counts` and `measuring` |
 | `GET /api/journal/week` | `account`, `tz`, `start` (a Monday; default this week) → `Week` plus `measuring` |
 | `GET /api/journal/settings` | `{ settings: { setups: string[], prompt: boolean } }` |
@@ -5496,7 +5557,7 @@ Note = { setup, planStop: number | null, planTarget: number | null, planStopLate
 | `GET /api/journal/reviews/{id}` | `{ review }` |
 | `DELETE /api/journal/reviews/{id}` | `204`; 409 while it is being written |
 
-Filters of the first two and of `stats`: `account`, `status` (open, closed), `symbol`, `side`, `setup` (`none` = without one),
+Filters of the first two, of `stats` and of `exits`: `account`, `status` (open, closed), `symbol`, `side`, `setup` (`none` = without one),
 `source` (hand, ai, autopilot, alert, portfolio, copy, exchange), `from`, `to` (days in `tz`, both included, by closing time),
 `tz` (IANA, default UTC), `since=reset`. An unknown value is 400; an id that is not the caller's own is 404.
 `feeling`: calm, confident, nervous, fomo, frustrated. `mistakes`: no_plan, chased, too_big, no_stop, moved_stop, early_exit, late_exit, revenge.
@@ -5511,13 +5572,48 @@ Stats = Summary & { account, zone, open, cutByReset, beforeReset, skipped,
   feesMissing, fundingMissing, unverified, // of `trades`; unverified: the source gave no result of its own to hold the fills against
   accounts: { name, venue: "popdex" | "manual" | "import", since: string | null, reading: boolean, limited: boolean, problem, syncedAt }[], // [] for paper
   groups: { by, rows: { key, trades, early, winRate: Range, pnl,
-  expectancy: Range, avgR, rTrades }[] }[], patterns: Pattern[], daily: { date, pnl, trades, wins }[] }
+  expectancy: Range, avgR, rTrades }[] }[], patterns: Pattern[], daily: { date, pnl, trades, wins }[],
+  sure: Calibration } // "How sure you were"
 Pattern = { id: "size_after_loss" | "quick_reentry" | "cut_winners" | "moved_stops" | "no_stop", verdict: "early" | "clear" | "unclear",
   tone: "good" | "bad" | "neutral", title, evidence: string[], trades: string[], n }
 Week = { account, start, zone, over: boolean, summary: Summary, previous: Summary, all: Summary, trades: JournalTrade[], unrated, patterns, reviews: Review[] }
 Review = { id, account, weekStart, zone, status: "running" | "completed" | "failed", error, trades, pnl, createdAt, completedAt,
   review: { headline, points: { kind: "good" | "bad" | "watch", text, trades: string[] }[], keep: { text, trades }, change: { text, trades }, summary: Summary } | null }
 ```
+
+**Exit review**: what the price did after a closed trade, and whether the position would have lasted.
+
+```ts
+ExitReview = { status: "measured" | "waiting" /* no bar has ended since */ | "pending" /* the prices could not be read just now */ | "unknown",
+  reason: "" | "symbol" | "candles" | "mismatch" | "split" | "calendar" | "open" | "reset" | "partial" | "forced" | "day",
+  verdict: Verdict, exit, qty, exits, // what was closed after the last entry, its average price, in how many orders
+  unit: "trading day" | "day", city: string,
+  days: { day: 1 | 5 | 20, at: string | null, status: "measured" | "later" | "unknown", price, movePct, usd, // null unless measured; in the trade's direction, before funding
+    held: "yes" | "no" | "unknown" }[], // would the position still have been there at its own leverage
+  own: Rung, rungs: Rung[], // kept until `asOf`: at its leverage, and at those of 1, 2, 3, 5 and 10 below it (losing trades only)
+  asOf: string | null, over: boolean, // over: asOf is the 20th day's close
+  prices: { source, bar, same: boolean, split: boolean }, notes: string[] } // same: the market the trade was in; split: restated for one
+Rung = { leverage /* 0 = none or not known */, status: "survived" | "liquidated" | "unclear" | "backed" | "unknown", at: string | null, pnl, margin, real: boolean }
+Verdict = { id: "stock" | "leverage" | "early" | "right" | "close" | "soon" | "unknown", title, text, estimate: boolean }
+ExitSummary = { account, closed, judged, early: boolean, need: 20, soon, unknown, pending, older,
+  verdicts: { id, trades, share: Range /* percent, Wilson */, ids: string[] }[], // [] while early
+  leverage: { key, trades, early: boolean, verdicts: { [id]: number } | null }[], // null under 20 trades at that leverage
+  recent: { id, symbol, side, closedAt, leverage: number | null, verdict: Verdict }[] }
+```
+
+- **Days** are sessions of the exchange the share is listed on, also for a perpetual that trades around the clock: day 1 is the first
+  session that opens after the exit, its price the market's own at that session's close. What no exchange lists (coins) has days of
+  24 hours from the exit. A day to come is `later`, a price that is missing `unknown`; past the end of the exchange's calendar `at` is null.
+- **The verdict** is made on one price, the 20th day's close, and not before it; the best price in between is hindsight and is not
+  used. `stock`: against the trade also then. `leverage`: it came back, and the leverage did not last until then while a lower one
+  did, at a profit. `early`: it went on ≥ 1% without the trade and the position would have lived to see it. `right`: it did ≥ 1%
+  worse, or the position would have been liquidated on the way. `close`: no real difference. Otherwise `unknown`.
+- **The replay** is an estimate: the same fills at the same prices, margin = value ÷ leverage and nothing else behind it, every bar
+  (nights and weekends too), the fees paid and the funding recorded, after the exit the trade's own funding (held ≥ 24 h) or the base
+  rate, as a cost only, and the margin rules the venue has now. `unclear`: the bars are too coarse to tell what came first. `backed`:
+  the account carried it past the point where its own margin ended. A paper account on standard rules has no leverage and is not replayed.
+- A split is restated, from Yahoo's list; one that can't be ruled out is `split`. Prices that don't fit the fills are `mismatch`.
+- Stored in `journal_exits` with a print of the fills it was made from; read again while its days go on or when a fill changes.
 
 - **Small samples.** `early` = fewer than 20 trades: show the range, give no verdict. `groups[].by`: setup, symbol, side, source,
   weekday, hour (of the opening, in `tz`), hold, leverage, rating, feeling, mistake (a trade counts under each), exit. With this many
@@ -5528,6 +5624,42 @@ Review = { id, account, weekStart, zone, status: "running" | "completed" | "fail
   untrusted text. Go then checks the reply: each point must name a trade of the week, and each figure must match a measured one as
   rounded. It is sent back once; after that a point that fails is dropped, and without a sound "keep" and "change" the review fails.
   A failed review, or one a restart cut off, gives its credits back. Numbers written as words are not caught.
+
+#### How sure you were
+Before a trade the user can say how likely it is to work, and the journal later holds that against what happened. Optional
+everywhere: an order never waits for it, and it changes nothing about a fill.
+
+**It works** when the trade (one position, flat to flat) closes with a profit after fees and funding: `pnl > 0`, the same win as in every
+other figure of the journal. Exactly zero did not work. Whether the target came before the stop is not asked: many trades have
+no target, levels move, and a close by hand would have no answer.
+
+- **Where it is said.** `sure` on `POST /api/orders`, on a buy/sell at a price (`POST /api/alerts`, each order of `/oco`, else 400), and on
+  `POST /api/alerts/staged` for the whole entry. Only the fill that **opens** a position (or turns it to the other side) stores it. On a
+  fill that adds, trims or closes it is ignored, so an answer never arrives in the middle of a trade. Of a pair or a staged
+  entry that is whichever order fills first. A repeat of a `proposalId` is refused as ever and the first answer stands. Autopilots,
+  copy plans, portfolios and the agent never set it.
+- **When it is final.** An open trade's answer can be given, changed or taken back until `sureUntil`: 5 minutes after the opening fill on
+  paper; an hour on a real account, which has no ticket here to ask on. Then `sureUntil` is null. An order that still waits
+  keeps the answer it was placed with; cancel it and place it again to change that.
+- Every answer is a row of its own in `trade_sure`. The one that counts is the last one given before the close, so an answer given after
+  a real close the journal had not read yet counts for nothing. It is kept when the account is reset.
+- **Not counted:** open trades (`open`), trades cut off by a reset or with fills missing (`noResult`). `costsMissing` of the counted ones
+  don't have all their costs known, so a small win may be a loss. Paper and real are never counted together.
+
+```ts
+Calibration = { trades, need: 20, open, noResult, costsMissing, // trades: closed, with an answer
+  headline: string, detail: string, // "When you said 80%, it worked 55% of the time (11 of 20)."; "" under `need` trades
+  all: SureRow | null, levels: SureRow[], // null and [] under `need`; levels from the highest; all.said = the average answer
+  score: { brier, average, averagePct, verdict: "too_few" | "ahead" | "no_edge" | "behind", need: 50 } | null }
+SureRow = { said, trades, worked, rate: Range, verdict: "early" | "over" | "under" | "fits" | "unclear" }
+```
+
+- `rate` is in percent with its 95% Wilson range. `early`: under 10 trades. `over`: the whole range is below what was said; `under`: above. `fits`:
+  the whole range is within 15 points of it. Anything else is `unclear`.
+- `score.brier` is the mean of (chance − result)², `average` the same for saying `averagePct`, the share that worked, every time. The verdict
+  is the forecasts' own claim (`forecast.ScoreChances`): none under 50 trades, then only when a 90% range leaves out "no difference".
+- The filters of `GET /api/journal/stats` apply. The export ends with a `sure` column. `get_journal` gives the agent the same (`howSure`,
+  `saidChancePct`).
 
 ### Holding planner (auth required, 0 credits)
 What past holds of the same length came to at each leverage, what it would have taken to outlast them, what the time
@@ -5718,7 +5850,11 @@ A rule that needs something the account does not show (its worth, a stop, a pric
 one broken position makes the rule `broken`. `unread`: an imported account, one never read, or one not read for 5 minutes with
 something open (40 without). The day's result is worked back from what is held now: the fills since are taken back, and what
 was held at the start is priced from the 15-minute candle that ended then (`estimated`), unless our candles are of something
-else than the exchange's price says. There is no latch here: the result is the one now.
+else than the exchange's price says. A reached loss limit latches here too (`live_latches`), for each account read from an
+exchange: it is looked at every minute and on each read of the report, the finding says "You were down $300 earlier today",
+and `day` and `week` stay the result now. Resetting the paper account doesn't touch it. Nothing latches while the
+executions known don't add up to what is held (a fill not read yet, or a position older than the history), nor for an account
+entered by hand, where a loss can be a typing mistake: those show the result now.
 
 `POST /api/plan/check` `{ "symbol", "side": "buy"|"sell", "notional"?|"qty"?, "price"?, "stopLoss"?, "takeProfit"?, "leverage"? }`
 checks a paper order without placing it. `price` is a limit order's; without it the mark now. Bad input 400, no price 502 →
@@ -5979,17 +6115,33 @@ condition and `reason_due` once per review date (§3 "Notifications"); Today sho
 
 ### My trades (real accounts, read-only)
 What the user really holds on an exchange, beside the paper account and never mixed with it. Foretrade reads; there is
-no code that places, changes or cancels an order, and no field that takes a key. Three kinds of account, 5 in all per user:
+no code that places, changes or cancels an order, and it keeps no key that could. Five kinds of account, 5 in all per user:
 
 | `venue` | where its positions come from |
 |---|---|
 | `popdex` | PopDEX's public account API, by wallet address. The address is public information (the exchange shows any account to anyone who knows it); the server sends it to PopDEX |
+| `binance` | Binance USDⓈ-M futures, with the user's API key that can only read |
+| `bitget` | Bitget USDT-M futures, classic or unified account, with such a key and its passphrase |
 | `manual` | positions the user enters, from any exchange |
 | `import` | worked out from a CSV file of fills |
 
-**Keys are refused.** Any text field that holds a run of 48 or more letters and digits (a private key, an API secret) or 11
+**Secrets are refused** everywhere but in the three fields for an exchange key. Any other text field that holds a run of 48 or more letters and digits (a private key, an API secret) or 11
 or more short words (a seed phrase) is a 400 that says so and advises to treat the key as exposed if it was shared. It is
 not stored, logged or repeated in the answer. The web app makes the same check before anything is sent.
+
+**Exchange keys** (`binance`, `bitget`). A key is stored only after the exchange said that it can read and do nothing else:
+Binance `/sapi/v1/account/apiRestrictions` (Enable Reading and no other box), Bitget `/api/v2/spot/account/info` (only
+read codes, futures orders and holdings among them) or, for a unified account, `/api/v3/account/info` (`permType` read-only). A key
+that can trade, transfer or withdraw is a 400 that names the boxes to untick; an answer that can't be had is a 409, one with a
+right or a spelling this version does not know a 400. In each case nothing is stored. Then the futures account is read once: a
+key the exchange does not show it to is a 400 too. The key is sealed under `SECRET_KEY` (none set: 409) with the account id
+bound to it, follows a `SECRET_KEY_PREVIOUS` rotation, is never in an answer (only `key.hint`, the API key's last 4 characters), an error
+or a log, and goes with the account. Its rights are asked again every hour. A key that gained one is deleted, the account stops
+(`key_rights`) and an urgent `exchange_key` item goes to the bell. An answer that is not understood stops the reading (`key_unclear`)
+until a later one is. While the exchange can't be asked, the last good answer counts for 24 hours. Two keys of one exchange account are
+known as one by its id there: Bitget's in the answer about the rights, Binance's from `/api/v3/account`, of which nothing else is kept. If Binance
+does not tell it, only the same key is recognised. A removed key can still be in an older backup of the database, sealed: delete it at the
+exchange as well.
 
 **Routes.** A resource of another user is a 404.
 
@@ -5997,8 +6149,9 @@ not stored, logged or repeated in the answer. The web app makes the same check b
 |---|---|
 | `GET /api/live` | → `LiveSnapshot`. Never waits for an exchange. Tells the background reader that the user is looking |
 | `GET /api/live/fills?account=&limit=` | → `{ "fills": LiveFill[] }`, the newest first, 1..200 (default 50) |
-| `POST /api/live/accounts` | `{ "venue", "address"?, "label"?, "balance"? }` → 201 `{ "account": LiveAccount, "subaccounts": string[] }`. PopDEX: 400 when it has no such account, 409 when it does not answer; the positions are read before the answer, the past afterwards. `subaccounts`: the wallet's own, each an address to add by itself. `balance`: manual and import only |
-| `PATCH /api/live/accounts/{id}` | `{ "label"?, "balance"? }` → `{ "account" }`. `balance: null` forgets it; 400 for a PopDEX account |
+| `POST /api/live/accounts` | `{ "venue", "address"?, "label"?, "balance"?, "key"?, "secret"?, "passphrase"? }` → 201 `{ "account": LiveAccount, "subaccounts": string[] }`. PopDEX: 400 when it has no such account, 409 when it does not answer; the positions are read before the answer, the past afterwards. `subaccounts`: the wallet's own, each an address to add by itself. `balance`: manual and import only. `key` and `secret`: Binance and Bitget only, `passphrase`: Bitget only; 409 for an account read already |
+| `PUT /api/live/accounts/{id}/key` | `{ "key", "secret", "passphrase"? }` → `{ "account" }`. Another key for the same account, checked as a new one; its history stays. 400 for an account without a key, and for a key of another account at that exchange |
+| `PATCH /api/live/accounts/{id}` | `{ "label"?, "balance"? }` → `{ "account" }`. `balance: null` forgets it; 400 for an account read from an exchange |
 | `DELETE /api/live/accounts/{id}` | → 204. Deletes everything stored for it |
 | `POST /api/live/positions` | `PositionInput` → 201 `{ "account", "positionId" }` |
 | `PUT /api/live/positions/{id}` | `PositionInput`, whole → `{ "account" }`. Once part of it is closed, its symbol, side, entry and opening time are fixed (409) |
@@ -6007,7 +6160,7 @@ not stored, logged or repeated in the answer. The web app makes the same check b
 | `POST /api/live/import/preview` | `ImportInput` → what importing would do, storing nothing: `{ "rows", "fills", "known", "errorCount", "errors": [{ "row", "message" }] (20 at most), "timeZone", "first", "last", "symbols": [{ "venueSymbol", "symbol", "fills" }], "sample": LiveFill[], "open": LivePosition[] }` |
 | `POST /api/live/import` | `ImportInput` → `{ "account", "added", "known", "skipped" }` |
 
-409 `conflict`: a sixth account, an address followed already, more than 10 PopDEX accounts added in a minute, a closed
+409 `conflict`: a sixth account, an address followed already, more than 10 accounts or keys tried in a minute, a closed
 position, 200 positions by hand or 100,000 fills in one account.
 
 `PositionInput` = `{ "accountId"?, "label"?, "symbol", "side": "long"|"short", "qty", "entry", "leverage" (1..200), "stop"?, "target"?,
@@ -6017,25 +6170,29 @@ makes a new account; without either, the user's first account of that kind is us
 ```ts
 type LiveSnapshot = { at: string; accounts: LiveAccount[] } // the account with the position closest to liquidation first
 type LiveAccount = {
-  id: string; venue: 'popdex' | 'manual' | 'import'; label: string; address: string; createdAt: string
+  id: string; venue: 'popdex' | 'binance' | 'bitget' | 'manual' | 'import'; label: string; address: string; createdAt: string
   estimated: boolean // equity, margin and liquidation are worked out by Foretrade, not read from the venue
-  syncedAt: string | null; problem: '' | 'unreachable' | 'no_account' // the last whole read, and why a later one failed
+  key: { hint: string; ipBound: boolean | null; checkedAt: string } | null // Binance, Bitget; null once it was deleted. ipBound null: not told
+  syncedAt: string | null // the last whole read, and why a later one failed:
+  problem: '' | 'unreachable' | 'no_account' | 'restricted' /* not from this location */ | 'key_refused' | 'key_rights' | 'key_unclear' | 'key_unreadable' /* SECRET_KEY changed */
   balance: number | null; balanceAt: string | null
   equity: number | null; freeMargin: number | null
   marginRatioPct: number | null // maintenance margin / equity of the cross margin; liquidation at 100. Null with no cross position
   notional: number; effectiveLeverage: number | null // Σ |size| × mark, and that / equity
   unrealizedPnl: number | null; fundingPerDay: number | null // < 0 = pays
   positions: LivePosition[] // closest to liquidation first, unknown last
-  history: { fills: number; first: string | null; last: string | null; complete: boolean; limited: boolean }
+  history: { fills: number; first: string | null; last: string | null; complete: boolean; limited: boolean } // complete: false too while a changed position's fills, or a page that failed, are still to be read
 }
 type LivePosition = {
   id: string // of one entered by hand, else ''
   accountId: string; symbol: string; known: boolean; venueSymbol: string // known: /trade/{symbol} exists
   side: 'long' | 'short'; qty: number; entry: number
   mark: number | null; markSource: string; notional: number | null
+  stopped: boolean // mark no longer moves (a halted market, a late feed): what follows from it may be wrong
   leverage: number | null; marginMode: 'cross' | 'isolated' | ''; margin: number | null // leverage: the setting
   unrealizedPnl: number | null; unrealizedPctMargin: number | null; unrealizedPctEquity: number | null
   liquidationPrice: number | null; liquidationMovePct: number | null; liquidationEstimated: boolean // move from the mark, < 0 = a fall
+  liquidationUnknown: '' | 'price' | 'leverage' | 'others' | 'exchange' /* Binance, Bitget: it gives none */ // what is missing to tell where; '' with no liquidationPrice: no price does
   stops: 'set' | 'none' | 'unknown'; stop: LiveExit | null; target: LiveExit | null
   fundingPaid: number | null; fundingRatePct: number | null; fundingPerDay: number | null // paid < 0; the rate is hourly
   fees: number | null; openedAt: string | null
@@ -6063,13 +6220,37 @@ account with 100,000 fills is no longer read for more (`limited`). *Unverified:*
 positions and hedge mode follow PopDEX's documentation and were not seen on a live account. A resting order that does not
 read as documented makes `stops` "unknown", never "none".
 
+**Reading Binance and Bitget.** *From documentation, not seen live:* neither could be reached from where this was written. The
+same task reads them, in windows of 7 days. All requests go through `internal/live/readonly`: signed `GET`s to fixed hosts and a
+fixed list of paths, 8 seconds each, no redirect followed, the clock taken from the exchange when it refuses ours, at most 600 of Binance's
+2,400 weight a minute and 8 requests a second to Bitget. HTTP 451 is `restricted` and asked again after an hour. What they do not say is null:
+
+- Binance (`/fapi/v3/account`, `accountConfig`, `v3/positionRisk`, `symbolConfig`, `openOrders`, `openAlgoOrders`, `userTrades`, `income`): no
+  funding or fees since a position opened, and no opening time; a funding payment has no rate or size (0). `cause` is never told. `userTrades` wants
+  a symbol, so the income names the ones traded: a trade with no fee and no result in a contract no longer held is missed.
+  Trades and funding of a contract that is not in dollars (ETHBTC) are left out. Without multi-assets
+  mode the equity is the dollar assets' (USDT, USDC, …), and `marginRatioPct` the worse asset's.
+- Bitget classic (`/api/v2/mix/…`: accounts, all-position, orders-plan-pending, fills, bill) and unified (`/api/v3/…`: account/assets,
+  current-position, unfilled-strategy-orders, fills, financial-records). A code 40085 says that the account is unified. In the classic hedge
+  mode an order's `side` is the position's, so closing a long is a "buy" there and a "sell" here. Funding and fees since opening are null for a
+  classic account, the free margin for a unified one, the funding rate for both. A resting limit order that takes a profit is not read.
+- A liquidation price of 0: a unified Bitget account documents it as "liquidation will not occur". Binance and classic Bitget do not say what it
+  means, so it is `liquidationUnknown: 'exchange'`, never "none", and no estimate is made on PopDEX's steps. One case is certain without
+  them: a long worth less than the one dollar coin behind it, after all maintenance.
+- Portfolio margin, coin-margined and (Bitget) USDC-margined contracts are not read. A trailing stop, a trigger order whose effect is not told
+  and an order of an unknown type make `stops` "unknown".
+- `symbol`: Binance's stock contracts are Foretrade's own rows for them (`NVDA@BINANCE`), coins the coin. At Bitget the stocks its own guides
+  name (`bitgetStocks`) and coins; every other contract keeps the exchange's name.
+
 **Estimates.** For `manual` and `import`, the price is Foretrade's own mark for the symbol (`markSource`), else PopDEX's
 contract of that name; margin and liquidation use PopDEX's published tiers, or a flat 60% of the initial margin where the
 leverage or contract is not PopDEX's. With a `balance` (stated by the user without open profit; what is realized
 afterwards, less fees in dollars, is added) all positions share it as cross margin; positions in one symbol move together
 there, a long and a short of it included. An imported file without a realized profit column has its results worked out from
 its fills. Without a balance, each stands on the margin
-its leverage implies. An imported account has no leverage, so its liquidation is unknown until a balance is stated.
+its leverage implies. With a balance and a position without a price, the liquidation of all of them is unknown (`others`).
+Where PopDEX itself answers 0 for a liquidation price, which it does when it can't tell, the same estimate on its own tables
+stands in (`liquidationEstimated`), isolated positions apart from the shared margin. An imported account has no leverage, so its liquidation is unknown until a balance is stated.
 
 **Files.** CSV split by commas, semicolons or tabs, at most 20,000 rows, with the column names in one of the first 20 lines:
 `time, symbol, side, qty, price`, and optionally `fee, fee_asset, realized_pnl, position_side, id, order_id, maker`. Common
@@ -6103,8 +6284,8 @@ type RiskBook = RiskSummary & {
   id: string; account: "paper" | "real"; label: string
   liquidates: boolean              // false: the paper account on standard rules
   estimated: boolean               // equity and margin worked out here, not read from the exchange
-  syncedAt: string | null; problem: string // of a followed real account, as in "My trades"
-  answer: string[]                 // the result in one or two sentences; [] with nothing open
+  syncedAt: string | null; problem: string // of a followed real account, as in "My trades"; of the paper account while its prices can't be read
+  answer: string[]                 // the result in one or two sentences; [] with nothing open or nothing priced
   positions: RiskPosition[]        // the largest first
   leftOutPct: number               // share of the exposure no past day could be played for
   cut: RiskCut | null              // the half-close that takes most off the worst day per dollar closed; null with one position, or when none helps
@@ -6152,6 +6333,9 @@ type RiskTrial = { book: string; account: "paper" | "real"; before: RiskCompared
 type RiskCompared = RiskSummary & { leftOut: string[]; shock: RiskPast | null }
 ```
 
+- **Prices down.** While the paper account's prices can't be read the answer is still `200` with every real account. The paper
+  book then names its positions with `value: null` and `leftOut: "unpriced"`, `equity: null`, `roomKnown: false` and a `problem`
+  that says so; a what-if on it is `502 upstream`. With nothing open it needs no price.
 - **One clock.** A day ends at midnight UTC. A coin is then at its bar's close, a stock in New York or Europe at that date's
   close, and a stock in Asia at the **open of its next session**, up to two hours later: its close of the same date is from
   before New York opened, and close to close would put one fall on two days. On a Friday that open is Monday's; before a
@@ -6164,7 +6348,8 @@ type RiskCompared = RiskSummary & { leftOut: string[]; shock: RiskPast | null }
   across one weekend are added up even when the markets opened on different days. Coins count in weekends only.
 - **Liquidation.** The shared margin is used up when the maintenance margin of the positions at that day's prices reaches the
   equity; an isolated position stands on its margin and open result alone, which is taken off the shared equity. Margin is `paper.PerpMargin`: the terms the paper
-  account trades each symbol on, and for a real position the ones "My trades" estimates with. Funding, fees and stops are not counted.
+  account trades each symbol on, and for a real position the ones "My trades" estimates with: all entries of one contract on one
+  side are one position, and a long and a short of it have one price between them. Funding, fees and stops are not counted.
 - **Bets** are measured on up to two years of weekdays that all measured positions share, a weekend inside its Monday. `effective` is
   (Σλ)²/Σλ² over the eigenvalues of the positions' covariance in dollars. A cluster has an average correlation of at least 0.6
   in the direction held; a hedge is a pair at -0.6 or below. `riskPct` is a position's part of the variance; they add up to 100.
@@ -6235,14 +6420,16 @@ for, listed Asian stocks included. The star on the trade page and the last card 
   so is an eleventh list.
 - `PATCH /api/watchlists/{id}` `{ name?: string, order?: string[] }` → `{ "list" }`. `order` is every symbol of the list once, else `409 conflict` (it changed elsewhere).
 - `DELETE /api/watchlists/{id}` → 204.
-- `PUT /api/watchlists/{id}/items/{symbol}` `{ note?: string, target?: number | null }` → `{ "list" }`: adds the market at the end, or changes it there.
+- `PUT /api/watchlists/{id}/items/{symbol}` `{ note?: string, target?: number | null, expect?: WatchSeen }` → `{ "list" }`: adds the market at the end, or changes it there.
   A field left out stays; `null` clears the target. `{id}` may be `default`, here and in the next: the first list, made ("Watchlist") when there is none.
   A note has at most 200 characters. An unknown symbol → 400, a 41st → 409.
+  `expect` is how the entry stood when the change was drafted (an agent card's `was`): when it is no longer so → `409`, unless it reads as asked already.
 - `DELETE /api/watchlists/{id}/items/{symbol}` → `{ "list" }`; one that is not on it changes nothing.
 - `GET /api/watchlists/{id}/rows` → `{ "rows": WatchRow[], "more": boolean }`, in the list's order.
 
 ```ts
 type Watchlist = { id: string; name: string; items: WatchItem[] }
+type WatchSeen = { listed: boolean; note: string; target: number | null }  // not listed: "" and null
 type WatchItem = { symbol: string; name: string; note: string; target: number | null
   currency: string }  // the target's: a quote-feed stock's own (JPY), else USD
 type WatchRow = WatchItem & {
@@ -6440,7 +6627,8 @@ Yahoo sends no events, every date is `unknown` or the user's. The states, best f
 **How it moved.** The median size and the largest of the last 8 moves (fewer when fewer are known, `n`). A company: its own
 listing's close to close on the report's day (before the open), the next one (after the close) or both days (`over: 2`, hour
 unknown). A macro event: the S&P 500 on the first New York session to close after it. `liquidation` (earnings only) is the
-closest of the user's own positions in it; with none, a new long at the most leverage PopDEX gives, on isolated margin.
+closest of the user's own positions in it (`pct` 0 or less: its price is past the liquidation already; `leverage` 0: not known);
+with none, a new long at the most leverage PopDEX gives, on isolated margin.
 
 **Reminders.** With the switch on, once a minute: for the earnings of what the user holds, and for Fed decisions, CPI and the
 jobs report while they hold anything, one bell item in the last 24 hours before (`event_day`) and one in the last hour
@@ -6710,12 +6898,18 @@ type StrategyScan = {
   rows: ScanRow[]                        // long, short, then flat; the newest signal first
   failed: { symbol: string; reason: string }[]
   read: string[]                         // plain sentences; empty while it runs
+  chance: ScanChance | null              // null while it runs, with under two markets of 10 trades, and for older scans
   createdAt: string; finishedAt: string | null
 }
+type ScanChance = { runs: number; markets: number // 400; the markets with 10 trades or more
+  bestPct: number; highPct: number       // the best market of a scan at random dates: the middle run, and what 1 in 20 was above
+  topPct: number                         // the best of these markets under the rules
+  standOut: string[] }                   // symbols that did better than luck gives the best of that many markets
 type ScanRow = StrategySignal & {        // side, since, asOf: as on the strategy's own page
   symbol: string; name: string; price: number // the last closed bar's close
   movePct: number | null                 // how far price went the signal's way since; null when flat or given on the last bar
   totalReturnPct: number; buyHoldReturnPct: number; maxDrawdownPct: number; winRatePct: number | null; trades: number; shortSample: boolean
+  betterThanPct: number | null           // of its own trades at random dates; null under 10 trades
   watching: boolean                      // the user hears when these rules change side on it
 }
 ```
@@ -6723,6 +6917,11 @@ type ScanRow = StrategySignal & {        // side, since, asOf: as on the strateg
 the user's positions, running autopilot, followed signals, active alerts and saved strategies, 60 at most. Each market is a plain backtest of the spec over its own
 `bars`. Four markets are read at once over all users, bars are kept until the next one closes, and Hyperliquid is asked for at most
 about 500 of its 1,200 weight a minute. A scan ends after 8 minutes; what it did not reach is in `failed`.
+
+**Best of many.** Picking the best of 60 markets finds a good-looking one even when the rules know nothing. So each market's trades are also
+taken at random dates (400 times), and each of those 400 scans has its own best market. A market stands out when, measured in its own spread, it
+beats the best market of 95% of them. On made-up prices that names one in 5% of scans (13% for rules that buy dips); rules with a dozen trades
+hardly ever show an edge this way, so none standing out proves nothing.
 
 **Following on another market.** `PUT` and `DELETE /api/strategies/{id}/watch` take `?symbol=`: the same rules on that market, with their own
 bell entry (`Unknown symbol.` → `400`). Without it, or with the strategy's own symbol, it is the strategy's own watch. All count towards the 20.
@@ -6734,7 +6933,8 @@ of the stop to break-even, a trailing stop, limit orders that carry all of it an
 position built in steps. Paper only, as everything here. The server looks at prices every 15 s and only at the last
 price; a real venue checks continuously, so a wick between two looks is missed and a gap fills past a level.
 
-**Partial close.** `POST /api/portfolio/close` `{ symbol, pct?: number, qty?: number, proposalId?: string }`: `pct` (0 < pct ≤ 100) or
+**Partial close.** `POST /api/portfolio/close` `{ symbol, pct?: number, qty?: number, proposalId?: string, expectQty?: number }`
+(`expectQty`, signed: `409` when the position is another size by now): `pct` (0 < pct ≤ 100) or
 `qty` (> 0) of the position, or all of it with neither. The size is taken from the position under the account lock and never
 opens the other side: more than it holds closes it. `source: "manual"`, note "Closed 25%" or "Partial close" (a full close
 has none). A part worth under $1 → 400. `proposalId` is a client's own id: a repeat is `409 conflict` and changes nothing.
@@ -6756,9 +6956,10 @@ type PositionExits = { // Position.exits; absent when the position has none
 ```
 
 `PUT /api/portfolio/positions/{symbol}/exits` `ExitPlan & { stopLoss?: number | null, takeProfit?: number | null, expectQty?: number,
-dryRun?: boolean }` → `200 { "portfolio": Portfolio }`: replaces the exits of an open position (an empty plan clears them).
+expect?: { stopLoss, takeProfit, exits }, dryRun?: boolean }` → `200 { "portfolio": Portfolio }`: replaces the exits of an open position (an empty plan clears them).
 An absent `stopLoss` / `takeProfit` keeps the position's, `null` clears it. `expectQty` (signed): `409 conflict` when the position is
-another size by now. `dryRun` returns the portfolio as it would be and stores nothing. No position → 404. `400` names the rule broken.
+another size by now. `expect` is what hung on the position when the change was drafted (an agent card's `current`): `409` when the
+user has set something else since; a stop moved by its own trail or break-even move is no change. `dryRun` returns the portfolio as it would be and stores nothing. No position → 404. `400` names the rule broken.
 `POST /api/orders` and a buy/sell `POST /api/alerts` at a price take the same plan as `exits`; it replaces those of the resulting
 position, and an order without it keeps them.
 
@@ -6780,7 +6981,7 @@ position, and an order without it keeps them.
   from the row it reads under the account lock: a crash or a second server fills none of them twice. In a halted pair exits fill at
   its last price and move no stop; on a quote feed with a stale quote they wait.
 
-**Orders that carry exits and expire.** A buy/sell price alert also takes `exits` and `expiresAt` (ISO 8601, a minute to a year ahead;
+**Orders that carry exits and expire.** A buy/sell price alert also takes `sure` ("How sure you were"), `exits` and `expiresAt` (ISO 8601, a minute to a year ahead;
 absent = until cancelled). `r` counts from the trigger price. `Alert` gains `exits?: ExitPlan` (prices, trail measured), `expiresAt?: string`,
 `group?: { id: string; kind: "oco" | "staged"; step: number; size: number }`, and the status `expired` (then `firedAt` is when it
 ended). An order past its time never fills, not even in the pass that ends it.
@@ -6810,7 +7011,7 @@ their price now, and funding, other resting orders and exits that fire on the wa
 the user: a step after the account's liquidation (`liquidated`), a step the account can't carry (`no_margin`), a stop past the
 liquidation price, a trailing stop that would close the position before step 2.
 
-`POST /api/alerts/staged` `StagedPlan & { expiresAt?, note?, source?, proposalId? }` → `201 { "trade": Trade | null, "alerts": Alert[], "preview": StagedPreview }`:
+`POST /api/alerts/staged` `StagedPlan & { expiresAt?, note?, source?, proposalId?, sure? }` → `201 { "trade": Trade | null, "alerts": Alert[], "preview": StagedPreview }`:
 the first step's market order (`now`; note "Step 1 of 4") and the rest as resting orders, all in one transaction. Targets in `r` count
 from the average of all steps. Each fill sets the plan's stop, targets and trail on the position as it then is (note "Alert: NVDA
 below $180.00 · step 2 of 4"). Once the position the steps were building ends, however it ends, the rest are cancelled in the same transaction (`error`: "The position these steps were building was closed."); before
@@ -6986,7 +7187,7 @@ type AuditEntry = { id: string; action: AuditAction;
   // user.update          { name?: { from, to }, role?: { from, to }, creditLimit?: { from, to } }  (changed fields only)
   // user.disable         { sessionsRevoked: number, devicesRemoved: number, autopilotsStopped: number, copyPlansStopped: number }      user.enable  {}
   // user.password        { generated: boolean, sessionsRevoked: number, devicesRemoved: number }
-  // user.sessions_revoke { sessionsRevoked: number, devicesRemoved: number }
+  // user.sessions_revoke { sessionsRevoked: number, devicesRemoved: number, tokensRemoved: number }
   // user.portfolio_reset {}
   // user.credits_reset   { creditsBefore: number }
   // user.delete          { name, role }
@@ -7000,7 +7201,7 @@ type AuditEntry = { id: string; action: AuditAction;
 | `GET /api/admin/users/{id}` | — | `200 AdminUserDetail` (the object itself: `{ user, defaultCreditLimit, usage, counts, portfolio, trades, activity, audit }`) | 404 |
 | `PATCH /api/admin/users/{id}` | `{ name?: string, role?: Role, creditLimit?: number \| null, disabled?: boolean }`: absent = unchanged, `creditLimit: null` = back to the default; at least one field | `200 { user: AdminUser }`. `disabled: true` sets `disabled_at = now()`, deletes all their sessions, removes the phones and browsers that take their notifications and stops their running autopilot and active copy plans (`stopReason: "account_disabled"`, positions kept, no market call) atomically in the same transaction, even while the live job is off (a running forecast or arena run still finishes; its credits were spent); `false` clears it (they sign in again). Audit: `user.disable` / `user.enable` when the status changes, `user.update` when name/role/creditLimit change | 400, 404, 409 self-disable/self-demote, last active admin |
 | `POST /api/admin/users/{id}/password` | `{ password?: string }`: omitted → generated | `200 { user: AdminUser, password?: string }` (`password` only when generated). Deletes all the target's sessions except the caller's current one (resetting your own password keeps you signed in here) and all the phones and browsers that take their notifications. A disabled account stays disabled. Audit `user.password` | 400, 404, 409 managed account |
-| `POST /api/admin/users/{id}/sessions/revoke` | `{}` | `200 { user: AdminUser, revoked: number }`. Deletes all their sessions except the caller's current one, and removes their devices as above. Audit `user.sessions_revoke` (also when 0) | 404 |
+| `POST /api/admin/users/{id}/sessions/revoke` | `{}` | `200 { user: AdminUser, revoked: number, tokens: number }`. Deletes all their sessions except the caller's current one, removes their devices as above and all their access tokens (`tokens`: how many). Audit `user.sessions_revoke` (also when 0) | 404 |
 | `POST /api/admin/users/{id}/reset-portfolio` | `{}` | `200 { user: AdminUser, portfolio: Portfolio \| null }`. Same as `POST /api/portfolio/reset` for that user (cash = starting balance; positions and trades deleted). Audit `user.portfolio_reset` | 404 |
 | `POST /api/admin/users/{id}/reset-credits` | `{}` | `200 { user: AdminUser }`. Today's (UTC) usage → 0. A running arena run's later refund floors at 0. Audit `user.credits_reset` | 404 |
 | `DELETE /api/admin/users/{id}` | `{}` (the console asks the admin to type the user's email first; the server does not) | `204`. Deletes the account and everything that cascades from it (sessions, paper account, positions, trades, usage, chats, forecasts, strategies, AI portfolios, arena runs, script alert address and signals). A running forecast or arena run stops at its next write. Audit `user.delete` | 404, 409 self, last active admin |
@@ -7571,6 +7772,9 @@ create table journal_settings (user_id uuid primary key references users on dele
 create table journal_excursions (user_id uuid not null references users on delete cascade, trade_id text not null, closed_at timestamptz not null,
   bar text not null default '', best double precision, worst double precision, reason text not null default '',
   measured_at timestamptz not null default now(), primary key (user_id, trade_id));
+-- 0071_journal_exits.sql: next_at null = nothing in it changes any more
+create table journal_exits (user_id uuid not null references users on delete cascade, trade_id text not null, print text not null,
+  verdict jsonb not null, review jsonb not null, next_at timestamptz, measured_at timestamptz not null default now(), primary key (user_id, trade_id));
 create table journal_reviews (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,
   account text not null check (account in ('paper', 'real')), week_start date not null, zone text not null,
   status text not null default 'running' check (status in ('running', 'completed', 'failed')), error text not null default '',
@@ -7600,6 +7804,13 @@ create table plan_baselines (user_id uuid not null references users on delete ca
 create table plan_latches (user_id uuid not null references users on delete cascade, key text not null check (key in ('dayLoss', 'weekLoss')),
   at timestamptz not null, until timestamptz not null, reached_at timestamptz not null, loss double precision not null,
   limit_usd double precision not null, primary key (user_id, key, at));
+-- 0073_pauses_and_latches.sql: since when a missing price holds up the paper liquidation (null: nothing does), and the loss
+-- limits a followed real account reached
+alter table accounts add column liquidation_paused_at timestamptz;
+create table live_latches (account_id uuid not null, user_id uuid not null, key text not null check (key in ('dayLoss', 'weekLoss')),
+  at timestamptz not null, until timestamptz not null, reached_at timestamptz not null, loss double precision not null,
+  limit_usd double precision not null, estimated boolean not null, primary key (account_id, key, at),
+  foreign key (account_id, user_id) references live_accounts (id, user_id) on delete cascade);
 -- 0054_value.sql: conviction ideas (§3). Accounts point in time, one row per company, the forward record, saves and notes
 create table value_facts (symbol text not null, source text not null check (source in ('yahoo', 'sec')), concept text not null,
   period_start date not null, period_end date not null, value double precision not null, filed date not null, estimated boolean not null,
@@ -7749,7 +7960,12 @@ create table access_tokens (id uuid primary key default gen_random_uuid(), user_
 create table paper_drafts (id uuid primary key default gen_random_uuid(), token_id uuid not null references access_tokens on delete cascade,
   user_id uuid not null references users on delete cascade, input jsonb not null, price double precision not null,
   created_at timestamptz not null default now(), expires_at timestamptz not null, trade jsonb /* once placed */); -- cleared after a day
+-- 0067_strategy_checks.sql: strategy_scans gains chance jsonb (ScanChance; null for older scans)
 -- strategy_watches gains symbol text not null default '' ('' = the strategy's own market); primary key (user_id, strategy_id, symbol)
+-- 0072_how_sure.sql: §3 "How sure you were". Append-only, null = taken back; alerts gains sure smallint, on a buy or sell at a price only
+create table trade_sure (id bigint generated always as identity primary key, user_id uuid not null references users on delete cascade,
+  trade_id text not null, pct smallint check (pct in (30, 40, 50, 60, 70, 80, 90)), at timestamptz not null default clock_timestamp());
+create index trade_sure_trade on trade_sure (user_id, trade_id, id);
 -- 0068_deliveries.sql: retries, channel health and the server's own pulse (contract "Notification channels", "When Foretrade is off")
 create table notification_outbox (id uuid primary key, user_id uuid references users on delete cascade, channel text,
   device_id uuid references push_subscriptions on delete cascade /* push only */, title text, body text, path text, tag text, urgency text,
@@ -7762,6 +7978,10 @@ alter table notification_deliveries drop column error;
 create table notification_alive (user_id uuid primary key references users on delete cascade, since timestamptz); -- a row: on
 create table server_pulse (id int primary key check (id = 1), at timestamptz); -- when all the checks had last worked
 create table backup_runs (id bigint primary key, at timestamptz, ok boolean, nightly boolean, bytes bigint); -- written by scripts/backup.sh
+-- 0070_exchange_keys.sql: §3 "My trades", exchange keys. live_accounts.venue gains 'binance' and 'bitget'
+create table live_keys (account_id uuid primary key, user_id uuid not null, venue text check (venue in ('binance','bitget')), sealed bytea /* null: deleted */,
+  hint text not null, ref text not null /* which exchange account */, unified boolean, ip_bound boolean, checked_at timestamptz not null,
+  unique (user_id, venue, ref), foreign key (account_id, user_id) references live_accounts (id, user_id) on delete cascade);
 ```
 
 ## 5. Configuration (env)

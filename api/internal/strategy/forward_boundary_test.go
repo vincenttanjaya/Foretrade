@@ -77,7 +77,7 @@ func TestForwardSubsecondPublicationRejectsKnownCross(t *testing.T) {
 			} {
 				t.Run(pub.name, func(t *testing.T) {
 					since := time.Unix(7200, 0).Add(pub.offset)
-					res := forwardRun(tc.spec, since, tc.candles)
+					res := forwardRun(tc.spec, since, tc.candles, nil)
 					if res == nil {
 						t.Fatal("four eligible closed bars with price-only rules must produce a forward run")
 					}
@@ -160,7 +160,7 @@ func TestForwardFirstAllowedOpenPricesTradeAndBenchmark(t *testing.T) {
 			for _, offset := range []time.Duration{time.Nanosecond, time.Millisecond} {
 				t.Run(offset.String(), func(t *testing.T) {
 					since := time.Unix(7200, 0).Add(offset)
-					res := forwardRun(tc.spec, since, tc.candles)
+					res := forwardRun(tc.spec, since, tc.candles, nil)
 					if res == nil || len(res.Trades) != 1 {
 						t.Fatalf("post-publication close must trade once: %+v", res)
 					}
@@ -178,7 +178,7 @@ func TestForwardFirstAllowedOpenPricesTradeAndBenchmark(t *testing.T) {
 					if !slices.Equal(res.Equity, tc.wantEquity) || !slices.Equal(res.Benchmark, tc.wantBench) {
 						t.Errorf("curves = %+v / %+v, want %+v / %+v", res.Equity, res.Benchmark, tc.wantEquity, tc.wantBench)
 					}
-					part := forwardRun(tc.spec, since, tc.candles[:5])
+					part := forwardRun(tc.spec, since, tc.candles[:5], nil)
 					if part == nil {
 						t.Fatal("three eligible closed bars must produce the shorter run")
 					}

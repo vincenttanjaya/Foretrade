@@ -21,6 +21,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
+	"github.com/vincenttanjaya/Foretrade/api/internal/realrules"
 	"github.com/vincenttanjaya/Foretrade/api/internal/today"
 	"github.com/vincenttanjaya/Foretrade/api/internal/value"
 )
@@ -83,14 +84,14 @@ func (a *agentRun) deskReads() []llm.Tool {
 		},
 		{
 			Name: "get_journal",
-			Description: "The user's own results, as whole trades. week: 'how am I doing this week?', against the week before. stats: win rate, average win and loss, drawdown and habits over a period. " +
-				"trades: single round trips with their notes and the id propose_note needs. early true means under 20 trades: too few to judge, so say so. Paper and real are separate accounts: never add them up.",
+			Description: "The user's own results, as whole trades. week: 'how am I doing this week?', against the week before. stats: win rate, average win and loss, drawdown and habits over a period, and howSure: the chance they gave a trade before it against how often it worked. " +
+				"trades: single round trips with their notes and the id propose_note needs. exits: 'was it the stock or the leverage?', 'do I sell too early?': what the price did 20 trading days after each closed trade, as verdicts. early true means under 20 trades: too few to judge, so say so. Paper and real are separate accounts: never add them up.",
 			Schema: schema(map[string]any{
-				"view":      pick("Which part.", "week", "stats", "trades"),
+				"view":      pick("Which part.", "week", "stats", "trades", "exits"),
 				"account":   pick("Default paper.", "paper", "real"),
 				"weeks_ago": map[string]any{"type": "integer", "minimum": 0, "maximum": 52, "description": "week only: 0 is this week."},
-				"days":      map[string]any{"type": "integer", "minimum": 1, "maximum": 3650, "description": "stats and trades: only trades closed in the last days."},
-				"symbol":    obj("string", "stats and trades: one ticker."),
+				"days":      map[string]any{"type": "integer", "minimum": 1, "maximum": 3650, "description": "stats, trades and exits: only trades closed in the last days."},
+				"symbol":    obj("string", "stats, trades and exits: one ticker."),
 				"limit":     map[string]any{"type": "integer", "minimum": 1, "maximum": 20, "description": "trades only. Default 8."},
 			}, "view"),
 			Run: a.readJournal,
@@ -354,19 +355,15 @@ func (a *agentRun) sizePosition(ctx context.Context, input json.RawMessage) (str
 	if a.d.Plan == nil {
 		return "", errors.New("position sizing is unavailable right now")
 	}
-	risk, from := 1.0, "assumed: 1% is a common starting point, not the user's own rule"
-	if in.Risk != nil {
-		risk, from = *in.Risk, "given"
-	} else if rules, err := a.d.Plan.Rules(ctx, a.userID); err != nil {
+	risk, from, err := a.d.Plan.RiskFor(ctx, a.userID, in.Risk)
+	if err != nil {
 		return "", deskErr("The user's rules", err)
-	} else if i := slices.IndexFunc(rules, func(r plan.Rule) bool { return r.Key == plan.RiskPerTrade }); i >= 0 {
-		risk, from = rules[i].Value, "the user's own rule"
 	}
-	ans, err := a.d.Plan.SizeOrder(ctx, a.userID, plan.SizeRequest{Symbol: symbol, Side: side, RiskPct: risk, Entry: in.Entry, StopLoss: in.Stop, Leverage: in.Leverage, Equity: in.Equity})
+	ans, err := a.d.Plan.SizeOrder(ctx, a.userID, plan.SizeRequest{Symbol: symbol, Side: side, RiskPct: risk, Entry: in.Entry, StopLoss: in.Stop, Leverage: in.Leverage, Equity: in.Equity, Margin: "isolated"})
 	if err != nil {
 		return "", deskErr("The size", err)
 	}
-	out := map[string]any{"symbol": symbol, "side": in.Side, "account": map[bool]string{true: "paper", false: "the equity you gave, not the paper account"}[in.Equity == nil],
+	out := map[string]any{"symbol": symbol, "side": in.Side, "account": map[bool]string{true: "paper", false: "the equity you gave, not the paper account; isolated margin and a 0.05% fee assumed"}[in.Equity == nil],
 		"equity": round2(ans.Equity), "entry": sig(ans.Entry), "riskPct": risk, "riskFrom": from}
 	if ans.Range != nil {
 		out["averageDailyMovePct"] = round2(ans.Range.Pct)
@@ -411,10 +408,6 @@ func (a *agentRun) myDesk(ctx context.Context, input json.RawMessage) (string, e
 	return "", errors.New("view must be attention, real_positions, rules, calendar or watchlists")
 }
 
-// measuredKinds are the Today items whose words are Foretrade's own. The rest
-// can quote a headline, a note or a question, so they are marked as data.
-var measuredKinds = []string{"liquidation", "stop", "margin", "unknown", "stale", "rule", "earnings", "macro"}
-
 func (a *agentRun) attention(ctx context.Context) (string, error) {
 	all, err := today.New(a.d).All(ctx, a.userID)
 	if err != nil {
@@ -446,10 +439,10 @@ func (a *agentRun) attention(ctx context.Context) (string, error) {
 			if i.Detail != "" {
 				text += " " + i.Detail
 			}
-			if slices.Contains(measuredKinds, i.Kind) {
-				text = clip(text, 300)
-			} else {
+			if i.Quotes() {
 				text = readText(text, 300, &cut)
+			} else {
+				text = clip(text, 300)
 			}
 			x.Items = append(x.Items, item{i.Level, i.Account, i.Symbol, text, i.Value, i.At})
 		}
@@ -486,6 +479,7 @@ func (a *agentRun) realPositions(ctx context.Context) (string, error) {
 		Qty         float64  `json:"qty"`
 		Entry       float64  `json:"entry"`
 		Mark        *float64 `json:"mark"`
+		MarkNote    string   `json:"priceNote,omitempty"`
 		Notional    *float64 `json:"positionUsd"`
 		Leverage    *float64 `json:"leverageSetting"`
 		MarginMode  string   `json:"marginMode"`
@@ -493,6 +487,7 @@ func (a *agentRun) realPositions(ctx context.Context) (string, error) {
 		Liquidation *float64 `json:"liquidationPrice"`
 		LiqMove     *float64 `json:"liquidationMovePct"`
 		LiqEstimate bool     `json:"liquidationIsEstimate"`
+		LiqNote     string   `json:"liquidationNote,omitempty"`
 		Stops       string   `json:"stop"` // set | none | unknown
 		StopPrice   *float64 `json:"stopPrice"`
 		Target      *float64 `json:"targetPrice"`
@@ -516,13 +511,13 @@ func (a *agentRun) realPositions(ctx context.Context) (string, error) {
 	}
 	if len(s.Accounts) == 0 {
 		a.summary = "No real account is connected"
-		return "The user has connected no real account, so what they really hold is unknown. They can add one on the My trades page: a public wallet address, a file of fills or by hand, never a key.", nil
+		return "The user has connected no real account, so what they really hold is unknown. They can add one on the My trades page: a public PopDEX address, a Binance or Bitget key that can only read, a file of fills, or by hand. A key belongs on that page only, never in this chat.", nil
 	}
 	const most = 20
 	cut, n, bad := false, 0, 0
 	out := []account{}
 	for _, x := range s.Accounts {
-		y := account{Account: "real", Name: readText(x.Label, 60, &cut), Venue: x.Venue, ReadAt: x.SyncedAt, Problem: x.Problem, Estimated: x.Estimated, Equity: round2P(x.Equity), Free: round2P(x.FreeMargin),
+		y := account{Account: "real", Name: readText(x.Label, 60, &cut), Venue: x.Venue, ReadAt: x.SyncedAt, Problem: x.ProblemText(), Estimated: x.Estimated, Equity: round2P(x.Equity), Free: round2P(x.FreeMargin),
 			Ratio: round2P(x.MarginRatioPct), Effective: round2P(x.EffectiveLeverage), Pnl: round2P(x.UnrealizedPnl), Positions: []position{}}
 		if x.Problem != "" {
 			bad++
@@ -532,6 +527,12 @@ func (a *agentRun) realPositions(ctx context.Context) (string, error) {
 			z := position{Symbol: clip(p.Symbol, 24), Side: p.Side, Qty: sig(p.Qty), Entry: sig(p.Entry), Mark: sigP(p.Mark), Notional: round2P(p.Notional), Leverage: p.Leverage, MarginMode: cmp.Or(p.MarginMode, "unknown"),
 				Pnl: round2P(p.UnrealizedPnl), Liquidation: sigP(p.LiquidationPrice), LiqMove: round2P(p.LiquidationMovePct), LiqEstimate: p.LiquidationEstimated, Stops: p.Stops,
 				FundingDay: round2P(p.FundingPerDay), Partial: p.Partial}
+			if p.Stopped {
+				z.MarkNote = live.OldPrice
+			}
+			if p.LiquidationPrice == nil {
+				z.LiqNote = p.NoLiquidation()
+			}
 			if p.Stop != nil {
 				z.StopPrice = new(sig(p.Stop.Price))
 			}
@@ -590,7 +591,7 @@ func (a *agentRun) myRules(ctx context.Context) (string, error) {
 		}
 		waiting = append(waiting, w)
 	}
-	out := map[string]any{"account": "paper: the rules are checked on paper orders", "on": rules, "off": off, "waitsForTomorrow": waiting, "timeZone": cmp.Or(s.TimeZone, "UTC (none picked)"),
+	out := map[string]any{"account": "paper: on, off and now are about the paper account; realAccounts is each real account against the same rules, told and never enforced", "on": rules, "off": off, "waitsForTomorrow": waiting, "timeZone": cmp.Or(s.TimeZone, "UTC (none picked)"),
 		"reading": "mode stop refuses an order that breaks the rule, remind only warns. Loosening a stop rule or a loss limit waits for the user's next day."}
 	a.summary = plural(len(rules), "rule") + " on"
 	if t, err := a.d.Plan.Today(ctx, a.userID); err != nil { // the rules still stand
@@ -606,17 +607,27 @@ func (a *agentRun) myRules(ctx context.Context) (string, error) {
 			a.summary += " · loss limit reached"
 		}
 	}
+	switch r, err := realrules.New(a.d).Report(ctx, a.userID); {
+	case err != nil:
+		slog.Warn("chat tool: real accounts against the rules", "err", err)
+		out["realAccounts"] = "unknown: the real accounts could not be checked"
+	case len(r.Accounts) > 0:
+		cut := false
+		real := r.Told()
+		for i := range real {
+			if real[i].Name = readText(real[i].Name, 60, &cut); len(real[i].Broken) > 0 {
+				a.summary += " · broken with real money"
+			}
+		}
+		out["realAccounts"] = real
+	}
 	return toJSON(out)
 }
 
 // zone is the user's own day, for the week and the calendar; UTC until they pick one.
 func (a *agentRun) zone(ctx context.Context) *time.Location {
 	if a.d.Plan != nil {
-		if s, err := a.d.Plan.Settings(ctx, a.userID); err == nil && s.TimeZone != "" {
-			if loc, err := time.LoadLocation(s.TimeZone); err == nil {
-				return loc
-			}
-		}
+		return a.d.Plan.Zone(ctx, a.userID)
 	}
 	return time.UTC
 }
@@ -752,11 +763,16 @@ type journalTrade struct {
 	Feeling  string     `json:"feeling,omitempty"`
 	Mistakes []string   `json:"mistakes,omitempty"`
 	Note     string     `json:"note,omitempty"`
+	Sure     *int       `json:"saidChancePct,omitempty"` // before the result was known
+	Missing  []string   `json:"missing,omitempty"`       // from its figures
 }
 
 func viewTrade(t journal.Trade, cut *bool) journalTrade {
 	x := journalTrade{ID: t.ID, Account: t.Account, Symbol: clip(t.Symbol, 24), Side: t.Side, Status: t.Status, Opened: t.OpenedAt, Closed: t.ClosedAt, Entry: sig(t.Entry), Exit: sigP(t.Exit),
-		Notional: round2(t.Notional), Leverage: t.Leverage, Pnl: round2(t.Pnl), R: round2P(t.R), Stop: sigP(t.Stop), StopSeen: t.StopsKnown, Flags: t.Flags}
+		Notional: round2(t.Notional), Leverage: t.Leverage, Pnl: round2(t.Pnl), R: round2P(t.R), Stop: sigP(t.Stop), StopSeen: t.StopsKnown, Flags: t.Flags, Missing: t.Missing()}
+	if t.Sure != nil {
+		x.Sure = &t.Sure.Pct
+	}
 	if n := t.Note; n != nil {
 		x.Setup, x.Rating, x.Feeling, x.Mistakes = readText(n.Setup, 40, cut), n.Rating, n.Feeling, n.Mistakes
 		x.Note = readText(strings.TrimSpace(n.Text+map[bool]string{true: "\nWrong if: " + n.Invalidation}[n.Invalidation != ""]), 300, cut)
@@ -884,6 +900,7 @@ func (a *agentRun) readJournal(ctx context.Context, input json.RawMessage) (stri
 			groups[g.By] = rows
 		}
 		out["summary"], out["open"], out["by"], out["habits"] = viewSummary(s.Summary), s.Open, groups, viewPatterns(s.Patterns)
+		out["howSure"] = viewSure(s.Sure)
 		if in.Account == journal.Paper {
 			out["reading"] = "Since the paper account's last reset."
 		}
@@ -904,8 +921,26 @@ func (a *agentRun) readJournal(ctx context.Context, input json.RawMessage) (stri
 		}
 		out["trades"], out["more"] = trades, more
 		a.summary = label + " · " + plural(len(trades), "trade")
+	case "exits":
+		x, err := a.book.Exits(ctx, a.userID, f)
+		if err != nil {
+			return "", deskErr("The journal", err)
+		}
+		for k, v := range x.Brief() {
+			out[k] = v
+		}
+		a.summary = fmt.Sprintf("%s · exits%s · %s judged", label, since, plural(x.Judged, "trade"))
 	default:
-		return "", errors.New("view must be week, stats or trades")
+		return "", errors.New("view must be week, stats, trades or exits")
+	}
+	if in.Account == journal.Real {
+		gone, err := a.book.Missing(ctx, a.userID, f)
+		if err != nil {
+			return "", deskErr("The journal", err)
+		}
+		if len(gone) > 0 {
+			out["missing"] = gone
+		}
 	}
 	out["textCut"] = cut
 	return toJSON(out)

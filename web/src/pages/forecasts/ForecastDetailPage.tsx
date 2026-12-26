@@ -181,7 +181,7 @@ function Detail({ id }: { id: string }) {
       </>
     )
 
-  return <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10 print:[print-color-adjust:exact]">{body}</div>
+  return <div className="mx-auto max-w-6xl px-4 pt-5 pb-8 md:px-8 md:py-10 print:[print-color-adjust:exact]">{body}</div>
 }
 
 // ── Header ──────────────────────────────────────────────────────────────────
@@ -297,7 +297,7 @@ function UpdateButton({ id }: { id: string }) {
       onClick={update}
       title="Re-run the panel on today's evidence; this estimate stays in the history."
     >
-      Update forecast <span className="font-mono text-[11.5px] font-normal opacity-70">· 5 credits</span>
+      Update forecast <span className="font-mono text-[11.5px] font-normal opacity-85">· 5 credits</span>
     </Button>
   )
 }
@@ -414,7 +414,7 @@ function Failed({ f }: { f: Forecast }) {
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="primary" loading={busy} onClick={runAgain}>
-              Run again <span className="font-mono text-[11.5px] font-normal opacity-70">· 5 cr</span>
+              Run again <span className="font-mono text-[11.5px] font-normal opacity-85">· 5 cr</span>
             </Button>
             <Link to="/forecasts/new" state={{ draft, materials: materials.length }} className={buttonClass('secondary')}>
               Edit question

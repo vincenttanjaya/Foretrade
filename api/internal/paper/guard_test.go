@@ -291,7 +291,7 @@ func TestEquityAt(t *testing.T) {
 	if err != nil || got[0] != StartingBalance || !(got[1] < StartingBalance && got[1] > StartingBalance-50) { // the fee and slippage, at the candle's 235, not at today's 100
 		t.Fatalf("%v %v", got, err)
 	}
-	e.market = testMarketClient("")
+	e.market = testMarketClient("http://127.0.0.1:1") // nobody answers
 	if _, err := e.EquityAt(t.Context(), user, now.Add(-24*time.Hour)); !errors.Is(err, market.ErrUpstream) {
 		t.Errorf("no candles: %v", err)
 	}

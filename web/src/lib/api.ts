@@ -127,7 +127,7 @@ export async function send(method: string, path: string, body?: unknown, signal?
     .then((j: { error?: { code?: string; message?: string } }) => j.error)
     .catch(() => undefined)
   if (res.status === 401 && path !== '/api/auth/login') unauthorized()
-  throw new ApiError(res.status, err?.code ?? 'internal', err?.message ?? `Request failed (${res.status})`)
+  throw new ApiError(res.status, err?.code ?? 'internal', err?.message ?? (res.status >= 500 ? 'The server had a problem. Try again in a moment.' : `Request failed (${res.status})`))
 }
 
 /** One JSON call. Exported for the features that keep their client in a file of their own (lib/plan.ts, lib/exits.ts). */

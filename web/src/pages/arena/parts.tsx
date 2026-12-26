@@ -67,8 +67,8 @@ export function Leaderboard({ agents, benchmarks, daily }: { agents: ArenaAgent[
     <Card className="mt-6 overflow-hidden">
       <CardHeader label="Leaderboard · ranked by total return" title="Who traded it best" />
       <div className="relative overflow-x-auto border-t border-border">
-        <table className="w-full min-w-[880px] text-[12.5px]">
-          <thead className="bg-surface-2/70">
+        <table className="phone-cards w-full text-[12.5px] md:min-w-[880px]">
+          <thead className="bg-surface-2/70 max-md:sr-only">
             <tr>
               <th className={th}>#</th>
               <th className={cx(th, 'text-left!')}>Agent</th>
@@ -82,9 +82,9 @@ export function Leaderboard({ agents, benchmarks, daily }: { agents: ArenaAgent[
           <tbody className="divide-y divide-border">
             {rows.map((r) => (
               <tr key={r.key} className={cx(r.rank == null && 'bg-surface-2/35 text-muted')}>
-                <td className={cx(td, 'text-left! text-muted')}>{r.rank ?? '—'}</td>
-                <td className="px-2.5 py-3 whitespace-nowrap">
-                  <span className="inline-flex items-center gap-2">
+                <td className={cx(td, 'text-left! text-muted max-md:hidden')}>{r.rank ?? '—'}</td>
+                <td className="px-2.5 py-3 whitespace-nowrap max-md:col-span-2">
+                  <span className="inline-flex items-center gap-2 max-md:flex-wrap">
                     <span aria-hidden="true" className="h-2.5 w-1 rounded-full" style={{ background: r.color }} />
                     <span className={cx('font-medium', r.rank == null ? 'text-muted' : 'text-text')}>{r.name}</span>
                     {r.agent ? <Badge tone="outline">{PERSONA[r.agent.personaId] ?? r.agent.personaId}</Badge> : <Badge>Baseline</Badge>}
@@ -96,7 +96,7 @@ export function Leaderboard({ agents, benchmarks, daily }: { agents: ArenaAgent[
                   </span>
                 </td>
                 {shown.map(([label, cell]) => (
-                  <td key={label} className={cx(td, r.rank != null && 'text-text')}>
+                  <td key={label} data-label={label} className={cx(td, r.rank != null && 'text-text')}>
                     {cell(r.metrics)}
                   </td>
                 ))}
@@ -225,8 +225,8 @@ function StepCard({ s, prev, run }: { s: ArenaStep; prev: ArenaStep | undefined;
 
       {fills.length > 0 && (
         <div className="mt-3 max-w-2xl overflow-x-auto rounded-lg border border-border">
-          <table className="w-full min-w-[440px] text-[12px]">
-            <thead className="bg-surface-2/70">
+          <table className="phone-cards w-full text-[12px] md:min-w-[440px]">
+            <thead className="bg-surface-2/70 max-md:sr-only">
               <tr className="label text-right [&>th]:px-2.5 [&>th]:py-1.5 [&>th]:font-medium">
                 <th className="text-left">Fill</th>
                 <th>Qty</th>
@@ -238,13 +238,13 @@ function StepCard({ s, prev, run }: { s: ArenaStep; prev: ArenaStep | undefined;
             <tbody className="divide-y divide-border font-mono tabular-nums">
               {fills.map((f, i) => (
                 <tr key={`${f.symbol}-${i}`} className="text-right [&>td]:px-2.5 [&>td]:py-1.5">
-                  <td className="text-left">
+                  <td className="text-left max-md:col-span-2">
                     <span className={f.side === 'buy' ? 'text-up' : 'text-down'}>{f.side === 'buy' ? '▲ Buy' : '▼ Sell'}</span> {f.symbol}
                   </td>
-                  <td>{fmtQty(f.qty)}</td>
-                  <td>{fmtPrice(f.price)}</td>
-                  <td>{fmtUsd(f.notional, { decimals: 0 })}</td>
-                  <td className="text-muted">{fmtUsd(f.fee)}</td>
+                  <td data-label="Quantity">{fmtQty(f.qty)}</td>
+                  <td data-label="Price">{fmtPrice(f.price)}</td>
+                  <td data-label="Value">{fmtUsd(f.notional, { decimals: 0 })}</td>
+                  <td data-label="Fee" className="text-muted">{fmtUsd(f.fee)}</td>
                 </tr>
               ))}
             </tbody>

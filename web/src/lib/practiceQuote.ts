@@ -10,13 +10,14 @@ export type Quote = {
   margin: number // it takes
   stop: number | null
   target: number | null
-  lossPct: number | null // of the account, at the stop; null without one
+  lossPct: number | null // of the account, at the stop; null without one, or when it comes too late
   liquidation: number | null
+  late: boolean // the account is liquidated before the stop is reached
   problem: string // why it can't be placed; '' = it can
 }
 
 /** What a unit bought or sold at `px` loses by a close at `stop`, costs included (plan.LossAt and the order's own fee). */
-export function lossPerUnit(d: 1 | -1, px: number, stop: number, t: Pick<PracticeTerms, 'feeRate' | 'slippage'>) {
+function lossPerUnit(d: 1 | -1, px: number, stop: number, t: Pick<PracticeTerms, 'feeRate' | 'slippage'>) {
   const exit = stop * (1 - d * t.slippage)
   return d * (px - exit) + exit * t.feeRate + px * t.feeRate
 }
@@ -50,7 +51,7 @@ export function quote(r: Round, side: Side, o: { leverage: number; size: Size; s
   const held = r.position?.value ?? 0
   const leverage = r.position?.leverage ?? o.leverage
   const { stop, target, size } = o
-  const none: Quote = { usd: 0, margin: 0, stop, target, lossPct: null, liquidation: null, problem: '' }
+  const none: Quote = { usd: 0, margin: 0, stop, target, lossPct: null, liquidation: null, late: false, problem: '' }
   const say = (problem: string): Quote => ({ ...none, problem })
   if (r.position && r.position.side !== side) return say('Close the position first. Then you can trade the other way.')
   if (stop != null && !(d * (close - stop) > 0 && stop > 0)) return say(`The stop must be ${d > 0 ? 'below' : 'above'} the price.`)
@@ -67,12 +68,15 @@ export function quote(r: Round, side: Side, o: { leverage: number; size: Size; s
   if (usd < t.minOrderUsd) return say(held && size.by === 'margin' ? 'The account has no margin left to add with.' : `That is under the smallest order, $${t.minOrderUsd}.`)
 
   const qty = d * (usd / px + (r.position?.qty ?? 0))
+  // The order's own cost is gone, and it is worth the close, not what was paid.
+  const liquidation = liquidationPrice(t, t.feeRate, qty, close, equity - usd * (t.feeRate + t.slippage), 0)
+  const late = stop != null && liquidation != null && d * (liquidation - stop) >= 0
   return {
     ...none,
     usd,
     margin: initialMargin(t, held + usd, leverage) - initialMargin(t, held, leverage),
-    lossPct: stop == null ? null : (Math.max(lossPerUnit(d, px, stop, t) * (usd / px), 0) / equity) * 100,
-    // The order's own cost is gone, and it is worth the close, not what was paid.
-    liquidation: liquidationPrice(t, t.feeRate, qty, close, equity - usd * (t.feeRate + t.slippage), 0),
+    lossPct: stop == null || late ? null : (Math.max(lossPerUnit(d, px, stop, t) * (usd / px), 0) / equity) * 100,
+    liquidation,
+    late,
   }
 }

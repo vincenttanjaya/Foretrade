@@ -98,7 +98,7 @@ describe('UserDetailPage', () => {
   })
 
   it.each([
-    ['Revoke sessions', 'Revoke all sessions?', 'revokeSessions', { user: fx.adminUser({ sessions: 0 }), revoked: 2 }, 'Revoked 2 sessions.'],
+    ['Revoke sessions and tokens', 'Revoke all sessions and access tokens?', 'revokeSessions', { user: fx.adminUser({ sessions: 0 }), revoked: 2, tokens: 1 }, 'Revoked 2 sessions and removed 1 access token.'],
     ["Reset today's credits", "Reset today's AI credits?", 'resetCredits', { user: fx.adminUser({ creditsToday: 0 }) }, "Reset today's credits for demo@example.com."],
     ['Reset portfolio', 'Reset the paper portfolio?', 'resetPortfolio', { user: fx.adminUser(), portfolio: { ...fx.portfolio, positions: [] } }, 'Reset the paper portfolio of demo@example.com.'],
   ] as const)('%s asks first, then calls the API', async (button, title, method, res, toast) => {
@@ -115,6 +115,13 @@ describe('UserDetailPage', () => {
     expect(call).toHaveBeenCalledWith('u1')
     expect(await screen.findByText(toast)).toBeInTheDocument()
     expect(close).toHaveBeenCalled() // closed, not unmounted: that is what returns focus to the button in a browser
+  })
+
+  it('says before revoking what ends with the sessions', async () => {
+    const { user } = open()
+    await ready()
+    await user.click(screen.getByRole('button', { name: 'Revoke sessions and tokens' }))
+    expect(dialog('Revoke all sessions and access tokens?')).toHaveTextContent(/removes every access token .* assistant or program .* has to be connected again/)
   })
 
   it('copies showcase content from the account named in the dialog, showing a 400 verbatim', async () => {

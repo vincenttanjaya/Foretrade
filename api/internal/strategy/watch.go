@@ -57,12 +57,12 @@ func (h *handler) watch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Spec.Symbol = cmp.Or(symbol, s.Spec.Symbol)
-	closed, err := h.closed(ctx, s.Spec)
+	closed, others, err := h.bars(ctx, s.Spec)
 	if err != nil {
 		app.WriteError(w, err)
 		return
 	}
-	sig := signalOf(s.Spec, closed)
+	sig := signalOf(s.Spec, closed, others)
 	if sig == nil {
 		app.WriteError(w, &app.Conflict{Msg: "There is too little price history to read this strategy's signal yet."})
 		return
@@ -177,14 +177,14 @@ func checkWatches(ctx context.Context, d *app.Deps, now time.Time) error {
 // reads a fixed number of bars, so a position older than those drops out of it
 // without any rule closing it: then the rules go on from side instead. That
 // leaves out a stop or target, whose entry price is out of the window too.
-func signalAfter(s Spec, closed []market.Candle, side string, asOf time.Time) *Signal {
-	sig := signalOf(s, closed)
+func signalAfter(s Spec, closed []market.Candle, o Others, side string, asOf time.Time) *Signal {
+	sig := signalOf(s, closed, o)
 	if sig == nil || sig.Side == side || sig.Since != nil && !sig.Since.Before(asOf) {
 		return sig
 	}
 	from := slices.IndexFunc(closed, func(c market.Candle) bool { return c.T+market.BarSeconds(s.Interval) > asOf.Unix() })
 	if from >= 0 {
-		sig.Side = DecideFrom(s, closed, side, from)
+		sig.Side = DecideWith(s, closed, o, side, from)
 	}
 	return sig
 }
@@ -192,10 +192,10 @@ func signalAfter(s Spec, closed []market.Candle, side string, asOf time.Time) *S
 func (h *handler) checkWatch(ctx context.Context, w watched, now time.Time) error {
 	mctx, cancel := context.WithTimeout(ctx, forwardBudget)
 	defer cancel()
-	closed, err := h.closed(mctx, w.Spec)
+	closed, others, err := h.bars(mctx, w.Spec)
 	var sig *Signal
 	if err == nil {
-		sig = signalAfter(w.Spec, closed, w.Side, w.AsOf)
+		sig = signalAfter(w.Spec, closed, others, w.Side, w.AsOf)
 	} else {
 		slog.Warn("strategy watch", "symbol", w.Spec.Symbol, "interval", w.Spec.Interval, "err", err)
 	}
