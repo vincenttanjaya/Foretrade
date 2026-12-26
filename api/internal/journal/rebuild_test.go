@@ -3,6 +3,7 @@ package journal
 import (
 	"math"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -107,6 +108,37 @@ func TestRebuildOlderThanTheHistory(t *testing.T) {
 	trades, skipped := Rebuild([]Fill{old, opens}, nil, nil)
 	if skipped != 1 || len(trades) != 1 || trades[0].ID != "p_y" || trades[0].Side != "short" || trades[0].Status != "open" || trades[0].R != nil {
 		t.Fatalf("%d skipped, %+v", skipped, trades)
+	}
+}
+
+func TestRebuildPartOfAnOlderPosition(t *testing.T) {
+	told := func(f Fill, realized float64) Fill { f.RealizedPnL = &realized; return f }
+	leg := func(f Fill, side string) Fill { f.PositionSide = side; return f }
+	for name, c := range map[string]struct {
+		fills   []Fill
+		status  []string
+		skipped int
+	}{
+		// One was held at 100 before the first fill at hand; the exchange's average is 105, not 110.
+		"an add to a position from before": {[]Fill{told(fill("a", "buy", 0, 1, 110, 0), 0), told(fill("b", "sell", 9, 2, 120, 0), 30)}, []string{"partial"}, 1},
+		"the same, closed in two":          {[]Fill{told(fill("a", "buy", 0, 1, 110, 0), 0), told(fill("b", "sell", 9, 1, 120, 0), 15), told(fill("c", "sell", 10, 1, 120, 0), 15)}, []string{"partial"}, 1},
+		"known whole":                      {[]Fill{told(fill("a", "buy", 0, 1, 110, 0), 0), told(fill("b", "sell", 9, 1, 120, 0), 10.004)}, []string{"closed"}, 0},
+		"a real flip":                      {[]Fill{told(fill("a", "buy", 0, 1, 110, 0), 0), told(fill("b", "sell", 9, 3, 120, 0), 10)}, []string{"closed", "open"}, 0},
+		"a flip that names its side":       {[]Fill{told(leg(fill("a", "buy", 0, 1, 110, 0), "long"), 0), told(leg(fill("b", "sell", 9, 3, 120, 0), "long"), 10), told(leg(fill("c", "buy", 10, 2, 100, 0), "short"), 40)}, []string{"closed", "closed"}, 0},
+		"more than a hedge leg held":       {[]Fill{leg(fill("a", "buy", 0, 1, 110, 0), "long"), leg(fill("b", "sell", 9, 3, 120, 0), "long")}, []string{"partial"}, 1},
+		"a source that never says":         {[]Fill{fill("a", "buy", 0, 1, 110, 0), fill("b", "sell", 9, 1, 120, 0)}, []string{"closed"}, 0},
+	} {
+		trades, skipped := Rebuild(c.fills, nil, nil)
+		var got []string
+		for _, x := range trades {
+			got = append(got, x.Status)
+			if x.Partial != (x.Status == "partial") || x.Partial && x.R != nil {
+				t.Errorf("%s: %+v", name, x)
+			}
+		}
+		if !slices.Equal(got, c.status) || skipped != c.skipped {
+			t.Errorf("%s: %v, %d skipped", name, got, skipped)
+		}
 	}
 }
 

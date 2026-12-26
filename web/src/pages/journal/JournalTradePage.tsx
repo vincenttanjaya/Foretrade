@@ -65,6 +65,8 @@ function Head({ trade: t }: { trade: JournalTrade }) {
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <AccountBadge account={t.account} venue={t.venue} />
               {t.status === 'open' && <Badge tone="accent">Open</Badge>}
+              {t.status === 'partial' && <Badge tone="outline">Over</Badge>}
+              {t.partial && <Badge tone="outline">Fills missing</Badge>}
               {t.beforeReset && <Badge tone="outline">Before a reset</Badge>}
               <span className="text-[13px] text-muted">{fmtDate(t.openedAt, { time: true })}{t.closedAt ? ` to ${fmtDate(t.closedAt, { time: true })}` : ''}</span>
             </div>
@@ -73,6 +75,8 @@ function Head({ trade: t }: { trade: JournalTrade }) {
         <div className="sm:text-right">
           {t.status === 'reset' ? (
             <p className="text-sm text-muted">The account was reset while this was open, so it has no result.</p>
+          ) : t.status === 'partial' ? (
+            <p className="text-sm text-muted">Result not known</p>
           ) : (
             <>
               <PriceChange value={t.pnl} kind="usd" className="text-[26px] font-semibold" />
@@ -81,6 +85,7 @@ function Head({ trade: t }: { trade: JournalTrade }) {
           )}
         </div>
       </div>
+      {missing(t).length > 0 && <ul aria-label="What is missing" className="mt-4 space-y-1 text-[13px] leading-relaxed text-muted">{missing(t).map((m) => <li key={m}>{m}</li>)}</ul>}
       {t.flags.length > 0 && (
         <ul aria-label="Worth a look" className="mt-4 flex flex-wrap gap-2">
           {t.flags.map((f) => <li key={f} className="rounded-lg bg-surface-2 px-2.5 py-1.5 text-[12.5px] text-text">{flagLabel(f)}</li>)}
@@ -89,6 +94,14 @@ function Head({ trade: t }: { trade: JournalTrade }) {
     </header>
   )
 }
+
+/** What a real account's fills leave open about this trade. */
+const missing = (t: JournalTrade) =>
+  [
+    t.status === 'partial' ? 'This position is over, but Foretrade doesn’t have all of its fills. What is below is only the part it knows, and none of it counts in your statistics.' : t.partial ? 'Part of this position is older than the fills Foretrade has. What is below is only the part it knows.' : '',
+    t.feesMissing ? 'Some fees were paid in another coin. They are listed with the fills and are not in the result.' : '',
+    t.fundingMissing ? 'What funding cost isn’t known, so it is not in the result.' : '',
+  ].filter(Boolean)
 
 /** The furthest the price went each way, on one line with the entry in the middle and where the trade ended. */
 function Excursion({ trade: t }: { trade: JournalTrade }) {
@@ -126,12 +139,12 @@ function Facts({ trade: t }: { trade: JournalTrade }) {
     ['Average in', fmtPrice(t.entry)],
     ['Average out', fmtPrice(t.exit)],
     ['Largest size', `${fmtQty(t.qty)} · ${fmtUsd(t.notional)}`],
-    ['Leverage', t.leverage == null ? 'None set' : `${fmtQty(t.leverage)}x`],
-    ['Held', fmtHold(t.holdSec)],
-    ['Result on size', t.status === 'reset' ? '—' : fmtPct(t.pnlPct, { sign: true })],
-    ['Before costs', fmtUsd(t.gross, { sign: true })],
-    ['Fees', fmtUsd(t.fees)],
-    ['Funding', t.funding ? `${fmtUsd(Math.abs(t.funding))} ${t.funding < 0 ? 'paid' : 'received'}` : fmtUsd(0)],
+    ['Leverage', t.leverage == null ? (t.account === 'real' ? 'Not known' : 'None set') : `${fmtQty(t.leverage)}x`],
+    ['Held', t.status === 'partial' ? 'Not known' : fmtHold(t.holdSec)],
+    ['Result on size', t.status === 'reset' || t.status === 'partial' ? '—' : fmtPct(t.pnlPct, { sign: true })],
+    ['Before costs', t.status === 'partial' ? '—' : fmtUsd(t.gross, { sign: true })],
+    ['Fees', t.feesMissing ? `${fmtUsd(t.fees)} and another coin` : fmtUsd(t.fees)],
+    ['Funding', t.fundingMissing ? 'Not known' : t.funding ? `${fmtUsd(Math.abs(t.funding))} ${t.funding < 0 ? 'paid' : 'received'}` : fmtUsd(0)],
     ['First stop', t.stop != null ? `${fmtPrice(t.stop)}${t.stopFrom === 'plan' ? ' (your plan)' : t.stopFrom === 'later' ? ' (set later)' : ''}` : t.stopsKnown ? 'None' : 'Not recorded'],
     ['One R', t.riskUsd != null ? fmtUsd(t.riskUsd) : '—'],
     ['Stop moved', moves || (t.stopsKnown ? 'No' : 'Not recorded')],
@@ -162,7 +175,7 @@ function Fills({ fills }: { fills: JournalFill[] }) {
         {fills.map((f, i) => (
           <li key={f.id + i} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-5 py-3 text-[13.5px]">
             <span><span className="font-medium">{f.side === 'buy' ? 'Bought' : 'Sold'}</span> <span className="font-mono text-[13px] tabular-nums">{fmtQty(f.qty)} at {fmtPrice(f.price)}</span></span>
-            <span className="text-[12.5px] text-muted">{fmtDate(f.at, { time: true })} · {sourceLabel(f.source)} · fee {fmtUsd(f.fee)}</span>
+            <span className="text-[12.5px] text-muted">{fmtDate(f.at, { time: true })} · {sourceLabel(f.source)} · fee {f.feeOther || fmtUsd(f.fee)}</span>
             {f.note && <span className="w-full text-[12.5px] break-words text-muted">{f.note}</span>}
           </li>
         ))}

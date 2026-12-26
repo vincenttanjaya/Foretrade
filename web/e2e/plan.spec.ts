@@ -106,6 +106,47 @@ test('a day past its limit takes no new risk, and closing still works', { tag: '
   await expect(page.getByRole('status').filter({ hasText: /^Sold [\d,.]+ ETH/ })).toBeVisible()
 })
 
+test('a limit reached earlier holds the day, though the money is back', { tag: '@mobile' }, async ({ page }) => {
+  await saveRules(page, rule('dayLoss', 'stop', 3))
+  await post(page, '/__e2e/plan', { dayLoss: -40, reached: new Date().toISOString() })
+  await manual(page, 'ETH')
+  await expect(page.getByText(/^You reached this limit at /)).toBeVisible()
+  await page.getByLabel('Amount (USD)').fill('500')
+  await expect(page.getByText(/A limit stays reached, so nothing new until tomorrow/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Confirm buy (paper)' })).toBeDisabled()
+  await page.getByText(/A limit stays reached/).scrollIntoViewIfNeeded()
+  await expectNoHorizontalScroll(page)
+  await shot(page, 'ticket-latched')
+  await page.getByRole('button', { name: /^Sell/ }).first().click()
+  await expect(page.getByRole('button', { name: 'Confirm sell (paper)' })).toBeEnabled()
+})
+
+test('my rules say which of them the real accounts break', { tag: '@mobile' }, async ({ page }) => {
+  await saveRules(page, rule('dayLoss', 'stop', 3), rule('stopRequired', 'remind', 0), rule('positions', 'remind', 5))
+  const at = new Date().toISOString()
+  await post(page, '/__e2e/plan', {
+    real: [
+      { id: 'a1', name: 'Main', venue: 'popdex', syncedAt: at, unread: '', day: { pnl: -412.4, estimated: true, note: '' }, week: { pnl: null, estimated: false, note: 'The price of ETH when it began isn’t known here.' },
+        findings: [
+          { key: 'dayLoss', mode: 'stop', level: 'broken', text: 'Down about $412 today, past your limit of 3% ($360).' },
+          { key: 'stopRequired', mode: 'remind', level: 'unknown', text: 'If ETH has a stop isn’t visible here.' },
+          { key: 'positions', mode: 'remind', level: 'ok', text: '1 open position, limit 5.' },
+        ] },
+      { id: 'a2', name: 'Old account', venue: 'import', syncedAt: null, unread: 'This account comes from a file, so what you hold and did since isn’t known here.', day: { pnl: null, estimated: false, note: '' }, week: { pnl: null, estimated: false, note: '' }, findings: [] },
+    ],
+  })
+  await page.goto('/account/rules')
+  const main = page.getByRole('region', { name: 'Main' })
+  await expect(main.getByText(/^Down about \$412 today/)).toBeVisible()
+  await expect(main.getByText('1 rule is kept')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Old account' }).getByText(/^Not checked\./)).toBeVisible()
+  await expect(page.getByText(/can’t hold back an order on your exchange/)).toBeVisible()
+  await expectAccessible(page)
+  await expectNoHorizontalScroll(page)
+  await main.scrollIntoViewIfNeeded()
+  await shot(page, 'real-rules')
+})
+
 test('at 20× the ticket says when liquidation comes before the stop', { tag: '@mobile' }, async ({ page }) => {
   await post(page, '/api/portfolio/reset', { mode: 'perp' })
   await manual(page)

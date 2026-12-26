@@ -194,7 +194,7 @@ func (s *Service) handleNote(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := s.annotate(r.Context(), httpx.UserID(r.Context()), t.ID, in); err != nil {
+	if err := s.annotate(r.Context(), httpx.UserID(r.Context()), t, in); err != nil {
 		return err
 	}
 	if t, err = s.owned(r); err != nil { // the note can change its risk and R
@@ -346,7 +346,8 @@ func (s *Service) handleDeleteReview(w http.ResponseWriter, r *http.Request) err
 // csvColumns is the export's header, part of the contract: add columns at the end.
 var csvColumns = []string{"openedAt", "closedAt", "account", "venue", "symbol", "side", "status", "holdSec", "qty", "entry", "exit", "notional", "leverage",
 	"gross", "fees", "funding", "pnl", "pnlPct", "firstStop", "stopFrom", "target", "riskUsd", "r", "bestPct", "worstPct", "source", "exitSource", "flags",
-	"setup", "planStop", "planTarget", "invalidation", "feeling", "mistakes", "rating", "note", "beforeReset", "id"}
+	"setup", "planStop", "planTarget", "invalidation", "feeling", "mistakes", "rating", "note", "beforeReset", "id",
+	"partial", "feesMissing", "fundingMissing"}
 
 func (s *Service) handleCSV(w http.ResponseWriter, r *http.Request) error {
 	f, err := readFilter(r)
@@ -393,5 +394,6 @@ func csvRecord(t *Trade) []string {
 		num(t.Qty), num(t.Entry), opt(t.Exit), num(t.Notional), opt(t.Leverage), num(t.Gross), num(t.Fees), num(t.Funding), num(t.Pnl), num(t.PnlPct),
 		opt(t.Stop), t.StopFrom, opt(t.Target), opt(t.RiskUsd), opt(t.R), opt(t.Excursion.BestPct), opt(t.Excursion.WorstPct), text(t.Source), text(t.ExitSource),
 		strings.Join(t.Flags, " "), text(n.Setup), opt(n.PlanStop), opt(n.PlanTarget), text(n.Invalidation), n.Feeling, strings.Join(n.Mistakes, " "), n.Rating,
-		text(n.Text), strconv.FormatBool(t.BeforeReset), text(t.ID)}
+		text(n.Text), strconv.FormatBool(t.BeforeReset), text(t.ID),
+		strconv.FormatBool(t.Partial), strconv.FormatBool(t.FeesMissing), strconv.FormatBool(t.FundingMissing)}
 }

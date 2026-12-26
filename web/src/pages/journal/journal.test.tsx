@@ -35,7 +35,7 @@ describe('JournalPage', () => {
     expect(await screen.findByText('Too early to judge.')).toBeVisible()
     expect(screen.getByText('8 closed trades')).toBeVisible()
     expect(screen.getAllByText(/^likely /).length).toBeGreaterThan(1)
-    expect(screen.queryByRole('group', { name: 'Account' })).toBeNull() // no real trades: nothing to switch to
+    expect(screen.getByRole('button', { name: 'Paper account' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('names what is not counted and a record one trade carries', async () => {
@@ -55,11 +55,32 @@ describe('JournalPage', () => {
     const stats = vi.spyOn(journal, 'stats').mockImplementation(async (f = {}) => statsOf(f.account === 'real' ? real : paper, countsOf(paper, real)))
     vi.spyOn(journal, 'trades').mockImplementation(async (f = {}) => ({ trades: f.account === 'real' ? real : paper, nextCursor: null, total: 1, counts: countsOf(paper, real), measuring: 0, skipped: 0 }))
     const { user } = open()
-    await user.click(await screen.findByRole('button', { name: 'Real account' }))
+    await user.click(await screen.findByRole('button', { name: 'Real accounts' }))
     expect(await screen.findByText('Real money')).toBeVisible()
     await waitFor(() => expect(screen.getByText('1 closed trade')).toBeVisible())
     expect(stats).toHaveBeenLastCalledWith(expect.objectContaining({ account: 'real' }), expect.anything())
     expect(currentPath()).toBe('/journal?account=real')
+  })
+
+  it('says how to add a real account, and what is missing from the real figures', async () => {
+    const real = [
+      journalTrade({ id: 'r_1', account: 'real', venue: 'Main', feesMissing: true }),
+      journalTrade({ id: 'r_2', account: 'real', venue: 'Main', status: 'partial', partial: true, closedAt: null, exit: null, pnl: 999 }),
+    ]
+    page([], { account: 'real' })
+    const { unmount } = open('/journal?account=real')
+    expect(await screen.findByRole('link', { name: 'Add a real account' })).toHaveAttribute('href', '/live')
+    unmount()
+    page(real, { account: 'real', unverified: 1, accounts: [{ name: 'Main', venue: 'popdex', since: '2026-11-02T00:00:00Z', reading: true, limited: false, problem: '', syncedAt: null }] })
+    open('/journal?account=real')
+    expect(await screen.findByText(/its past is still being read/)).toBeVisible()
+    expect(screen.getByText('1 closed trade')).toBeVisible()
+    expect(screen.getByText(/^1 trade is over, but some of its fills are missing/)).toBeVisible()
+    expect(screen.getByText(/^1 trade paid fees in another coin/)).toBeVisible()
+    expect(screen.getByText(/can’t tell if an older part is missing/)).toBeVisible()
+    const row = await screen.findByRole('link', { name: /Fills missing/ })
+    expect(row).toHaveTextContent('Not known')
+    expect(row).not.toHaveTextContent('999')
   })
 
   it('filters by a day from the calendar and loads older trades', async () => {
@@ -168,6 +189,15 @@ describe('a trade and its note', () => {
     expect(await screen.findByText('First stop')).toBeVisible()
     expect(screen.getByText('First stop').nextSibling).toHaveTextContent('Not recorded')
     expect(screen.getByText(/Foretrade has no prices for this market/)).toBeVisible()
+  })
+
+  it('shows no result for a real trade whose fills are missing', async () => {
+    show(journalTrade({ id: 'r_1', account: 'real', venue: 'Main', status: 'partial', partial: true, closedAt: null, exit: null, pnl: 999, r: null, fundingMissing: true }))
+    expect(await screen.findByText('Real money · Main')).toBeVisible()
+    expect(screen.getByText('Result not known')).toBeVisible()
+    expect(screen.getByText(/none of it counts in your statistics/)).toBeVisible()
+    expect(screen.queryByText(/999/)).toBeNull()
+    expect(screen.getByText('Funding').nextSibling).toHaveTextContent('Not known')
   })
 
   it('saves taps at once, typing after a pause, and keeps what a failed save held', async () => {
@@ -290,7 +320,7 @@ describe('Calendar and chart helpers', () => {
   })
 
   it('draws the slices of one order as one arrow', () => {
-    const f = { qty: 1, price: 1, fee: 0, source: '', stop: null, target: null, note: '' }
+    const f = { qty: 1, price: 1, fee: 0, feeOther: '', source: '', stop: null, target: null, note: '' }
     const bars = [0, 900, 1800].map((t) => ({ t, o: 1, h: 1, l: 1, c: 1, v: 1 }))
     const at = (s: number) => new Date(s * 1000).toISOString()
     const m = fillMarkers([{ ...f, id: 'a', side: 'buy', at: at(910) }, { ...f, id: 'b', side: 'buy', at: at(920) }, { ...f, id: 'c', side: 'sell', at: at(1900) }, { ...f, id: 'd', side: 'sell', at: at(-5) }], bars, { up: 'u', down: 'd' })

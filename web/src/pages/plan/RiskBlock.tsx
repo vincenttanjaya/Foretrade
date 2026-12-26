@@ -45,12 +45,13 @@ export function clock(iso: string) {
 /** Today's P&L against the daily limit, only while one is set (or a cool-down runs). */
 export function DayLimitBanner({ today }: { today: PlanToday | null }) {
   if (!today) return null
-  const { pnl, limitUsd, hit, mode, endsAt } = today.day
+  const { pnl, limitUsd, hit, mode, endsAt, reachedAt } = today.day
+  const recovered = !!reachedAt && pnl != null && limitUsd != null && -pnl < limitUsd
   if (!mode && !today.coolDownUntil) return null
   const used = pnl != null && limitUsd ? Math.min(Math.max(-pnl / limitUsd, 0), 1) : 0
   return (
     <div className={cx('rounded-lg px-3 py-2 text-[12.5px] leading-snug', hit ? 'bg-down/10 text-down' : 'bg-surface-2 text-muted')}>
-      {mode && pnl == null && <p>Today’s P&amp;L couldn’t be worked out, so your daily limit isn’t checked right now.</p>}
+      {mode && pnl == null && <p>{hit && reachedAt ? `You reached your daily limit at ${clock(reachedAt)}. It stays reached until ${clock(endsAt)}.` : 'Today’s P&L couldn’t be worked out, so your daily limit isn’t checked right now.'}</p>}
       {mode && pnl != null && limitUsd != null && (
         <>
           <p className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -62,8 +63,9 @@ export function DayLimitBanner({ today }: { today: PlanToday | null }) {
             </span>
             <span>{hit ? (mode === 'stop' ? `Nothing new until ${clock(endsAt)}` : 'Past your limit') : `${cents(limitUsd + Math.min(pnl, 0))} left`}</span>
           </p>
+          {recovered && <p>You reached this limit at {clock(reachedAt)}. It stays reached until your next day, even though you are above it now.</p>}
           <div aria-hidden="true" className="mt-1.5 h-1 overflow-hidden rounded-full bg-border">
-            <div className={cx('h-full rounded-full', used >= 0.7 ? 'bg-down' : 'bg-accent')} style={{ width: `${used * 100}%` }} />
+            <div className={cx('h-full rounded-full', hit || used >= 0.7 ? 'bg-down' : 'bg-accent')} style={{ width: `${(hit ? 1 : used) * 100}%` }} />
           </div>
         </>
       )}

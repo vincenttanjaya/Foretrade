@@ -26,7 +26,7 @@ export type RuleSettings = {
   suggested: Rule[]
 }
 
-export type LossPeriod = { endsAt: string; pnl: number | null; pnlPct: number | null; limitUsd: number | null; mode: RuleMode | ''; hit: boolean }
+export type LossPeriod = { endsAt: string; pnl: number | null; pnlPct: number | null; limitUsd: number | null; mode: RuleMode | ''; hit: boolean; reachedAt: string | null /* the limit was reached then, whatever came after */ }
 export type PlanToday = {
   timeZone: string
   rules: number
@@ -84,10 +84,26 @@ export type SizeAnswer = { equity: number; entry: number; size: SizedPosition | 
 export type Override = { tradeId: string; symbol: string; side: Side; key: RuleKey; text: string; ticked: boolean; at: string; pnl: number | null }
 export type Overrides = { days: number; overrides: Override[]; worst: { trades: number; broke: number } }
 
+/** What a day or week of a real account came to; `pnl` null = not known, and `note` says why or what is left out. */
+export type RealResult = { pnl: number | null; estimated: boolean; note: string }
+export type Finding = { key: RuleKey; mode: RuleMode; level: 'ok' | 'broken' | 'unknown'; text: string }
+export type RealRulesAccount = {
+  id: string
+  name: string
+  venue: 'popdex' | 'manual' | 'import'
+  syncedAt: string | null
+  unread: string // why no rule could be held against it, else ''
+  day: RealResult
+  week: RealResult
+  findings: Finding[]
+}
+export type RealRules = { timeZone: string; rules: number; accounts: RealRulesAccount[] }
+
 export const plan = {
   rules: (signal?: AbortSignal) => request<RuleSettings>('GET', '/api/plan/rules', undefined, signal),
   saveRules: (timeZone: string, rules: Rule[]) => request<RuleSettings>('PUT', '/api/plan/rules', { timeZone, rules }),
   today: (signal?: AbortSignal) => request<PlanToday>('GET', '/api/plan/today', undefined, signal),
+  real: (signal?: AbortSignal) => request<RealRules>('GET', '/api/plan/real', undefined, signal),
   check: (order: CheckRequest, signal?: AbortSignal) => request<OrderCheck>('POST', '/api/plan/check', order, signal),
   size: (req: SizeRequest, signal?: AbortSignal) => request<SizeAnswer>('POST', '/api/plan/size', req, signal),
   overrides: (days: number, signal?: AbortSignal) => request<Overrides>('GET', `/api/plan/overrides?days=${days}`, undefined, signal),
@@ -95,8 +111,8 @@ export const plan = {
 
 /** What a rule is called, what it does, and the number it takes (`unit` after the field; none: no number). */
 export const RULES: Record<RuleKey, { name: string; about: string; unit?: string; min?: number; max?: number; whole?: boolean }> = {
-  dayLoss: { name: 'Daily loss limit', about: 'Nothing new once the account is down this much today, open positions included.', unit: '%', min: 0.1, max: 100 },
-  weekLoss: { name: 'Weekly loss limit', about: 'The same, counted from Monday.', unit: '%', min: 0.1, max: 100 },
+  dayLoss: { name: 'Daily loss limit', about: 'Nothing new once the account is down this much today, open positions included. Once reached, it stays reached until your next day.', unit: '%', min: 0.1, max: 100 },
+  weekLoss: { name: 'Weekly loss limit', about: 'The same, counted from Monday. Once reached, it stays reached until the next Monday.', unit: '%', min: 0.1, max: 100 },
   coolDown: { name: 'Cool-down after losses', about: 'A break after losing trades in a row, before the next one is about winning it back.', unit: 'minutes', min: 1, max: 10_080, whole: true },
   stopRequired: { name: 'Always a stop', about: 'Every position has a stop loss.' },
   riskPerTrade: { name: 'Risk per trade', about: 'The share of your equity one position loses when its stop is hit, fees included.', unit: '%', min: 0.05, max: 100 },

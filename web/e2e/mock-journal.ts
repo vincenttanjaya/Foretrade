@@ -21,7 +21,14 @@ const of = (s: State) => {
 export function seedJournal(s: State, scenario: 'many' | 'few' | 'real' | 'ask') {
   const m = of(s)
   m.trades = journalTrades(scenario === 'few' ? 8 : 34)
-  if (scenario === 'real') m.real = [journalTrade({ id: 'r_binance:ETH:1', account: 'real', venue: 'binance', stop: null, stopFrom: '', stopsKnown: false, riskUsd: null, r: null, pnl: -64, note: null })]
+  if (scenario === 'real') {
+    const real = { account: 'real', venue: 'Main', stop: null, stopFrom: '', stopsKnown: false, riskUsd: null, r: null, note: null, source: 'exchange', exitSource: 'exchange' } as const
+    m.real = [
+      journalTrade({ ...real, id: 'r_popdex:9f2c:3', symbol: 'BTC', status: 'open', closedAt: null, exit: null, exitSource: '', openQty: 0.1, qty: 0.1, entry: 84_000, notional: 8400, gross: 0, fees: 4, funding: -1, pnl: -5, pnlPct: -0.06, fills: 1, leverage: 5, openedAt: '2026-12-17T08:00:00Z' }),
+      journalTrade({ ...real, id: 'r_popdex:9f2c:1', pnl: -64, gross: -52, fees: 10, feesMissing: true, exitSource: 'stop_order' }),
+      journalTrade({ ...real, id: 'r_popdex:9f2c:0', symbol: 'SOL', status: 'partial', partial: true, closedAt: null, exit: null, exitSource: '', openedAt: '2026-12-02T10:00:00Z', holdSec: 0, qty: 20, openQty: 20, entry: 200, notional: 4000, pnl: -2, fees: 2, funding: 0, gross: 0, excursion: { status: 'unknown', reason: 'partial', bar: '', best: null, worst: null, bestPct: null, worstPct: null, bestR: null, worstR: null, keptPct: null } }),
+    ]
+  }
   if (scenario === 'ask') m.ask = m.trades[1].id
 }
 
@@ -57,7 +64,10 @@ export function registerJournal(on: On, Fail: Fail) {
     if (id === of(s).ask && (body.skipped || body.rating || body.feeling)) of(s).ask = ''
     return { trade: t }
   })
-  on('GET', '/api/journal/stats', ({ s, q }): Res<'stats'> => statsOf(picked(s, q), counts(s)))
+  on('GET', '/api/journal/stats', ({ s, q }): Res<'stats'> => statsOf(picked(s, q), counts(s), {
+    account: q.get('account') === 'real' ? 'real' : 'paper',
+    accounts: q.get('account') === 'real' && of(s).real.length ? [{ name: 'Main', venue: 'popdex', since: '2026-12-02T10:00:00Z', reading: false, limited: false, problem: '', syncedAt: JOURNAL_NOW }] : [],
+  }))
   on('GET', '/api/journal/settings', ({ s }): Res<'settings'> => ({ settings: of(s).settings }))
   on('PUT', '/api/journal/settings', ({ s, body }): Res<'saveSettings'> => {
     if (body.setups.length > 20) bad('You can keep at most 20 setup tags.')

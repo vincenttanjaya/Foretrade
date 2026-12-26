@@ -10,7 +10,7 @@ import { RulesPage } from './RulesPage'
 const rule = (key: RuleKey, mode: Rule['mode'], value: number, losses = 0): Rule => ({ key, mode, value, unit: 'pct', losses })
 const suggested = [rule('dayLoss', 'stop', 3), rule('coolDown', 'remind', 60, 3), rule('stopRequired', 'remind', 0), rule('riskPerTrade', 'remind', 1), rule('earnings', 'remind', 24)]
 const settings = (over: Partial<RuleSettings> = {}): RuleSettings => ({ timeZone: 'Asia/Jakarta', nextTimeZone: null, rules: [], pending: [], suggested, ...over })
-const period = { endsAt: '2026-12-26T17:00:00Z', pnl: -1200, pnlPct: -1.2, limitUsd: 3000, mode: 'stop' as const, hit: false }
+const period = { endsAt: '2026-12-26T17:00:00Z', pnl: -1200, pnlPct: -1.2, limitUsd: 3000, mode: 'stop' as const, hit: false, reachedAt: null }
 const today: PlanToday = {
   timeZone: 'Asia/Jakarta', rules: 1, equity: 98_800, day: period, week: { ...period, limitUsd: null, mode: '' }, openRiskUsd: 2100, openRiskPct: 2.13, unstopped: ['ETH'], leverage: 1.4, positions: 2, losingStreak: 0, coolDownUntil: null,
 }
@@ -19,6 +19,7 @@ beforeEach(() => {
   stubSession()
   vi.spyOn(plan, 'rules').mockResolvedValue(settings())
   vi.spyOn(plan, 'today').mockResolvedValue(today)
+  vi.spyOn(plan, 'real').mockResolvedValue({ timeZone: 'Asia/Jakarta', rules: 0, accounts: [] })
   vi.spyOn(plan, 'overrides').mockResolvedValue({ days: 90, overrides: [], worst: { trades: 0, broke: 0 } })
   vi.spyOn(plan, 'size').mockResolvedValue({ equity: 98_800, entry: 172.4, size: null, range: null, stops: [] })
 })
@@ -91,6 +92,47 @@ describe('/account/rules', () => {
     expect(await screen.findByText(/5 of your 7 worst trades/)).toBeInTheDocument()
     expect(screen.getByText(/This position loses \$4,000 at its stop/)).toBeInTheDocument()
   })
+})
+
+describe('the rules on real money', () => {
+  const account = {
+    id: 'a1', name: 'Main', venue: 'popdex' as const, syncedAt: null, unread: '', day: { pnl: -412, estimated: true, note: '' }, week: { pnl: null, estimated: false, note: 'The price of ETH when it began isn’t known here.' },
+    findings: [
+      { key: 'stopRequired' as const, mode: 'remind' as const, level: 'broken' as const, text: 'No stop on ETH.' },
+      { key: 'weekLoss' as const, mode: 'stop' as const, level: 'unknown' as const, text: 'The result this week isn’t known.' },
+      { key: 'positions' as const, mode: 'remind' as const, level: 'ok' as const, text: '1 open position, limit 5.' },
+    ],
+  }
+  const real = () => within(screen.getByRole('heading', { name: 'Real money' }).closest('.card') as HTMLElement)
+
+  it('says what is broken, what is not known, and that nothing there is held back', async () => {
+    vi.mocked(plan.real).mockResolvedValue({ timeZone: '', rules: 3, accounts: [account, { ...account, id: 'a2', name: 'Old file', venue: 'import', unread: 'This account comes from a file.', findings: [] }] })
+    renderPage(<RulesPage />)
+    const main = within(await screen.findByRole('region', { name: 'Main' }))
+    expect(main.getByText('No stop on ETH.')).toBeVisible()
+    expect(main.getByText('Always a stop').nextSibling?.nextSibling).toHaveTextContent('Broken')
+    expect(main.getByText('≈ -$412')).toBeVisible()
+    expect(main.getByText('Weekly loss limit').nextSibling?.nextSibling).toHaveTextContent('Not known')
+    expect(main.getByText('1 rule is kept')).toBeVisible()
+    expect(real().getByText(/can’t hold back an order on your exchange/)).toBeVisible()
+    expect(within(screen.getByRole('region', { name: 'Old file' })).getByText('Not checked. This account comes from a file.')).toBeVisible()
+  })
+
+  it('keeps the last answer when the next read fails, and says so', async () => {
+    vi.mocked(plan.real).mockRejectedValueOnce(new ApiError(500, 'internal', 'Something went wrong.'))
+    const { user } = renderPage(<RulesPage />)
+    expect(await screen.findByText(/Something went wrong\./)).toBeVisible()
+    expect(real().queryByText(/kept/)).toBeNull()
+    await user.click(real().getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('link', { name: 'Open My trades' })).toHaveAttribute('href', '/live')
+  })
+})
+
+it('a limit reached earlier today stays reached after the money is won back', async () => {
+  vi.mocked(plan.today).mockResolvedValue({ ...today, day: { ...period, pnl: 40, hit: true, reachedAt: '2026-12-26T08:30:00Z' } })
+  renderPage(<RulesPage />)
+  expect(await screen.findByText(/^limit \$3,000 reached at /)).toBeVisible()
+  expect(await screen.findByText(/holds until your next day, or the next Monday, even if you win the money back/)).toBeVisible()
 })
 
 describe('the sizer', () => {

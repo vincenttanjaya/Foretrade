@@ -5366,23 +5366,27 @@ Auth required. Free except the written review. The journal reads fills and never
 rebuilds round trips, keeps the user's notes on them, and measures how they trade.
 
 **Account kinds.** Every trade is `paper` or `real`; each read is of one kind (`account`, default `paper`) and no figure
-mixes them. Real fills come from the sources given to `journal.Register(mux, d, sources...)`; none is wired yet, so
-`real` is empty. `counts` gives both kinds on every list: `{ "paper": { closed, open } | null, "real": … }`, null when
+mixes them. Real fills and funding are what "My trades" stored: an exchange account read by its public address, positions
+typed in and imported files (`journal.Live`). `counts` gives both kinds on every list: `{ "paper": { closed, open } | null, "real": … }`, null when
 that account could not be read just now.
 
 **Round trip.** A position from flat to flat; an order that crosses zero closes one and opens the next, its fee split by
 quantity. Fills less than a minute apart are slices of one order, not a scale-in. In hedge mode the long and the short
-side are separate. The id is `p_<fill id>` or `r_<fill id>`, after the opening fill, so it never changes.
+side are separate. The id is `p_<fill id>` or `r_<fill id>`, after the opening fill, so it never changes. A real fill's id
+is `popdex:<hash of the address>:<execution id>`, `manual:<position id>:…` or `import:<row hash>`: it comes from what the exchange
+or the file says, so a new sync, a new import, or removing an account and adding it back keeps the notes. (An account typed in
+is gone with its positions when it is removed.)
 
 ```ts
 JournalTrade = { id, account: "paper" | "real", venue: string, beforeReset: boolean, symbol, side: "long" | "short",
-  status: "open" | "closed" | "reset", openedAt, closedAt: string | null, holdSec, // to now while open
+  status: "open" | "closed" | "reset" | "partial", openedAt, closedAt: string | null, holdSec, // to now while open
   qty, openQty, entry, exit: number | null, // averages; qty = the most it held
   notional, gross, fees, funding, pnl, pnlPct, // pnl = gross − fees + funding (funding < 0 = paid); pnlPct is of notional, before leverage
   fills, adds, reduces, leverage: number | null, stop: number | null, stopFrom: "order" | "later" | "plan" | "",
   stopsKnown: boolean, target: number | null, riskUsd: number | null, r: number | null,
-  stopMoves: { closer, further, removed }, source, exitSource: string, flags: string[], excursion: Excursion, note: Note | null }
-Excursion = { status: "measured" | "pending" | "unknown", reason: "" | "short" | "candles" | "symbol" | "mismatch" | "open" | "reset",
+  stopMoves: { closer, further, removed }, source, exitSource: string, flags: string[], excursion: Excursion, note: Note | null,
+  partial: boolean, feesMissing: boolean, fundingMissing: boolean }
+Excursion = { status: "measured" | "pending" | "unknown", reason: "" | "short" | "candles" | "symbol" | "mismatch" | "open" | "reset" | "partial",
   bar, best, worst, bestPct, worstPct, bestR, worstR, keptPct } // numbers null unless measured
 Note = { setup, planStop: number | null, planTarget: number | null, planStopLate: boolean, invalidation, feeling, mistakes: string[],
   rating: "" | "good" | "ok" | "poor", text, skipped: boolean, updatedAt }
@@ -5406,17 +5410,26 @@ Note = { setup, planStop: number | null, planTarget: number | null, planStopLate
   survive (`beforeReset: true`). A trade still open at the reset has `status: "reset"`, no result, and is left out of every
   figure. Not attributed to trades: what the simulated insurance fund covers (§"Perp accounts").
 
+- **A real history can have holes**, and says so. `partial`: some of the position's fills are not known (it began before the
+  history does, the exchange's own realized figure does not fit the fills, or the account holds another size than they give).
+  `status: "partial"`: such a position is over, so its result is not known; `closedAt` can be null, and it is in no figure.
+  `feesMissing`: fees in a coin other than a dollar are in neither `fees` nor `pnl`; the fill's `feeOther` names them ("0.002 BNB").
+  `fundingMissing`: the source does not say what funding cost (typed in, imported). Leverage and stops of a real trade are
+  null and `stopsKnown: false` unless the source gives them. `venue` is the account's name. Two accounts never share a round trip.
+- `source` and `exitSource` of a real trade: `exchange` (an order there, whoever sent it), `stop_order` (a triggered order; the
+  exchange does not say if it was a stop or a target), `liquidation`, `adl`, `delisting`, or `manual` for a position typed in.
+
 | endpoint | returns |
 |---|---|
 | `GET /api/journal/trades` | `{ trades: JournalTrade[], nextCursor: string \| null, total, counts, measuring, skipped }`: open first, then the last closed. `limit` 1–200 (50), `before` = nextCursor. `skipped` = fills that closed something older than the history |
 | `GET /api/journal/trades.csv` | the same filter, every row; a free-text cell that starts like a formula gets a leading `'` |
-| `GET /api/journal/trades/{id}` | `{ trade, fills: { id, side, qty, price, fee, at, source, stop, target, leverage, note, … }[], levels: { at, stop, target, auto }[], setups: string[] }`; its excursion is read now if it is pending or the trade is open |
+| `GET /api/journal/trades/{id}` | `{ trade, fills: { id, side, qty, price, fee, feeOther, at, source, stop, target, leverage, note, … }[], levels: { at, stop, target, auto }[], setups: string[] }`; its excursion is read now if it is pending or the trade is open |
 | `PATCH /api/journal/trades/{id}/note` | body: any of `setup` (≤ 40), `planStop`, `planTarget` (> 0 or null), `invalidation` (≤ 500), `feeling`, `mistakes`, `rating`, `text` (≤ 4,000), `skipped`; what is absent stays. `{ trade }` |
 | `GET /api/journal/stats` | `Stats` plus `counts` and `measuring` |
 | `GET /api/journal/week` | `account`, `tz`, `start` (a Monday; default this week) → `Week` plus `measuring` |
 | `GET /api/journal/settings` | `{ settings: { setups: string[], prompt: boolean } }` |
 | `PUT /api/journal/settings` | the whole object; ≤ 20 setups of ≤ 40 characters, "None" is reserved |
-| `GET /api/journal/prompt` | `{ trade: JournalTrade \| null, setups }`: the user's newest close by hand in the last 24 h, unless it has a rating or feeling, was skipped, or the prompt is off |
+| `GET /api/journal/prompt` | `{ trade: JournalTrade \| null, setups }`: the user's newest close by hand in the last 24 h, paper or real, one at most, unless it has a rating or feeling, was skipped, or the prompt is off |
 | `GET /api/journal/reviews` | `{ reviews: Review[], nextCursor }`, newest first, 50 a page |
 | `POST /api/journal/reviews` | `{ account, weekStart, zone }` → `202 { review, credits }`. 2 credits. 400 no trade closed that week, 409 one is already being written, 429 / 503 like every AI endpoint |
 | `GET /api/journal/reviews/{id}` | `{ review }` |
@@ -5432,7 +5445,11 @@ Range = { value, low: number | null, high: number | null, n }  // 95%; null unde
 Summary = { trades, early: boolean, wins, losses, winRate: Range | null /* percent, Wilson */, pnl, avgWin, avgLoss,
   expectancy: Range | null /* USD a trade, bootstrap */, expectancyR: Range | null, profitFactor, drawdown: { usd, from, to, recovered } | null,
   fees, funding, grossProfit, feesPct, fundingPct, best: { id, symbol, pnl } | null, worst, pnlWithoutBest }
-Stats = Summary & { account, zone, open, cutByReset, beforeReset, skipped, groups: { by, rows: { key, trades, early, winRate: Range, pnl,
+Stats = Summary & { account, zone, open, cutByReset, beforeReset, skipped,
+  partial, // over, without a known result: not in the figures
+  feesMissing, fundingMissing, unverified, // of `trades`; unverified: the source gave no result of its own to hold the fills against
+  accounts: { name, venue: "popdex" | "manual" | "import", since: string | null, reading: boolean, limited: boolean, problem, syncedAt }[], // [] for paper
+  groups: { by, rows: { key, trades, early, winRate: Range, pnl,
   expectancy: Range, avgR, rTrades }[] }[], patterns: Pattern[], daily: { date, pnl, trades, wins }[] }
 Pattern = { id: "size_after_loss" | "quick_reentry" | "cut_winners" | "moved_stops" | "no_stop", verdict: "early" | "clear" | "unclear",
   tone: "good" | "bad" | "neutral", title, evidence: string[], trades: string[], n }
@@ -5611,11 +5628,36 @@ again changes nothing. A portfolio reset keeps the rules.
   leverage: number /* value of all positions ÷ equity */; positions: number;
   losingStreak: number; coolDownUntil: string | null }
 type Period = { endsAt: string; pnl: number | null /* null: couldn't be worked out */; pnlPct: number | null;
-  limitUsd: number | null; mode: "remind" | "stop" | ""; hit: boolean };
+  limitUsd: number | null; mode: "remind" | "stop" | ""; hit: boolean;
+  reachedAt: string | null /* the limit was first seen reached then; `hit` stays true whatever came after */ };
 ```
 
 The equity a day or week began with is rebuilt from the account's trades and 15-minute candles, as the equity curve is, and
 stored once.
+
+**A reached loss limit latches.** Once the paper account has been down by its `dayLoss` (`weekLoss`) limit, the limit counts as
+reached until the user's day (week) ends, also when the account recovers: a stop-me limit refuses new risk until then, a
+reminder asks. Reducing and closing always work. It is looked at every 15 s, on each read of the rules and before each order
+(`plan_latches`); a position without a live price latches nothing. A weekly limit raised past the worst loss seen opens
+the week again from the next day, when the raise counts. A portfolio reset clears both.
+
+`GET /api/plan/real` → `200`: the same rules held against each **real** account of "My trades". It reads and says; it stops
+nothing, because an order on an exchange never passes through Foretrade. Accounts are never added up, to each other or to paper.
+
+```ts
+{ timeZone: string; rules: number;
+  accounts: { id: string; name: string; venue: "popdex" | "manual" | "import"; syncedAt: string | null;
+    unread: string /* why no rule could be checked, a sentence; "" = they were. findings is [] then */;
+    day: RealResult; week: RealResult;
+    findings: { key: RuleKey; mode: "remind" | "stop"; level: "ok" | "broken" | "unknown"; text: string }[] /* one a rule */ }[] }
+type RealResult = { pnl: number | null /* not known */; estimated: boolean; note: string /* what is missing */ };
+```
+
+A rule that needs something the account does not show (its worth, a stop, a price, a full history) is `unknown`, never `ok`;
+one broken position makes the rule `broken`. `unread`: an imported account, one never read, or one not read for 5 minutes with
+something open (40 without). The day's result is worked back from what is held now: the fills since are taken back, and what
+was held at the start is priced from the 15-minute candle that ended then (`estimated`), unless our candles are of something
+else than the exchange's price says. There is no latch here: the result is the one now.
 
 `POST /api/plan/check` `{ "symbol", "side": "buy"|"sell", "notional"?|"qty"?, "price"?, "stopLoss"?, "takeProfit"?, "leverage"? }`
 checks a paper order without placing it. `price` is a limit order's; without it the mark now. Bad input 400, no price 502 →
@@ -6108,7 +6150,8 @@ then what is closest to happening; then the newest.
   account's margin ratio is said from 50% (`danger` from 80%) when no single position tells of it. An account the exchange has
   not answered for is `stale` (over 5 minutes with something open). **The position watch** adds what only it knows: a market
   closing for a weekend or holiday (`break`, one line per real or paper) and `funding`, both `careful`. **Rules**: the day's or week's loss limit once 70% is used
-  (`danger` when reached), and a running break. **Past days**: `past_day`, `danger`, one line per account when a day that has
+  (`danger` when reached, now or earlier in the day), and a running break; and the rules a **real** account breaks (`GET /api/plan/real`):
+  a loss limit each on its own as `danger`, the others of an account in one `careful` line. A real rule that could not be checked is a note. **Past days**: `past_day`, `danger`, one line per account when a day that has
   happened would have liquidated what is held now ("Risk of everything together"). **Alerts** of the last 24 hours that ask for a decision (price, drawdown, odds,
   script, followed strategy) and orders that were not filled; of one kind about one symbol only the newest, with how often it came.
   **Saved reasons** whose condition broke or whose review date came, as of the last daily check, until the user has looked at them.
@@ -7447,6 +7490,10 @@ create index plan_overrides_trade on plan_overrides (trade_id);
 create table plan_baselines (user_id uuid not null references users on delete cascade, at timestamptz not null,
   first_id uuid not null,  -- the account's oldest trade or stake then, so a value from before a reset is never used
   equity double precision not null, primary key (user_id, at));
+-- 0058_real_journal.sql: a loss limit the paper account reached, until its day or week ends (§3 "My rules")
+create table plan_latches (user_id uuid not null references users on delete cascade, key text not null check (key in ('dayLoss', 'weekLoss')),
+  at timestamptz not null, until timestamptz not null, reached_at timestamptz not null, loss double precision not null,
+  limit_usd double precision not null, primary key (user_id, key, at));
 -- 0054_value.sql: conviction ideas (§3). Accounts point in time, one row per company, the forward record, saves and notes
 create table value_facts (symbol text not null, source text not null check (source in ('yahoo', 'sec')), concept text not null,
   period_start date not null, period_end date not null, value double precision not null, filed date not null, estimated boolean not null,

@@ -122,7 +122,10 @@ internal/paper/             the simulated ledger: market orders at the latest ma
                             without booking it
 internal/plan/              "My rules": /api/plan/*. check.go (Check) and size.go (Size) are pure functions of plain data;
                             rules.go says what a rule may be and what counts from tomorrow; service.go stands guard in
-                            the paper engine and keeps the reminders a trade went past
+                            the paper engine and keeps the reminders a trade went past; latch.go keeps a reached loss limit
+                            reached until the day or week ends (Run, every 15 s); real.go (CheckReal) judges a real account
+internal/realrules/         GET /api/plan/real: the user's rules against each real account (live + journal + plan.CheckReal).
+                            Reads only. Exports New, Service.Report (Today uses it)
 internal/research/          market intelligence: Brave Search, article reads (crawl4ai, else an SSRF-guarded direct
                             fetch), the stored news wire a background loop refreshes every 2 h, the AI market brief;
                             GET /api/news, /api/news/brief, /api/news/pulse; SetSearch takes new keys at runtime
@@ -160,7 +163,8 @@ internal/aipf/              AI portfolios: /api/ai-portfolios*. The model picks 
 internal/arena/             AI backtest arena: /api/arena/*. Persona agents trade a past window step by step, each
                             seeing only closed bars. Also the live paper desk (live.go, LIVE_ARENA) and copy plans
                             (copy.go, /api/copy-plans*). Register, Recover, RunLive
-internal/journal/           /api/journal/*: rebuild.go turns any account's fills into round trips (pure); notes, statistics
+internal/journal/           /api/journal/*: rebuild.go turns any account's fills into round trips (pure); real.go reads the real
+                            accounts of internal/live and names their fills so that notes survive a re-sync; notes, statistics
                             with their ranges, habits, weekly reviews. Other packages read Trades, Stats, Week, LatestReview
 internal/autopilot/         /api/autopilots*: runs a saved or built-in strategy on the paper engine each closed bar
                             with strategy.Decide; Go rules only, no model call, no credits

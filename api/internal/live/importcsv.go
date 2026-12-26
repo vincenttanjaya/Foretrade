@@ -34,6 +34,9 @@ const (
 // credits European users with, at one dollar.
 var dollars = []string{"", "USD", "USDT", "USDC", "FDUSD", "BUSD", "TUSD", "BNFCR"}
 
+// Dollar reports that an amount in asset counts as US dollars.
+func Dollar(asset string) bool { return slices.Contains(dollars, asset) }
+
 // columns are the names a file may give what a fill has, without spaces,
 // punctuation and case. The first is the one the documentation uses. Those of
 // Binance's futures trade history come from descriptions by others, not from

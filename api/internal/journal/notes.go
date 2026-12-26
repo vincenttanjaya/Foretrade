@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -130,9 +131,15 @@ func (p *notePatch) validate() error {
 
 // annotate changes the fields p names of the note on one of the user's own trades, in one statement: two devices that
 // write different fields at once both land.
-func (s *Service) annotate(ctx context.Context, userID, tradeID string, p notePatch) error {
+func (s *Service) annotate(ctx context.Context, userID string, t *Trade, p notePatch) error {
 	if err := p.validate(); err != nil {
 		return err
+	}
+	if t.Note != nil && t.noteID != t.ID { // it was written while the trade had another name
+		if _, err := s.d.DB.Exec(ctx, `update journal_notes n set trade_id = $3 where user_id = $1 and trade_id = $2
+			and not exists (select from journal_notes where user_id = $1 and trade_id = $3)`, userID, t.noteID, t.ID); err != nil {
+			return err
+		}
 	}
 	mistakes := p.Mistakes.v
 	if mistakes == nil {
@@ -153,7 +160,7 @@ func (s *Service) annotate(ctx context.Context, userID, tradeID string, p notePa
 			text = case when $18 then excluded.text else n.text end,
 			skipped = case when $20 then excluded.skipped else n.skipped end,
 			updated_at = clock_timestamp()`,
-		userID, tradeID, p.Setup.v, p.Setup.set, p.PlanStop.v, p.PlanStop.set, p.PlanTarget.v, p.PlanTarget.set, p.Invalidation.v, p.Invalidation.set,
+		userID, t.ID, p.Setup.v, p.Setup.set, p.PlanStop.v, p.PlanStop.set, p.PlanTarget.v, p.PlanTarget.set, p.Invalidation.v, p.Invalidation.set,
 		p.Feeling.v, p.Feeling.set, mistakes, p.Mistakes.set, p.Rating.v, p.Rating.set, p.Text.v, p.Text.set, p.Skipped.v, p.Skipped.set)
 	return err
 }
@@ -200,7 +207,11 @@ func (s *Service) toAsk(ctx context.Context, userID string, now time.Time) (*Tra
 	for _, account := range []string{Paper, Real} {
 		h, err := s.load(ctx, userID, account)
 		if err != nil {
-			return nil, err // ponytail: a real account that can't be read holds up the paper prompt too; it is asked again on the next close
+			if account == Real && ctx.Err() == nil { // it must not hold up the question about a paper trade
+				slog.Warn("journal: real account for the question after a close", "err", err)
+				continue
+			}
+			return nil, err
 		}
 		for _, t := range h.pick(Filter{Status: "closed", SinceReset: true}) {
 			if byHand(&t) {

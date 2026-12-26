@@ -720,7 +720,8 @@ func resetTo(ctx context.Context, tx pgx.Tx, userID, mode string) (account, erro
 		insert into journal_funding (user_id, reset_at, symbol, at, amount)
 			select user_id, reset.t, symbol, at, amount from perp_cash, reset where user_id = $1 and kind = 'funding'`,
 		"delete from positions where user_id = $1", "delete from trades where user_id = $1",
-		"delete from market_positions where user_id = $1", "delete from perp_cash where user_id = $1"} {
+		"delete from market_positions where user_id = $1", "delete from perp_cash where user_id = $1",
+		"delete from plan_latches where user_id = $1"} { // a new account has not reached the loss limits yet
 		if _, err := tx.Exec(ctx, sql, userID); err != nil {
 			return a, err
 		}

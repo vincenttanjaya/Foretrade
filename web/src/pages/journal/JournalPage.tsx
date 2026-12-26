@@ -16,6 +16,7 @@ import { Calendar } from './Calendar'
 import { EarlyNote, Figures, Filters, localDay, useFilter } from './figures'
 import { AccountBadge, Failed, TOUCH, TradeRow } from './parts'
 import { Patterns } from './Patterns'
+import { AccountNotes, NoReal, realCaveats } from './Real'
 import { Reviews } from './Reviews'
 import { SettingsButton } from './Settings'
 
@@ -32,14 +33,13 @@ export function JournalPage() {
   const stats = useRead(`${account}:${revision}`, (signal) => journal.stats({ account }, signal), 'The journal could not be loaded.')
   const all = stats.value?.account === account ? stats.value : null
   // Best and worst prices come from candles read in the background: look again until they are in.
-  usePoll(stats.reload, 20_000, !!all?.measuring && !stats.error)
+  usePoll(stats.reload, 20_000, !!(all?.measuring || all?.accounts.some((a) => a.reading && !a.limited)) && !stats.error)
 
   const go = (next: Record<string, string | null>) =>
     setQuery((q) => {
       for (const [k, v] of Object.entries(next)) v == null ? q.delete(k) : q.set(k, v)
       return q
     }, { replace: true })
-  const hasReal = account === 'real' || (stats.value?.counts.real?.closed ?? 0) + (stats.value?.counts.real?.open ?? 0) > 0
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
@@ -49,15 +49,14 @@ export function JournalPage() {
         subtitle="Every trade from start to finish, what you were thinking, and what your own numbers can and can't tell you yet."
         actions={<SettingsButton />}
       />
-      {hasReal && (
-        <div role="group" aria-label="Account" className="mb-4 flex gap-2">
-          {(['paper', 'real'] as const).map((a) => (
-            <button key={a} type="button" aria-pressed={a === account} onClick={() => go({ account: a === 'real' ? 'real' : null })} className={cx('rounded-lg border px-4 text-sm', TOUCH, a === account ? 'border-ink bg-surface font-medium text-text' : 'border-border text-muted hover:text-text')}>
-              {a === 'paper' ? 'Paper account' : 'Real account'}
-            </button>
-          ))}
-        </div>
-      )}
+      <div role="group" aria-label="Account" className="mb-4 flex gap-2">
+        {(['paper', 'real'] as const).map((a) => (
+          <button key={a} type="button" aria-pressed={a === account} onClick={() => go({ account: a === 'real' ? 'real' : null })} className={cx('flex-1 rounded-lg border px-4 text-sm sm:flex-none', TOUCH, a === account ? 'border-ink bg-surface font-medium text-text' : 'border-border text-muted hover:text-text')}>
+            {a === 'paper' ? 'Paper account' : 'Real accounts'}
+          </button>
+        ))}
+      </div>
+      {account === 'real' && all && all.accounts.length > 0 && <AccountNotes accounts={all.accounts} />}
       <nav aria-label="Journal" className="mb-6 flex border-b border-border">
         {TABS.map(([id, label]) => (
           <button key={id} type="button" aria-current={id === tab ? 'page' : undefined} onClick={() => go({ tab: id === 'trades' ? null : id })} className={cx('-mb-px min-h-11 flex-1 border-b-2 px-4 text-sm font-medium transition-colors sm:flex-none sm:px-6', id === tab ? 'border-accent text-text' : 'border-transparent text-muted hover:text-text')}>
@@ -71,8 +70,8 @@ export function JournalPage() {
         <Loading />
       ) : tab === 'reviews' ? (
         <Reviews key={account} account={account} />
-      ) : all.trades + all.open + all.cutByReset === 0 ? (
-        <Nothing account={account} />
+      ) : all.trades + all.open + all.cutByReset + all.partial + all.skipped === 0 ? (
+        account === 'real' ? <NoReal accounts={all.accounts} /> : <Nothing />
       ) : tab === 'patterns' ? (
         <Patterns key={account} account={account} all={all} revision={revision} />
       ) : (
@@ -89,12 +88,12 @@ const Loading = () => (
   </div>
 )
 
-function Nothing({ account }: { account: Account }) {
+function Nothing() {
   return (
     <EmptyState
       title="No trades yet"
-      description={account === 'paper' ? 'Your first paper trade shows up here by itself, from the first buy to the last sell. Then you add what you were thinking.' : 'No fills have arrived from a real account.'}
-      action={account === 'paper' && <Link to="/trade/BTC" className={buttonClass('primary', 'md', 'min-h-11')}>Open the trade page</Link>}
+      description="Your first paper trade shows up here by itself, from the first buy to the last sell. Then you add what you were thinking."
+      action={<Link to="/trade/BTC" className={buttonClass('primary', 'md', 'min-h-11')}>Open the trade page</Link>}
     />
   )
 }
@@ -136,6 +135,7 @@ function Caveats({ s }: { s: Stats }) {
     s.open ? `${s.open} open ${s.open === 1 ? 'trade is' : 'trades are'} not counted yet.` : '',
     s.cutByReset ? `${s.cutByReset} ${s.cutByReset === 1 ? 'trade was' : 'trades were'} still open when you reset the account, so ${s.cutByReset === 1 ? 'it has' : 'they have'} no result and ${s.cutByReset === 1 ? "isn't" : "aren't"} counted.` : '',
     s.skipped ? `${s.skipped} ${s.skipped === 1 ? 'fill closes' : 'fills close'} something bought before this history starts, and ${s.skipped === 1 ? 'is' : 'are'} left out.` : '',
+    ...realCaveats(s),
   ].filter(Boolean)
   return lines.length ? <ul className="mt-5 space-y-1 border-t border-border pt-4 text-[12.5px] leading-relaxed text-muted">{lines.map((l) => <li key={l}>{l}</li>)}</ul> : null
 }

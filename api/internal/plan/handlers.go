@@ -129,7 +129,9 @@ type Period struct {
 	PnlPct   *float64  `json:"pnlPct"`   // of the equity then
 	LimitUsd *float64  `json:"limitUsd"` // the loss limit in force; null without one
 	Mode     string    `json:"mode"`     // of that limit: remind | stop, "" without one
-	Hit      bool      `json:"hit"`
+	// Hit: the limit is reached, now or earlier in this day or week. ReachedAt is when that was first seen.
+	Hit       bool       `json:"hit"`
+	ReachedAt *time.Time `json:"reachedAt"`
 }
 
 // Today reads userID's paper account against their rules.
@@ -149,8 +151,8 @@ func (s *Service) Today(ctx context.Context, userID string) (Today, error) {
 	risk, unstopped := st.OpenRisk()
 	out := Today{TimeZone: name, Rules: len(rules), Equity: st.Equity, OpenRiskUsd: risk, Unstopped: append([]string{}, unstopped...),
 		Leverage: st.Leverage(), Positions: len(st.Positions), LosingStreak: st.Losses,
-		Day:  period(st.Day, find(rules, DayLoss), nextDay(st.At, st.Zone)),
-		Week: period(st.Week, find(rules, WeekLoss), weekStart(st.At, st.Zone).AddDate(0, 0, 7))}
+		Day:  period(st.Day, st.DayReached, find(rules, DayLoss), nextDay(st.At, st.Zone)),
+		Week: period(st.Week, st.WeekReached, find(rules, WeekLoss), weekStart(st.At, st.Zone).AddDate(0, 0, 7))}
 	if st.Equity > 0 {
 		out.OpenRiskPct = new(risk / st.Equity * 100)
 	}
@@ -162,7 +164,7 @@ func (s *Service) Today(ctx context.Context, userID string) (Today, error) {
 	return out, nil
 }
 
-func period(p *Pnl, limit *Rule, ends time.Time) Period {
+func period(p *Pnl, r *Reached, limit *Rule, ends time.Time) Period {
 	out := Period{EndsAt: ends.UTC()}
 	if p != nil {
 		out.Pnl = &p.Change
@@ -172,14 +174,11 @@ func period(p *Pnl, limit *Rule, ends time.Time) Period {
 	}
 	if limit != nil {
 		out.Mode = limit.Mode
-		if p != nil || limit.Unit == "usd" {
-			from := 0.0
-			if p != nil {
-				from = p.From
-			}
-			usd, _ := lossLimit(*limit, from)
-			out.LimitUsd = &usd
-			out.Hit = p != nil && -p.Change >= usd
+		out.LimitUsd = limitNow(*limit, p)
+		if r.past(out.LimitUsd) {
+			out.Hit, out.ReachedAt = true, new(r.At.UTC())
+		} else if p != nil {
+			out.Hit = -p.Change >= *out.LimitUsd
 		}
 	}
 	return out

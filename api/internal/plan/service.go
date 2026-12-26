@@ -36,7 +36,11 @@ type Service struct {
 	mu      sync.Mutex
 	rho     map[[2]string]known[float64]
 	reports map[string]known[*Earnings]
+	resting map[string]time.Time // baselines that couldn't be worked out, until when they aren't tried
 }
+
+// baselineRest is how long a start-of-day equity that couldn't be worked out is left alone: the loss limits are looked at every few seconds.
+const baselineRest = 30 * time.Second
 
 type known[T any] struct {
 	v  T
@@ -52,7 +56,7 @@ func (k known[T]) fresh(now time.Time) bool {
 // New is a service over the paper engine. The caller also sets it as the engine's Guard.
 func New(db *pgxpool.Pool, m *market.Client, e *paper.Engine) *Service {
 	return &Service{db: db, market: m, paper: e, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
-		rho: map[[2]string]known[float64]{}, reports: map[string]known[*Earnings]{}}
+		rho: map[[2]string]known[float64]{}, reports: map[string]known[*Earnings]{}, resting: map[string]time.Time{}}
 }
 
 // Rules are userID's rules in force now, in the order the check reports them.
@@ -104,7 +108,17 @@ func (s *Service) read(ctx context.Context, userID string) (AccountState, paper.
 	loc := location(name)
 	s.baselines(ctx, userID, dayStart(now, loc), weekStart(now, loc))
 	st, err := s.state(ctx, s.db, userID, p, loc, now, nil)
-	return st, p, err
+	if err != nil {
+		return st, p, err
+	}
+	rules, err := rulesAt(ctx, s.db, userID, now)
+	if err != nil {
+		return st, p, err
+	}
+	if err := s.latch(ctx, userID, &st, rules, p.Revision); err != nil && ctx.Err() == nil { // where it stands now is known all the same
+		slog.Warn("plan: a loss limit that was reached isn't stored", "user", userID, "err", err)
+	}
+	return st, p, nil
 }
 
 // state reads what the check needs of userID beside p from the database only.
@@ -122,7 +136,8 @@ func (s *Service) state(ctx context.Context, q querier, userID string, p paper.P
 		key Key
 		at  time.Time
 		out **Pnl
-	}{{DayLoss, dayStart(now, loc), &st.Day}, {WeekLoss, weekStart(now, loc), &st.Week}} {
+		hit **Reached
+	}{{DayLoss, dayStart(now, loc), &st.Day, &st.DayReached}, {WeekLoss, weekStart(now, loc), &st.Week, &st.WeekReached}} {
 		if rules != nil && find(rules, x.key) == nil {
 			continue
 		}
@@ -132,6 +147,9 @@ func (s *Service) state(ctx context.Context, q querier, userID string, p paper.P
 		}
 		if from != nil {
 			*x.out = &Pnl{From: *from, Change: p.Equity - *from}
+		}
+		if *x.hit, err = reachedAt(ctx, q, userID, x.key, now); err != nil {
+			return st, err
 		}
 	}
 	if rules == nil || find(rules, CoolDown) != nil {
@@ -180,7 +198,12 @@ func (s *Service) baselines(ctx context.Context, userID string, times ...time.Ti
 		if have, err := baseline(ctx, s.db, userID, at, 0); err != nil || have != nil {
 			continue
 		}
-		missing = append(missing, miss{at, first})
+		s.mu.Lock()
+		rests := s.now().Before(s.resting[userID+first+at.String()])
+		s.mu.Unlock()
+		if !rests {
+			missing = append(missing, miss{at, first})
+		}
 	}
 	for _, m := range missing { // one at a time: the week may reach further back than the candles do
 		equity, err := s.paper.EquityAt(ctx, userID, m.at)
@@ -192,6 +215,12 @@ func (s *Service) baselines(ctx context.Context, userID string, times ...time.Ti
 			_, err = s.db.Exec(ctx, "delete from plan_baselines where user_id = $1 and at < $2", userID, s.now().AddDate(0, 0, -30))
 		}
 		if err != nil && ctx.Err() == nil {
+			s.mu.Lock()
+			if len(s.resting) > 1000 { // ponytail: emptied when it gets large, rather than one by one
+				clear(s.resting)
+			}
+			s.resting[userID+m.first+m.at.String()] = s.now().Add(baselineRest)
+			s.mu.Unlock()
 			slog.Warn("plan: equity at the start of the day or week is unknown", "user", userID, "at", m.at, "err", err)
 		}
 	}
@@ -207,16 +236,10 @@ func (s *Service) Prepare(ctx context.Context, userID string, symbols ...string)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second) // a slow feed must not hold up the order
 	defer cancel()
-	var times []time.Time
-	if name, _, err := zoneOf(ctx, s.db, userID, now, ""); err == nil {
-		if find(rules, DayLoss) != nil {
-			times = append(times, dayStart(now, location(name)))
-		}
-		if find(rules, WeekLoss) != nil {
-			times = append(times, weekStart(now, location(name)))
-		}
+	// The refusal of an order rolls back with it, so a limit it runs into is written down here.
+	if err := s.losses(ctx, userID, rules, now); err != nil && ctx.Err() == nil {
+		slog.Warn("plan: loss limits before an order", "user", userID, "err", err)
 	}
-	s.baselines(ctx, userID, times...)
 	for _, sym := range symbols {
 		if find(rules, Correlated) != nil {
 			s.correlate(ctx, userID, sym, now)
@@ -245,6 +268,11 @@ func (s *Service) correlate(ctx context.Context, userID, symbol string, now time
 	if len(held) == 0 {
 		return
 	}
+	s.moves(ctx, symbol, held, now)
+}
+
+// moves reads and remembers how symbol moves with each of held.
+func (s *Service) moves(ctx context.Context, symbol string, held []string, now time.Time) {
 	got := s.paper.DailyCorrelations(ctx, symbol, held)
 	s.mu.Lock()
 	defer s.mu.Unlock()

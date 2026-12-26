@@ -52,6 +52,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
 	"github.com/vincenttanjaya/Foretrade/api/internal/practice"
 	"github.com/vincenttanjaya/Foretrade/api/internal/profile"
+	"github.com/vincenttanjaya/Foretrade/api/internal/realrules"
 	"github.com/vincenttanjaya/Foretrade/api/internal/reasons"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
 	"github.com/vincenttanjaya/Foretrade/api/internal/screener"
@@ -242,6 +243,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	launch("autopilot", func() { autopilot.Run(ctx, deps) })
 	launch("strategy_watches", func() { strategy.RunWatches(ctx, deps) })
 	launch("live_accounts", func() { live.New(deps).Run(ctx) })
+	launch("loss_limits", func() { deps.Plan.Run(ctx) })
 	launch("screener", func() { screener.Run(ctx, deps, screener.Options{MaxTickers: cfg.ScreenerMaxTickers}) })
 	launch("value", func() { value.Of(deps).Run(ctx) })
 	launch("reasons", func() { reasons.New(deps).Run(ctx) })
@@ -436,13 +438,14 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	aipf.Register(mux, d)
 	arena.Register(mux, d)
 	live.New(d).Register(mux)
+	realrules.Register(mux, d)
 	today.Register(mux, d)
 	autopilot.Register(mux, d)
 	alerts.Register(mux, d)
 	chartnotes.Register(mux, d)
 	screener.Register(mux, d)
+	journal.Register(mux, d, journal.Live{Service: live.New(d)})
 	reasons.Register(mux, d)
-	journal.Register(mux, d)
 	value.Register(mux, d)
 	calendar.Register(mux, d)
 	board.Register(mux, d)

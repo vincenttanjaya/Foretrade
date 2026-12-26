@@ -18,7 +18,7 @@ const seed = async (page: Page, scenario: 'many' | 'few' | 'real' | 'ask') =>
 
 test.beforeEach(async ({ page, isMobile }) => {
   await page.clock.install({ time: new Date(JOURNAL_NOW) })
-  if (isMobile) await page.setViewportSize({ width: 390, height: 844 })
+  if (isMobile) await page.setViewportSize({ width: 375, height: 812 })
 })
 
 test('an empty journal says how it fills', { tag: '@mobile' }, async ({ page }) => {
@@ -138,13 +138,33 @@ test("the question leaves the trade page's own bar free", { tag: '@mobile' }, as
 test('real trades stand apart from paper ones', { tag: '@mobile' }, async ({ page }) => {
   await seed(page, 'real')
   await page.goto('/journal')
-  await page.getByRole('button', { name: 'Real account' }).click()
+  await expect(page.getByText('34 closed trades')).toBeVisible()
+  await page.getByRole('button', { name: 'Real accounts' }).click()
   await expect(page.getByText('Real money').first()).toBeVisible()
-  await expect(page.getByText('1 closed trade', { exact: true })).toBeVisible()
+  await expect(page.getByText('1 closed trade', { exact: true })).toBeVisible() // none of the 34 paper ones
+  await expect(page.getByText('Main (PopDEX)')).toBeVisible()
+  await expect(page.getByText(/^1 trade is over, but some of its fills are missing/)).toBeVisible()
+  await expectAccessible(page)
+  await expectNoHorizontalScroll(page)
+  await shot(page, 'real')
   await page.getByRole('link', { name: /ETH long/ }).click()
-  await expect(page.getByText('Real money · binance')).toBeVisible()
+  await expect(page.getByText('Real money · Main')).toBeVisible()
   await expect(page.getByText('Not recorded').first()).toBeVisible()
   await expectNoHorizontalScroll(page)
+  await shot(page, 'real-trade')
+  await page.getByRole('main').getByRole('link', { name: 'Journal', exact: true }).click()
+  await page.getByRole('link', { name: /SOL long.*Fills missing/ }).click()
+  await expect(page.getByText('Result not known')).toBeVisible()
+  await expectAccessible(page)
+  await expectNoHorizontalScroll(page)
+  await shot(page, 'real-partial')
+})
+
+test('a real journal without an account says how to add one', { tag: '@mobile' }, async ({ page }) => {
+  await page.goto('/journal?account=real')
+  await expect(page.getByRole('link', { name: 'Add a real account' })).toHaveAttribute('href', '/live')
+  await expectAccessible(page)
+  await shot(page, 'real-empty')
 })
 
 test.describe('when the journal cannot be read', () => {
