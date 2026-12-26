@@ -1,7 +1,10 @@
 package alerts
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -9,6 +12,7 @@ import (
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app/apptest"
 	"github.com/vincenttanjaya/Foretrade/api/internal/bell"
+	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
 	"github.com/vincenttanjaya/Foretrade/api/internal/notify"
 	"github.com/vincenttanjaya/Foretrade/api/internal/notify/notifytest"
 	"github.com/vincenttanjaya/Foretrade/api/internal/secretbox"
@@ -226,6 +230,28 @@ func TestPushOwnership(t *testing.T) {
 	}
 	if w := e.Do("POST", "/api/notifications/channels/push", subscription(t, e, notifytest.NewBrowser(t, "fcm.googleapis.com"), "x")); w.Code != 409 {
 		t.Errorf("an eleventh device: %d", w.Code)
+	}
+}
+
+// A session that ended while its request was under way adds no device.
+func TestNoDeviceAfterSignOut(t *testing.T) {
+	phone := notifytest.NewBrowser(t, "web.push.apple.com")
+	e, _, _ := phoneEnv(t, phone)
+	body, err := json.Marshal(subscription(t, e, phone, "iPhone, Safari"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/api/notifications/channels/push", bytes.NewReader(body))
+	r.AddCookie(e.Cookie)
+	if _, err := e.DB.Exec(ctx, "delete from sessions where user_id = $1", e.User); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	(&handler{d: e.Deps}).addDevice(w, r.WithContext(httpx.WithUser(ctx, e.User))) // past Require already
+	var n int
+	e.DB.QueryRow(ctx, "select count(*) from push_subscriptions where user_id = $1", e.User).Scan(&n)
+	if w.Code != 401 || n != 0 {
+		t.Fatalf("%d %s, %d devices", w.Code, w.Body, n)
 	}
 }
 

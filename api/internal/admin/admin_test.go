@@ -386,7 +386,7 @@ func TestUpdate(t *testing.T) {
 	if w.Code != 200 || u.Status != "disabled" || u.DisabledAt == nil || u.Sessions != 0 || me(e, cookie) != 401 {
 		t.Fatalf("disable: %d %s", w.Code, w.Body)
 	}
-	if a := audits(t, e)[0]; a.Action != "user.disable" || !reflect.DeepEqual(detail(t, a), map[string]any{"sessionsRevoked": 2.0, "autopilotsStopped": 1.0, "copyPlansStopped": 0.0}) {
+	if a := audits(t, e)[0]; a.Action != "user.disable" || !reflect.DeepEqual(detail(t, a), map[string]any{"sessionsRevoked": 2.0, "devicesRemoved": 0.0, "autopilotsStopped": 1.0, "copyPlansStopped": 0.0}) {
 		t.Fatalf("disable audit: %+v", a)
 	}
 	if got := scalar[string](t, e, `select concat_ws(' | ', status, stop_reason, position_qty, avg_price, realized_pnl, stopped_at is not null, log->0->>'kind', log->0->>'text')
@@ -575,7 +575,7 @@ func TestPasswordAndSessions(t *testing.T) {
 	if login(e, email, pw).Code != 200 {
 		t.Fatal("login with the new password")
 	}
-	if a := audits(t, e)[0]; a.Action != "user.password" || !reflect.DeepEqual(detail(t, a), map[string]any{"generated": false, "sessionsRevoked": 1.0}) {
+	if a := audits(t, e)[0]; a.Action != "user.password" || !reflect.DeepEqual(detail(t, a), map[string]any{"generated": false, "sessionsRevoked": 1.0, "devicesRemoved": 0.0}) {
 		t.Fatalf("password audit: %+v %s", a, a.Detail)
 	}
 	exec(t, e, "update users set disabled_at = now() where id = $1", target)
@@ -583,7 +583,7 @@ func TestPasswordAndSessions(t *testing.T) {
 	if w.Code != 200 || res.Password == nil || len(*res.Password) != 26 || res.User.Status != "disabled" {
 		t.Fatalf("generated password: %d %s", w.Code, w.Body)
 	}
-	if a := audits(t, e)[0]; !reflect.DeepEqual(detail(t, a), map[string]any{"generated": true, "sessionsRevoked": 1.0}) {
+	if a := audits(t, e)[0]; !reflect.DeepEqual(detail(t, a), map[string]any{"generated": true, "sessionsRevoked": 1.0, "devicesRemoved": 0.0}) {
 		t.Fatalf("generated audit: %s", a.Detail)
 	}
 
@@ -614,7 +614,7 @@ func TestPasswordAndSessions(t *testing.T) {
 		t.Fatalf("revoke: %d %s", w.Code, w.Body)
 	}
 	if w, res := post(target+"/sessions/revoke", `{}`); w.Code != 200 || *res.Revoked != 0 ||
-		audits(t, e)[0].Action != "user.sessions_revoke" || !reflect.DeepEqual(detail(t, audits(t, e)[0]), map[string]any{"sessionsRevoked": 0.0}) {
+		audits(t, e)[0].Action != "user.sessions_revoke" || !reflect.DeepEqual(detail(t, audits(t, e)[0]), map[string]any{"sessionsRevoked": 0.0, "devicesRemoved": 0.0}) {
 		t.Fatalf("revoke again: %d %s %s", w.Code, w.Body, audits(t, e)[0].Detail)
 	}
 	if w, _ := post(e.User+"/sessions/revoke", `{}`); w.Code != 200 || me(e, e.Cookie) != 200 {

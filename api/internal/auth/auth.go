@@ -125,7 +125,7 @@ func (s *Service) EnsureUser(ctx context.Context, email, name, password, role st
 		if _, err := tx.Exec(ctx, "update users set password_hash = $2 where id = $1", u.ID, hash); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, "delete from sessions where user_id = $1", u.ID)
+		_, _, err = SignOut(ctx, tx, u.ID, nil, "")
 		return err
 	})
 	if err != nil {

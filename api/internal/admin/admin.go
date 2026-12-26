@@ -469,7 +469,7 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec(ctx, "update users set disabled_at = now() where id = $1", uid); err != nil {
 			return err
 		}
-		revoked, err := auth.RevokeSessions(ctx, tx, uid, nil)
+		revoked, devices, err := auth.SignOut(ctx, tx, uid, nil, "")
 		if err != nil {
 			return err
 		}
@@ -481,7 +481,7 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		return record(ctx, tx, admin, "user.disable", uid, t.email, map[string]any{"sessionsRevoked": revoked, "autopilotsStopped": stopped, "copyPlansStopped": copies})
+		return record(ctx, tx, admin, "user.disable", uid, t.email, map[string]any{"sessionsRevoked": revoked, "devicesRemoved": devices, "autopilotsStopped": stopped, "copyPlansStopped": copies})
 	})
 	if err != nil {
 		app.WriteError(w, err)
@@ -569,11 +569,11 @@ func (h *handler) password(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec(ctx, "update users set password_hash = $2 where id = $1", uid, hash); err != nil {
 			return err
 		}
-		revoked, err := auth.RevokeSessions(ctx, tx, uid, keep)
+		revoked, devices, err := auth.SignOut(ctx, tx, uid, keep, "")
 		if err != nil {
 			return err
 		}
-		return record(ctx, tx, admin, "user.password", uid, t.email, map[string]any{"generated": generated, "sessionsRevoked": revoked})
+		return record(ctx, tx, admin, "user.password", uid, t.email, map[string]any{"generated": generated, "sessionsRevoked": revoked, "devicesRemoved": devices})
 	})
 	if err != nil {
 		app.WriteError(w, err)
@@ -590,9 +590,10 @@ func (h *handler) revoke(w http.ResponseWriter, r *http.Request) {
 	var revoked int64
 	h.mutate(w, r, func(ctx context.Context, tx pgx.Tx, uid string, t target) (string, map[string]any, error) {
 		keep, _ := auth.TokenHash(r)
+		var devices int64
 		var err error
-		revoked, err = auth.RevokeSessions(ctx, tx, uid, keep)
-		return "user.sessions_revoke", map[string]any{"sessionsRevoked": revoked}, err
+		revoked, devices, err = auth.SignOut(ctx, tx, uid, keep, "")
+		return "user.sessions_revoke", map[string]any{"sessionsRevoked": revoked, "devicesRemoved": devices}, err
 	}, func(uid string) map[string]any { return map[string]any{"revoked": revoked} })
 }
 

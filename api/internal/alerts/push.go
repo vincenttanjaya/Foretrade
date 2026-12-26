@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
+	"github.com/vincenttanjaya/Foretrade/api/internal/auth"
 	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
 	"github.com/vincenttanjaya/Foretrade/api/internal/notify"
 )
@@ -215,6 +216,8 @@ func contact(appURL string) string {
 
 const noSecretKey = "This server can't keep secrets yet: whoever runs it needs to set SECRET_KEY."
 
+var errSignedOut = errors.New("signed out meanwhile")
+
 // addDevice subscribes the browser that asks. With "replaces" it only renews
 // a device the user still has (browsers change their endpoint now and then).
 func (h *handler) addDevice(w http.ResponseWriter, r *http.Request) {
@@ -261,6 +264,15 @@ func (h *handler) addDevice(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec(ctx, "select 1 from users where id = $1 for no key update", uid); err != nil { // counts one request at a time
 			return err
 		}
+		// A password changed meanwhile ended this session and dropped its devices (auth.SignOut): this one must not slip in after.
+		session, _ := auth.TokenHash(r)
+		var live bool
+		if err := tx.QueryRow(ctx, "select exists (select 1 from sessions where token_hash = $1 and user_id = $2 and expires_at > now())", session, uid).Scan(&live); err != nil {
+			return err
+		}
+		if !live {
+			return errSignedOut
+		}
 		// One browser is one person's: whoever signed in on it last.
 		if _, err := tx.Exec(ctx, "delete from push_subscriptions where endpoint = $1 and user_id <> $2", sub.Endpoint, uid); err != nil {
 			return err
@@ -284,6 +296,10 @@ func (h *handler) addDevice(w http.ResponseWriter, r *http.Request) {
 		return tx.QueryRow(ctx, `insert into push_subscriptions (user_id, key_id, endpoint, p256dh, auth, name) values ($1, $2, $3, $4, $5, $6)
 			returning id::text`, uid, keyID, sub.Endpoint, sub.P256DH, sub.Auth, cmp.Or(name, "Browser")).Scan(&id)
 	})
+	if errors.Is(err, errSignedOut) {
+		httpx.Error(w, http.StatusUnauthorized, "unauthorized", "Please sign in.")
+		return
+	}
 	if err != nil {
 		app.WriteError(w, err)
 		return
