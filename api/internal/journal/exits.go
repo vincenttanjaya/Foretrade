@@ -220,7 +220,8 @@ func review(t *Trade, info market.AssetInfo, c clock, bar string, bars []market.
 	x = blank(t, c, now)
 	size := market.BarSeconds(bar)
 	onPopdex := strings.HasPrefix(t.ID, "r_popdex:")
-	x.Prices = ExitPrices{Source: info.VenueName(), Bar: bar, Same: t.Account == Paper || onPopdex && info.Venue == market.PopdexVenue}
+	x.Prices = ExitPrices{Source: info.VenueName(), Bar: bar, Same: t.Account == Paper || onPopdex && info.Venue == market.PopdexVenue ||
+		strings.HasPrefix(t.ID, "r_binance:") && info.Venue == market.BinanceFuturesVenue}
 	terms, listed := paper.TradedMargin(info.Symbol)
 	if onPopdex || !listed {
 		terms, listed = paper.PopdexMargin(info.Symbol)
