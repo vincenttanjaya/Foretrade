@@ -72,6 +72,7 @@ func withExchanges(t *testing.T) *env {
 	x := exchanges{
 		"/sapi/v1/account/apiRestrictions": obj{"ipRestrict": false, "createTime": 1698645219000, "enableReading": true, "enableWithdrawals": false, "enableInternalTransfer": false, "enableMargin": false, "enableFutures": false,
 			"permitsUniversalTransfer": false, "enableVanillaOptions": false, "enableFixApiTrade": false, "enableFixReadOnly": false, "enableSpotAndMarginTrading": false, "enablePortfolioMarginTrading": false},
+		"/api/v3/account":        obj{"uid": 354937868, "canTrade": true, "accountType": "SPOT", "balances": none},
 		"/fapi/v1/accountConfig": obj{"canTrade": true, "multiAssetsMargin": false, "dualSidePosition": false},
 		"/fapi/v3/account": obj{"totalMarginBalance": "4000", "availableBalance": "600", "positions": none,
 			"assets": []obj{{"asset": "USDT", "marginBalance": "4000", "availableBalance": "600", "crossWalletBalance": "4000", "crossUnPnl": "0", "maintMargin": "400"}}},
