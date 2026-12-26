@@ -55,6 +55,20 @@ test('funding shows in the total, the payments and P&L by source', async ({ page
   await expect(page.getByText('Funding', { exact: true }).first()).toBeVisible()
 })
 
+test('a position without a live price says that liquidation is paused', { tag: '@mobile' }, async ({ page }) => {
+  await perpAccount(page)
+  for (const symbol of ['NVDA', 'BTC'])
+    expect((await page.request.post(`${API_URL}/api/orders`, { data: { symbol, side: 'buy', notional: 50_000, leverage: 5 } })).ok()).toBe(true)
+  const account = await (await page.request.get(`${API_URL}/api/portfolio`)).json()
+  Object.assign(account.portfolio.perp, { unpriced: ['NVDA'], liquidationPaused: { symbols: ['NVDA'], since: '2026-01-02T08:30:00Z' } })
+  await page.route(`${API_URL}/api/portfolio`, (r) => r.fulfill({ json: account }))
+  await page.goto('/account')
+  await expect(page.getByRole('alert').filter({ hasText: 'Liquidation is paused since' })).toContainText('There is no live price for NVDA.')
+  await expect(page.getByText(/% · liquidation paused$/)).toBeVisible()
+  await expectAccessible(page)
+  await expectNoHorizontalScroll(page)
+})
+
 test('the ticket refuses an order past the margin, and a stock without a perpetual says why', async ({ page }) => {
   await perpAccount(page)
   const order = (data: object) => page.request.post(`${API_URL}/api/orders`, { data })

@@ -17,11 +17,12 @@ const NEAR = 70
 export function MarginRatio({ perp }: { perp: PerpAccount }) {
   const pct = perp.marginRatioPct
   const near = pct != null && pct >= NEAR
+  const paused = perp.liquidationPaused != null
   return (
     <>
       <div className="flex items-baseline justify-between gap-3 text-[12.5px]">
         <span className="label text-ink-fg/60">Margin ratio</span>
-        <span className="font-mono text-ink-fg/80 tabular-nums">{pct == null ? 'Nothing open' : `${fmtPct(pct, { decimals: 1 })} · liquidated at 100%`}</span>
+        <span className="font-mono text-ink-fg/80 tabular-nums">{pct == null ? 'Nothing open' : `${fmtPct(pct, { decimals: 1 })} · ${paused ? 'liquidation paused' : 'liquidated at 100%'}`}</span>
       </div>
       <div
         role="meter"
@@ -36,7 +37,8 @@ export function MarginRatio({ perp }: { perp: PerpAccount }) {
           style={{ width: `${Math.min(100, pct ?? 0)}%` }}
         />
       </div>
-      {near && (
+      {paused && <p className="mt-3 text-[13px] leading-relaxed text-ink-fg/80">A price is missing or old, so this ratio may be wrong. See “Margin and funding” below.</p>}
+      {near && !paused && (
         <p role="alert" className="mt-3 text-[13px] leading-relaxed text-[#F87171] dark:text-[#DC2626]">
           Close to liquidation. At 100% every position is closed at the market price. Reduce or close a position to lower the ratio.
         </p>
@@ -67,15 +69,31 @@ export function PerpAccountCard({ portfolio: p }: { portfolio: Portfolio }) {
             {perp.fundingMissedHours === 1 ? 'it' : 'them'}.
           </p>
         )}
-        {perp.unpriced.length > 0 && (
-          <p role="alert" className="text-down">
-            No live price for {perp.unpriced.join(', ')}. The account can’t be liquidated until it is back, and the figures here use the last one.
-          </p>
-        )}
+        <Paused perp={perp} />
         <FundingLog revision={p.revision} />
         {rules && <PerpEstimates rules={rules} />}
       </div>
     </Card>
+  )
+}
+
+const names = new Intl.ListFormat('en-US')
+
+/** Says that the account can't be liquidated for want of a price: why, since when, and what that does to the figures. */
+function Paused({ perp: { liquidationPaused: paused, unpriced } }: { perp: PerpAccount }) {
+  if (!paused) return null
+  const halted = paused.symbols.filter((s) => !unpriced.includes(s))
+  return (
+    <div role="alert" className="space-y-1.5 rounded-lg bg-down/8 px-3 py-2.5 text-down">
+      <p className="font-medium">Liquidation is paused{paused.since && ` since ${fmtDate(paused.since, { time: true })}`}</p>
+      <p>Until every position has a live price, nothing in this account is liquidated, even where a real exchange would do it.</p>
+      {unpriced.length > 0 && <p>There is no live price for {names.format(unpriced)}. The figures here count {unpriced.length > 1 ? 'them at their entry prices' : 'it at its entry price'}, so they may be wrong.</p>}
+      {halted.length > 0 && (
+        <p>
+          {names.format(halted)} {halted.length > 1 ? 'are halted, so their prices are' : 'is halted, so its price is'} old. You can still close {halted.length > 1 ? 'them at the last prices' : 'it at the last price'}.
+        </p>
+      )}
+    </div>
   )
 }
 

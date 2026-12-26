@@ -67,6 +67,51 @@ func TestLossLimitLatches(t *testing.T) {
 	}
 }
 
+// What was reached is in the database: a restart, a rule turned off and on again, and a new time zone don't open it.
+func TestLatchOutlivesTheServerAndTheRules(t *testing.T) {
+	r := newRig(t, "standard")
+	now := weekStart(r.now(), location("Asia/Jakarta")).Add(26 * time.Hour) // Tuesday
+	r.now = func() time.Time { return now }
+	week := Rule{Key: WeekLoss, Mode: Stop, Value: 1_000, Unit: "usd"}
+	r.rules(week)
+	r.price("BTCUSDT", 100_000)
+	r.must("buy", "BTC", 50_000, nil)
+	r.price("BTCUSDT", 95_000)
+	r.watch(t.Context())
+	r.price("BTCUSDT", 101_000)
+	reached := func(when string, s *Service) {
+		t.Helper()
+		got, err := s.CheckOrder(t.Context(), r.user, OrderCheck{Symbol: "ETH", Side: "buy", Notional: p(1_000)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if l := line(t, got.Verdict, WeekLoss); l.Level != Blocked || !strings.Contains(l.Text, "earlier this week") {
+			t.Errorf("%s: %+v", when, l)
+		}
+	}
+	restarted := New(r.db, r.market, r.paper)
+	restarted.now = r.now
+	reached("after a restart", restarted)
+	r.rules() // off, from tomorrow
+	reached("turned off", r.Service)
+	now = now.Add(24 * time.Hour)
+	if rules, err := r.Rules(t.Context(), r.user); err != nil || len(rules) != 0 {
+		t.Fatalf("%+v %v", rules, err)
+	}
+	r.rules(week)
+	reached("on again", r.Service)
+	for _, zone := range []string{"Pacific/Pago_Pago", "Pacific/Kiritimati"} { // the last and the first to begin a day
+		if _, err := r.Save(t.Context(), r.user, zone, []Rule{week}); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(24 * time.Hour)
+		if s, err := r.Settings(t.Context(), r.user); err != nil || s.TimeZone != zone {
+			t.Fatalf("%+v %v", s, err)
+		}
+		reached("in "+zone, r.Service)
+	}
+}
+
 func TestLatchBelongsToOneAccount(t *testing.T) {
 	r := newRig(t, "standard")
 	r.rules(Rule{Key: DayLoss, Mode: Stop, Value: 1_000, Unit: "usd"})

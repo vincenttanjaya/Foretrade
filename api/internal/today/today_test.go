@@ -173,14 +173,17 @@ func TestPaperBook(t *testing.T) {
 			t.Errorf("%s: %+v, want %q", tc.name, got, tc.want)
 		}
 	}
+	since := ago(time.Hour)
+	paused := paperBook(paper.Portfolio{Perp: &paper.PerpAccount{MarginRatioPct: new(99.0), Paused: &paper.LiquidationPause{Symbols: []string{"TSLA"}, Since: since}},
+		Positions: []paper.Position{perp(1, 199, nil), perp(1, 199, new(150.0))}}).dangers()
+	if len(paused) != 2 || paused[0].Text != "Paper account: liquidation is paused." || paused[0].Kind != "unknown" || paused[0].Level != Careful || paused[0].At != since ||
+		!strings.HasPrefix(paused[0].Detail, "TSLA is halted, so its price is old. Until that changes nothing") || paused[1].Text != "NVDA long 20× has no stop." || paused[1].Value != "" {
+		t.Errorf("an account that waits for a price must say so and claim no distance: %+v", paused)
+	}
 	halted := perp(1, 201, nil)
 	halted.Stopped = true
 	if got := paperBook(paper.Portfolio{Perp: &paper.PerpAccount{}, Positions: []paper.Position{halted}}).dangers(); len(got) != 1 || got[0].Detail != stopped {
 		t.Errorf("nothing is closed at a price that has stopped: %+v", got) // the liquidation waits for one that moves
-	}
-	unpriced := paperBook(paper.Portfolio{Perp: &paper.PerpAccount{Unpriced: []string{"NVDA"}}, Positions: []paper.Position{perp(1, 199, nil)}}).dangers()
-	if len(unpriced) != 1 || unpriced[0].Kind != "unknown" || unpriced[0].Level != Careful || unpriced[0].Value != "" {
-		t.Errorf("a position without a live price must not claim a distance: %+v", unpriced)
 	}
 }
 

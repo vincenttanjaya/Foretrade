@@ -509,10 +509,45 @@ func LevelAt(price *float64) Level { return Level{set: true, v: price} }
 // ExitRequest replaces the exits of an open position (PUT /api/portfolio/positions/{symbol}/exits).
 type ExitRequest struct {
 	ExitPlan
-	StopLoss   Level    `json:"stopLoss"`   // absent keeps it, null clears it
-	TakeProfit Level    `json:"takeProfit"` // the target that closes whatever is left
-	ExpectQty  *float64 `json:"expectQty"`  // the signed quantity they were made for: ErrPositionChanged when it is another now
-	DryRun     bool     `json:"dryRun"`     // return the portfolio as it would be and store nothing
+	StopLoss   Level      `json:"stopLoss"`   // absent keeps it, null clears it
+	TakeProfit Level      `json:"takeProfit"` // the target that closes whatever is left
+	ExpectQty  *float64   `json:"expectQty"`  // the signed quantity they were made for: ErrPositionChanged when it is another now
+	Expect     *SeenExits `json:"expect"`     // the exits they were to replace: ErrLevelsChanged when the user has set others since
+	DryRun     bool       `json:"dryRun"`     // return the portfolio as it would be and store nothing
+}
+
+// otherSize reports that a position is not the size (signed) a change was drafted for; nil = not checked.
+func otherSize(qty float64, want *float64) bool {
+	return want != nil && math.Abs(qty-*want) > 1e-6*math.Abs(qty)
+}
+
+// SeenExits is what hung on a position when a change was drafted.
+type SeenExits struct {
+	levels
+	Exits *PositionExits `json:"exits"`
+}
+
+// still reports that a position carries the exits seen, but for what moves by
+// itself: where a trail or a break-even move has put the stop, the best price,
+// and figures that follow the size.
+func (seen SeenExits) still(p Position) bool {
+	was, now := seen.Exits, p.Exits
+	moves := now != nil && (now.StopKind == "trail" || now.StopKind == "break_even")
+	if !moves && !sameLevel(seen.StopLoss, p.StopLoss) || !sameLevel(seen.TakeProfit, p.TakeProfit) {
+		return false
+	}
+	if was == nil || now == nil {
+		return was == nil && now == nil
+	}
+	if (was.BreakEven == nil) != (now.BreakEven == nil) || (was.Trail == nil) != (now.Trail == nil) {
+		return false
+	}
+	if a, b := was.Trail, now.Trail; a != nil && (a.Pct != b.Pct || a.ATR != b.ATR || a.Interval != b.Interval || a.ArmPct != b.ArmPct) {
+		return false
+	}
+	return slices.EqualFunc(was.Targets, now.Targets, func(a, b TargetState) bool {
+		return a.Price == b.Price && a.SharePct == b.SharePct && (a.FilledAt == nil) == (b.FilledAt == nil)
+	})
 }
 
 // SetExits replaces everything that hangs on userID's position in symbol, or
@@ -529,8 +564,11 @@ func (e *Engine) SetExits(ctx context.Context, userID, symbol string, req ExitRe
 		return Portfolio{}, err
 	}
 	return e.editPosition(ctx, userID, info.Symbol, !req.DryRun, func(pos *position, mark float64, halted bool, acct account) error {
-		if want := req.ExpectQty; want != nil && math.Abs(pos.Qty-*want) > 1e-6*math.Abs(pos.Qty) {
+		if otherSize(pos.Qty, req.ExpectQty) {
 			return ErrPositionChanged
+		}
+		if seen := req.Expect; seen != nil && !seen.still(Position{StopLoss: pos.StopLoss, TakeProfit: pos.TakeProfit, Exits: pos.exitsView(acct.feeRateOn(symbol))}) {
+			return ErrLevelsChanged
 		}
 		if err := CheckProtection(pos.Qty, mark, req.StopLoss.v, req.TakeProfit.v); err != nil {
 			return err
@@ -585,14 +623,14 @@ func (e *Engine) editPosition(ctx context.Context, userID, symbol string, store 
 		return Portfolio{}, err
 	}
 	if store && e.Guard != nil && widens(was, pos.StopLoss) { // however the stop is moved: by hand, or by an edit of the exits
-		if _, err := e.Guard.Check(ctx, tx, Growth{UserID: userID, Before: buildPortfolio(acct, positions, marks), Symbol: symbol,
+		if _, err := e.Guard.Check(ctx, tx, Growth{UserID: userID, Before: buildPortfolio(acct, positions, marks, halted), Symbol: symbol,
 			Source: "manual", StopMove: true, Price: mark, StopLoss: pos.StopLoss}); err != nil {
 			return Portfolio{}, err
 		}
 	}
 	positions[symbol] = pos
 	if !store {
-		return buildPortfolio(acct, positions, marks), nil
+		return buildPortfolio(acct, positions, marks, halted), nil
 	}
 	if err := storeLevels(ctx, tx, userID, symbol, was, pos, false, &acct); err != nil {
 		return Portfolio{}, err
@@ -600,7 +638,7 @@ func (e *Engine) editPosition(ctx context.Context, userID, symbol string, store 
 	if err := tx.Commit(ctx); err != nil {
 		return Portfolio{}, err
 	}
-	return buildPortfolio(acct, positions, marks), nil
+	return buildPortfolio(acct, positions, marks, halted), nil
 }
 
 // storeLevels saves a position's stop, target and exits, and counts the change. auto = the watcher moved the stop.
@@ -755,13 +793,14 @@ type CloseRequest struct {
 	Pct        *float64 `json:"pct"`
 	Qty        *float64 `json:"qty"`        // reduce-only: more than the position holds closes it, and never opens the other side
 	ProposalID *string  `json:"proposalId"` // a client's own id: the same one sent again is ErrProposalFilled
+	ExpectQty  *float64 `json:"expectQty"`  // the signed quantity it was drafted for: ErrPositionChanged when it is another now
 }
 
 // ClosePart closes part of a position, or all of it. The size is taken from the
 // position under the account lock.
 func (e *Engine) ClosePart(ctx context.Context, userID string, req CloseRequest) (Trade, Portfolio, error) {
 	info, ok := market.Lookup(req.Symbol)
-	o := order{symbol: info.Symbol, source: "manual", proposalID: req.ProposalID}
+	o := order{symbol: info.Symbol, source: "manual", proposalID: req.ProposalID, expectQty: req.ExpectQty}
 	switch {
 	case !ok:
 		return Trade{}, Portfolio{}, invalid("unknown symbol %q", req.Symbol)

@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	perpKeys         = "feeRate marginEquity marginUsed freeMargin maintenanceMargin marginRatioPct funding fundingMissedHours unpriced"
+	perpKeys         = "feeRate marginEquity marginUsed freeMargin maintenanceMargin marginRatioPct funding fundingMissedHours unpriced liquidationPaused"
 	perpPositionKeys = "leverage maxLeverage marginUsed maintenanceMargin liquidationPrice funding"
 )
 

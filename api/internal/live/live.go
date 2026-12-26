@@ -255,6 +255,26 @@ func (s *Service) Fills(ctx context.Context, userID string, since time.Time) ([]
 	return inOrder(fills), err
 }
 
+// Net is what the user's executions before before come to, signed, by account and contract.
+func (s *Service) Net(ctx context.Context, userID string, before time.Time) (map[string]map[string]float64, error) {
+	rows, err := s.d.DB.Query(ctx, `select account_id::text, venue_symbol, sum(case when side = 'sell' then -qty else qty end) from live_fills
+		where user_id = $1 and at < $2 group by 1, 2`, userID, before)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[string]float64{}
+	var id, contract string
+	var qty float64
+	_, err = pgx.ForEachRow(rows, []any{&id, &contract, &qty}, func() error {
+		if out[id] == nil {
+			out[id] = map[string]float64{}
+		}
+		out[id][contract] = qty
+		return nil
+	})
+	return out, err
+}
+
 // Funding is the user's real funding payments since since, oldest first, over
 // every account. Manual and imported accounts have none.
 func (s *Service) Funding(ctx context.Context, userID string, since time.Time) ([]Funding, error) {

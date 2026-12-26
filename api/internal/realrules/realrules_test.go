@@ -176,3 +176,104 @@ func TestWeekIsWorkedBackFromTheFills(t *testing.T) {
 		t.Errorf("fees in another coin: %+v", a.Week)
 	}
 }
+
+// A limit reached with real money stays reached for the day, as the paper account's does, whoever was looking.
+func TestARealLossLimitStaysReached(t *testing.T) {
+	e := newEnv(t)
+	week := plan.Rule{Key: plan.WeekLoss, Mode: plan.Remind, Value: 50, Unit: "usd"}
+	if _, err := e.Deps.Plan.Save(t.Context(), e.User, "UTC", []plan.Rule{{Key: plan.DayLoss, Mode: plan.Stop, Value: 50, Unit: "usd"}, week}); err != nil {
+		t.Fatal(err)
+	}
+	price := markettest.Price("ETHUSDT")
+	id := e.account(e.User, "popdex", 1, price)
+	mark := func(x float64) {
+		e.exec("update live_accounts set state = jsonb_set(state, '{positions,0,mark}', to_jsonb($2::float8)) where id = $1", id, x)
+	}
+	latches := func() (n int) {
+		t.Helper()
+		if err := e.DB.QueryRow(t.Context(), "select count(*) from live_latches").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	watch := func() {
+		t.Helper()
+		if err := New(e.Deps).watch(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The position is there before the fill that made it, so it seems held since yesterday: the loss it shows isn't one yet.
+	mark(price * .98)
+	if a := e.report(e.Cookie).Accounts[0]; a.Day.Pnl == nil || *a.Day.Pnl > -20 || latches() != 0 {
+		t.Errorf("a fill not read yet: %+v, %d latches", a.Day, latches())
+	}
+
+	mark(price)
+	e.fill(id, "1", "buy", time.Second, 1, price+100)
+	watch() // nobody is looking
+	if n := latches(); n != 2 {
+		t.Fatalf("%d latches", n)
+	}
+	mark(price + 150)
+	e.Deps.Plan = plan.New(e.DB, e.Deps.Market, e.Deps.Paper) // a restart
+	if _, err := e.Deps.Paper.Reset(t.Context(), e.User); err != nil {
+		t.Fatal(err)
+	}
+	a := e.report(e.Cookie).Accounts[0]
+	if f := find(t, a, plan.DayLoss); *a.Day.Pnl <= 0 || f.Level != plan.Broken || f.Text != "You were down $101 earlier today, past your limit of $50.00. A limit stays reached until tomorrow." {
+		t.Errorf("won back: %+v %+v", a.Day, f)
+	}
+	if f := find(t, a, plan.WeekLoss); f.Level != plan.Broken {
+		t.Errorf("%+v", f)
+	}
+
+	// Raising the limit past the loss opens it again once the raise counts. A new time zone doesn't, and another account
+	// has a day of its own.
+	week.Value = 200
+	if _, err := e.Deps.Plan.Save(t.Context(), e.User, "Asia/Jakarta", []plan.Rule{{Key: plan.DayLoss, Mode: plan.Stop, Value: 50, Unit: "usd"}, week}); err != nil {
+		t.Fatal(err)
+	}
+	e.exec("update plan_rules set effective_at = now() where effective_at > now()")
+	e.exec("update plan_settings set next_at = now()")
+	r := e.report(e.Cookie)
+	a = r.Accounts[0]
+	if day, week := find(t, a, plan.DayLoss), find(t, a, plan.WeekLoss); day.Level != plan.Broken || week.Level != plan.Kept || r.TimeZone != "Asia/Jakarta" {
+		t.Errorf("%+v %+v", day, week)
+	}
+	e.exec("update live_accounts set address = '0x1'")
+	second := e.account(e.User, "popdex", 0, price)
+	for _, a := range e.report(e.Cookie).Accounts {
+		if f := find(t, a, plan.DayLoss); (f.Level == plan.Broken) != (a.ID == id) {
+			t.Errorf("%s: %+v", a.ID, f)
+		}
+	}
+	e.exec("delete from live_accounts where id = $1", second)
+
+	e.exec("update live_latches set at = at - interval '1 day', until = until - interval '1 day' where key = 'dayLoss'") // tomorrow
+	if f := find(t, e.report(e.Cookie).Accounts[0], plan.DayLoss); f.Level != plan.Kept {
+		t.Errorf("the next day: %+v", f)
+	}
+	e.exec("delete from live_accounts where id = $1", id)
+	if n := latches(); n != 0 {
+		t.Errorf("%d latches of a removed account", n)
+	}
+}
+
+// What was typed in can be a mistake, so it is judged as it stands now.
+func TestAnEnteredLossDoesNotLatch(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.Deps.Plan.Save(t.Context(), e.User, "UTC", []plan.Rule{{Key: plan.DayLoss, Mode: plan.Stop, Value: 50, Unit: "usd"}}); err != nil {
+		t.Fatal(err)
+	}
+	id := e.account(e.User, "manual", 0, 0)
+	e.fill(id, "1", "buy", 2*time.Second, 1, 3000)
+	e.fill(id, "2", "sell", time.Second, 1, 2900)
+	if f := find(t, e.report(e.Cookie).Accounts[0], plan.DayLoss); f.Level != plan.Broken {
+		t.Fatalf("%+v", f)
+	}
+	e.exec("update live_fills set price = 3000")
+	if f := find(t, e.report(e.Cookie).Accounts[0], plan.DayLoss); f.Level != plan.Kept {
+		t.Errorf("corrected: %+v", f)
+	}
+}

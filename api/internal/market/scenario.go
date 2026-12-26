@@ -390,9 +390,6 @@ func DriftMixture(spot, years, volAnn, mu float64) Mixture {
 // ZeroDrift is the volatility-only baseline, OutlookFrom's model (median spot).
 func ZeroDrift(spot, years, volAnn float64) Mixture { return DriftMixture(spot, years, volAnn, 0) }
 
-// Mu is scenario i's annual log drift.
-func (m Mixture) Mu(i int) float64 { return m.mu[i] }
-
 // CDF is P(S_T < x) at the horizon.
 func (m Mixture) CDF(x float64) float64 { return m.cdfAt(x, m.Years) }
 

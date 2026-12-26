@@ -47,7 +47,7 @@ func TestLedgerIdentity(t *testing.T) {
 		cash, realized, qty, avg = cash+f.CashDelta, realized+f.Realized, f.Qty, f.AvgPrice
 		mark := step.price * 1.05
 		p := buildPortfolio(account{Cash: cash, StartingBalance: StartingBalance, RealizedPnl: realized},
-			map[string]position{"BTC": {Qty: qty, AvgPrice: avg}}, map[string]float64{"BTC": mark})
+			map[string]position{"BTC": {Qty: qty, AvgPrice: avg}}, map[string]float64{"BTC": mark}, nil)
 		if !approx(p.Equity, StartingBalance+p.RealizedPnl+p.UnrealizedPnl) || !approx(p.TotalPnl, p.RealizedPnl+p.UnrealizedPnl) {
 			t.Fatalf("after %+v: equity %v realized %v unrealized %v", step, p.Equity, p.RealizedPnl, p.UnrealizedPnl)
 		}
@@ -58,7 +58,7 @@ func TestBuildPortfolio(t *testing.T) {
 	sl := 90.0
 	p := buildPortfolio(account{Cash: 50_000, StartingBalance: 100_000},
 		map[string]position{"ETH": {Qty: -10, AvgPrice: 200, StopLoss: &sl}, "BTC": {Qty: 1, AvgPrice: 50_000}},
-		map[string]float64{"BTC": 60_000, "ETH": 180})
+		map[string]float64{"BTC": 60_000, "ETH": 180}, nil)
 	if p.Positions[0].Symbol != "BTC" || p.Positions[1].Symbol != "ETH" {
 		t.Fatalf("positions must be sorted by symbol: %+v", p.Positions)
 	}
@@ -122,8 +122,8 @@ func TestMaxFill(t *testing.T) {
 func TestBuildPortfolioStaked(t *testing.T) {
 	marks := map[string]float64{"BTC": 60_000}
 	pos := map[string]position{"BTC": {Qty: 1, AvgPrice: 50_000}}
-	before := buildPortfolio(account{Cash: 50_000, StartingBalance: 100_000}, pos, marks)
-	after := buildPortfolio(account{Cash: 49_900, StartingBalance: 100_000, Staked: 100}, pos, marks)
+	before := buildPortfolio(account{Cash: 50_000, StartingBalance: 100_000}, pos, marks, nil)
+	after := buildPortfolio(account{Cash: 49_900, StartingBalance: 100_000, Staked: 100}, pos, marks, nil)
 	if after.PredictionStakes != 100 || after.Cash != 49_900 || after.Equity != before.Equity || after.BuyingPower != before.BuyingPower ||
 		after.TotalPnl != 10_000 {
 		t.Fatalf("staked: %+v, before %+v", after, before)

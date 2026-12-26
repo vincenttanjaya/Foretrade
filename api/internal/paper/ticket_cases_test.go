@@ -113,7 +113,7 @@ func TestTheTicketsMarginSums(t *testing.T) {
 				held[s], marks[s] = position{Qty: qty, AvgPrice: prices[s], Leverage: 1 + r.IntN(perpTermsFor(s).MaxLeverage)}, mark
 				acct.Cash -= qty * prices[s]
 			}
-			raw, err := json.Marshal(buildPortfolio(acct, held, marks))
+			raw, err := json.Marshal(buildPortfolio(acct, held, marks, nil))
 			if err != nil {
 				t.Fatal(err)
 			}

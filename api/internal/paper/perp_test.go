@@ -5,8 +5,10 @@ import (
 	"errors"
 	"maps"
 	"math"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market/markettest"
@@ -366,5 +368,60 @@ func TestPerpLiquidationNeedsLiveMarks(t *testing.T) {
 	acct.Mode = ModeStandard
 	if breached(acct, positions, map[string]float64{"BTC": 50, "NVDA": 1}, nil) {
 		t.Error("liquidated a standard account")
+	}
+}
+
+// While a position has no live price nobody is liquidated, and the owner can read that, why and since when.
+func TestLiquidationPause(t *testing.T) {
+	ctx := t.Context()
+	pool := storetest.Schema(t)
+	bin := markettest.New(t)
+	e, user := NewEngine(pool, testMarketClient(bin.URL)), storetest.User(t, pool)
+	if _, err := e.ResetTo(ctx, user, ModePerp); err != nil {
+		t.Fatal(err)
+	}
+	for _, sym := range []string{"NVDA", "SOL", "AAPL"} {
+		if _, _, err := e.Order(ctx, user, OrderRequest{Symbol: sym, Side: "buy", Notional: ptr(100_000), Leverage: new(20)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func() *PerpAccount {
+		t.Helper()
+		e.market = testMarketClient(bin.URL) // reads the prices as they are now
+		if err := e.checkLiquidations(ctx); err != nil {
+			t.Fatal(err)
+		}
+		p, err := e.Portfolio(ctx, user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Perp
+	}
+	if a := check(); a.Paused != nil || a.Waiting() != "" {
+		t.Fatalf("paused with every price live: %+v", a.Paused)
+	}
+	bin.Halt("SOLUSDT", true)
+	bin.SetPrice("xyz:NVDA", 1) // far past any liquidation
+	a := check()
+	if a.Paused == nil || !slices.Equal(a.Paused.Symbols, []string{"SOL"}) || a.Paused.Since == nil || len(a.Unpriced) != 0 || a.Waiting() != "SOL is halted, so its price is old." {
+		t.Fatalf("halted: %+v %q", a.Paused, a.Waiting())
+	}
+	since := *a.Paused.Since
+	e = NewEngine(pool, nil) // a restart
+	bin.Halt("SOLUSDT", false)
+	bin.Down("xyz:AAPL", true)
+	if a = check(); a.Paused == nil || !a.Paused.Since.Equal(since) || !slices.Equal(a.Unpriced, []string{"AAPL"}) || a.Waiting() != "There is no live price for AAPL." {
+		t.Fatalf("no price: %+v %q", a.Paused, a.Waiting())
+	}
+	bin.Down("xyz:AAPL", false)
+	if a = check(); a.Paused != nil || a.MarginRatioPct != nil {
+		t.Fatalf("the price is back, and the breach with it: %+v", a)
+	}
+	var left *time.Time
+	if err := pool.QueryRow(ctx, "select liquidation_paused_at from accounts where user_id = $1", user).Scan(&left); err != nil || left != nil {
+		t.Errorf("still noted as paused: %v %v", left, err)
+	}
+	if got := (&PerpAccount{Unpriced: []string{"A", "B"}, Paused: &LiquidationPause{Symbols: []string{"A", "B", "C", "D"}}}).Waiting(); got != "There is no live price for A and B. C and D are halted, so their prices are old." {
+		t.Error(got)
 	}
 }

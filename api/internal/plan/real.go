@@ -50,6 +50,8 @@ type RealPnl struct {
 	Change    *float64
 	Estimated bool   // it stands on a candle's price at the start, or leaves a cost out
 	Missing   string // a sentence: what is left out, or why Change is nil
+	// Reached is the loss limit already reached since the day or week began (Reach); nil: not seen past one.
+	Reached *Reached
 }
 
 // How a real account stands against one rule.
@@ -137,17 +139,39 @@ func (c *realCheck) share(usd float64) (float64, bool) {
 	return usd / *c.Equity * 100, true
 }
 
-func (c *realCheck) dayLoss()  { c.loss(c.Day, "today") }
-func (c *realCheck) weekLoss() { c.loss(c.Week, "this week") }
+func (c *realCheck) dayLoss()  { c.loss(c.Day, "today", "tomorrow") }
+func (c *realCheck) weekLoss() { c.loss(c.Week, "this week", "Monday") }
 
-func (c *realCheck) loss(p RealPnl, when string) {
+// realLimit is r in dollars for an account worth equity after p; nil when that isn't known.
+// ponytail: what the account was worth then is worked back from now, so a deposit or withdrawal since shifts it a little.
+func realLimit(r Rule, equity *float64, p RealPnl) *float64 {
+	if r.Unit != "usd" && (equity == nil || !(*equity > 0) || p.Change == nil) {
+		return nil
+	}
+	from := 0.0
+	if r.Unit != "usd" {
+		from = *equity - *p.Change
+	}
+	usd, _ := lossLimit(r, from)
+	return &usd
+}
+
+func (c *realCheck) loss(p RealPnl, when, until string) {
+	if limit := realLimit(c.rule, c.Equity, p); p.Reached.past(limit) && (p.Change == nil || limit == nil || -*p.Change < *limit) {
+		about := ""
+		if p.Reached.Estimated {
+			about = "about "
+		}
+		c.breaks("You were down %s%s earlier %s, past your limit of %s. A limit stays reached until %s.", about, money(p.Reached.Loss), when,
+			money(cmp.Or(deref(limit), p.Reached.Limit)), until)
+		return
+	}
 	if p.Change == nil {
 		c.unsure("The result %s isn't known. %s", when, p.Missing)
 		return
 	}
 	limit, text := c.rule.Value, money(c.rule.Value)
 	if c.rule.Unit != "usd" {
-		// ponytail: what the account was worth then is worked back from now, so a deposit or withdrawal since shifts it a little.
 		if _, ok := c.share(0); !ok {
 			return
 		}

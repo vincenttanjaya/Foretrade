@@ -9,6 +9,7 @@ import (
 // Change is what saving one rule would do, nil Rules being off.
 type Change struct {
 	Now  *Rule // in force
+	Wish *Rule // what the user asked for last: a change that waits, else Now
 	Next *Rule // as asked for
 	Same bool  // it is that already, or will be from tomorrow
 	// From is the start of the user's next day when the change has to wait for
@@ -42,7 +43,7 @@ func (s *Service) Preview(ctx context.Context, userID string, key Key, next *Rul
 	if i := slices.IndexFunc(set.Pending, func(p Pending) bool { return p.Key == key }); i >= 0 {
 		wish = set.Pending[i].Rule
 	}
-	c.Same = same(wish, next)
+	c.Wish, c.Same = wish, same(wish, next)
 	if !same(c.Now, next) && waits(c.Now, next) {
 		c.From = new(nextDay(now, location(set.TimeZone)))
 	}

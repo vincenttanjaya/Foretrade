@@ -49,11 +49,22 @@ describe('an account on perp exchange rules', () => {
   })
 
   it('warns close to liquidation, and says what could not be priced or charged', async () => {
-    await open(perpWith({ marginRatioPct: 82.4, fundingMissedHours: 3, unpriced: ['NVDA'] }))
+    await open(perpWith({ marginRatioPct: 82.4, fundingMissedHours: 3 }))
     const hero = screen.getByRole('region', { name: 'Account summary' })
     expect(within(hero).getByRole('alert')).toHaveTextContent('Close to liquidation. At 100% every position is closed at the market price.')
     expect(screen.getByText(/3 position-hours had no rate or came more than 7 days late/)).toBeInTheDocument()
-    expect(screen.getByText(/No live price for NVDA\. The account can’t be liquidated until it is back/)).toBeInTheDocument()
+  })
+
+  it('says that liquidation is paused, why and since when, and claims no limit meanwhile', async () => {
+    await open(perpWith({ marginRatioPct: 82.4, unpriced: ['NVDA'], liquidationPaused: { symbols: ['BTC', 'NVDA'], since: '2026-12-24T15:00:00Z' } }))
+    const hero = screen.getByRole('region', { name: 'Account summary' })
+    expect(hero).toHaveTextContent('82.4% · liquidation paused')
+    expect(hero).toHaveTextContent('this ratio may be wrong')
+    expect(within(hero).queryByRole('alert')).toBeNull()
+    const said = screen.getByText(/^Liquidation is paused since Dec 24/).closest('[role=alert]')
+    expect(said).toHaveTextContent('nothing in this account is liquidated, even where a real exchange would do it')
+    expect(said).toHaveTextContent('There is no live price for NVDA. The figures here count it at its entry price')
+    expect(said).toHaveTextContent('BTC is halted, so its price is old. You can still close it at the last price.')
   })
 })
 

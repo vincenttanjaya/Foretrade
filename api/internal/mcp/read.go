@@ -233,6 +233,9 @@ func paperAccount(p paper.Portfolio) m {
 		if len(p.Perp.Unpriced) > 0 {
 			out["without_a_live_price"] = p.Perp.Unpriced
 		}
+		if why := p.Perp.Waiting(); why != "" {
+			out["liquidation_paused"] = m{"why": why + " The margin ratio and liquidation prices are not to be relied on, and nothing is liquidated until that changes.", "since": p.Perp.Paused.Since}
+		}
 	}
 	return out
 }

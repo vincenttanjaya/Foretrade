@@ -1,5 +1,5 @@
 // The agent about the user's own desk: what its cards say, and that only their buttons change anything.
-import { expect, expectAccessible, expectNoHorizontalScroll, test, type Page } from './fixtures'
+import { expect, expectAccessible, expectNoHorizontalScroll, httpError, test, type Page } from './fixtures'
 import { API_URL } from './mock-api'
 
 const post = async (page: Page, path: string, data: object = {}) => expect((await page.request.post(API_URL + path, { data })).ok()).toBe(true)
@@ -78,4 +78,22 @@ test('a watchlist entry, a rule that waits and a journal note are saved only whe
   await done(page, 'Note saved')
   await page.getByRole('link', { name: 'View the trade' }).click()
   await expect(page.getByText('Bought the breakout late.')).toBeVisible()
+})
+
+test.describe('an old card', () => {
+  test.use({ allowedErrors: [httpError(409)] }) // Chrome logs the refused change
+
+  test('a watchlist card pressed again after a reload never goes over a newer note', { tag: '@mobile' }, async ({ page }) => {
+    await page.goto('/')
+    await ask(page, 'Watch NVDA for me')
+    await ready(page, 'Add to list')
+    await page.getByRole('button', { name: 'Add to list' }).click()
+    await done(page, 'NVDA is on Watchlist')
+    expect((await page.request.put(`${API_URL}/api/watchlists/default/items/NVDA`, { data: { note: 'My own words', target: 150 } })).ok()).toBe(true)
+    await page.reload()
+    await page.getByRole('button', { name: 'Add to list' }).click()
+    await expect(page.getByRole('alert').filter({ hasText: 'changed after the card was made' })).toBeVisible()
+    expect((await read(page, '/api/watchlists')).lists[0].items[0]).toMatchObject({ target: 150, note: 'My own words' })
+    await expectNoHorizontalScroll(page)
+  })
 })
