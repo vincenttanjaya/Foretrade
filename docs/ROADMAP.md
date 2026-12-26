@@ -22,8 +22,8 @@ Then a full review of the money maths, the security and the phone screens.
 
 Follow-ups of what is done below:
 
-- Real accounts: a Binance account, read-only, needs a key that can only read. Decide with the owner, and only if
-  Binance allows such a key to see futures positions.
+- Real accounts at Binance and Bitget: try both with a real read-only key. They were written from documentation, and
+  Binance may not show futures to such a key.
 - Conviction ideas: test the picks against the past. The company's accounts beside the chart on the trade page.
 - Backtests: a luck check (would random entries have done as well?), and higher-timeframe and benchmark filters.
 - Calendar: Asian report dates the company itself confirmed, and a user's own date in the "before earnings" rule.
@@ -43,7 +43,8 @@ Follow-ups of what is done below:
 - The chart: drawings that are saved, indicators, comparison with another market, and stops, targets and alerts moved by
   dragging.
 - A journal of every paper trade, with notes, habits (once there are 20 trades), a profit calendar and a weekly review.
-- Real positions, read-only: a PopDEX account by its public address, positions typed in by hand, fills from a CSV file.
+- Real positions, read-only: a PopDEX account by its public address, Binance and Bitget futures with a key that can
+  only read, positions typed in by hand, fills from a CSV file.
 - Rules you set for yourself: risk per trade, daily and weekly loss, cool-down, a stop on every position, no new trade
   before earnings. Each reminds you or stops you, a looser rule waits for tomorrow, and the ticket works out the size from
   your stop. An order that takes risk off always goes through.

@@ -40,9 +40,11 @@ What is in the app:
   shows up as a buy, sell or close signal. Nothing is ordered until you confirm a paper ticket.
   [How to set it up](#script-alerts).
 - **My trades (your real positions, read-only).** Follow what you really hold: a PopDEX account by its public wallet
-  address, positions you enter by hand from any exchange, or a CSV file of your trades. You see how far each position is
-  from liquidation, which have no stop, your real leverage and what funding costs you. Foretrade can read it and can
-  never trade it: it asks for no key, and refuses a private key or seed phrase if one is pasted.
+  address, a Binance or Bitget futures account with an API key that can only read, positions you enter by hand from any
+  exchange, or a CSV file of your trades. You see how far each position is from liquidation, which have no stop, your real
+  leverage and what funding costs you. Foretrade can read it and can never trade it: before it keeps a key it asks the
+  exchange what the key may do, and refuses one that can trade, transfer or withdraw, or whose rights it can't tell. It
+  has no code that sends an order, and refuses a wallet's private key or seed phrase if one is pasted.
 - **Today.** The page to open first: positions in danger, your own rules, what happened overnight, what is coming up, and
   your watchlists.
 - **Conviction ideas and the holding planner.** Good businesses at a low price for their earnings, under pressure for a
@@ -322,7 +324,7 @@ are about the paper account and say so.
 | Variable | Default (compose) | Notes |
 |---|---|---|
 | `POSTGRES_PASSWORD` | set by `setup.sh` | Fixed when the database volume is first created. |
-| `SECRET_KEY` | set by `setup.sh` | 64 hex characters. Encrypts stored keys, the ChatGPT sign-in, Telegram bot tokens and the push key. If it changes, re-enter them (and turn notifications on again on each device), or rotate it with `SECRET_KEY_PREVIOUS`. |
+| `SECRET_KEY` | set by `setup.sh` | 64 hex characters. Encrypts stored keys (exchange keys too), the ChatGPT sign-in, Telegram bot tokens and the push key. If it changes, re-enter them (and turn notifications on again on each device), or rotate it with `SECRET_KEY_PREVIOUS`. |
 | `SECRET_KEY_PREVIOUS` | unset | Only to rotate `SECRET_KEY`: the old key. At start, what it opens is stored again under the new `SECRET_KEY`. Remove it afterwards. |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@example.com` / random | The bootstrap admin. The password must be 12 to 72 characters. |
 | `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`, ... | unset | Set to configure AI from the environment (see above). |
@@ -475,7 +477,7 @@ More detail:
   proxy.
 - Keep `.env` private. It holds `SECRET_KEY`, the admin password and any provider keys.
 - Set `COOKIE_SECURE=true` once you serve the app over HTTPS.
-- Stored keys, the ChatGPT sign-in and Telegram bot tokens are encrypted under `SECRET_KEY`. The API never returns them.
+- Stored keys, exchange keys, the ChatGPT sign-in and Telegram bot tokens are encrypted under `SECRET_KEY`. The API never returns them.
 
 See [SECURITY.md](SECURITY.md) for deployment guidance and how to report a vulnerability.
 
