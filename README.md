@@ -520,8 +520,8 @@ api/
   internal/llm/         AI client, provider presets, agent loop
   internal/aiconfig/    AI and search settings, ChatGPT sign-in
   internal/...          features: paper, market, research, chat, copilot, forecast, strategy,
-                        arena, aipf, autopilot, alerts, scriptalerts, live, signals, screener, admin, auth, usage
-                        hold, plan, value
+                        arena, aipf, autopilot, alerts, scriptalerts, live, signals, screener, admin, auth, usage,
+                        hold, plan, value, reasons, guardian, stress, board, practice, journal, today, mcp
   internal/bell/        posting an item to the notifications bell from any feature
   internal/notify/      email, Lark, Telegram and Web Push
   internal/watchdog/    says when Foretrade itself was not watching

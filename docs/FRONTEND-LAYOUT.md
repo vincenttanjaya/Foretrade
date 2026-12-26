@@ -129,10 +129,12 @@ src/lib/format.ts                    fmtUsd(n, opts?), fmtPrice(n) (precision by
                                      <1 → 4–6 significant), fmtPct(n, {sign}), fmtCompact(n), fmtProb(p) ("62%"), timeAgo(iso),
                                      fmtDate(iso)
 src/lib/auth.tsx                     AuthProvider/useAuth(): { user, credits, setCredits, refresh, login, logout }
-src/lib/portfolio.tsx                PortfolioProvider/usePortfolio(): { portfolio, refresh } (polls 30 s)
+src/lib/portfolio.tsx                PortfolioProvider/usePortfolio(): { portfolio, refresh, readAt, misses } (polls 30 s; PortfolioNotice says when it fails)
 src/lib/assets.tsx                   AssetsProvider/useAssets(): { assets, bySymbol } (polls /api/market/assets every 10 s);
                                      readAt = when the newest prices came
 src/lib/theme.tsx                    ThemeProvider/useTheme()
+src/lib/useQuery.ts                  the address's filters; two quick picks both stay
+src/lib/useArrive.ts                 stays with a linked section (/account#notifications) while the page above it loads
 src/lib/usePhone.ts                  usePhone() (below 768 px), useMedia(query): for a layout that is another structure, not a style
 src/components/ui/Button.tsx         variants: primary (ink), secondary (outline), ghost, accent (gold), danger; sizes sm/md/lg; loading
 src/components/ui/Card.tsx           Card, CardHeader (title + optional mono label + actions)

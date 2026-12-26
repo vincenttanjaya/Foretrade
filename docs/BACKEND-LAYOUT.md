@@ -196,6 +196,7 @@ internal/alerts/            Automations: /api/alerts*, /api/notifications*. Pric
                             and expiry; alive.go: the daily message's switch), and scheduled research
 internal/watchdog/          Foretrade watching itself, once a minute: the server_gap item after an outage, the daily
                             "still running" message, HEARTBEAT_URL. Checks lists what must work for it to say so
+internal/quietlog/          the server's log handler: a warning that goes on is written once in ten minutes, with its count
 internal/backups/           how old the last database backup is, from the lines scripts/backup.sh leaves in backup_runs
 internal/scriptalerts/      Script alerts: the public POST /api/hooks/alerts/{token} and /api/script-alerts*. Reads a
                             message from OpenMarket or TradingView into a buy/sell/close signal (parse.go), maps its
