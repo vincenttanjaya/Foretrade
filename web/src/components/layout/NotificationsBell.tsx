@@ -48,6 +48,8 @@ const ICONS: Record<NotificationKind, [ComponentType<{ size?: number }>, string]
   script_alert_unread: [IconAlert, 'text-muted'],
   script_alert_more: [IconSignal, 'text-muted'],
   strategy_signal: [IconSignal, 'text-accent-ink'],
+  exchange_position: [IconAlert, 'text-accent-ink'],
+  exchange_watched: [IconSignal, 'text-muted'],
 }
 
 /** "SOL fell below $175.00" + "Now $174.80 · note" → the agent prompt for a fired alert (a drawdown's reads the same). */

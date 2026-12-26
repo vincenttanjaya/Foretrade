@@ -11,6 +11,7 @@ import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
 import { DateDialog } from './DateDialog'
 import { EventRow } from './EventRow'
+import { ExchangeChanges } from './ExchangeChanges'
 import { WeekGrid } from './WeekGrid'
 
 const SPAN = 14 // days on screen: this week and the next
@@ -121,6 +122,7 @@ export function CalendarPage() {
           ))}. Check there.
         </p>
       )}
+      <ExchangeChanges />
       {report && <DateDialog key={editing} report={report} onClose={() => setEditing('')} onSaved={() => setAttempt((n) => n + 1)} />}
     </div>
   )

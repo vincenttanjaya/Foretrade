@@ -2,13 +2,16 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { cx } from '../../lib/cx'
-import { fmtPct, fmtPrice, fmtUsd } from '../../lib/format'
+import { stoppedText, termsOf } from '../../lib/exchanges'
+import { fmtDate, fmtPct, fmtPrice, fmtUsd } from '../../lib/format'
 import { accountDerivatives, feeText, fundingPerDay, type PerpPreview } from '../../lib/perp'
 import type { PerpRules, PerpTerms, Portfolio } from '../../lib/types'
 import { usePoll } from '../../lib/usePoll'
 
 /** The size's margin setting: 1× to the symbol's cap. */
 export function LeverageSlider({ value, terms, onChange }: { value: number; terms: PerpTerms; onChange: (v: number) => void }) {
+  const of = termsOf(terms)
+  const stopped = stoppedText(terms)
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
@@ -33,10 +36,12 @@ export function LeverageSlider({ value, terms, onChange }: { value: number; term
       />
       <div id="ticket-leverage-hint" className="flex justify-between gap-3 text-[11.5px] text-muted">
         <span>1×</span>
-        <span>
+        <span className="text-right">
           up to {terms.maxLeverage}×{!terms.contract ? ' (our estimate, not on PopDEX)' : terms.estimated && ' (our estimate)'}
+          {of && ` · ${of}`}
         </span>
       </div>
+      {stopped && <p role="note" className="mt-1.5 text-[12px] leading-snug text-down">{stopped}</p>}
     </div>
   )
 }
@@ -112,10 +117,13 @@ export function PerpNotes({ rules, terms, leverage }: { rules: PerpRules; terms:
         {terms.venue === 'Binance'
           ? terms.estimated
             ? `Binance’s limits for ${terms.contract} aren’t known here, so the lowest ones it uses stand in.`
-            : `These are Binance’s terms for ${terms.contract}, as recorded on ${terms.asOf}.`
+            : `These are Binance’s terms for ${terms.contract}, as recorded on ${fmtDate(terms.asOf)}.`
           : terms.contract
-            ? `These are PopDEX’s terms for ${terms.contract}.`
-            : 'PopDEX has no contract for this one, so its most cautious terms stand in.'}
+            ? `These are PopDEX’s terms for ${terms.contract}${terms.asOf ? `, last seen there on ${fmtDate(terms.asOf)}` : ''}${terms.since && terms.since !== terms.asOf ? ` and the same since ${fmtDate(terms.since)} at least` : ''}.`
+            : 'PopDEX has no contract for this one, so its most cautious terms stand in.'}{' '}
+        <Link to="/calendar#exchanges" className="text-accent-ink hover:underline">
+          What changed lately
+        </Link>
       </p>
       <p>Margin is checked every 15 s here. A real venue checks all the time, so a fast move can end worse than the price shown.</p>
       <PerpEstimates rules={rules} />

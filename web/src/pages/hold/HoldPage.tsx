@@ -232,7 +232,7 @@ function Controls({ q, plan, set }: { q: HoldQuery; plan: HoldPlan | null; set: 
         min={1}
         max={cap}
         text={`${leverage}×`}
-        hint={plan ? `Up to ${cap}× on ${plan.terms.venue}${plan.termsListed ? '' : ' for large US stocks'}` : undefined}
+        hint={plan ? `Up to ${cap}× on ${plan.terms.venue}${plan.termsListed ? '' : ' for large US stocks'}, terms of ${fmtDate(plan.terms.asOf)}` : undefined}
         onChange={(v) => set({ leverage: v, times: q.times != null && q.times < v ? q.times : null })}
       />
       {leverage > 1 && (

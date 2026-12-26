@@ -55,7 +55,7 @@ export function PerpAccountCard({ portfolio: p }: { portfolio: Portfolio }) {
       <div className="space-y-3 px-5 pb-5 text-[13px] leading-relaxed text-muted">
         <p>
           This paper account follows rules modelled on PopDEX: one shared margin for every position, a {fmtPct(perp.feeRate * 100, { decimals: 3 })} fee and hourly
-          funding. Nothing connects to the exchange. Margin is checked every 15 s here, and a real venue checks all the time.
+          funding.{rules && ` Its margin terms here are of ${fmtDate(rules.asOf)}.`} Nothing connects to the exchange. Margin is checked every 15 s here, and a real venue checks all the time.
         </p>
         <p className="text-text">
           Funding since the reset: <PriceChange value={perp.funding} kind="usd" className="text-[13px]" />
