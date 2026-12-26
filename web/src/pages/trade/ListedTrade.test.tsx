@@ -105,7 +105,7 @@ describe('Trade page · a listed stock', () => {
     expect(screen.queryByText(/6501\.T at .* · live/)).toBeNull()
     expect(screen.getByText(/^Paper fills use the USD price/)).toHaveTextContent('JPY→USD at Yahoo FX: 1 JPY = $0.006321')
     await user.click(screen.getByRole('button', { name: 'Confirm buy (paper)' }))
-    expect(order).toHaveBeenCalledWith({ symbol: '6501.T', side: 'buy', notional: 500, stopLoss: undefined, takeProfit: undefined, source: 'manual', note: undefined })
+    expect(order).toHaveBeenCalledWith({ proposalId: expect.any(String), symbol: '6501.T', side: 'buy', notional: 500, stopLoss: undefined, takeProfit: undefined, source: 'manual', note: undefined })
     expect(await screen.findByText('Bought 16.74 6501.T at $29.87 (paper).')).toBeInTheDocument()
   })
 
@@ -188,7 +188,7 @@ describe('Market list · by venue', () => {
     expect(hrefs(tse)).toEqual(['/trade/TOKYOELEC']) // the named row; Hitachi is folded
     expect(hrefs(within(markets()).getByRole('list', { name: 'South Korea · KRX' }))).toEqual([]) // only a listed row: just its toggle
     expect(within(markets()).getAllByText('delayed')).toHaveLength(4)
-    expect(within(markets()).getAllByText('delayed')[0]).toHaveClass('normal-case', 'text-muted/75')
+    expect(within(markets()).getAllByText('delayed')[0]).toHaveClass('normal-case', 'text-muted')
 
     const show = within(markets()).getByRole('button', { name: 'Show all 2' })
     expect(show).toHaveAttribute('aria-expanded', 'false')

@@ -1,5 +1,7 @@
 import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { api, setUnauthorizedHandler } from './api'
+import { api, ApiError, setUnauthorizedHandler } from './api'
+import { leaveDevice } from './push'
+import { sessionExpired, sessionStarted } from './unsent'
 import type { ConfirmMemoryRequest, Credits, Memory, MemoryProposal, Profile, UpdateProfileRequest, User } from './types'
 
 type Receipt = MemoryProposal & { revision: number }
@@ -8,6 +10,8 @@ type Auth = {
   user: User | null
   credits: Credits | null
   loading: boolean // true until the first /api/me answers
+  unreachable: boolean // that first /api/me failed without a 401, so the session may well be valid
+  recheck: () => void // asks again
   setCredits: (c: Credits) => void
   refresh: () => Promise<void>
   login: (email: string, password: string) => Promise<void>
@@ -27,6 +31,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [credits, setCredits] = useState<Credits | null>(null)
   const [loading, setLoading] = useState(true)
+  const [unreachable, setUnreachable] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const current = useRef<User | null>(null)
   const generation = useRef(0)
   const [session, setSession] = useState(0)
@@ -45,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ownerSignal.current.abort()
     ownerSignal.current = new AbortController()
     receipts({})
+    setUnreachable(false)
     setSession(generation.current)
     return generation.current
   }, [receipts])
@@ -59,7 +66,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     publish(null)
     setCredits(null)
   }, [advance, publish])
-  signOutRef.current = signedOut
+  const expired = useCallback(() => {
+    if (current.current) sessionExpired(current.current.id)
+    signedOut()
+  }, [signedOut])
+  signOutRef.current = expired
 
   const acceptProfile = useCallback((owner: string, version: number, profile: Profile): Profile | null => {
     const previous = current.current
@@ -94,23 +105,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const version = generation.current
     if (ownerSignal.current.signal.aborted) ownerSignal.current = new AbortController()
-    setUnauthorizedHandler(() => { if (version === generation.current) signedOut() })
-  }, [session, signedOut])
+    setUnauthorizedHandler(() => { if (version === generation.current) expired() })
+  }, [session, expired])
 
   useEffect(() => {
     const version = generation.current
     let disposed = false
+    if (ownerSignal.current.signal.aborted) ownerSignal.current = new AbortController() // a recheck: the last run aborted it
+    setLoading(true)
+    setUnreachable(false)
     refresh()
-      .catch(() => { if (!disposed && version === generation.current) signedOut() })
+      .catch((err) => {
+        if (disposed || version !== generation.current) return
+        if (err instanceof ApiError && err.status === 401) signedOut()
+        else setUnreachable(true)
+      })
       .finally(() => { if (!disposed) setLoading(false) })
     return () => { disposed = true; ownerSignal.current.abort() }
-  }, [refresh, signedOut])
+  }, [refresh, signedOut, attempt])
+  const recheck = useCallback(() => setAttempt((n) => n + 1), [])
 
   const login = useCallback(
     async (email: string, password: string) => {
       const version = advance()
       const res = await api.login(email, password)
       if (version !== generation.current) return
+      sessionStarted(res.user.id)
       publish(res.user)
       await refresh().catch(() => {}) // credits only; the session is already valid
     },
@@ -119,6 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     signedOut()
+    await leaveDevice() // its notifications are this account's: ask while the session still counts
     await api.logout().catch(() => {}) // forget the session locally even if the API is unreachable
   }, [signedOut])
 
@@ -186,7 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [receipts])
 
   return (
-    <AuthContext value={{ user, credits, loading, setCredits, refresh, login, logout, refreshProfile, saveProfile, confirmMemory, deleteMemory, memoryReceipts, reconcileMemory, observeConfirmedMemory }}>{children}</AuthContext>
+    <AuthContext value={{ user, credits, loading, unreachable, recheck, setCredits, refresh, login, logout, refreshProfile, saveProfile, confirmMemory, deleteMemory, memoryReceipts, reconcileMemory, observeConfirmedMemory }}>{children}</AuthContext>
   )
 }
 

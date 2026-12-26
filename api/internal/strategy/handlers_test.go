@@ -36,7 +36,7 @@ func TestBacktestEndpoint(t *testing.T) {
 		`{"spec":`: "not valid JSON",
 		`{}`:       "spec is required.",
 		`{"spec":{"symbol":"SHIB","interval":"4h","positionPct":100}}`: `is not in the universe`,
-		tooLong: "not enough history",
+		tooLong: "not enough history: the indicators need about 404 bars",
 	} {
 		if w := e.Do("POST", "/api/strategies/backtest", body); w.Code != 400 || !strings.Contains(w.Body.String(), msg) {
 			t.Errorf("%.40s: %d %s", body, w.Code, w.Body)
@@ -78,7 +78,7 @@ func TestGenerate(t *testing.T) {
 	)})
 
 	for _, body := range []string{`{"prompt":`, `{"prompt":" hey "}`, `{"prompt":"` + strings.Repeat("x", 1001) + `"}`,
-		`{"prompt":"buy the dip","symbol":"SHIB"}`, `{"prompt":"buy the dip","interval":"5m"}`} {
+		`{"prompt":"buy the dip","symbol":"SHIB"}`, `{"prompt":"buy the dip","interval":"5m"}`, `{"prompt":"buy the \u0000 dip"}`} {
 		if w := e.Do("POST", "/api/strategies/generate", body); w.Code != 400 {
 			t.Errorf("%.40s: %d", body, w.Code)
 		}

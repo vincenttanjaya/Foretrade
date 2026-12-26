@@ -1,5 +1,6 @@
 // Typed client for the Go API. Every function returns the exact JSON body from API-CONTRACT.md.
 import type {
+  AccountMode,
   AIPortfolio,
   AttachmentInput,
   Alert,
@@ -50,6 +51,8 @@ import type {
   Interval,
   OptimizeResult,
   OrderRequest,
+  PerpCashEntry,
+  PerpRules,
   Plan,
   Portfolio,
   PortfolioReview,
@@ -61,10 +64,14 @@ import type {
   ProtectionRequest,
   ScreenerPage,
   ScreenerQuery,
+  ScriptAlertAddress,
+  ScriptAlerts,
+  ScriptSignal,
   ScreenerQuotes,
   SignalsResponse,
   SourcePnl,
   Strategy,
+  StrategySignal,
   StrategySpec,
   StrategySummary,
   Trade,
@@ -75,6 +82,7 @@ import type {
   ConfirmMemoryRequest,
   Memory,
 } from './types'
+import type { VenueStatus } from './binance'
 
 export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/+$/, '')
 
@@ -97,7 +105,7 @@ export function setUnauthorizedHandler(fn: () => void) {
 }
 
 /** fetch with cookies + JSON; throws ApiError for network failures and non-2xx responses. */
-async function send(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+export async function send(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   const unauthorized = onUnauthorized // A response belongs to the session that started it.
   const init: RequestInit = { method, credentials: 'include', signal }
   // The API's CSRF rule: every non-GET carries a JSON content type, even with an empty body.
@@ -122,16 +130,17 @@ async function send(method: string, path: string, body?: unknown, signal?: Abort
   throw new ApiError(res.status, err?.code ?? 'internal', err?.message ?? `Request failed (${res.status})`)
 }
 
-async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+/** One JSON call. Exported for the features that keep their client in a file of their own (lib/plan.ts, lib/exits.ts). */
+export async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await send(method, path, body, signal)
   return (res.status === 204 ? undefined : await res.json()) as T
 }
 
-const get = <T>(path: string, signal?: AbortSignal) => request<T>('GET', path, undefined, signal)
+export const get = <T>(path: string, signal?: AbortSignal) => request<T>('GET', path, undefined, signal)
 const post = <T>(path: string, body: unknown = {}) => request<T>('POST', path, body)
 const del = (path: string) => request<void>('DELETE', path)
 
-const qs = (params: Record<string, string | number | undefined>) => {
+export const qs = (params: Record<string, string | number | undefined>) => {
   const q = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') q.set(k, String(v))
   const s = q.toString()
@@ -140,6 +149,8 @@ const qs = (params: Record<string, string | number | undefined>) => {
 const id = encodeURIComponent
 
 type WithCredits<T> = T & { credits: Credits }
+/** The `before` of the next, older page; null at the end, absent from an API that does not page. */
+type NextCursor = { nextCursor?: string | null }
 
 /** Files for a forecast run, and digests to copy from one of the user's earlier runs of the same question. */
 export type CreateForecastOptions = { attachments?: AttachmentInput[]; reuseMaterials?: { forecastId: string; ids?: string[] } }
@@ -162,6 +173,10 @@ export const api = {
   login: (email: string, password: string) => post<{ user: User }>('/api/auth/login', { email, password }),
   logout: () => post<void>('/api/auth/logout'),
   me: (signal?: AbortSignal) => get<{ user: User; credits: Credits }>('/api/me', signal),
+  /** Signs out the account's other sessions; `revoked` is how many. A wrong current password is `wrong_password` (400). */
+  changePassword: (currentPassword: string, newPassword: string) =>
+    post<{ revoked: number }>('/api/me/password', { currentPassword, newPassword }),
+  revokeOtherSessions: () => post<{ revoked: number }>('/api/me/sessions/revoke'),
   profile: (signal?: AbortSignal) => get<{ profile: Profile }>('/api/me/profile', signal),
   updateProfile: (body: UpdateProfileRequest, signal?: AbortSignal) => request<{ profile: Profile }>('PUT', '/api/me/profile', body, signal),
   confirmMemory: (body: ConfirmMemoryRequest, signal?: AbortSignal) => request<{ memory: Memory; profile: Profile }>('POST', '/api/me/profile/memories', body, signal),
@@ -182,16 +197,24 @@ export const api = {
     get<{ candles: Candle[] }>(`/api/market/candles${qs({ symbol, interval, limit, currency, before })}`, signal),
   analysis: (symbol: string, interval: Interval, signal?: AbortSignal) =>
     get<{ analysis: Analysis }>(`/api/market/analysis${qs({ symbol, interval })}`, signal),
-  derivatives: (symbol: string, signal?: AbortSignal) =>
-    get<{ derivatives: Derivatives | null }>(`/api/market/derivatives${qs({ symbol })}`, signal),
+  /** `venue: 'popdex'`: PopDEX's own contract, null when it lists none for the symbol. */
+  derivatives: (symbol: string, venue?: 'popdex', signal?: AbortSignal) =>
+    get<{ derivatives: Derivatives | null }>(`/api/market/derivatives${qs({ symbol, venue })}`, signal),
+  /** How the optional price venues are doing (contract "Binance stock perps"). */
+  priceVenues: (signal?: AbortSignal) => get<{ venues: VenueStatus[] }>('/api/market/venues', signal),
 
   // Paper trading
   portfolio: (signal?: AbortSignal) => get<{ portfolio: Portfolio }>('/api/portfolio', signal),
-  trades: (limit?: number, signal?: AbortSignal) =>
-    get<{ trades: Trade[] }>(`/api/portfolio/trades${qs({ limit })}`, signal),
+  trades: (limit?: number, signal?: AbortSignal, before?: string) =>
+    get<{ trades: Trade[] } & NextCursor>(`/api/portfolio/trades${qs({ limit, before })}`, signal),
+  /** The whole trade history as a CSV file. Fetched, not linked, so a failure can be shown and the session cookie goes along. */
+  tradesCsv: async (): Promise<Blob> => (await send('GET', '/api/portfolio/trades.csv')).blob(),
   placeOrder: (order: OrderRequest) => post<{ trade: Trade; portfolio: Portfolio }>('/api/orders', order),
   closePosition: (symbol: string) => post<{ trade: Trade; portfolio: Portfolio }>('/api/portfolio/close', { symbol }),
-  resetPortfolio: () => post<{ portfolio: Portfolio }>('/api/portfolio/reset'),
+  /** `mode` absent keeps the account's rules. */
+  resetPortfolio: (mode?: AccountMode) => post<{ portfolio: Portfolio }>('/api/portfolio/reset', mode ? { mode } : {}),
+  perpRules: (signal?: AbortSignal) => get<PerpRules>('/api/portfolio/perp-rules', signal),
+  perpFunding: (limit?: number, signal?: AbortSignal) => get<{ entries: PerpCashEntry[] }>(`/api/portfolio/funding${qs({ limit })}`, signal),
   portfolioEquity: (range: EquityRange, signal?: AbortSignal) =>
     get<EquityCurve>(`/api/portfolio/equity${qs({ range })}`, signal),
   portfolioAttribution: (signal?: AbortSignal) =>
@@ -226,8 +249,8 @@ export const api = {
   // Attachments and reuseMaterials join the body only when set, so a text-only run sends today's JSON.
   createForecast: (draft: ForecastDraft, opts: CreateForecastOptions = {}) =>
     post<WithCredits<{ forecast: Forecast }>>('/api/forecasts', forecastBody(draft, opts)),
-  forecasts: (filter: { status?: ForecastStatus; shape?: ForecastShape; scope?: 'mine' | 'replay' } = {}, signal?: AbortSignal) =>
-    get<{ forecasts: ForecastSummary[] }>(`/api/forecasts${qs(filter)}`, signal),
+  forecasts: (filter: { status?: ForecastStatus; shape?: ForecastShape; scope?: 'mine' | 'replay'; limit?: number; before?: string } = {}, signal?: AbortSignal) =>
+    get<{ forecasts: ForecastSummary[] } & NextCursor>(`/api/forecasts${qs(filter)}`, signal),
   forecast: (forecastId: string, signal?: AbortSignal) =>
     get<{ forecast: Forecast }>(`/api/forecasts/${id(forecastId)}`, signal),
   deleteForecast: (forecastId: string) => del(`/api/forecasts/${id(forecastId)}`),
@@ -261,6 +284,9 @@ export const api = {
     post<{ strategy: Strategy }>(`/api/strategies/${id(strategyId)}/publish`, { published }),
   starStrategy: (strategyId: string, starred: boolean) =>
     post<{ stars: number; starred: boolean }>(`/api/strategies/${id(strategyId)}/star`, { starred }),
+  /** Hear when the strategy's signal changes side, or stop hearing. */
+  watchStrategy: (strategyId: string) => request<{ watching: true; signal: StrategySignal }>('PUT', `/api/strategies/${id(strategyId)}/watch`),
+  unwatchStrategy: (strategyId: string) => del(`/api/strategies/${id(strategyId)}/watch`),
   copyStrategy: (strategyId: string) => post<{ strategy: Strategy }>(`/api/strategies/${id(strategyId)}/copy`),
   deployAutopilot: (req: DeployAutopilotRequest) =>
     post<{ autopilot: Autopilot; trade: Trade | null; portfolio: Portfolio | null }>('/api/autopilots', req),
@@ -306,6 +332,13 @@ export const api = {
   // Signals board
   signals: (signal?: AbortSignal) => get<SignalsResponse>('/api/signals', signal),
 
+  // Script alerts: the user's private address for chart scripts, and what arrived there (0 credits)
+  scriptAlerts: (limit?: number, signal?: AbortSignal) => get<ScriptAlerts>(`/api/script-alerts${qs({ limit })}`, signal),
+  createScriptAddress: () => post<{ url: string; address: ScriptAlertAddress }>('/api/script-alerts/address'), // replaces any earlier one
+  updateScriptAddress: (notify: boolean) => request<{ address: ScriptAlertAddress }>('PATCH', '/api/script-alerts/address', { notify }),
+  deleteScriptAddress: () => del('/api/script-alerts/address'),
+  testScriptAlert: (message: string) => post<{ signal: ScriptSignal }>('/api/script-alerts/test', { message }),
+
   // Asia screener (live prices on the latest run's averages, 0 credits)
   screener: (query: ScreenerQuery = {}, signal?: AbortSignal) => get<ScreenerPage>(`/api/screener/asia${qs(query)}`, signal),
   // The loaded rows again, 1–100 tickers, for in-place refresh; an API before the live screener answers 404.
@@ -326,7 +359,8 @@ export const api = {
   notificationChannels: (signal?: AbortSignal) => get<{ channels: NotificationChannels }>('/api/notifications/channels', signal),
   updateNotificationChannels: (body: UpdateNotificationChannels) =>
     request<{ channels: NotificationChannels }>('PUT', '/api/notifications/channels', body),
-  testNotificationChannels: () => post<ChannelTestResult>('/api/notifications/channels/test'),
+  /** To every channel that is on; or to one device of the list. */
+  testNotificationChannels: (only: { device?: string } = {}) => post<ChannelTestResult>('/api/notifications/channels/test', only),
 }
 
 export type SSEFrame = { event: string; data: string }

@@ -21,19 +21,22 @@ func TestProviders(t *testing.T) {
 	var ids []string
 	for _, p := range llm.Providers {
 		ids = append(ids, p.ID+":"+p.Wire)
-		if p.Label == "" || p.NeedsKey && (p.KeyURL == "" || p.KeyEnv == "") || p.Wire != "converse" && p.ID != "custom" && !strings.HasPrefix(p.DefaultBaseURL, "http") {
+		if p.Label == "" || p.NeedsKey && (p.KeyURL == "" || p.KeyEnv == "") || p.Wire != "converse" && p.Wire != "codex" && p.ID != "custom" && !strings.HasPrefix(p.DefaultBaseURL, "http") {
 			t.Errorf("%+v", p)
+		}
+		if owner := p.ID == "chatgpt" || p.ID == "codex"; p.OwnerOnly != owner { // one person's sign-in
+			t.Errorf("%s: ownerOnly %v", p.ID, p.OwnerOnly)
 		}
 		if got, ok := llm.ProviderByID(p.ID); !ok || got != p {
 			t.Errorf("ProviderByID(%q)", p.ID)
 		}
 	}
-	want := "openai:responses chatgpt:responses anthropic:messages bedrock:converse openrouter:chat gemini:chat groq:chat " +
+	want := "openai:responses chatgpt:responses codex:codex anthropic:messages bedrock:converse openrouter:chat gemini:chat groq:chat " +
 		"deepseek:chat xai:chat mistral:chat ollama:chat lmstudio:chat custom:chat"
 	if strings.Join(ids, " ") != want {
 		t.Fatalf("presets: %s", strings.Join(ids, " "))
 	}
-	for id, note := range map[string]string{"ollama": "host.docker.internal", "lmstudio": "host.docker.internal", "chatgpt": "owner-only"} {
+	for id, note := range map[string]string{"ollama": "host.docker.internal", "lmstudio": "host.docker.internal", "chatgpt": "owner-only", "codex": "owner-only"} {
 		if p, _ := llm.ProviderByID(id); !strings.Contains(p.Note, note) {
 			t.Errorf("%s note: %q", id, p.Note)
 		}

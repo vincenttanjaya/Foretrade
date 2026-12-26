@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -457,7 +458,7 @@ func (h *handler) start(w http.ResponseWriter, ctx context.Context, user string,
 	}
 	var m *materialRun
 	if len(mats) > 0 {
-		m = &materialRun{id: f.ID, stored: slices.Clone(mats), files: files, charge: charge}
+		m = &materialRun{id: f.ID, stored: slices.Clone(mats), files: files}
 	}
 	if parent != nil {
 		f.History = parent.History // the same lineage; the new run joins it when it completes
@@ -585,12 +586,26 @@ func (h *handler) handleList(w http.ResponseWriter, r *http.Request) {
 		app.WriteError(w, &app.BadRequest{Msg: "Shared replay forecasts cannot be archived."})
 		return
 	}
-	list, err := h.list(r.Context(), httpx.UserID(r.Context()), status, shape, scope == "replay")
+	limit := maxList
+	if raw := q.Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > maxList {
+			app.WriteError(w, &app.BadRequest{Msg: "limit must be 1..200."})
+			return
+		}
+		limit = n
+	}
+	before, ok := httpx.Before(r)
+	if !ok {
+		app.WriteError(w, &app.BadRequest{Msg: "Invalid history cursor."})
+		return
+	}
+	list, next, err := h.list(r.Context(), httpx.UserID(r.Context()), status, shape, scope == "replay", limit, before)
 	if err != nil {
 		app.WriteError(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"forecasts": list})
+	httpx.JSON(w, http.StatusOK, map[string]any{"forecasts": list, "nextCursor": next.Encode()})
 }
 
 func (h *handler) handleGet(w http.ResponseWriter, r *http.Request) {
@@ -761,9 +776,18 @@ func (h *handler) lineage(ctx context.Context, user, id string) ([]Point, error)
 	return out, rows.Err()
 }
 
+// maxList is GET /api/forecasts' default and largest page.
+const maxList = 200
+
 // list hides a run superseded by a completed update: a lineage shows as its newest run.
-// ponytail: newest 200, no pagination; add a cursor when someone has more.
-func (h *handler) list(ctx context.Context, user, status, shape string, replay bool) ([]Summary, error) {
+// It reads up to limit rows older than before (nil: the newest), newest first, and the
+// last row's cursor when older ones follow (else nil). Hidden runs are filtered out
+// before the limit, so a page counts lineages, not runs.
+func (h *handler) list(ctx context.Context, user, status, shape string, replay bool, limit int, before *httpx.Cursor) ([]Summary, *httpx.Cursor, error) {
+	older, args := "", []any{user, status, shape, replay, limit + 1}
+	if before != nil {
+		older, args = " and (created_at, id) < ($6, $7)", append(args, before.At, before.ID)
+	}
 	rows, err := h.d.DB.Query(ctx, `
 		select id, shape, question, category, status, resolution_date, created_at, completed_at, result->'probabilities',
 		       outcome, user_id is null, parent_id, outcomes, result->'view',
@@ -773,10 +797,10 @@ func (h *handler) list(ctx context.Context, user, status, shape string, replay b
 		where case when $4 then user_id is null else user_id = $1 end
 		  and (case when $2 = 'archived' then status = 'archived' else status <> 'archived' end)
 		  and ($2 = '' or status = $2) and ($3 = '' or shape = $3)
-		  and ($2 = 'archived' or not exists (select 1 from forecasts c where c.parent_id = f.id and c.status = 'completed'))
-		order by created_at desc limit 200`, user, status, shape, replay)
+		  and ($2 = 'archived' or not exists (select 1 from forecasts c where c.parent_id = f.id and c.status = 'completed'))`+older+`
+		order by created_at desc, id desc limit $5`, args...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	out := []Summary{}
@@ -788,7 +812,7 @@ func (h *handler) list(ctx context.Context, user, status, shape string, replay b
 		var view *DeskView
 		if err := rows.Scan(&s.ID, &s.Shape, &s.Question, &s.Category, &s.Status, &date,
 			&s.CreatedAt, &s.CompletedAt, &probs, &s.ResolvedOutcome, &s.Replay, &s.ParentID, &outcomes, &view, &s.ArchivedFromStatus); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		s.ResolutionDate, s.Headline = date.Format(time.DateOnly), headline(s.Shape, probs)
 		if view == nil && s.Shape == "ordered" && probs != nil { // stored without a view: derived, without a reference
@@ -798,20 +822,46 @@ func (h *handler) list(ctx context.Context, user, status, shape string, replay b
 		s.View = view.brief()
 		out = append(out, s)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	var next *httpx.Cursor
+	if len(out) > limit {
+		out = out[:limit]
+		next = &httpx.Cursor{At: out[limit-1].CreatedAt, ID: out[limit-1].ID}
+	}
+	return out, next, nil
 }
 
+// archive hides the user's own forecast. One they must resolve by hand stays
+// while a paper stake is open on it: nothing else would ever settle the stake.
 func (h *handler) archive(ctx context.Context, user, id string) error {
 	if !validID(id) {
 		return app.ErrNotFound
 	}
-	tag, err := h.d.DB.Exec(ctx, `
-		update forecasts set archived_from_status = status, status = 'archived'
-		where id = $1 and user_id = $2 and status <> 'archived'`, id, user)
-	if err == nil && tag.RowsAffected() == 0 {
-		err = app.ErrNotFound
-	}
-	return err
+	return pgx.BeginFunc(ctx, h.d.DB, func(tx pgx.Tx) error {
+		// The row lock first: a stake holds it shared until it commits.
+		var byHand bool
+		err := tx.QueryRow(ctx, `select price_rule is null and outcome is null from forecasts
+			where id = $1 and user_id = $2 and status <> 'archived' for update`, id, user).Scan(&byHand)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return app.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if byHand {
+			var staked bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from market_positions where forecast_id = $1 and status = 'open')`, id).Scan(&staked); err != nil {
+				return err
+			}
+			if staked {
+				return &app.Conflict{Msg: "You have an open paper stake on this forecast. Resolve it first, then archive it."}
+			}
+		}
+		_, err = tx.Exec(ctx, `update forecasts set archived_from_status = status, status = 'archived' where id = $1`, id)
+		return err
+	})
 }
 
 // restore never revives a background run. A forecast archived while running
@@ -824,11 +874,11 @@ func (h *handler) restore(ctx context.Context, user, id string) error {
 		update forecasts set
 		  status = case when archived_from_status = 'running' then 'failed'
 		    else coalesce(archived_from_status, case when result is not null then 'completed' else 'failed' end) end,
-		  error = case when archived_from_status = 'running' then 'Run interrupted when this forecast was archived. Create a new forecast to run it again.'
+		  error = case when archived_from_status = 'running' and error is distinct from $4 then $3
 		    when result is null then coalesce(error, 'No completed result was saved before this forecast was archived. Create a new forecast to run it again.')
 		    else error end,
 		  archived_from_status = null
-		where id = $1 and user_id = $2 and status = 'archived'`, id, user)
+		where id = $1 and user_id = $2 and status = 'archived'`, id, user, archivedRun, interrupted)
 	if err != nil || tag.RowsAffected() != 0 {
 		return err
 	}
@@ -844,26 +894,105 @@ func (h *handler) restore(ctx context.Context, user, id string) error {
 
 // complete and fail only touch running rows, so a forecast archived (or
 // recovered) mid-run stays that way. complete stores R1's P(Yes) as the
-// row's anchor_p (null without one), so the track record pairs it.
+// row's anchor_p (null without one), so the track record pairs it. On a run
+// archived meanwhile both leave archivedRun, which tells failOrphans that the
+// worker ended.
 func (h *handler) complete(ctx context.Context, id string, res Result) error {
 	var anchor *float64
 	if res.Reference != nil {
 		anchor = &res.Reference.PYes
 	}
-	_, err := h.d.DB.Exec(ctx, `
+	tag, err := h.d.DB.Exec(ctx, `
 		update forecasts set status = 'completed', result = $2, completed_at = now(), anchor_p = $3
 		where id = $1 and status = 'running'`, id, res, anchor)
+	if err != nil || tag.RowsAffected() != 0 {
+		return err
+	}
+	return endArchived(ctx, h.d.DB, id)
+}
+
+// endArchived notes that the worker of a run archived while running ended.
+func endArchived(ctx context.Context, db interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, id string) error {
+	_, err := db.Exec(ctx, `update forecasts set error = $2
+		where id = $1 and status = 'archived' and archived_from_status = 'running' and error is null`, id, archivedRun)
 	return err
 }
 
+// interrupted is the error Recover stores on a run it fails.
+const interrupted = "interrupted by restart"
+
+// archivedRun is the error of a run archived before it ended.
+const archivedRun = "Run interrupted when this forecast was archived. Create a new forecast to run it again."
+
+// chargeSQL is what a forecast row's run cost: 5 plus 1 per new file (a kept
+// or reused material names the forecast that first read it).
+var chargeSQL = fmt.Sprintf(`%d + %d * (select count(*) from jsonb_array_elements(materials) m where m->>'reusedFrom' is null)`,
+	usage.CostForecast, usage.CostMaterial)
+
+// fail stores a run's failure and refunds its charge, to the UTC day it was
+// spent on, in one transaction. An archived run is refunded too; one that
+// Recover already failed (a suspended machine woke up) was refunded there.
 func (h *handler) fail(ctx context.Context, id, msg string) error {
-	_, err := h.d.DB.Exec(ctx, `
-		update forecasts set status = 'failed', error = $2 where id = $1 and status = 'running'`, id, msg)
-	return err
+	return pgx.BeginFunc(ctx, h.d.DB, func(tx pgx.Tx) error {
+		var user string
+		var at time.Time
+		var charge int
+		err := tx.QueryRow(ctx, `select user_id, created_at, `+chargeSQL+` from forecasts
+			where id = $1 and error is distinct from $2 for update`, id, interrupted).Scan(&user, &at, &charge)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			update forecasts set status = 'failed', error = $2 where id = $1 and status = 'running'`, id, msg); err != nil {
+			return err
+		}
+		if err := endArchived(ctx, tx, id); err != nil {
+			return err
+		}
+		return h.d.Usage.RefundTx(ctx, tx, user, at, charge)
+	})
 }
 
-// Recover fails runs orphaned by a restart. A run times out after 8 minutes,
-// so one still running after 10 is dead. The sweep runs at boot and then every
+// failOrphans fails and refunds the runs still running after 10 minutes, and
+// refunds those archived while running whose worker never reported back.
+// ponytail: one archived and restored within those minutes, then lost to a crash, is not refunded.
+func failOrphans(ctx context.Context, d *app.Deps) (n int, err error) {
+	type orphan struct {
+		User   string
+		At     time.Time
+		Charge int
+	}
+	err = pgx.BeginFunc(ctx, d.DB, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			update forecasts set status = case when status = 'running' then 'failed' else status end, error = $1
+			where (status = 'running' or status = 'archived' and archived_from_status = 'running' and error is null)
+			  and created_at < now() - interval '10 minutes'
+			returning user_id, created_at, `+chargeSQL, interrupted)
+		if err != nil {
+			return err
+		}
+		orphans, err := pgx.CollectRows(rows, pgx.RowToStructByPos[orphan])
+		if err != nil {
+			return err
+		}
+		for _, o := range orphans {
+			if err := d.Usage.RefundTx(ctx, tx, o.User, o.At, o.Charge); err != nil {
+				return err
+			}
+		}
+		n = len(orphans)
+		return nil
+	})
+	return n, err
+}
+
+// Recover fails and refunds runs orphaned by a restart. A run times out after
+// 8 minutes, so one still running after 10 is dead. The sweep runs at boot and then every
 // 5 minutes, which also catches runs that were only minutes old at boot. At
 // boot it also adds the embedded replay rows that are missing; the resolver
 // (which calls Binance, so it stays off the boot path) runs right after boot
@@ -871,23 +1000,23 @@ func (h *handler) fail(ctx context.Context, id, msg string) error {
 // The boot sweep and seed are synchronous; the caller owns the returned loop.
 func Recover(ctx context.Context, d *app.Deps) func() {
 	sweep := func() {
-		tag, err := d.DB.Exec(ctx, `
-			update forecasts set status = 'failed', error = 'interrupted by restart'
-			where status = 'running' and created_at < now() - interval '10 minutes'`)
+		n, err := failOrphans(ctx, d)
 		if err != nil {
 			if ctx.Err() == nil {
 				slog.Error("forecast recover", "err", err)
 			}
 			return
 		}
-		if n := tag.RowsAffected(); n > 0 {
+		if n > 0 {
 			slog.Info("forecasts interrupted by restart marked failed", "count", n)
 		}
 	}
 	resolve := func() {
-		if n, err := (&handler{d}).resolveDue(ctx, time.Now()); err != nil && ctx.Err() == nil {
+		n, err := (&handler{d}).resolveDue(ctx, time.Now())
+		if err != nil && ctx.Err() == nil {
 			slog.Error("forecast resolver", "err", err)
-		} else if n > 0 {
+		}
+		if n > 0 {
 			slog.Info("forecasts resolved from Binance data", "count", n)
 		}
 	}

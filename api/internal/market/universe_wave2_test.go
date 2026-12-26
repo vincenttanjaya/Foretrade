@@ -41,7 +41,7 @@ func TestWave2Catalog(t *testing.T) {
 		{"EWT", "iShares MSCI Taiwan ETF", "asia", NYSE, "NYSE Arca: EWT, USD (TWD exposure inside the ETF)", "USD", "EWT"},
 		{"KSTR", "KraneShares STAR 50 ETF", "asia", NYSE, "NYSE Arca: KSTR, USD (STAR 50 A-share and CNY exposure inside the ETF)", "USD", "KSTR"},
 	}
-	if len(Universe) != 88+len(want)+len(QuoteFeeds) || len(StockPerps) != 19+len(want) || Universe[87].Symbol != "EWY" {
+	if len(Universe) != 88+len(want)+len(PopdexPerps)+len(QuoteFeeds) || len(StockPerps) != 19+len(want)+len(PopdexPerps) || Universe[87].Symbol != "EWY" {
 		t.Fatalf("universe %d perps %d row 87 %s", len(Universe), len(StockPerps), Universe[87].Symbol)
 	}
 	for i, w := range want {
@@ -91,7 +91,7 @@ func TestWave2AssetsListing(t *testing.T) {
 }
 
 // SSE's regular session at exact UTC instants (CST is UTC+8): the lunch break,
-// the close, the 2026 notice's closures and the unverified 2027.
+// the close, the 2026 and 2027 notices' closures and the unverified 2028.
 func TestSSESessions(t *testing.T) {
 	const unknown = "unknown"
 	for _, tc := range []struct {
@@ -112,8 +112,16 @@ func TestSSESessions(t *testing.T) {
 		{"2026-06-18T07:00:00Z", "closed", "2026-06-22T01:30:00Z"}, // Dragon Boat (Fri)
 		{"2026-10-10T02:00:00Z", "closed", "2026-10-12T01:30:00Z"}, // a make-up Saturday stays closed
 		{"2026-12-31T06:00:00Z", "open", "2026-12-31T07:00:00Z"},
-		{"2026-12-31T07:00:00Z", "closed", ""}, // the next open is in unverified 2027
-		{"2027-01-04T02:00:00Z", unknown, ""},
+		{"2026-12-31T07:00:00Z", "closed", "2027-01-04T01:30:00Z"}, // New Year's Day (Fri)
+		{"2027-01-04T02:00:00Z", "open", "2027-01-04T03:30:00Z"},
+		{"2027-02-04T07:00:00Z", "closed", "2027-02-15T01:30:00Z"}, // Spring Festival, Feb 5–13, and the make-up Sunday
+		{"2027-04-02T07:00:00Z", "closed", "2027-04-06T01:30:00Z"}, // Qingming (Mon)
+		{"2027-04-30T07:00:00Z", "closed", "2027-05-06T01:30:00Z"}, // Labour Day
+		{"2027-06-08T07:00:00Z", "closed", "2027-06-10T01:30:00Z"}, // Dragon Boat (Wed)
+		{"2027-09-14T07:00:00Z", "closed", "2027-09-16T01:30:00Z"}, // Mid-Autumn (Wed)
+		{"2027-09-30T07:00:00Z", "closed", "2027-10-08T01:30:00Z"}, // National Day
+		{"2027-12-31T07:00:00Z", "closed", ""},                     // the next open is in unverified 2028
+		{"2028-01-04T02:00:00Z", unknown, ""},
 		{"2025-12-31T02:00:00Z", unknown, ""},
 	} {
 		t.Run(tc.at, func(t *testing.T) {
@@ -132,9 +140,9 @@ func TestSSESessions(t *testing.T) {
 			}
 		})
 	}
-	rows := withSessions([]Asset{{Symbol: "CXMT", Class: Stock}, {Symbol: "NVDA", Class: Stock}}, time.Date(2027, 3, 1, 2, 0, 0, 0, time.UTC))
+	rows := withSessions([]Asset{{Symbol: "CXMT", Class: Stock}, {Symbol: "NVDA", Class: Stock}}, time.Date(2028, 3, 1, 2, 0, 0, 0, time.UTC))
 	if rows[0].Session != nil || rows[0].SessionChangeAt != nil || rows[0].SessionVenue == nil || *rows[0].SessionVenue != SSE || rows[1].Session == nil {
-		t.Fatalf("2027: SSE unverified, NYSE known: %+v %+v", rows[0], rows[1])
+		t.Fatalf("2028: SSE unverified, NYSE known: %+v %+v", rows[0], rows[1])
 	}
 }
 

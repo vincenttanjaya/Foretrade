@@ -2,7 +2,7 @@
 
 A map of the Go API for contributors: where each package lives, what it owns, and the internal Go API the packages
 share. Paths below are relative to `api/`. Module `github.com/vincenttanjaya/Foretrade/api`, Go 1.27 (`api/go.mod`;
-its `toolchain` line and the root `.tool-versions` pin `go1.27.3`). HTTP contract: [API-CONTRACT.md](API-CONTRACT.md).
+its `toolchain` line and the root `.tool-versions` pin `go1.27.5`). HTTP contract: [API-CONTRACT.md](API-CONTRACT.md).
 
 Dependencies: `github.com/jackc/pgx/v5` (Postgres), `github.com/aws/aws-sdk-go-v2` (`config`,
 `service/bedrockruntime` for the Bedrock provider, `service/sesv2` for email notifications) with `smithy-go`,
@@ -17,7 +17,7 @@ cmd/api/main.go             wiring: config → pgx pool → migrate → demo use
                             research → aiconfig.Load (AI provider and search keys) → app.Deps → background tasks →
                             routes → server. Tasks: paper (TP/SL watcher), alerts, research (news loop),
                             scheduled_research, signals, forecast_recovery, arena_recovery, live_arena, autopilot,
-                            screener, quote_feeds, realtime_quotes. main → start (config.Load; listens on PORT and,
+                            screener, value, quote_feeds, realtime_quotes. main → start (config.Load; listens on PORT and,
                             when set, ADMIN_PORT) → runWithOptions; run(ctx, cfg, listener) is the seam the
                             integration suite boots. Mounts GET /healthz (X-Api-Commit, X-Quote-Sources) and
                             GET /auth/callback (ChatGPT sign-in), then every package's routes.
@@ -40,10 +40,12 @@ internal/config/            Load() reads the environment (its only source): AI_*
 internal/store/             Open(ctx, url) → *pgxpool.Pool; Migrate(ctx, pool) applies the embedded migrations/*.sql
                             once each, in a transaction, tracked in schema_migrations. storetest: a migrated pool and
                             a throwaway user for DB tests
-internal/httpx/             HTTP plumbing: JSON, Error, Decode, the request user, SSE, middleware (CORS, CSRF, Recover, Log)
+internal/httpx/             HTTP plumbing: JSON, Error, Decode, the request user, SSE, middleware (CORS, CSRF, Gzip,
+                            BodyDeadline, Recover, Log)
 internal/auth/              users, password login, cookie sessions (only the token's SHA-256 is stored), roles,
                             disabled accounts, login rate limit; /api/auth/*, /api/me; Require and RequireAdmin;
-                            EnsureUser (boot bootstrap)
+                            EnsureUser (boot bootstrap); password.go: POST /api/me/password and
+                            /api/me/sessions/revoke, the password rule and session revoking the admin console shares
 internal/usage/             AI credits per user per UTC day (users.credit_limit, else AI_DAILY_CREDITS), spent before
                             each model call; while OwnerOnly holds, non-admins get ErrOwnerOnly (403 ai_owner_only)
 internal/app/               Deps (what feature packages receive), WriteError (package errors → contract error codes),
@@ -53,22 +55,30 @@ internal/attach/            validates files and images attached to a chat messag
                             header sniffing, mediaType/extension agreement, one process-wide budget for upload-sized
                             bodies; attachtest builds synthetic fixtures
 internal/notify/            delivers one bell item outside the app: email through Amazon SES (off unless
-                            NOTIFY_EMAIL_FROM is set) or a post to the user's own Lark bot
+                            NOTIFY_EMAIL_FROM is set), the user's own Lark or Telegram bot, or Web Push (webpush.go:
+                            RFC 8291 encryption and VAPID on the standard library); notifytest fakes the last two
+internal/bell/              Post: how any feature puts an item in the notifications bell, with an urgency and a topic;
+                            the defaults of the bell's own kinds
+internal/secretbox/         AES-256-GCM under SECRET_KEY, and SECRET_KEY_PREVIOUS while it is rotated
 
 internal/llm/               the AI provider client: Complete, CompleteJSON, CompleteWith / CompleteJSONWith (one turn
                             with an image or document), Agent (streaming tool loop). The provider is a preset on one
-                            of four wires; Configure swaps it at runtime, and each call keeps the one it started with.
+                            of five wires; Configure swaps it at runtime, and each call keeps the one it started with.
   llm.go                    the public types (Message, Image, Document, Tool, Event, AgentRequest, Effort), the
                             Complete* calls and the Agent loop
-  settings.go               Settings, Providers (13 presets: openai, chatgpt, anthropic, bedrock, openrouter, gemini,
-                            groq, deepseek, xai, mistral, ollama, lmstudio, custom), NewFromSettings, Configure,
-                            Configured, Model, KnowledgeCutoff, Test, ListModels, TokenSource
+  settings.go               Settings, Providers (14 presets: openai, chatgpt, codex, anthropic, bedrock, openrouter,
+                            gemini, groq, deepseek, xai, mistral, ollama, lmstudio, custom), NewFromSettings, Configure,
+                            Configured, OwnerOnly, Model, KnowledgeCutoff, Test, ListModels, TokenSource
   backend.go                the internal backend interface each wire implements; ProviderError
   chat.go                   wire "chat", OpenAI Chat Completions: openrouter, gemini, groq, deepseek, xai, mistral,
                             ollama, lmstudio, custom
   messages.go               wire "messages", Anthropic Messages: anthropic
   responses.go              wire "responses", OpenAI Responses: openai (API key) and chatgpt (signed-in plan)
   converse.go, stream.go    wire "converse", Bedrock Converse / ConverseStream through the AWS SDK: bedrock
+  codex.go                  wire "codex", the Codex CLI: one isolated `codex app-server` child per model call, spoken to in
+                            JSON-RPC over its pipes; CodexCLI (CODEX_BIN, CODEX_HOME), its Status and private home.
+                            codex_unix.go / codex_other.go: process groups. codex_real_test.go: opt-in tests of the real
+                            program against a local fake server (CODEX_TEST_BIN=<path of the native codex program>)
   http.go                   the HTTP wires' shared client, retries, error parsing (API keys removed), SSE reader
   docs.go                   documents as text for wires without native support (docx/xlsx extraction, size-capped)
   flatten.go                the Flatten transcript: tool rounds replayed as text
@@ -78,31 +88,39 @@ internal/aiconfig/          the AI provider and search settings the admin consol
                             reconfigures the llm client and the research service's keys at once.
   aiconfig.go               Service: Load at boot, the merged view, env mode (AI_PROVIDER set → the AI settings are
                             read-only in the console); search keys: the row's value where set, else the environment's
-  crypto.go                 AES-256-GCM sealing of stored secrets under SECRET_KEY; the "…a1b2" key hints
+  crypto.go                 AES-256-GCM sealing of stored secrets under SECRET_KEY (Load re-seals what SECRET_KEY_PREVIOUS opens); the "…a1b2" key hints
   http.go                   GET / PUT /api/admin/settings, POST /api/admin/settings/test, …/models,
                             …/chatgpt/start, …/chatgpt/signout (mounted by admin.Register behind its gate)
   chatgpt.go                "Sign in with ChatGPT" for open-source and self-hosted apps: OAuth 2 with PKCE and
                             dynamic client registration, a loopback redirect on the admin port, the RS256 id_token
                             checked against the issuer's JWKS, rotating refresh tokens renewed under the row lock;
-                            GET /auth/callback; the llm.TokenSource. With provider chatgpt, AI is owner-only
+                            GET /auth/callback; the llm.TokenSource. With provider chatgpt or codex, AI is owner-only
 
 internal/market/            the fixed universe and its market data: crypto from Binance public data, US and Asian
-                            stocks and indices from their Hyperliquid perps (both keyless), Yahoo quote feeds for
+                            stocks and indices from their Hyperliquid or PopDEX perps (all keyless), Yahoo quote feeds for
                             named and listed stocks; short caches, indicators, Analyze, Outlook. Every number the AI
                             cites comes from here. universe_quotefeed.go (138 named quote feeds), universe_listed.go
                             + listed.json (604 listed Asian instruments), quotefeed.go (the quote-feed poller),
                             listingquote.go (the screener's watch tier), session.go (venue calendars), perps.go,
+                            popdex.go (the perps only PopDEX lists, and its funding), binance_futures.go (Binance's futures
+                            data), binance_contracts.go (which of its stock perps are what here),
                             perf.go and returns.go (equity-curve and return statistics), derivatives.go (Hyperliquid
-                            perp context), realtime*.go (the optional real-time sources); markettest fakes Binance
-                            and Hyperliquid
+                            perp context), realtime*.go (the optional real-time sources); markettest fakes Binance,
+                            Hyperliquid and PopDEX
 internal/market/rtquote/    one adapter per real-time source, no I/O of its own: naver (KRX), tencent (HKEX), vietcap
                             (HOSE), sgx (SGX), mis and yahootw (TWSE); registry.go lists them. rtquotetest fakes all
                             six. Off unless QUOTES_REALTIME names their venues
 internal/yahoo/             keyless Yahoo Finance client (charts, quotes, FX) behind one shared rate gate, plus pure
                             helpers over daily bars; yahootest fakes it
 internal/paper/             the simulated ledger: market orders at the latest mark ± 2 bps with a 0.1% fee, signed
-                            average-cost positions in Postgres, the TP/SL watcher, history and P&L by source,
-                            prediction stakes, portfolio review, overlap. Nothing reaches a real venue
+                            average-cost positions in Postgres, exits and the watcher that works them (exits.go),
+                            staged-entry previews (staged.go), history and P&L by source,
+                            prediction stakes, portfolio review, overlap. Nothing reaches a real venue.
+                            guard.go asks the user's rules before a fill adds risk; preview.go works an order out
+                            without booking it
+internal/plan/              "My rules": /api/plan/*. check.go (Check) and size.go (Size) are pure functions of plain data;
+                            rules.go says what a rule may be and what counts from tomorrow; service.go stands guard in
+                            the paper engine and keeps the reminders a trade went past
 internal/research/          market intelligence: Brave Search, article reads (crawl4ai, else an SSRF-guarded direct
                             fetch), the stored news wire a background loop refreshes every 2 h, the AI market brief;
                             GET /api/news, /api/news/brief, /api/news/pulse; SetSearch takes new keys at runtime
@@ -113,6 +131,13 @@ internal/chat/              agent chat: POST /api/chat/stream, /api/chats*. Rese
                             the user confirms; it never places orders itself. Also the scheduled-research runner
 internal/copilot/           trade plan: POST /api/copilot/plan, GET /api/copilot/desk. Go computes the analysis and
                             outlook; one low-effort model call picks direction, levels and wording; Go checks the levels
+internal/hold/              holding planner: GET /api/hold/survival, /api/hold/plan. Plays every past start day of a
+                            holding time over the listing's own daily history under a venue's margin terms
+                            (paper.PerpMargin): who was liquidated, what it took to survive, what funding costs, and the
+                            same thesis put on in other ways. No model, no table. Exports New, Survival, Plan
+internal/chartnotes/        drawings on a symbol's chart: /api/chart/drawings*, table chart_drawings. Capped per symbol
+                            and user. Exports New, Service.List, Save, Delete. Its indicators_test.go holds the web
+                            chart's indicators and internal/market's to one table of numbers
 internal/forecast/          forecast desk: /api/forecasts*, /api/predictions/markets, /api/market-positions. A rough
                             idea becomes a resolvable question; three specialist agents and an aggregator turn it into
                             a probability estimate with an audit trail. Register + Recover
@@ -124,13 +149,36 @@ internal/aipf/              AI portfolios: /api/ai-portfolios*. The model picks 
 internal/arena/             AI backtest arena: /api/arena/*. Persona agents trade a past window step by step, each
                             seeing only closed bars. Also the live paper desk (live.go, LIVE_ARENA) and copy plans
                             (copy.go, /api/copy-plans*). Register, Recover, RunLive
+internal/journal/           /api/journal/*: rebuild.go turns any account's fills into round trips (pure); notes, statistics
+                            with their ranges, habits, weekly reviews. Other packages read Trades, Stats, Week, LatestReview
 internal/autopilot/         /api/autopilots*: runs a saved or built-in strategy on the paper engine each closed bar
                             with strategy.Decide; Go rules only, no model call, no credits
 internal/alerts/            Automations: /api/alerts*, /api/notifications*. Price, schedule, odds and drawdown triggers
-                            checked every 15 s (no model call, no credits), the notifications bell's feed, delivery
-                            channels, and scheduled research
+                            checked every 15 s (no model call, no credits), orders that expire, pair up or build a
+                            position in steps (entries.go), the notifications bell's feed, delivery channels (deliver.go;
+                            prefs.go: topics, digests, quiet hours; push.go, telegram.go), and scheduled research
+internal/scriptalerts/      Script alerts: the public POST /api/hooks/alerts/{token} and /api/script-alerts*. Reads a
+                            message from OpenMarket or TradingView into a buy/sell/close signal (parse.go), maps its
+                            symbol (symbols.go) and feeds the bell (bell.go); no model or market call, never an order
+internal/live/              My trades: /api/live*, the user's real positions, read-only. venue.go holds the reader
+                            interface and PopDEX's (by public address); sync.go reads due accounts and their past;
+                            manual.go positions by hand; importcsv.go files of fills; view.go the maths. Exports
+                            Snapshot, Fills, Funding. Register + Run; never an order, and a private key is refused
+internal/today/             The Today page: GET /api/today and /api/today/{section}. providers.go lists its sources, each one
+                            line and one function that returns items (add a feature there); positions.go says what is
+                            dangerous about a position or a limit; today.go reads the sources at once, skips what is
+                            slow or broken, and ranks (compare). No AI. watch.go is the watchlists: /api/watchlists*
 internal/signals/           GET /api/signals: the shared momentum board, rebuilt every 4 h; one low-effort model call
                             writes the new picks' descriptions (at most 12 a UTC day); no user credits. Register + Run
+internal/venues/            keeps Binance's stock perps in force: the stored list at boot, a fresh one daily. Restore + Run
+internal/value/             Conviction ideas: /api/value/*. facts.go and periods.go (accounts point in time), edgar.go (the
+                            SEC reader, off without SEC_USER_AGENT), measure.go (numbers), judge.go (the three parts and
+                            the trap check, applied on read), job.go (weekdays 22:30 UTC), note.go ("Why is it down?"),
+                            value.go (Of, Ideas, Snapshot and the handlers)
+internal/calendar/          Event calendar: /api/calendar*. macro.go (published dates of central banks and US releases:
+                            add each year's), earnings.go (what is known of a company's next report), moves.go (how prices
+                            moved before), job.go (reads report dates), remind.go (bell reminders and the earnings rule),
+                            user.go (one user's calendar, the handlers). Register + Run + RunReminders
 internal/screener/          Asia screener: GET /api/screener/asia, /api/screener/asia/quotes. A weekday job screens
                             index constituents against their 200-week moving average, 14-week RSI and drawdown from
                             the all-time high; each request prices the rows at live quotes. Register + Run
@@ -163,7 +211,7 @@ type Deps struct {
     Yahoo    yahoo.Source      // keyless Yahoo feed; read via d.YahooSource() (yahoo.Disabled when nil)
     Settings *aiconfig.Service // the AI provider and search keys the admin console sets; nil in package tests
     // … plus Version, StartedAt, Managed, AdminOrigins, PolymarketBase, the forecast research switches,
-    // LiveArena, Mailer, Lark and AppURL (see app.go)
+    // LiveArena, Mailer, Lark, Telegram, Push, Secrets and AppURL (see app.go)
 }
 func (d *Deps) AIOff() bool // no provider configured: background jobs that call the model skip their turn quietly
 func WriteError(w http.ResponseWriter, err error) // usage.ErrOwnerOnly→403 ai_owner_only; usage.ErrQuota→429 ai_quota;
@@ -192,7 +240,7 @@ func (s *Service) Require(next http.Handler) http.Handler        // 401 unauthor
 // package usage
 type Credits struct { Used int `json:"used"`; Limit int `json:"limit"`; ResetsAt time.Time `json:"resetsAt"` }
 var ErrQuota = errors.New("ai_quota")
-var ErrOwnerOnly error // wraps ErrQuota: a non-admin while Meter.OwnerOnly() holds (main: provider "chatgpt")
+var ErrOwnerOnly error // wraps ErrQuota: a non-admin while Meter.OwnerOnly() holds (main: llm.Client.OwnerOnly, providers "chatgpt" and "codex")
 const (CostChat = 2; CostCopilot = 1; CostDraft = 1; CostForecast = 5; CostMaterial = 1; CostStrategy = 2; CostPortfolio = 2)
 func (m *Meter) Spend(ctx context.Context, userID string, cost int) (Credits, error) // atomic; ErrQuota if over limit
 func (m *Meter) Refund(ctx context.Context, userID string, cost int)               // best effort, when the model call fails outright
@@ -200,12 +248,12 @@ func (m *Meter) Get(ctx context.Context, userID string) (Credits, error)
 
 // package market
 type AssetInfo struct{ Symbol, Pair, Name string; Class string; Venue string }
-var Universe []AssetInfo // 245 configured; CryptoUniverse 69 / StockPerps 38 (21 US + 17 Asian) / QuoteFeeds 138 / Core12 preserved
+var Universe []AssetInfo // 277 configured; CryptoUniverse 69 / StockPerps 70 (51 US + 19 Asian; the last 32 are PopdexPerps) / QuoteFeeds 138 / Core12 preserved
 var Listed []AssetInfo   // 604 listed Asian quote feeds (listed.json), outside Universe: Symbol = Pair = Yahoo ticker
-func Instruments() []AssetInfo // Universe then Listed (849), a new slice; ByYahoo(ticker) finds one by its Yahoo listing
+func Instruments() []AssetInfo // Universe then Listed (881), a new slice; ByYahoo(ticker) finds one by its Yahoo listing
 func (a AssetInfo) IsListed() bool // also Asset.IsListed; ListedExcluded(ticker) (reason, ok); ListedIndex(symbol); ListedPattern
 func LookupCrypto(symbol string) (AssetInfo, bool) // forecast-only boundary
-func CryptoSymbolList() string // 69; SymbolList() is the full named 245 (byte-identical: testdata/symbollist-245.golden)
+func CryptoSymbolList() string // 69; SymbolList() is the full named 277 (byte-identical: testdata/symbollist-277.golden)
 func Lookup(symbol string) (AssetInfo, bool)       // case-insensitive, returns canonical upper-case Symbol: Universe, then Listed
 func ValidInterval(iv string) bool                 // 15m 1h 4h 1d
 var ErrUpstream = errors.New("market data unavailable")
@@ -247,7 +295,7 @@ func AnnualizedPct(first, last, days float64) *float64     // compounded %; nil 
 func Returns(closes []float64) []float64                        // simple returns, len−1; NaN around a NaN or non-positive close
 func Correlation(a, b []float64, minN int) (rho float64, ok bool) // Pearson over the days both have; false under minN or a flat series
 func Beta(x, bench []float64, minN int) (beta float64, ok bool)   // cov/var over the days both have; false under minN or a flat bench
-// derivatives.go — Hyperliquid perp context (contract "Market data"); main sets c.HyperliquidBase = HYPERLIQUID_BASE
+// derivatives.go — perp context, Hyperliquid's or PopDEX's (contract "Market data"); main sets c.HyperliquidBase = HYPERLIQUID_BASE, c.PopdexBase = POPDEX_BASE
 type Derivatives struct{ /* contract Derivatives */ }
 func (c *Client) Derivatives(ctx context.Context, symbol string) (*Derivatives, error) // nil = no live perp; one
     // default-dex metaAndAssetCtxs answer/failure cached 60s for crypto; xyz answer 10s shared with Assets; overflow/null data unavailable; markettest answers both POST /info dex routes
@@ -276,9 +324,10 @@ type Settings struct {
     AWSRegion       string      // bedrock
     KnowledgeCutoff time.Time   // zero → DefaultKnowledgeCutoff
     ChatGPT         TokenSource // chatgpt: the signed-in plan's access tokens (aiconfig implements it)
+    Codex           CodexCLI    // codex: the command-line tool on this server (config: CODEX_BIN, CODEX_HOME)
 }
-var Providers []ProviderInfo // the 13 presets; ProviderInfo{ID, Label, Wire chat|messages|responses|converse, DefaultBaseURL,
-                             // DefaultModel, KeyEnv, NeedsKey, EffortDefault, KeyURL, Note}; ProviderByID(id)
+var Providers []ProviderInfo // the 14 presets; ProviderInfo{ID, Label, Wire chat|messages|responses|converse|codex, DefaultBaseURL,
+                             // DefaultModel, KeyEnv, NeedsKey, ModelOptional, OwnerOnly, EffortDefault, KeyURL, Note}; ProviderByID(id)
 var ErrNotConfigured error   // wraps ErrUpstream: every call's error while no provider is set
 type ProviderError struct{ Status int; Code, Msg string } // an explicit rejection by the provider; wraps ErrUpstream
 func NewFromSettings(s Settings) (*Client, error)      // main starts with Settings{} (off); aiconfig.Load configures it
@@ -417,7 +466,9 @@ Accounts rows are created lazily (`insert … on conflict do nothing`) on first 
 // package auth
 var BcryptCost = 12                                               // tests lower it to bcrypt.MinCost
 func HashPassword(password string) (string, error)                // bcrypt at BcryptCost
+func ValidPassword(p string) bool                                // 12..72 bytes, not only spaces (PasswordRule in words)
 func TokenHash(r *http.Request) ([]byte, bool)                    // SHA-256 of the tsid cookie (the caller's session)
+func RevokeSessions(ctx context.Context, db /* pool or tx */, userID string, keep []byte) (int64, error) // all but keep; the live ones' count
 func (s *Service) Require(next http.Handler) http.Handler         // one statement: live session of an enabled user,
     // touches users.last_active_at at most once per 5 min
 func (s *Service) RequireAdmin(next http.Handler) http.Handler    // Require + role 'admin' (403 "Admins only."),
@@ -449,7 +500,7 @@ validation, JSON extraction) gets plain `go test` tests. Tests never touch the n
 `internal/llm/llmtest` (a Bedrock Converse/ConverseStream server the real SDK client talks to via
 `aws.Config.BaseEndpoint`; `Request.AfterTools` marks a call after a tool round in either mode,
 `Reply.Deltas`/`AfterFirst` script and pause a stream; the HTTP wires test against `httptest` servers in their own
-`*_test.go` files), `internal/market/markettest` (Binance ticker + klines and Hyperliquid; `SetPrice` moves a ticker
+`*_test.go` files), `internal/market/markettest` (Binance ticker + klines, Hyperliquid and PopDEX; `SetPrice` moves a ticker
 price) and `internal/app/apptest` (a full `app.Deps` on a throwaway schema from `storetest.Schema`, a signed-in user,
 request helpers) for handler tests. CI (`.github/workflows/ci.yml`, job "API unit tests"): gofmt, `go vet`,
 `go test -race` with coverage on Postgres 18, failing under 75% total.

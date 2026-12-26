@@ -165,17 +165,12 @@ func (h *handler) run(ctx context.Context, id, user string, d Draft, p *prior, m
 func (h *handler) finish(ctx context.Context, id, user string, res Result, err error, m *materialRun) {
 	ctx, cancel := app.Cleanup(ctx)
 	defer cancel()
-	charge, unread := usage.CostForecast, 0
-	if m != nil {
-		charge, unread = m.charge, m.failedNew
-	}
 	if err != nil {
 		slog.Warn("forecast run failed", "id", id, "err", err)
-		h.d.Usage.Refund(ctx, user, charge)
 		err = h.fail(ctx, id, runError(err))
 	} else {
-		if unread > 0 {
-			h.d.Usage.Refund(ctx, user, unread*usage.CostMaterial)
+		if m != nil && m.failedNew > 0 {
+			h.d.Usage.Refund(ctx, user, m.failedNew*usage.CostMaterial)
 		}
 		err = h.complete(ctx, id, res)
 	}

@@ -7,38 +7,65 @@ A self-hosted AI desk for trading and forecasting markets, on paper money.
 Foretrade is a web app you run on your own machine or server. You chat with an AI that researches the market and
 proposes paper trades, then you confirm them. Around the chat sit a trade terminal, a forecast desk, a strategy
 studio with backtests, AI-run arenas, AI portfolios and automations. Every order fills in a simulated ledger in
-Postgres. You choose the AI: a cloud API key, a local model, or your own ChatGPT plan.
+Postgres. You choose the AI: a cloud API key, a local model, your own ChatGPT plan, or the Codex CLI.
 
 What is in the app:
 
 - **Agent chat.** The AI reads live prices, news and your paper portfolio. You can attach files and images. Replies
   end in cards you confirm: a paper order, a price alert, a stop-loss or take-profit, a forecast, a strategy
   backtest or a portfolio.
-- **Trade terminal.** Charts, an order ticket, positions and open orders, and an AI copilot that drafts a trade plan.
+- **Trade terminal.** Charts you can draw on, with stops, targets and alerts you can drag; an order ticket, trailing stops,
+  staged entries, positions and open orders; and an AI copilot that drafts a trade plan.
   Go computes the analysis and checks the levels; the model picks the direction and writes the plan.
+- **Perp exchange rules (opt-in).** Reset your paper account into this mode to practise leveraged stock perpetuals on
+  rules modelled on PopDEX: its published taker fee, leverage caps and margin tiers, cross margin, liquidation and its
+  hourly funding rates. The stocks PopDEX lists can be traded on paper too. This mode uses only PopDEX's
+  public prices: it never sends an order there, and the app lists which figures are estimates.
 - **Forecast desk.** A rough question becomes a resolvable one. Three specialist agents and an aggregator turn it
   into a probability with an audit trail, set next to Polymarket odds when a matching market exists.
 - **Strategy studio.** Describe a strategy in plain words. The AI writes it as a JSON rule spec (never code), Go
   backtests it on candles, tracks how it does going forward, and can run it on your paper account (autopilot).
-  Strategies can be shared with other users.
+  You can also paste the source of a free chart script (TradingView's Pine or OpenMarket's wrun): its buy and sell signals
+  become the same kind of rules, with a list of what could not be carried over. Any strategy can notify you when its
+  signal turns long, short or flat. Strategies can be shared with other users.
 - **Arena.** AI personas trade a past window bar by bar, seeing only bars that had closed, and are scored against
   benchmarks. An optional live arena runs the personas on a shared paper desk, and users can copy them.
 - **AI portfolios.** Describe a portfolio in one sentence. The AI picks a weighted basket, Go backtests it against
   BTC or the S&P 500, and you can invest it on paper.
 - **Automations.** Price, prediction-market odds and drawdown triggers; daily or weekly briefs and recurring buys;
-  scheduled research. Notifications go to an in-app bell, and optionally to email or a Lark bot.
+  scheduled research. Notifications go to an in-app bell, and optionally to your phone, Telegram, Lark or email, with
+  quiet hours that only a stop hit or a liquidation gets through.
+  [How to get them on your phone](#notifications-on-your-phone).
+- **Script alerts.** Give a chart script on OpenMarket or TradingView your private address, and each of its alerts
+  shows up as a buy, sell or close signal. Nothing is ordered until you confirm a paper ticket.
+  [How to set it up](#script-alerts).
+- **My trades (your real positions, read-only).** Follow what you really hold: a PopDEX account by its public wallet
+  address, positions you enter by hand from any exchange, or a CSV file of your trades. You see how far each position is
+  from liquidation, which have no stop, your real leverage and what funding costs you. Foretrade can read it and can
+  never trade it: it asks for no key, and refuses a private key or seed phrase if one is pasted.
+- **Today.** The page to open first: positions in danger, your own rules, what happened overnight, what is coming up, and
+  your watchlists.
+- **Conviction ideas and the holding planner.** Good businesses at a low price for their earnings, under pressure for a
+  reason that looks temporary, with the case against each. The planner shows how often holding one at your leverage would
+  have been liquidated in the past, and how much collateral would have carried it.
+- **My rules.** Set your risk per trade, loss limits, a cool-down after losses and more. Each one reminds you or stops you
+  on the paper account, and the ticket works out the size from your stop.
+- **Journal.** Every paper trade from its first fill to flat, with your notes, your habits and a weekly review.
+- **Calendar.** Company results, central banks, exchange holidays and options expiry, next to the positions they touch.
 - **Market views.** A news wire with an AI market brief, a momentum signals board, and an Asia stock screener.
 - **Admin console.** Accounts, daily AI credits, usage, system health, an audit log, and the AI provider settings.
 
-There is no public sign-up. The admin creates accounts in the admin console.
+There is no public sign-up. The admin creates accounts in the admin console. People change their own password, and
+sign out their other sessions, on the Account page. The two accounts set in `.env` (`ADMIN_EMAIL`, `DEMO_EMAIL`) are the
+exception: change their passwords there and restart.
 
 ## Disclaimer
 
-- **Paper trading only.** Foretrade never connects to a broker or exchange account and never places a real order.
-  All fills are simulated.
+- **Paper trading only.** Foretrade never places a real order; every fill it makes is simulated. It can read a real
+  exchange account, by its public address and only if you add it (My trades). It holds no key and can never trade it.
 - **Not financial advice.** The AI can be wrong. Nothing the app shows is a recommendation to buy or sell anything.
-- **Market data may be delayed or wrong.** Prices come from free public sources (Binance, Hyperliquid, Yahoo Finance,
-  Polymarket). Many stock quotes are delayed.
+- **Market data may be delayed or wrong.** Prices come from free public sources (Binance, Hyperliquid, PopDEX,
+  Yahoo Finance, Polymarket). Many stock quotes are delayed.
 
 ## Quickstart (Docker)
 
@@ -96,8 +123,29 @@ docker compose logs -f app    # follow the server log
 docker compose down           # stop (the data volume stays)
 docker compose down -v        # stop and delete all data
 git pull && docker compose up -d --build --wait --wait-timeout 180   # update (migrations run at boot)
-docker compose exec -T db pg_dump -U trade trade > foretrade.sql     # back up; keep .env with it
+./scripts/backup.sh           # back up to backups/ (see below)
 ```
+
+### Back up and restore
+
+```bash
+./scripts/backup.sh [DIR]                              # writes DIR/foretrade-<UTC time>.dump (default: backups/)
+./scripts/restore.sh backups/foretrade-<UTC time>.dump # asks first; --yes skips the question
+```
+
+The backup is one consistent, compressed snapshot, taken while the app runs, readable by you only, and read back in
+full before it gets its name: a dump that was cut short fails and leaves no file. For a nightly one, add a cron line
+such as `0 3 * * * /path/to/Foretrade/scripts/backup.sh > /dev/null`; old files are yours to delete.
+
+**Keep a copy of `.env` with it**, on another machine. The dump holds the saved API keys and the ChatGPT sign-in
+encrypted under `SECRET_KEY`: restored next to a different key, they cannot be read and must be entered again.
+Everything else comes back either way.
+
+The restore loads the dump beside the running database first, then stops the app, swaps the two and starts the app
+again. If anything fails before the swap, your data is as it was. Afterwards the data it replaced is still in Postgres
+under another name; the script prints how to drop it or go back to it. On a new machine, put the old `.env` in place,
+run `docker compose up -d --build --wait --wait-timeout 180`, then restore. Use the version the backup came from or a
+newer one: the app brings an older database up to date when it starts, but cannot take a newer one back.
 
 ## AI providers
 
@@ -107,6 +155,7 @@ Pick one in the admin console. The presets are defined in `api/internal/llm/sett
 |---|---|---|---|
 | OpenAI (API key) | `openai` | API key | Responses |
 | ChatGPT plan (sign in with ChatGPT) | `chatgpt` | Sign-in from the admin console | Responses |
+| Codex CLI (`codex login` on the server) | `codex` | The Codex command-line tool, installed and signed in on the server | Codex app-server |
 | Anthropic Claude (API key) | `anthropic` | API key | Messages |
 | Amazon Bedrock (AWS credentials) | `bedrock` | AWS credentials and a region on the server | Converse |
 | OpenRouter (many models, one key) | `openrouter` | API key | Chat Completions |
@@ -129,10 +178,10 @@ calling, so pick a model that supports it.
   returns a stored key; the console shows at most its last four characters. Changes apply at once, without a restart.
 - **Environment.** Set `AI_PROVIDER` and `AI_MODEL` (and `AI_API_KEY`, `AI_BASE_URL`, `AI_EFFORT`,
   `MODEL_KNOWLEDGE_CUTOFF` as needed) in `.env`. `AI_MODEL` is required unless the provider has a default model
-  (`anthropic`, `bedrock`, `deepseek`, `mistral`). These variables are read only when `AI_PROVIDER` is set. The
-  environment then controls the whole AI config, and the console shows it read-only. Instead of `AI_API_KEY` you
-  can use the provider's own variable, such as `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` (the full list is in
-  `.env.example`).
+  (`anthropic`, `bedrock`, `deepseek`, `mistral`) or picks one itself (`codex`). These variables are read only when
+  `AI_PROVIDER` is set. The environment then controls the whole AI config, and the console shows it read-only. Instead
+  of `AI_API_KEY` you can use the provider's own variable, such as `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` (the full
+  list is in `.env.example`).
 
 ### ChatGPT plan
 
@@ -151,6 +200,47 @@ AI calls then run on the signed-in person's ChatGPT plan.
 - **Tokens stay on the server.** They are stored encrypted under `SECRET_KEY`, refreshed by the server, and revoked
   when you sign out. Signing in needs `SECRET_KEY` to be set.
 
+### Codex CLI
+
+If you already use OpenAI's `codex` command, Foretrade can run every AI feature through it, on the account it is signed
+in to. Foretrade uses it only as a model: Codex's own shell, file, web and MCP tools are off (see
+[SECURITY.md](SECURITY.md)). It needs Codex 0.180.0 or newer; an older one is refused.
+
+**With Docker.** The default image has no Codex in it. `compose.codex.yaml` builds one that does (about 317 MB more) and
+keeps the sign-in in a volume of its own. Add this line to `.env` (on Windows, with `;` instead of `:`):
+
+```bash
+COMPOSE_FILE=compose.yaml:compose.codex.yaml
+```
+
+Then sign in and restart:
+
+```bash
+docker compose run --rm codex login --device-auth   # open the link it prints and enter the code
+docker compose up -d --build
+```
+
+**Without Docker** (Linux and macOS; on Windows, use Docker). As the user that runs Foretrade:
+
+```bash
+npm install -g @openai/codex
+codex login          # on a server without a browser: codex login --device-auth
+```
+
+The API finds `codex` on its `PATH` and the sign-in in `~/.codex`. If either is elsewhere, set `CODEX_BIN` (the full
+path of the program) or `CODEX_HOME` (the folder that holds `auth.json`). A sign-in kept in the system keyring isn't
+found: leave Codex's `cli_auth_credentials_store` at `file`.
+
+Then, in Settings > AI provider, choose **Codex CLI**. The console shows whether the program is installed and signed in.
+Leave the model blank for Codex's own default, and click **Save**.
+
+- **Owner-only mode**, as with the ChatGPT plan: a `codex login` belongs to one person, so only admins can use AI
+  features. Background AI still runs on it, and every user sees its output.
+- **Limits.** Each model call starts one short-lived Codex process, at most four at a time; the rest wait. Usage counts
+  against the plan's Codex limits, or is billed when you signed in with an API key.
+- **Files.** Documents are sent as text, so PDFs are refused with a message. Images work.
+- **Sign out** with `docker compose run --rm codex logout` (or `codex logout`).
+
 ### Local models
 
 Ollama and LM Studio run on the host, outside the container. Their default URLs in the presets,
@@ -161,6 +251,47 @@ On Linux, the server must listen beyond 127.0.0.1 for the container to reach it.
 `OLLAMA_HOST=0.0.0.0`; in LM Studio, turn on serving on the local network. Firewall that port if the machine is
 reachable from the internet.
 
+## Script alerts
+
+Foretrade can receive alerts from a chart script on [OpenMarket](https://openmarket.xyz) or
+[TradingView](https://www.tradingview.com), also from a script whose code is hidden.
+
+1. Give Foretrade a public `https://` address (see [SECURITY.md](SECURITY.md#deploying-safely)), and set `APP_URL` to
+   it. The alert is sent by the script's site, not by your browser, so `localhost` or an address inside your own
+   network cannot work. The page tells you when `APP_URL` is one of those.
+2. In the web app, open **Signals > Script alerts**, create your address and copy it. It is shown once.
+3. In the alert, choose the webhook, paste the address, and paste the message the page gives you. Make one alert each
+   for buy, sell and close.
+4. **Send a test** on the page checks your message. Then send one real alert and check that it arrives.
+
+**OpenMarket** sends only to `https://` addresses. Sources disagree on which plans can send a script's alerts to a
+webhook, so check yours in OpenMarket. It wraps your message in its own details, and does not publish their format.
+Foretrade looks for your message inside them; if it finds none, the signal shows up as "Not understood" with the full
+text, so you can see what was sent.
+
+**TradingView** needs a plan that includes webhooks and two-factor authentication on your account. It sends only to
+ports 80 and 443, not to IPv6 addresses, waits about 3 seconds for an answer, and does not reliably try again, so an
+alert sent while Foretrade is down is lost. See TradingView's own help for the rest. With a free account, and a script
+whose source you can see, paste the source in the strategy studio instead.
+
+An alert names a symbol and buy, sell or close. Common spellings work: `NVDAUSDT`, `NASDAQ:NVDA`, `NVDA/USD` and
+`xyz:NVDA` are all NVDA. A symbol Foretrade does not list is kept and marked.
+
+## Notifications on your phone
+
+Open **Account > Notifications**. There are two ways, and you can use both.
+
+**This phone or computer.** Press *Turn on for this device*. Browsers allow this only on a secure address: serve Foretrade
+over HTTPS (localhost is the exception). On an iPhone or iPad, first add Foretrade to the Home Screen (Safari > Share > Add
+to Home Screen), open it from there and sign in. Messages travel through your browser's own push service (Google, Mozilla,
+Apple or Microsoft), encrypted so that only your device can read them.
+
+**Telegram.** Works over plain HTTP too. Make a bot with [@BotFather](https://t.me/BotFather), paste its token, press Start
+in the bot, then *Find my chat*. Telegram can read what a bot sends.
+
+Both need `SECRET_KEY`, which `setup.sh` sets, and links that open on your phone need `APP_URL`. Notifications about fills
+are about the paper account and say so.
+
 ## Configuration
 
 `.env` holds the settings for Docker Compose. These are the main ones; `.env.example` documents them, and
@@ -169,9 +300,11 @@ reachable from the internet.
 | Variable | Default (compose) | Notes |
 |---|---|---|
 | `POSTGRES_PASSWORD` | set by `setup.sh` | Fixed when the database volume is first created. |
-| `SECRET_KEY` | set by `setup.sh` | 64 hex characters. Encrypts stored keys and the ChatGPT sign-in. If it changes, re-enter them. |
+| `SECRET_KEY` | set by `setup.sh` | 64 hex characters. Encrypts stored keys, the ChatGPT sign-in, Telegram bot tokens and the push key. If it changes, re-enter them (and turn notifications on again on each device), or rotate it with `SECRET_KEY_PREVIOUS`. |
+| `SECRET_KEY_PREVIOUS` | unset | Only to rotate `SECRET_KEY`: the old key. At start, what it opens is stored again under the new `SECRET_KEY`. Remove it afterwards. |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@example.com` / random | The bootstrap admin. The password must be 12 to 72 characters. |
 | `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`, ... | unset | Set to configure AI from the environment (see above). |
+| `COMPOSE_FILE` | unset | `compose.yaml:compose.codex.yaml` adds the Codex CLI to the image (see above). |
 | `WEB_PORT` | `8080` | Host port of the web app, on every interface. |
 | `ADMIN_PORT` | `8081` | Host port of the admin console, on 127.0.0.1 only. |
 | `ALLOWED_ORIGINS` | localhost and 127.0.0.1 on `WEB_PORT` and `ADMIN_PORT` | Browser origins the API accepts. Set it when you open the app at any other host than localhost. |
@@ -270,10 +403,10 @@ npm run e2e                      # Playwright against e2e/mock-api.ts
   and answers 404 for `/api/admin/*` and `/auth/*`. Port 8081 serves the admin console, the whole API and the
   ChatGPT sign-in callback. Without `ADMIN_PORT`, `PORT` serves the whole API and the web app (`WEB_DIR`); the
   admin console's files are not served (`api/cmd/api/serve.go`).
-- **`internal/llm`.** One client the rest of the code calls, with four wires behind it: three written by hand on
+- **`internal/llm`.** One client the rest of the code calls, with five wires behind it: three written by hand on
   `net/http` with a shared SSE reader (OpenAI Chat Completions for most presets, Anthropic Messages, and OpenAI
-  Responses for OpenAI keys and ChatGPT sign-in), and Bedrock Converse through the AWS SDK. A settings change
-  swaps the provider atomically; calls already running finish on the old one.
+  Responses for OpenAI keys and ChatGPT sign-in), Bedrock Converse through the AWS SDK, and the Codex CLI as a child
+  process. A settings change swaps the provider atomically; calls already running finish on the old one.
 - **`internal/aiconfig`.** The stored AI and search settings, their encryption, the environment's precedence, the
   ChatGPT sign-in, and the admin settings endpoints.
 - **Background jobs.** Goroutines in the API process: the paper stop-loss and take-profit watcher, alerts and
@@ -289,14 +422,17 @@ api/
   internal/llm/         AI client, provider presets, agent loop
   internal/aiconfig/    AI and search settings, ChatGPT sign-in
   internal/...          features: paper, market, research, chat, copilot, forecast, strategy,
-                        arena, aipf, autopilot, alerts, signals, screener, admin, auth, usage
+                        arena, aipf, autopilot, alerts, scriptalerts, live, signals, screener, admin, auth, usage
+                        hold, plan, value
+  internal/bell/        posting an item to the notifications bell from any feature
+  internal/notify/      email, Lark, Telegram and Web Push
   internal/store/       Postgres pool and embedded migrations
   ci/                   CI's Go test-result checker (REQUIRED_TESTS)
   scripts/              smoke.sh, seed-demo.py, eval-outlook.sh
 web/                    the trading app
 admin/                  the admin console
 docs/                   API contract and code layout
-scripts/setup.sh        writes .env for Docker Compose
+scripts/                setup.sh writes .env for Docker Compose; backup.sh and restore.sh
 Dockerfile, compose.yaml
 .github/workflows/      CI, and a release workflow that publishes ghcr.io/vincenttanjaya/foretrade on v* tags
 ```
@@ -314,7 +450,7 @@ More detail:
   proxy.
 - Keep `.env` private. It holds `SECRET_KEY`, the admin password and any provider keys.
 - Set `COOKIE_SECURE=true` once you serve the app over HTTPS.
-- Stored keys and the ChatGPT sign-in are encrypted under `SECRET_KEY`. The API never returns them.
+- Stored keys, the ChatGPT sign-in and Telegram bot tokens are encrypted under `SECRET_KEY`. The API never returns them.
 
 See [SECURITY.md](SECURITY.md) for deployment guidance and how to report a vulnerability.
 
@@ -326,3 +462,6 @@ code style.
 ## License
 
 [MIT](LICENSE) © 2026 Vincent Tanjaya
+
+The apps bundle three fonts (Inter, JetBrains Mono and Newsreader) under the SIL Open Font License 1.1. Their notices
+are in [web/public/font-licenses.txt](web/public/font-licenses.txt) and are served by both apps at `/font-licenses.txt`.

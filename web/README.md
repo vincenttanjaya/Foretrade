@@ -66,6 +66,8 @@ src/lib/          contract types, typed API client + chat SSE stream, formatters
 src/components/   UI kit (ui/), app shell (layout/AppShell.tsx), toasts
 src/pages/        one folder per area: agent, trade, screener, signals, news, account, automations, forecasts, strategies, arena, portfolios
 src/assets/       bundled coin and stock artwork; each folder's LICENSE.md records sources and licences
+src/fonts.css     the self-hosted typefaces (npm's @fontsource-variable/*, SIL OFL 1.1)
+public/           copied to the site root as is: the fonts' licence notices
 src/test/         Vitest setup, fixtures, render helpers and fakes
 e2e/              Playwright journeys (*.spec.ts), their fixtures, and the mock API
 ```

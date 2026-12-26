@@ -159,7 +159,7 @@ func (h *handler) build(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prompt := strings.TrimSpace(req.Prompt)
-	if n := utf8.RuneCountInString(prompt); n < 3 || n > 500 {
+	if n := utf8.RuneCountInString(prompt); n < 3 || n > 500 || strings.ContainsRune(prompt, 0) { // Postgres rejects NUL
 		httpx.Error(w, http.StatusBadRequest, "bad_request", "prompt must be 3..500 characters.")
 		return
 	}
@@ -831,7 +831,7 @@ func (h *handler) invest(w http.ResponseWriter, r *http.Request) {
 	// Up-front check so a too-large amount fails before any fill; MaxFill leaves
 	// room for the fees and slippage the engine charges (and checks) per order.
 	if req.Amount > account.BuyingPower*paper.MaxFill {
-		app.WriteError(w, paper.ErrInsufficient)
+		app.WriteError(w, account.Insufficient(req.Amount))
 		return
 	}
 	type skip struct {
@@ -850,13 +850,13 @@ func (h *handler) invest(w http.ResponseWriter, r *http.Request) {
 	orders, skipped := []paper.OrderRequest{}, []skip{}
 	for _, hd := range p.Holdings {
 		notional := math.Round(req.Amount*hd.Weight*100) / 100
+		if reason := account.Untradable(hd.Symbol); reason != "" {
+			skipped = append(skipped, skip{hd.Symbol, reason})
+			continue
+		}
 		if halted[hd.Symbol] {
 			info, _ := market.Lookup(hd.Symbol)
-			venue := "Binance"
-			if info.Venue == "hyperliquid" {
-				venue = "Hyperliquid"
-			}
-			skipped = append(skipped, skip{hd.Symbol, hd.Symbol + " is halted on " + venue + ", so new orders are paused"})
+			skipped = append(skipped, skip{hd.Symbol, hd.Symbol + " is halted on " + info.VenueName() + ", so new orders are paused"})
 			continue
 		}
 		if notional < minOrder {
@@ -896,7 +896,7 @@ Reply with only this JSON object, no prose and no code fences:
 // the caller's forecast desk as F1..Fn.
 func buildPrompt(idea string, closes map[string][]market.Candle, brief *research.MarketBrief, desk []deskForecast) string {
 	var b strings.Builder
-	b.WriteString("Universe (up to 180 actually closed consecutive daily candles; crypto Binance, stock/index Hyperliquid perps; prices are venue candles, not underlying equities):\nsymbol | name | return % | annualized volatility % | max drawdown % | class | venue | window start UTC | window end UTC | bars\n")
+	b.WriteString("Universe (up to 180 actually closed consecutive daily candles; crypto Binance, stock/index Hyperliquid or PopDEX perps; prices are venue candles, not underlying equities):\nsymbol | name | return % | annualized volatility % | max drawdown % | class | venue | window start UTC | window end UTC | bars\n")
 	for _, a := range market.Universe {
 		c := closes[a.Symbol]
 		if c == nil {

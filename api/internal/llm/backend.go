@@ -2,13 +2,15 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 )
 
 // backend is one wire protocol: converse (Bedrock), chat (OpenAI Chat
-// Completions), messages (Anthropic) or responses (OpenAI Responses).
+// Completions), messages (Anthropic), responses (OpenAI Responses) or codex
+// (the Codex command-line tool).
 type backend interface {
 	// turn makes one model call. A nil onEvent marks a one-shot completion,
 	// which a backend may serve without streaming; onRaw may be nil.
@@ -57,6 +59,10 @@ const (
 	stopTools     = "tools"
 	stopMaxTokens = "max_tokens"
 )
+
+// errRefused is a reply the model or a content filter withheld whole: an empty
+// success would pass for an answer.
+var errRefused = errors.New("the model refused to answer")
 
 // ProviderError is an explicit rejection by the provider: an error response
 // or an error event in the stream. It wraps ErrUpstream.

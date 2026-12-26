@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -495,6 +496,67 @@ func TestDemotedCallerIsRefused(t *testing.T) {
 		t.Fatal("the refused change must not be made or audited")
 	}
 }
+
+// The number a revoke reports is the number of sessions the console showed:
+// an expired one signs nobody out.
+func TestRevokeCountsLiveSessions(t *testing.T) {
+	e := setup(t, apptest.Options{})
+	uid, _, _ := account(t, e, "user")
+	exec(t, e, "insert into sessions (token_hash, user_id, expires_at) values ('\\x01', $1, now() - interval '1 day')", uid)
+	if w := e.Do("POST", "/api/admin/users/"+uid+"/sessions/revoke", `{}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"revoked":1`) {
+		t.Fatalf("revoke: %d %s, want the one live session", w.Code, w.Body)
+	}
+	if n := scalar[int](t, e, "select count(*) from sessions where user_id = $1", uid); n != 0 {
+		t.Fatalf("%d sessions left", n)
+	}
+}
+
+// Postgres refuses a NUL in text: such an email names no account.
+func TestSeedFromNULEmail(t *testing.T) {
+	e := setup(t, apptest.Options{})
+	uid, _, _ := account(t, e, "user")
+	if w := e.Do("POST", "/api/admin/users/"+uid+"/seed", `{"from":"a\u0000@example.test"}`); w.Code != 400 {
+		t.Fatalf("NUL in the source email: %d %s", w.Code, w.Body)
+	}
+}
+
+// An admin disabled or demoted after the gate let a request in is refused when
+// its change is written: a request held open could otherwise act long after the
+// account lost its rights.
+func TestFormerAdminCannotFinishARequest(t *testing.T) {
+	for _, lost := range []string{"disabled_at = now()", "role = 'user'"} {
+		e := setup(t, apptest.Options{})
+		b, _, bCookie := account(t, e, "admin")
+		target, _, targetCookie := account(t, e, "user")
+		for _, rt := range []struct{ path, body string }{
+			{"/api/admin/users", `{"email":"backdoor@example.test","name":"Back","role":"admin","password":"a-new-password-123"}`},
+			{"/api/admin/users/" + target + "/password", `{"password":"a-new-password-123"}`},
+		} {
+			exec(t, e, "update users set role = 'admin', disabled_at = null where id = $1", b)
+			body := &late{Reader: strings.NewReader(rt.body), first: func() { exec(t, e, "update users set "+lost+" where id = $1", b) }}
+			r := httptest.NewRequest("POST", rt.path, body)
+			r.Header.Set("Content-Type", "application/json")
+			r.AddCookie(bCookie)
+			w := httptest.NewRecorder()
+			e.Mux.ServeHTTP(w, r)
+			if w.Code != 403 {
+				t.Errorf("%s then POST %s: %d %s", lost, rt.path, w.Code, w.Body)
+			}
+		}
+		if n := scalar[int](t, e, "select count(*) from users where email = 'backdoor@example.test'"); n != 0 || me(e, targetCookie) != 200 || len(audits(t, e)) != 0 {
+			t.Errorf("%s: %d backdoor accounts, the target's session %d", lost, n, me(e, targetCookie))
+		}
+	}
+}
+
+// late calls first before its first byte: something happens while the body is on its way.
+type late struct {
+	*strings.Reader
+	first func()
+	once  sync.Once
+}
+
+func (l *late) Read(p []byte) (int, error) { l.once.Do(l.first); return l.Reader.Read(p) }
 
 func TestPasswordAndSessions(t *testing.T) {
 	e := setup(t, apptest.Options{})

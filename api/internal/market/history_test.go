@@ -83,7 +83,7 @@ func TestDailyHistoryRouting(t *testing.T) {
 	if s, err := c.TickerHistory(ctx, "UST10Y"); err != nil || s.Kind != "level" {
 		t.Errorf("UST10Y: %+v %v", s, err)
 	}
-	if _, err := c.TickerHistory(ctx, "GME"); err == nil {
+	if _, err := c.TickerHistory(ctx, "AMC"); err == nil {
 		t.Error("a ticker off the allowlist must fail")
 	}
 

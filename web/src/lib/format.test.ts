@@ -17,6 +17,14 @@ describe('fmtUsd', () => {
   })
 })
 
+// A sum that cancels to −0, or a loss under half a cent, is zero to the reader: no lone minus sign.
+it('never signs a value that rounds to zero', () => {
+  expect([fmtUsd(-0), fmtUsd(-0.001), fmtUsd(-0.4, { decimals: 0 }), fmtUsd(-0.001, { sign: true })]).toEqual(['$0.00', '$0.00', '$0', '$0.00'])
+  expect([fmtPct(-0), fmtPct(-0.004), fmtPct(-0.004, { sign: true })]).toEqual(['0.00%', '0.00%', '0.00%'])
+  expect([fmtQty(-0), fmtQty(-0.0000001), fmtCompact(-0), fmtPrice(-0)]).toEqual(['0', '0', '0', '$0.000'])
+  expect([fmtUsd(-0.01), fmtPct(-0.01), fmtQty(-0.5)]).toEqual(['-$0.01', '-0.01%', '-0.5'])
+})
+
 describe('fmtPrice', () => {
   it('follows magnitude', () => {
     expect(fmtPrice(84213.2)).toBe('$84,213.20')

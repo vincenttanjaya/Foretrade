@@ -14,6 +14,7 @@ import { cx } from '../../lib/cx'
 import { errorMessage, isQuota } from '../../lib/errors'
 import { fmtDate } from '../../lib/format'
 import type { DeskReference, ForecastDraft, ForecastShape, PredictionDraft } from '../../lib/types'
+import { useUnsent } from '../../lib/unsent'
 import {
   bucketBoundsTs,
   CATEGORIES,
@@ -24,7 +25,8 @@ import {
   daysUntil,
   draftProblem,
   dueLabel,
-  EXAMPLE_IDEAS,
+  exampleIdeas,
+  exampleYear,
   fmtChars,
   fmtDay,
   fmtToday,
@@ -70,11 +72,11 @@ export function NewForecastPage() {
   const previousMarketId = useRef(marketId)
   const { credits, setCredits, refresh } = useAuth()
   const { toast } = useToast()
-  const [idea, setIdea] = useState(typeof entry?.idea === 'string' ? entry.idea.slice(0, MAX_IDEA) : '')
-  const [draft, setDraft] = useState<ForecastDraft | null>(entry?.draft ? normalizeDraft(entry.draft) : null)
+  const [idea, setIdea] = useUnsent('idea', typeof entry?.idea === 'string' ? entry.idea.slice(0, MAX_IDEA) : '')
+  const [draft, setDraft] = useUnsent<ForecastDraft | null>('draft', entry?.draft ? normalizeDraft(entry.draft) : null)
   // Today's level a long-horizon stock draft's ranges are cut around (AI drafts only).
   const [reference, setReference] = useState<DeskReference | null>(null)
-  const [origin, setOrigin] = useState<Origin>(entry?.draft?.linkedMarket ? 'market' : entry?.draft && entry.origin !== 'ai' ? 'edit' : 'ai')
+  const [origin, setOrigin] = useUnsent<Origin>('origin', entry?.draft?.linkedMarket ? 'market' : entry?.draft && entry.origin !== 'ai' ? 'edit' : 'ai')
   const [drafting, setDrafting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [marketLoading, setMarketLoading] = useState(false)
@@ -363,7 +365,7 @@ function IdeaStep({
           Or start from an example
         </h2>
         <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {[ladderIdea(), ...EXAMPLE_IDEAS].map((ex) => (
+          {[ladderIdea(), ...exampleIdeas()].map((ex) => (
             <li key={ex.idea}>
               <button
                 type="button"
@@ -560,7 +562,7 @@ function Review({
           {manual && step <= 1 && (
             <div className="rounded-xl border border-border bg-surface-2 p-4">
               <div className="label">{shapeLabel(draft.shape)} example</div>
-              <p className="mt-2 font-display text-lg leading-snug text-text">{EXAMPLE_IDEAS.find((example) => example.shape === draft.shape)?.idea}</p>
+              <p className="mt-2 font-display text-lg leading-snug text-text">{exampleIdeas().find((example) => example.shape === draft.shape)?.idea}</p>
               <p className="mt-2 text-[12.5px] leading-relaxed text-muted">
                 {draft.shape === 'binary' ? 'Use a clear condition that will resolve Yes or No.' : draft.shape === 'ordered' ? 'Use ranges from low to high, with no gaps or overlap.' : 'Name each possible winner and include “Other” when needed.'}
               </p>
@@ -581,7 +583,7 @@ function Review({
                   value={draft.question}
                   rows={2}
                   disabled={running}
-                  placeholder="Will BTC close above $100,000 on Dec 31, 2026?"
+                  placeholder={`Will BTC close above $100,000 on Dec 31, ${exampleYear()}?`}
                   onChange={(e) => update({ question: e.target.value })}
                   className="font-display text-[19px] leading-snug"
                 />
@@ -595,7 +597,7 @@ function Review({
                       title="Remove automatic resolution"
                       disabled={running}
                       onClick={() => update({ priceRule: null })}
-                      className="grid size-6 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text"
+                      className="tap grid size-6 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text"
                     >
                       <IconX size={12} />
                     </button>
@@ -616,7 +618,7 @@ function Review({
                   value={draft.resolutionCriteria}
                   rows={3}
                   disabled={running}
-                  placeholder="e.g. Resolves Yes if the Binance BTCUSDT daily close on Dec 31, 2026 is above $100,000."
+                  placeholder={`e.g. Resolves Yes if the Binance BTCUSDT daily close on Dec 31, ${exampleYear()} is above $100,000.`}
                   onChange={(e) => update({ resolutionCriteria: e.target.value })}
                 />
                 <p className="mt-1.5 text-[12.5px] text-muted">Name the source and the exact rule that settles it. {Array.from(draft.resolutionCriteria).length.toLocaleString('en-US')}/{draft.linkedMarket ? '8,000' : '2,000'} characters.</p>
@@ -1015,7 +1017,7 @@ function IconButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-text disabled:pointer-events-none disabled:opacity-30"
+      className="grid size-8 pointer-coarse:size-11 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-text disabled:pointer-events-none disabled:opacity-30"
     >
       {children}
     </button>

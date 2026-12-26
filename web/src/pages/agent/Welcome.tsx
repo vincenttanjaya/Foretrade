@@ -82,14 +82,14 @@ export function Welcome({ onSend, onStop, streaming, mode, onModeChange, lens, o
   const catalogue = useInstruments()
   // The catalogue's count once it is in (named plus the listed Asian index stocks); SYMBOLS against an API without it.
   const coverage = catalogue.rows.length
-    ? `${catalogue.rows.length} instruments, ${catalogue.listed.length} of them Asian index stocks by Yahoo ticker`
+    ? `${catalogue.rows.length} instruments, ${catalogue.listed.filter((r) => r.venue === 'yahoo').length} of them Asian index stocks by Yahoo ticker`
     : `${SYMBOLS.length} instruments`
   const perpsOnly = assets.filter((a) => a.venue !== 'yahoo')
   const counts = {
     crypto: perpsOnly.filter((a) => marketGroup(a) === 'crypto').length,
     stock: perpsOnly.filter((a) => a.class === 'stock' && marketGroup(a) === 'us').length,
-    index: perpsOnly.filter((a) => a.class === 'index' && marketGroup(a) === 'us').length,
-    asia: perpsOnly.filter((a) => marketGroup(a) === 'asia').length,
+    index: perpsOnly.filter((a) => a.class === 'index').length, // US and Asian
+    asia: perpsOnly.filter((a) => a.class === 'stock' && marketGroup(a) === 'asia').length,
     feed: assets.length - perpsOnly.length, // quote-feed stocks (USD, market hours)
     // priced by a real-time source (KRX, HKEX, HOSE, TWSE) or SGX's snapshot: not all of them delayed then
     fresh: assets.filter((a) => a.quoteFeed?.class === 'realtime' || a.quoteFeed?.class === 'near-realtime').length,
@@ -150,7 +150,7 @@ export function Welcome({ onSend, onStop, streaming, mode, onModeChange, lens, o
                 onClick={() => onSend(`What's the setup on ${sym} right now?`)}
                 disabled={streaming}
                 title={`Ask about ${sym}`}
-                className="inline-flex h-8 items-center gap-2 rounded-full border border-border bg-surface pr-3 pl-1.5 font-mono text-[12px] tabular-nums transition-colors hover:bg-surface-2 disabled:opacity-50"
+                className="inline-flex h-8 pointer-coarse:h-11 items-center gap-2 rounded-full border border-border bg-surface pr-3 pl-1.5 font-mono text-[12px] tabular-nums transition-colors hover:bg-surface-2 disabled:opacity-50"
               >
                 <AssetIcon symbol={sym} size={20} />
                 <span className="font-medium text-text">{sym}</span>
@@ -180,7 +180,7 @@ export function Welcome({ onSend, onStop, streaming, mode, onModeChange, lens, o
                     type="button"
                     onClick={() => onSend(`What's the setup on ${a.symbol} after today's ${move} move?`)}
                     disabled={streaming}
-                    className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 font-mono text-[11.5px] tabular-nums transition-colors hover:bg-surface-2 disabled:opacity-50"
+                    className="inline-flex h-7 pointer-coarse:h-11 items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 font-mono text-[11.5px] tabular-nums transition-colors hover:bg-surface-2 disabled:opacity-50"
                   >
                     <span className="font-medium text-text">{a.symbol}</span>
                     <span className={a.change24hPct >= 0 ? 'text-up' : 'text-down'}>{move}</span>
@@ -202,7 +202,7 @@ export function Welcome({ onSend, onStop, streaming, mode, onModeChange, lens, o
                 type="button"
                 onClick={() => onSend(p)}
                 disabled={streaming}
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-left text-[12.5px] leading-snug text-text transition-colors hover:border-accent/50 hover:bg-accent-soft/40 disabled:opacity-50"
+                className="inline-flex min-h-8 pointer-coarse:min-h-11 items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-left text-[12.5px] leading-snug text-text transition-colors hover:border-accent/50 hover:bg-accent-soft/40 disabled:opacity-50"
               >
                 <IconNews size={14} className="shrink-0 text-muted" />
                 {p}

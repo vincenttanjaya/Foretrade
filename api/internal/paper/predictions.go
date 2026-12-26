@@ -29,7 +29,11 @@ func (e *Engine) Stake(ctx context.Context, userID string, cost float64, insert 
 	if err != nil {
 		return Portfolio{}, err
 	}
-	if !(cost <= acct.Cash && cost <= buildPortfolio(acct, positions, marks).BuyingPower) {
+	if p := buildPortfolio(acct, positions, marks); acct.Mode == ModePerp { // leveraged cash is mostly borrowed: free margin is what a stake can spend
+		if !(cost <= p.Perp.FreeMargin) {
+			return Portfolio{}, &MarginError{Need: p.Perp.MarginUsed + cost, Have: p.Perp.MarginEquity}
+		}
+	} else if !(cost <= acct.Cash && cost <= p.BuyingPower) {
 		return Portfolio{}, ErrInsufficient
 	}
 	if _, err := tx.Exec(ctx, `update accounts set cash = cash - $2, revision = revision + 1, updated_at = now() where user_id = $1`,
@@ -52,12 +56,19 @@ func (e *Engine) Stake(ctx context.Context, userID string, cost float64, insert 
 // caller's transaction (the one recording the resolution). A position wins iff
 // (side yes and outcome is its option) or (side no and outcome is another);
 // a win pays $1 a contract. Each owner's cash, realized P&L (payout − cost)
-// and revision move under its account lock.
+// and revision move under its account lock, which the caller takes (LockTx)
+// before the forecast row: stakes and resets lock the account first too.
 // ponytail: settles on the desk's resolution, not Polymarket's; read Gamma closed+outcomePrices if they ever disagree
 func SettleTx(ctx context.Context, tx pgx.Tx, forecastIDs []string, outcome string) error {
 	type open struct {
 		id, user, outcome, side string
 		contracts, cost         float64
+	}
+	// The owners' accounts first, as orders, stakes and resets lock them: a
+	// reset deletes these rows under the account lock.
+	if _, err := tx.Exec(ctx, `select from accounts where user_id in (select user_id from market_positions
+		where forecast_id = any($1::uuid[]) and status = 'open') order by user_id for update`, forecastIDs); err != nil {
+		return err
 	}
 	rows, err := tx.Query(ctx, `select id, user_id, outcome, side, contracts, cost from market_positions
 		where forecast_id = any($1::uuid[]) and status = 'open' order by user_id, created_at for update`, forecastIDs)

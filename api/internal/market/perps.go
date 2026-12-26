@@ -62,7 +62,7 @@ func (c *Client) xyzMarketsTTL(ctx context.Context, ttl time.Duration) (dexBook,
 			return dexBook{}, err // the caller gave up: not worth caching
 		}
 		by := map[string]perpCtx{}
-		for _, a := range StockPerps {
+		for _, a := range xyzPerps {
 			if x, ok := m[a.Pair]; ok {
 				by[a.Symbol] = x
 			}
@@ -91,27 +91,30 @@ func (c *Client) perpQuotesWithFresh(ctx context.Context, fresh bool) map[string
 	}
 	ranges := c.dayRanges(ctx)
 	out := map[string]Asset{}
-	for _, a := range StockPerps {
-		x, ok := book.bySymbol[a.Symbol]
+	for _, a := range xyzPerps {
+		as, ok := perpAsset(a, book.bySymbol[a.Symbol])
 		if !ok {
 			continue
 		}
-		mark, prev := num(x.MarkPx), num(x.PrevDayPx)
-		as := Asset{Symbol: a.Symbol, Pair: a.Pair, Name: a.Name, Price: mark, Volume24hUsd: num(x.DayNtlVlm),
-			Range24hSource: "unavailable", Class: a.Class, Venue: a.Venue}
-		if prev > 0 {
-			as.Change24hPct = math.Round((mark/prev-1)*100_000) / 1000 // 3 dp, like Binance's priceChangePercent
-			if !finite(as.Change24hPct) {
-				continue
-			} // an overflowing scalar cannot poison the mixed DTO
-		}
 		if r, ok := ranges[a.Symbol]; ok {
-			as.High24h, as.Low24h = max(r.hi, mark), min(r.lo, mark)
+			as.High24h, as.Low24h = max(r.hi, as.Price), min(r.lo, as.Price)
 			as.Range24hSource = "hourly_candles"
 		}
 		out[a.Symbol] = as
 	}
 	return out
+}
+
+// perpAsset is a's row of Assets from its market's numbers, without a 24h
+// range. ok is false when it has no mark.
+func perpAsset(a AssetInfo, x perpCtx) (as Asset, ok bool) {
+	mark, prev := num(x.MarkPx), num(x.PrevDayPx)
+	as = Asset{Symbol: a.Symbol, Pair: a.Pair, Name: a.Name, Price: mark, Volume24hUsd: num(x.DayNtlVlm),
+		Range24hSource: "unavailable", Class: a.Class, Venue: a.Venue}
+	if prev > 0 {
+		as.Change24hPct = math.Round((mark/prev-1)*100_000) / 1000 // 3 dp, like Binance's priceChangePercent
+	}
+	return as, mark > 0 && finite(as.Change24hPct) // an overflowing scalar cannot poison the mixed DTO
 }
 
 // dayRanges reads each perp's last 24 hourly bars, at once, at most every
@@ -120,10 +123,10 @@ func (c *Client) dayRanges(ctx context.Context) map[string]dayRange {
 	m, _ := c.ranges.get(ctx, rangeTTL, func() (map[string]dayRange, error) {
 		rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		got := make([]dayRange, len(StockPerps))
+		got := make([]dayRange, len(xyzPerps))
 		var wg sync.WaitGroup
 	loop:
-		for i, a := range StockPerps {
+		for i, a := range xyzPerps {
 			// The range owner admits before spawning and joins all owners below.
 			select {
 			case c.historySlots <- struct{}{}:
@@ -148,7 +151,7 @@ func (c *Client) dayRanges(ctx context.Context) map[string]dayRange {
 			return nil, err // the caller gave up: try again next time
 		}
 		out := map[string]dayRange{}
-		for i, a := range StockPerps {
+		for i, a := range xyzPerps {
 			if got[i].lo > 0 && got[i].hi >= got[i].lo {
 				out[a.Symbol] = got[i]
 			}
@@ -162,8 +165,12 @@ func (c *Client) dayRanges(ctx context.Context) map[string]dayRange {
 // that opened at or before endTime (unix ms; 0 = now). Hyperliquid serves a
 // time window (the bars overlapping [startTime, endTime], at most 5,000, the
 // newest ones it keeps), so the window is limit bars wide and the answer is
-// trimmed to limit. Empty history before endTime is not an error.
+// trimmed to limit. Empty history before endTime is not an error. A PopDEX
+// pair is read there, to the same contract.
 func (c *Client) fetchPerpCandles(ctx context.Context, coin, interval string, limit int, endTime int64) ([]Candle, error) {
+	if contract, ok := strings.CutPrefix(coin, popdexPrefix); ok {
+		return c.fetchPopdexCandles(ctx, contract, interval, limit, endTime)
+	}
 	select {
 	case c.historySlots <- struct{}{}:
 	case <-ctx.Done():

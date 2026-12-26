@@ -249,7 +249,7 @@ func TestCandlesBefore(t *testing.T) {
 func TestUniverse(t *testing.T) {
 	seen := map[string]bool{}
 	for _, a := range Universe {
-		if seen[a.Symbol] || a.Pair != a.Symbol+"USDT" && a.Pair != "xyz:"+a.Symbol && !(a.QuoteFeed() && a.Pair == a.Listing.Yahoo) || a.Name == "" {
+		if seen[a.Symbol] || a.Pair != a.Symbol+"USDT" && a.Pair != "xyz:"+a.Symbol && a.Pair != "popdex:"+a.Symbol+"USDT" && !(a.QuoteFeed() && a.Pair == a.Listing.Yahoo) || a.Name == "" {
 			t.Errorf("bad or duplicate asset %+v", a)
 		}
 		seen[a.Symbol] = true
@@ -258,10 +258,10 @@ func TestUniverse(t *testing.T) {
 	for _, a := range Core {
 		core = append(core, a.Symbol)
 	}
-	if len(Universe) != 107+len(QuoteFeeds) || !slices.Equal(core, []string{"BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "LINK", "SUI", "TON", "PAXG"}) {
+	if len(Universe) != 139+len(QuoteFeeds) || !slices.Equal(core, []string{"BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "LINK", "SUI", "TON", "PAXG"}) {
 		t.Errorf("universe %d, core %v", len(Universe), core)
 	}
-	if l := SymbolList(); !strings.HasPrefix(l, "BTC, ETH, SOL,") || !strings.Contains(l, ", PAXG, TRX, DOT,") || !strings.Contains(l, ", META, SP500, XYZ100, TSM, BABA, SMSN, SKHX, HYUNDAI, SOFTBANK, MINIMAX, ZHIPU, EWJ, EWY, PLTR, COIN, HOOD, MSTR, INTC, AMD, ORCL, NFLX, CRCL, MU, SNDK, CRWV, SKHY, CXMT, UNITREE, GIGADEV, KIOXIA, EWT, KSTR, HSDT, ") ||
+	if l := SymbolList(); !strings.HasPrefix(l, "BTC, ETH, SOL,") || !strings.Contains(l, ", PAXG, TRX, DOT,") || !strings.Contains(l, ", META, SP500, XYZ100, TSM, BABA, SMSN, SKHX, HYUNDAI, SOFTBANK, MINIMAX, ZHIPU, EWJ, EWY, PLTR, COIN, HOOD, MSTR, INTC, AMD, ORCL, NFLX, CRCL, MU, SNDK, CRWV, SKHY, CXMT, UNITREE, GIGADEV, KIOXIA, EWT, KSTR, AVGO, LLY, JPM, V, WMT, XOM, UNH, PFE, MRNA, GME, QCOM, AMAT, MRVL, SMCI, LITE, AAOI, BE, NBIS, CBRS, ANT, SPCX, QQQ, TQQQ, SQQQ, SOXL, SOXS, DRAM, SNXX, KORU, TECH100, JP225, KR200, HSDT, ") ||
 		!strings.Contains(l, ", MEDIATEK, HONHAI, DELTA, KEPPEL, ") || !strings.HasSuffix(l, ", KEP, SKM, KT, LPL") {
 		t.Errorf("symbol list %q", l)
 	}
@@ -275,7 +275,7 @@ func TestAssetsDropsDownPair(t *testing.T) {
 	b.Down("AAVEUSDT", true)
 	c := testMarketClient(b.URL)
 	assets, err := c.Assets(ctx)
-	if err != nil || len(assets) != 106 || slices.ContainsFunc(assets, func(a Asset) bool { return a.Symbol == "AAVE" }) || assets[11].Symbol != "PAXG" {
+	if err != nil || len(assets) != 138 || slices.ContainsFunc(assets, func(a Asset) bool { return a.Symbol == "AAVE" }) || assets[11].Symbol != "PAXG" {
 		t.Fatalf("down non-core pair: %d assets, %v", len(assets), err)
 	}
 	if _, err := c.Price(ctx, "aave"); !errors.Is(err, ErrUpstream) {
@@ -285,7 +285,7 @@ func TestAssetsDropsDownPair(t *testing.T) {
 		t.Fatalf("an unknown symbol is the caller's mistake: %v", err)
 	}
 	b.SetPrice("ARBUSDT", 0)
-	if assets, err = testMarketClient(b.URL).Assets(ctx); err != nil || len(assets) != 105 {
+	if assets, err = testMarketClient(b.URL).Assets(ctx); err != nil || len(assets) != 137 {
 		t.Fatalf("unpriced non-core pair: %d assets, %v", len(assets), err)
 	}
 	b.Down("SOLUSDT", true)

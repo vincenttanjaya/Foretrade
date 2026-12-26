@@ -1,8 +1,8 @@
 // Package llm calls the app's AI provider: one-shot completions, JSON
 // completions, and a streaming tool-use agent. The provider is a preset
-// (settings.go) on one of four wires: Bedrock Converse (converse.go), OpenAI
-// Chat Completions (chat.go), Anthropic Messages (messages.go) or OpenAI
-// Responses (responses.go).
+// (settings.go) on one of five wires: Bedrock Converse (converse.go), OpenAI
+// Chat Completions (chat.go), Anthropic Messages (messages.go), OpenAI
+// Responses (responses.go) or the Codex command-line tool (codex.go).
 //
 // Rules every wire keeps: effort is sent only when the preset or settings ask
 // for it; no temperature/top_p/thinking budget/forced tool choice; assistant
@@ -115,6 +115,9 @@ type AgentRequest struct {
 	// turn with the note as the last user text. It does not reset or consume
 	// the tool budget. At most once per run; called on the Agent's goroutine.
 	Nudge func() string
+	// OnCutOff runs when the model's last turn hit its token limit, so the
+	// returned text stops mid-answer.
+	OnCutOff func()
 	// OnProviderEvent observes every raw event before parsing, including private or malformed content.
 	// It runs on the Agent goroutine, and can track whether an errored run produced anything.
 	OnProviderEvent func()
@@ -387,6 +390,9 @@ func (c *Client) Agent(ctx context.Context, req AgentRequest, onEvent func(Event
 			if note == "" {
 				if r.stop == stopTools && r.text == "" {
 					return "", upstream(a.id+" agent", errors.New("model kept calling tools past its budget"))
+				}
+				if r.stop == stopMaxTokens && req.OnCutOff != nil {
+					req.OnCutOff()
 				}
 				return r.text, nil
 			}

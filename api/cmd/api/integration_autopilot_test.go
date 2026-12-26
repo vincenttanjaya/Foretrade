@@ -9,7 +9,6 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/autopilot"
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm/llmtest"
-	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 )
 
@@ -34,8 +33,14 @@ func TestIntegrationAutopilot(t *testing.T) {
 	c := s.signIn(t)
 
 	// A built-in: deployed and watching (no Labs entry rule holds on the fake's last bar), with the stop and target set at deploy.
-	top := list(t, c.call("GET", "/api/strategies?scope=top", nil, 200), "strategies")
-	labsID, labsName := str(t, top[0], "id"), str(t, top[0], "name")
+	// Named, not the first of the board: this one's rules carry a stop and a target of their own.
+	const labsName = "SOL Bollinger Breakout"
+	var labsID string
+	for _, x := range list(t, c.call("GET", "/api/strategies?scope=top", nil, 200), "strategies") {
+		if str(t, x, "name") == labsName {
+			labsID = str(t, x, "id")
+		}
+	}
 	dep := c.call("POST", "/api/autopilots", map[string]any{"strategyId": labsID, "allocationUsd": 5000, "maxDrawdownPct": 10,
 		"stopLossPct": 4, "takeProfitPct": 8}, 201)
 	shape(t, dep, "", "autopilot trade portfolio")
@@ -78,7 +83,7 @@ func TestIntegrationAutopilot(t *testing.T) {
 	}
 	// SOL rises to 210 and the checker runs (here directly, not on the server's 30 s tick): the stop trails up to 210 × 0.97.
 	s.binance.SetPrice("SOLUSDT", 210)
-	mkt := market.NewClient(s.binance.URL) // a cold cache sees the new price
+	mkt := s.marketClient()
 	stop := func() float64 {
 		return num(t, c.call("GET", "/api/portfolio", nil, 200), "portfolio.positions.0.stopLoss")
 	}

@@ -161,6 +161,7 @@ func (s *messagesStream) accept(event string, data []byte, onEvent func(Event) e
 		}
 	case "message_stop":
 		s.stopped = true
+		return errStreamEnd
 	case "error": // can follow HTTP 200
 		return errorFrom(data)
 	}
@@ -207,12 +208,15 @@ func (s *messagesStream) reply() (reply, error) {
 	case s.stop == "max_tokens" || s.stop == "model_context_window_exceeded":
 		r.stop = stopMaxTokens
 	case s.stop == "refusal" && strings.TrimSpace(r.text) == "":
-		return reply{}, errors.New("the model refused to answer")
+		return reply{}, errRefused
 	}
 	var native []json.RawMessage
 	for _, b := range s.blocks {
 		if !b.done {
 			return reply{}, errors.New("response ended with incomplete content blocks")
+		}
+		if b.typ == "text" && strings.TrimSpace(b.buf.String()) == "" {
+			continue // the API sends blank text blocks but refuses them in a request
 		}
 		raw, err := jsonBody(b.fields)
 		if err != nil {

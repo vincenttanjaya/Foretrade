@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useRef, useState, type ReactNode } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { PageHeader } from '../../components/layout/AppShell'
 import { AssetIcon } from '../../components/ui/AssetIcon'
 import { Badge } from '../../components/ui/Badge'
@@ -37,6 +37,7 @@ import {
   validity,
   verdictText,
 } from './signals'
+import { ScriptAlertsView } from './ScriptAlerts'
 
 const SIDES: { side: SignalSide; title: string; glyph: string; tone: string; caption: string; empty: string }[] = [
   { side: 'bullish', title: 'Bullish', glyph: '▲', tone: 'text-up', caption: 'Strongest momentum', empty: 'No asset scores 20 or more right now.' },
@@ -55,8 +56,21 @@ const TIERS: { value: Tier; label: string }[] = [
 const TICK_MS = 30_000
 const SETTLED_MS = 45_000
 
-/** "/signals": the shared momentum screen and its track record, polled every minute (every 30 s while it refreshes). */
+const VIEWS = [
+  { value: 'board', label: 'Momentum screen' },
+  { value: 'alerts', label: 'Script alerts' },
+] as const
+
+/** "/signals": the shared momentum screen, or with ?tab=alerts what the user's own chart scripts sent. */
 export function SignalsPage() {
+  const [params, setParams] = useSearchParams()
+  const view = params.get('tab') === 'alerts' ? 'alerts' : 'board'
+  const tabs = <Tabs value={view} onChange={(v) => setParams(v === 'alerts' ? { tab: v } : {})} items={VIEWS} aria-label="Signals view" className="mb-6" />
+  return view === 'alerts' ? <ScriptAlertsView tabs={tabs} /> : <MomentumBoard tabs={tabs} />
+}
+
+/** The shared momentum screen and its track record, polled every minute (every 30 s while it refreshes). */
+function MomentumBoard({ tabs }: { tabs: ReactNode }) {
   const [board, setBoard] = useState<SignalBoard | null | undefined>() // undefined = loading, null = none that validates
   const [history, setHistory] = useState<RemovedPick[]>([])
   const [historyUnavailable, setHistoryUnavailable] = useState(false)
@@ -116,6 +130,7 @@ export function SignalsPage() {
           ) : undefined
         }
       />
+      {tabs}
 
       {board === undefined && error ? (
         <EmptyState
@@ -352,7 +367,7 @@ function PickCard({ pick: p, legacy }: { pick: SignalPick; legacy: boolean }) {
             <button
               type="button"
               onClick={() => navigate('/', { state: { prompt, context: { symbol: p.symbol } } })}
-              className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-left text-[12.5px] text-text transition-colors hover:border-accent hover:text-accent-ink"
+              className="inline-flex pointer-coarse:min-h-11 items-center gap-1.5 rounded-full border border-border px-3 py-1 text-left text-[12.5px] text-text transition-colors hover:border-accent hover:text-accent-ink"
             >
               <IconAgent size={13} className="shrink-0 text-muted" />
               {prompt}

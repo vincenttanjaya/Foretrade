@@ -16,8 +16,8 @@ import (
 
 // mainPromptAndSchemas is the system prompt plus every tool's name,
 // description and schema in bytes before the listed rows (measured
-// 2026-10-13): the listed rows may add at most 1 KB a turn.
-const mainPromptAndSchemas = 79924
+// 2026-12-24): the listed rows may add at most 1 KB a turn.
+const mainPromptAndSchemas = 83648
 
 func promptAndSchemas(t *testing.T) (int, []string) {
 	t.Helper()
@@ -54,7 +54,7 @@ func TestPromptAndSchemaSize(t *testing.T) {
 	p := systemPrompt(time.Now(), "")
 	for _, want := range []string{
 		", plus 604 Asian stocks listed by their Yahoo ticker (Nikkei 225, KOSPI 200, FTSE TWSE Taiwan 50, Hang Seng Index, Straits Times Index, IDX LQ45, SET50, FTSE Bursa Malaysia KLCI, VN30), paper-tradable on the Trade page at their freshest quote (real-time where the app reads the exchange's own feed, else Yahoo's delayed price). Tickers are this app's own",
-		"Assets outside the configured 245 instruments and the listed Asian tickers (other equities",
+		"Assets outside the configured 277 instruments and the listed Asian tickers (other equities",
 		"A listed Asian ticker (6501.T, 000810.KS, 0005.HK) is paper-tradable on the Trade page (/trade/<ticker>), and get_stock_quote's paper field says so. Your trade, alert and analysis tools take only the instruments named above. For a listed ticker, give the full analysis from get_stock_quote and research, then point to its Trade page instead of a trade card.",
 	} {
 		if !strings.Contains(p, want) {
@@ -64,7 +64,7 @@ func TestPromptAndSchemaSize(t *testing.T) {
 	if strings.Contains(p, "6501.T (") || strings.Contains(p, "BBNI.JK") {
 		t.Error("the prompt lists listed rows one by one")
 	}
-	if got := symbols(); len(got) != 245 {
+	if got := symbols(); len(got) != 277 {
 		t.Fatalf("tool enum has %d symbols", len(got))
 	}
 }
@@ -110,7 +110,7 @@ func TestOverviewOmitsListed(t *testing.T) {
 		other = other || x.Symbol == "000810.KS"
 	}
 	if !held || other || got.Listed.Count != 604 || got.Listed.Note != "Asian stocks by Yahoo ticker (index constituents): use get_stock_quote" ||
-		!strings.HasPrefix(a.summary, "108 assets") {
+		!strings.HasPrefix(a.summary, "140 assets") {
 		t.Fatalf("held %v other %v listed %+v summary %q", held, other, got.Listed, a.summary)
 	}
 	// get_stock_quote's paper note for a listed row, exactly.

@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { api, ApiError } from './lib/api'
 import { useAuth } from './lib/auth'
+import { today } from './lib/today'
 import * as fx from './test/fixtures'
+import { quietSections } from './test/today'
 import { currentPath, renderPage, stubSession } from './test/utils'
 
 // Routes are lazy chunks: the first import in a cold worker transforms the whole page.
@@ -26,6 +28,34 @@ describe('App routes', () => {
     // Navigations are transitions: the location commits together with the lazy page.
     expect(await screen.findByRole('heading', { name: 'The wire is quiet.' }, lazyChunk)).toBeInTheDocument()
     expect(currentPath()).toBe('/news?f=SOL')
+  })
+
+  it('starts the day on Today when the bare address was opened signed out', async () => {
+    vi.spyOn(api, 'me').mockRejectedValue(new ApiError(401, 'unauthorized', ''))
+    vi.spyOn(api, 'login').mockResolvedValue({ user: fx.user })
+    vi.spyOn(today, 'section').mockImplementation(async (key) => quietSections()[key])
+    const { user } = renderPage(<App />, { route: '/' })
+    await waitFor(() => expect(currentPath()).toBe('/login'))
+    stubSession()
+    await user.type(screen.getByLabelText('Email'), 'demo@example.com')
+    await user.type(screen.getByLabelText('Password'), 'pw')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Today' }, lazyChunk)).toBeInTheDocument()
+    expect(currentPath()).toBe('/today')
+  })
+
+  it('does not sign anyone out when the API cannot be reached: Retry picks the session up again', async () => {
+    const { me } = stubSession()
+    me.mockRejectedValueOnce(new ApiError(503, 'internal', 'Unavailable'))
+    const { user } = renderPage(<App />, { route: '/nope' })
+    expect(await screen.findByRole('heading', { name: "Can't reach Foretrade." })).toBeInTheDocument()
+    expect(currentPath()).toBe('/nope')
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('heading', { name: "This page doesn't exist." }, lazyChunk)).toBeInTheDocument()
+    expect(me.mock.calls[1][0]!.aborted).toBe(false) // the retry is a live request, not the first one's aborted signal
+    vi.spyOn(api, 'logout').mockResolvedValue(undefined)
+    await user.click(screen.getByRole('button', { name: 'Log out', hidden: true }))
+    await waitFor(() => expect(currentPath()).toBe('/login'))
   })
 
   it('redirects /trade to BTC', async () => {

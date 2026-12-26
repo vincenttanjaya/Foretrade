@@ -78,6 +78,8 @@ func TestHandlers(t *testing.T) {
 		`{"symbol":"BTC","side":"buy","notional":"100"}`:                    "bad_request",
 		`{"symbol":"BTC","side":"buy","notional":300000}`:                   "insufficient_buying_power",
 		`{"symbol":"BTC","side":"buy","notional":100,"source":"stop_loss"}`: "bad_request",
+		`{"symbol":"BTC","side":"buy","notional":100,"note":"a\u0000b"}`:    "bad_request",
+		`{"symbol":"BTC","side":"buy","qty":1e-12}`:                         "bad_request", // no position would come of it
 	} {
 		if w := do("POST", "/api/orders", user, body); w.Code != 400 || code(t, w) != want {
 			t.Errorf("order %s: %d %s, want %s", body, w.Code, w.Body, want)

@@ -108,7 +108,7 @@ func TestLookupListed(t *testing.T) {
 	}
 	// Instruments is the named universe then the listed rows, in a new slice.
 	all := Instruments()
-	if len(all) != 849 || !slices.Equal(all[:len(Universe)], Universe) || !slices.Equal(all[len(Universe):], Listed) {
+	if len(all) != 881 || !slices.Equal(all[:len(Universe)], Universe) || !slices.Equal(all[len(Universe):], Listed) {
 		t.Fatalf("%d instruments", len(all))
 	}
 	all[0].Symbol = "X"
@@ -120,11 +120,11 @@ func TestLookupListed(t *testing.T) {
 // The named universe, every prompt and tool enum built from it, stays exactly
 // as before the listed rows.
 func TestNamedUniverseUnchanged(t *testing.T) {
-	golden, err := os.ReadFile("testdata/symbollist-245.golden")
+	golden, err := os.ReadFile("testdata/symbollist-277.golden")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(Universe) != 245 || len(QuoteFeeds) != 138 || len(CryptoUniverse) != 69 || len(StockPerps) != 38 || SymbolList() != string(golden) {
+	if len(Universe) != 277 || len(QuoteFeeds) != 138 || len(CryptoUniverse) != 69 || len(StockPerps) != 70 || SymbolList() != string(golden) {
 		t.Fatalf("%d named, %d quote feeds; SymbolList %q", len(Universe), len(QuoteFeeds), SymbolList())
 	}
 	if len(feedRows()) != 742 || !slices.Equal(feedRows()[:138], QuoteFeeds) {
@@ -312,7 +312,7 @@ func TestAssetsScope(t *testing.T) {
 	}
 }
 
-// GET /api/market/instruments: all 849, priced or not, with an ETag and an
+// GET /api/market/instruments: all 881, priced or not, with an ETag and an
 // hour's private cache; a matching If-None-Match is 304.
 func TestInstruments(t *testing.T) {
 	c := testMarketClient("")
@@ -321,7 +321,7 @@ func TestInstruments(t *testing.T) {
 	var page struct {
 		Instruments []map[string]any
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != 200 || len(page.Instruments) != 849 {
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != 200 || len(page.Instruments) != 881 {
 		t.Fatalf("%d %d %v", w.Code, len(page.Instruments), err)
 	}
 	keys := "class index listed localCurrency name pair region sessionVenue symbol underlying venue yahoo"
@@ -349,7 +349,7 @@ func TestInstruments(t *testing.T) {
 		t.Fatalf("6501.T %v", h)
 	}
 	etag := w.Header().Get("ETag")
-	if w.Header().Get("Cache-Control") != "private, max-age=3600" || !strings.HasSuffix(etag, `-849"`) || w.Header().Get("Content-Type") != "application/json" {
+	if w.Header().Get("Cache-Control") != "private, max-age=3600" || !strings.HasSuffix(etag, `-881"`) || w.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("headers %v", w.Header())
 	}
 	r := httptest.NewRequestWithContext(ctx, "GET", "/api/market/instruments", nil)

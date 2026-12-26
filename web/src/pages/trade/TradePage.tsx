@@ -1,6 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import { flushSync } from 'react-dom'
-import { Link, Navigate, useNavigate, useParams } from 'react-router'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { AssetIcon } from '../../components/ui/AssetIcon'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -12,21 +12,34 @@ import { PriceChange } from '../../components/ui/PriceChange'
 import { Skeleton } from '../../components/ui/Spinner'
 import { Tabs } from '../../components/ui/Tabs'
 import { useActiveSymbol, useAssets } from '../../lib/assets'
+import { useAuth } from '../../lib/auth'
 import { cx } from '../../lib/cx'
+import { readTicket } from '../../lib/hold'
 import { isListedIn, useInstruments } from '../../lib/instruments'
-import { fmtCompact, fmtPrice, fmtUsd } from '../../lib/format'
+import { fmtCompact, fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
+import { BINANCE_FEE, instrumentOf, isAlternative, onBinance } from '../../lib/binance'
+import { feeText } from '../../lib/perp'
 import { usePortfolio } from '../../lib/portfolio'
+import { useUnsent } from '../../lib/unsent'
 import type { Asset, ChartInterval, Instrument, Interval, Plan } from '../../lib/types'
-import { CandleChart, type ChartLine } from './CandleChart'
+import { CandleChart } from './CandleChart'
+import type { TicketPatch } from './chart/ChartLayer'
+import type { ChartEvent } from './chart/events'
+import { buildLevels, type Holdings, type TicketDraft } from './chart/levels'
+import { useSymbolAlerts } from './chart/useAlerts'
 import { DerivativesRow } from './Derivatives'
 import { Copilot, limitGap } from './Copilot'
 import { DeskChip, useDesk } from './DeskChip'
+import { VenueSwitch } from './VenueSwitch'
 import { AlertDialog } from './AlertDialog'
 import { NewsFeed } from './News'
+import { EventNotice } from '../calendar/UpcomingEvents'
+import { holdTicket } from '../hold/ticket'
+import { WatchProvider, WatchStar } from '../today/watching'
 import { blankTicket, OrderTicket, type Ticket } from './OrderTicket'
 import { PositionsTable, TradesTable, useClosePosition, useTrades } from './tables'
 import { marketSearchText, MAX_FILL, planAmount, roundPrice } from './util'
-import { assetName, fxNote, isStockPerp, sessionLabel, SYMBOLS, VENUE_GROUPS, venueGroup, type VenueGroup } from '../strategies/strategy'
+import { assetName, fxNote, isStockPerp, perpVenue, sessionLabel, SYMBOLS, VENUE_GROUPS, venueGroup, type VenueGroup } from '../strategies/strategy'
 import { chartBars, feedListing, feedPriceLine, feedQuote, feedQuoteTitle, groupFreshness, movesBars, QUOTE_FEED_LISTINGS, quoteFeedAsset, quoteFeedFx, quoteFeedNote, quoteFeedSession, sourceShort } from '../strategies/quoteFeeds'
 import { freshness } from '../../lib/quoteLabel'
 import { fmtIn } from '../automations/pipeline'
@@ -42,6 +55,14 @@ function foreignQuote(asset?: Asset) {
 
 /** /trade/:symbol — market list · chart + positions/history · Copilot / Manual ticket. */
 export function TradePage() {
+  return (
+    <WatchProvider>
+      <Trade />
+    </WatchProvider>
+  )
+}
+
+function Trade() {
   const { symbol: raw = 'BTC' } = useParams()
   const symbol = SYMBOL_ALIAS[raw.toUpperCase()] ?? raw.toUpperCase()
   const { assets, bySymbol, answeredWith } = useAssets()
@@ -56,17 +77,27 @@ export function TradePage() {
   const [bottom, setBottom] = useState<'positions' | 'history' | 'news'>('positions')
   const trades = useTrades(50)
   const { closing, close } = useClosePosition(trades.reload)
+  const { user } = useAuth()
+  const alerts = useSymbolAlerts(symbol)
+  const [draft, setDraft] = useState<{ symbol: string; ticket: TicketDraft } | null>(null) // the order being typed
+  const panel = useRef<PanelHandle>(null)
   // The panel (and its plan card) remounts per symbol, so drop the old plan's chart lines too.
   if (plan && plan.symbol !== symbol) setPlan(null)
 
   if (raw !== symbol) return <Navigate to={`/trade/${symbol}`} replace />
   // Unknown here: wait for the catalogue (a listed stock's deep link), also through a failed read it retries, then send
   // what it does not know to BTC.
-  if (!SYMBOLS.some(([s]) => s === symbol) && !row && !bySymbol[symbol]) return catalogue.loaded && !catalogue.retrying ? <Navigate to="/trade/BTC" replace /> : <TradeLoading />
+  if (!SYMBOLS.some(([s]) => s === symbol) && !row && !bySymbol[symbol]) {
+    // Another exchange's perp on a known stock is in no catalogue: the poll that names it knows. Without it, the stock itself.
+    const other = isAlternative(symbol) && catalogue.listed.length > 0
+    if (other && answeredWith !== symbol) return <TradeLoading />
+    return catalogue.loaded && !catalogue.retrying ? <Navigate to={`/trade/${isAlternative(symbol) ? instrumentOf(symbol) : 'BTC'}`} replace /> : <TradeLoading />
+  }
 
   const asset = bySymbol[symbol]
   const feed = quoteFeedAsset(symbol, asset, row)
-  const perp = !feed && (asset?.venue === 'hyperliquid' || isStockPerp(symbol))
+  const perp = !feed && (asset?.venue === 'hyperliquid' || asset?.venue === 'popdex' || isStockPerp(symbol, asset?.venue ?? row?.venue))
+  const binance = onBinance(symbol, asset?.venue ?? row?.venue)
   // A listed stock with no quote yet: the 10 s poll has not answered for it, or answered without it (no fresh quote).
   const waiting = feed && !asset && !!row?.listed && answeredWith !== symbol
   const quoted = !perp && !feed && live?.symbol === symbol ? live.price : asset?.price
@@ -74,17 +105,6 @@ export function TradePage() {
   const positions = portfolio?.positions ?? null
   const position = positions?.find((p) => p.symbol === symbol)
 
-  const lines: ChartLine[] = []
-  // A neutral plan still carries the setup to wait for: draw it dotted, so it reads as a wait, not a trade.
-  if (plan) {
-    const wait = plan.direction === 'neutral'
-    lines.push(
-      { price: plan.entry, title: wait ? 'Entry (wait)' : 'Entry', color: '--accent', dotted: wait },
-      { price: plan.stopLoss, title: 'Stop', color: '--down', dotted: wait },
-      { price: plan.takeProfit, title: 'Target', color: '--up', dotted: wait },
-    )
-  }
-  if (position) lines.push({ price: position.avgPrice, title: `Avg ${position.qty > 0 ? 'long' : 'short'}`, color: '--text', dotted: true })
   // A quote fresher than Yahoo's delayed bars (a real-time source's, SGX's snapshot) moves the last bar at its own trade time.
   const quote = feed ? asset?.quoteFeed : null
   const local = foreignQuote(asset)
@@ -92,6 +112,13 @@ export function TradePage() {
   const priceScale = currency !== 'USD' && local ? 1 / local.fx : 1
   const lastTrade = quote ? Date.parse(feedQuote(quote).lastTradeAt) / 1000 : Number.NaN
   const tick = quote && movesBars(quote) && price != null && Number.isFinite(lastTrade) ? { t: lastTrade, price, localPrice: quote.localPrice } : null
+
+  const ticket = draft?.symbol === symbol ? draft.ticket : null
+  const holdings: Holdings = { symbol: instrumentOf(symbol), price, position, leverage: position ? (position.perp?.leverage ?? 1) : (ticket?.leverage ?? 1), alerts, ticket, plan, local }
+  const levels = buildLevels(holdings)
+  const events = (trades.trades ?? []).filter((t) => t.symbol === symbol).map((t): ChartEvent => ({
+    t: Date.parse(t.createdAt) / 1000, kind: t.side, text: `${t.side === 'buy' ? 'Bought' : 'Sold'} ${fmtQty(t.qty)} at ${fmtPrice(t.price)} (paper)`,
+  }))
 
   return (
     // pb-24 below md: room for the fixed Copilot / Trade bar above the tab bar
@@ -108,12 +135,14 @@ export function TradePage() {
           <Card className="overflow-hidden">
             <CandleChart
               symbol={symbol}
-              pair={asset?.pair ?? (feed ? (row?.pair ?? symbol) : perp ? `xyz:${symbol}` : `${symbol}USDT`)}
-              venue={feed ? 'yahoo' : perp ? 'hyperliquid' : 'binance'}
+              pair={asset?.pair ?? (feed || binance ? (row?.pair ?? symbol) : !perp ? `${symbol}USDT` : perpVenue(symbol) === 'PopDEX' ? `popdex:${symbol}USDT` : `xyz:${symbol}`)}
+              venue={feed ? 'yahoo' : binance ? 'binance-futures' : !perp ? 'binance' : perpVenue(symbol) === 'PopDEX' ? 'popdex' : 'hyperliquid'}
               interval={interval}
               onInterval={setChartInterval}
-              lines={lines}
-              onPrice={(p) => setLive({ symbol, price: p })}
+              lines={levels}
+              events={events}
+              tools={{ user: user?.id ?? null, holdings, levels, onTicket: (patch, show) => panel.current?.edit(patch, show) }}
+              onPrice={(p) => setLive(p == null ? null : { symbol, price: p })}
               tick={tick}
               priceScale={priceScale}
               currency={currency}
@@ -129,6 +158,8 @@ export function TradePage() {
             price={price}
             row={row}
             waiting={waiting}
+            ref={panel}
+            onDraft={(ticket) => setDraft({ symbol, ticket })}
             onPlan={(p, iv) => {
               setPlan(p)
               setChartInterval(iv) // show the plan on the chart it was read from
@@ -150,7 +181,7 @@ export function TradePage() {
                 { value: 'news', label: 'News' },
               ]}
             />
-            <Link to="/account" className="text-[12.5px] text-muted hover:text-accent-ink">
+            <Link to="/account" className="tap text-[12.5px] text-muted hover:text-accent-ink">
               Account →
             </Link>
           </div>
@@ -160,6 +191,7 @@ export function TradePage() {
               closing={closing}
               onClose={close}
               active={symbol}
+              onChanged={trades.reload}
               empty={
                 <EmptyState
                   icon={<IconTrade size={20} />}
@@ -227,7 +259,8 @@ function AssetHeader({ symbol, asset, row, price, waiting, assets, originalCurre
   const underlying = asset?.underlying ?? row?.underlying
   // A listed row's symbol is its Yahoo ticker: print the ticker once.
   const yahoo = asset?.quoteFeed?.symbol ?? QUOTE_FEED_LISTINGS[symbol]?.yahoo ?? row?.yahoo ?? asset?.pair
-  const perp = !feed && (asset?.venue === 'hyperliquid' || isStockPerp(symbol))
+  const perp = !feed && (asset?.venue === 'hyperliquid' || asset?.venue === 'popdex' || isStockPerp(symbol, asset?.venue ?? row?.venue))
+  const exchange = perpVenue(symbol, asset?.venue ?? row?.venue)
   const unavailableRange = !asset || asset.range24hSource === 'unavailable'
   const desk = useDesk(symbol) // the header remounts per symbol: one read each
   const session = sessionLabel(symbol, feed ? listing : asset)
@@ -250,7 +283,7 @@ function AssetHeader({ symbol, asset, row, price, waiting, assets, originalCurre
             {name}
           </h1>
           <div className="font-mono text-[12px] text-muted">
-            {feed ? <>{symbol}{yahoo && yahoo !== symbol && ` · ${yahoo}`} · {sourceShort(asset?.quoteFeed)} <Badge tone="outline" className="ml-1 align-middle">Quote feed</Badge></> : perp ? `${symbol} · Hyperliquid perp` : <><span>{symbol}/USDT</span> · Binance</>}
+            {feed ? <>{symbol}{yahoo && yahoo !== symbol && ` · ${yahoo}`} · {sourceShort(asset?.quoteFeed)} <Badge tone="outline" className="ml-1 align-middle">Quote feed</Badge></> : perp ? `${symbol} · ${exchange} perp` : <><span>{symbol}/USDT</span> · Binance</>}
           </div>
           {(perp || feed) && underlying && <div className="text-[11.5px] break-words text-muted" title={feed ? 'The listing this quote feed prices' : 'Underlying listing this perp references'}>{underlying}</div>}
           {feed && <div className="mt-1 text-[11.5px] text-muted" title={asset?.sessionChangeAt ? `Next regular-session boundary (${session.venue}): ${new Date(asset.sessionChangeAt).toLocaleString('en-US')}.` : `No verified ${session.venue ?? 'exchange'} calendar here; the market state follows Yahoo's trading period.`}>{quoteFeedSession(listing)}</div>}
@@ -265,7 +298,7 @@ function AssetHeader({ symbol, asset, row, price, waiting, assets, originalCurre
             flash === 'up' ? 'text-up' : flash === 'down' ? 'text-down' : 'text-text',
           )}
         >
-          {price != null ? <span title={currency !== 'USD' ? `Original ${currency} listing price from ${sourceShort(asset?.quoteFeed)}.` : feed ? feedPriceTitle(asset?.quoteFeed) : perp ? 'Hyperliquid perp mark used for paper fills; distinct from the chart close. Oracle update age and underlying-price tracking are not verified.' : 'Binance spot last price'}>{fmtIn(currency !== 'USD' && local ? local.localPrice : price, currency)}</span> : <span className="text-[16px] text-muted">{waiting ? 'Waiting for the first Yahoo quote' : 'Price unavailable'}</span>}
+          {price != null ? <span title={currency !== 'USD' ? `Original ${currency} listing price from ${sourceShort(asset?.quoteFeed)}.` : feed ? feedPriceTitle(asset?.quoteFeed) : perp ? `${exchange} perp mark used for paper fills; distinct from the chart close. Oracle update age and underlying-price tracking are not verified.` : 'Binance spot last price'}>{fmtIn(currency !== 'USD' && local ? local.localPrice : price, currency)}</span> : <span className="text-[16px] text-muted">{waiting ? 'Waiting for the first Yahoo quote' : 'Price unavailable'}</span>}
         </div>
         <div className="mt-1.5 flex items-center gap-1.5 text-[12.5px]">
           {asset ? <PriceChange value={asset.change24hPct} /> : <Skeleton className="h-3.5 w-14" />}
@@ -286,13 +319,20 @@ function AssetHeader({ symbol, asset, row, price, waiting, assets, originalCurre
       </dl>
 
       {/* A price or drawdown alert, set in a dialog without leaving the page. */}
-      <AlertDialog symbol={symbol} asset={asset} />
+      <span className="flex items-center gap-1">
+        <AlertDialog symbol={symbol} asset={asset} />
+        <WatchStar symbol={symbol} />
+      </span>
 
-      {perp && <p className="w-full text-[11.5px] text-muted">{unavailableRange ? '24h range unavailable' : 'Approx. 24h range · hourly candles'} · Paper perps trade 24/7, including outside the regular {session.venue ?? 'exchange'} session.</p>}
+      {perp && <p className="w-full text-[11.5px] text-muted">{unavailableRange ? '24h range unavailable' : asset.venue === 'binance-futures' ? '24h range from Binance' : 'Approx. 24h range · hourly candles'} · Paper perps trade 24/7, including outside the regular {session.venue ?? 'exchange'} session.</p>}
       {feed && <p className="w-full text-[11.5px] text-muted">{quoteFeedNote(listing)}{quoteFeedFx(listing) && ` ${quoteFeedFx(listing)}.`}</p>}
+
+      <VenueSwitch symbol={symbol} venue={asset?.venue ?? row?.venue} />
 
       {/* Below xl the market list is hidden; this searchable picker switches markets instead. */}
       <MarketPicker symbol={symbol} name={name} assets={assets} originalCurrency={originalCurrency} />
+
+      <EventNotice symbol={symbol} />
 
       {desk !== undefined && (
         <div className="-mt-2 w-full min-w-0">
@@ -363,7 +403,7 @@ function MarketPicker({ symbol, name, assets, originalCurrency }: { symbol: stri
         aria-expanded={open}
         aria-controls={open ? panel : undefined}
         onClick={() => setOpen(!open)}
-        className="flex h-10 w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 text-left text-sm text-text transition-[border-color,box-shadow] duration-150 hover:border-muted/45 focus-visible:border-accent focus-visible:ring-[3px] focus-visible:ring-accent/20 focus-visible:outline-none"
+        className="flex h-10 pointer-coarse:h-11 w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 text-left text-sm text-text transition-[border-color,box-shadow] duration-150 hover:border-muted/45 focus-visible:border-accent focus-visible:ring-[3px] focus-visible:ring-accent/20 focus-visible:outline-none"
       >
         {/* The spaces keep the accessible name "Switch market: BTC Bitcoin"; flex layout ignores them. */}
         <span className="sr-only">Switch market:</span>{' '}
@@ -489,18 +529,18 @@ function MarketSearch({
           return items.length + folded > 0 && <li key={key}>
           <div className="label sticky top-0 z-10 flex items-baseline gap-1.5 bg-surface px-3 pt-3 pb-1">
             <span id={`${id}${key}`}>{label}</span>
-            {tag && <span className={cx('font-sans text-[10.5px] font-normal tracking-normal normal-case', tag.tag === 'real-time' ? 'text-up' : 'text-muted/75')} title={tag.title}>{tag.tag}</span>}
+            {tag && <span className={cx('font-sans text-[10.5px] font-normal tracking-normal normal-case', tag.tag === 'real-time' ? 'text-up' : 'text-muted')} title={tag.title}>{tag.tag}</span>}
           </div>
           <ul id={`${id}${key}-rows`} aria-labelledby={`${id}${key}`}>{items.map((a) => {
           const on = a.symbol === active
           return (
-            <li key={a.symbol}>
+            <li key={a.symbol} className={cx('flex items-center transition-colors', on ? 'bg-accent-soft/70' : 'hover:bg-surface-2')}>
               <Link
                 to={`/trade/${a.symbol}`}
                 aria-current={on ? 'page' : undefined}
                 onClick={onPick}
                 title={a.quoteFeed ? feedPriceLine(a.quoteFeed) : undefined}
-                className={cx('relative flex items-center gap-2.5 px-3 py-2 transition-colors', on ? 'bg-accent-soft/70' : 'hover:bg-surface-2')}
+                className="relative flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2"
               >
                 {on && <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-[3px] rounded-r-full bg-accent" />}
                 <AssetIcon symbol={a.symbol} name={a.name} size={26} />
@@ -517,6 +557,7 @@ function MarketSearch({
                   <span className="text-right text-[11.5px] text-muted">No price yet</span>
                 )}
               </Link>
+              <WatchStar symbol={a.symbol} className="mr-1 -ml-2" />
             </li>
           )
         })}</ul>
@@ -527,7 +568,7 @@ function MarketSearch({
               aria-expanded={expanded}
               aria-controls={`${id}${key}-rows`}
               onClick={() => setOpen((o) => ({ ...o, [key]: !expanded }))}
-              className="mx-3 mt-0.5 mb-1.5 rounded-md px-0 py-1 text-[12px] font-medium text-accent-ink hover:underline focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
+              className="tap mx-3 mt-0.5 mb-1.5 rounded-md px-0 py-1 text-[12px] font-medium text-accent-ink hover:underline focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
             >
               {expanded ? 'Show fewer' : `Show all ${total}`}
             </button>
@@ -539,6 +580,8 @@ function MarketSearch({
   )
 }
 
+type PanelHandle = { edit: (patch: TicketPatch, show?: boolean) => void }
+
 /** Right panel: Copilot and Manual tabs. Both stay mounted so a pending plan or a half-typed ticket survives a tab switch. */
 function TradePanel({
   symbol,
@@ -547,6 +590,8 @@ function TradePanel({
   waiting,
   onPlan,
   onFilled,
+  onDraft,
+  ref,
 }: {
   symbol: string
   price: number | undefined
@@ -554,12 +599,30 @@ function TradePanel({
   waiting: boolean
   onPlan: (plan: Plan, interval: Interval) => void
   onFilled: () => void
+  onDraft: (ticket: TicketDraft) => void
+  ref: Ref<PanelHandle>
 }) {
   const { portfolio } = usePortfolio()
   const asset = useAssets().bySymbol[symbol]
   const listing = feedListing(symbol, asset, row)
-  const [tab, setTab] = useState<'copilot' | 'manual'>('copilot')
-  const [ticket, setTicket] = useState<Ticket>(() => blankTicket())
+  const venue = asset?.venue ?? row?.venue
+  const perp = portfolio?.mode === 'perp'
+  // ?side=buy|sell (a script alert's "Open ticket") opens the manual ticket on that side; the user still sizes and sends it.
+  const [params] = useSearchParams()
+  const asked = params.get('side')
+  const side = asked === 'buy' || asked === 'sell' ? asked : null
+  const [tab, setTab] = useUnsent<'copilot' | 'manual'>('tab', side ? 'manual' : 'copilot')
+  const [ticket, setTicket] = useUnsent<Ticket>('ticket', () => blankTicket(side ?? 'buy'))
+  useEffect(() => {
+    if (side) document.getElementById('order-ticket')?.scrollIntoView?.({ block: 'nearest' }) // under the chart on a phone
+  }, [side])
+
+  // A holding plan's link fills the ticket too, once the account's rules are known: they decide what `amount` means.
+  const fromHold = portfolio ? params.toString() : ''
+  useEffect(() => {
+    const h = fromHold && readTicket(new URLSearchParams(fromHold))
+    if (h) setTicket(holdTicket(h, perp))
+  }, [fromHold, perp, symbol])
 
   // An entry away from the price (Copilot.limitGap) pre-fills a limit order at the entry; otherwise a market order.
   function applyPlan(p: Plan, mark: number) {
@@ -583,6 +646,15 @@ function TradePanel({
     flushSync(() => setTab(to))
     document.getElementById(to === 'copilot' ? 'copilot-panel' : 'order-ticket')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
   }
+
+  // The chart sets the ticket's stop, target and limit price; `show` brings the ticket into view to type an amount.
+  useImperativeHandle(ref, () => ({
+    edit(patch, show) {
+      setTicket((t) => ({ ...t, ...patch }))
+      if (show) jump('manual')
+      else setTab('manual')
+    },
+  }))
 
   return (
     <Card>
@@ -610,14 +682,14 @@ function TradePanel({
         <Copilot symbol={symbol} onPlan={onPlan} onUse={applyPlan} />
       </div>
       <div id="order-ticket" hidden={tab !== 'manual'} className="scroll-mt-16">
-        <OrderTicket symbol={symbol} price={price} ticket={ticket} onChange={setTicket} onFilled={onFilled} waiting={waiting ? 'Waiting for the first Yahoo quote' : undefined} />
-        {quoteFeedAsset(symbol, asset, row) && <p className="px-4 pb-4 text-[12px] text-muted">Paper fills use the USD price with 2 bps slippage and 0.1% fee; nothing reaches a real venue. {quoteFeedNote(listing)}{quoteFeedFx(listing) && ` ${quoteFeedFx(listing)}.`}</p>}
-        {isStockPerp(symbol) && <p className="px-4 pb-4 text-[12px] text-muted">Paper fills use the fresh Hyperliquid perp mark with 2 bps slippage and 0.1% fee. No funding accrual, dividends or split adjustment. Regular {sessionLabel(symbol, asset).venue ?? 'exchange'} session closure does not stop paper trading.{fxNote(asset) && ` ${fxNote(asset)}`}</p>}
+        <OrderTicket symbol={symbol} price={price} ticket={ticket} onChange={setTicket} onFilled={onFilled} onDraft={onDraft} waiting={waiting ? 'Waiting for the first Yahoo quote' : undefined} />
+        {quoteFeedAsset(symbol, asset, row) && <p className="px-4 pb-4 text-[12px] text-muted">{!perp && 'Paper fills use the USD price with 0.02% slippage and 0.1% fee; nothing reaches a real venue. '}{quoteFeedNote(listing)}{quoteFeedFx(listing) && ` ${quoteFeedFx(listing)}.`}</p>}
+        {isStockPerp(symbol, venue) && <p className="px-4 pb-4 text-[12px] text-muted">Paper fills use the fresh {perpVenue(symbol, venue)} perp mark with 0.02% slippage and {feeText(portfolio, onBinance(symbol, venue) ? BINANCE_FEE : undefined)} fee. {perp ? `Funding accrues ${onBinance(symbol, venue) ? 'when Binance settles it, every 4 or 8 hours' : 'hourly'}. No dividends or split adjustment.` : 'No funding accrual, dividends or split adjustment.'} Regular {sessionLabel(symbol, asset).venue ?? 'exchange'} session closure does not stop paper trading.{fxNote(asset) && ` ${fxNote(asset)}`}</p>}
       </div>
       {tab === 'copilot' && (
         <div className="border-t border-border px-4 py-3 text-center text-[12.5px] text-muted">
           Know what you want?{' '}
-          <button type="button" onClick={() => setTab('manual')} className="font-medium text-accent-ink hover:underline">
+          <button type="button" onClick={() => setTab('manual')} className="tap font-medium text-accent-ink hover:underline">
             Open the manual ticket
           </button>
         </div>

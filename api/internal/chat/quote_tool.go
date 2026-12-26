@@ -326,7 +326,7 @@ func paperRead(requested string, info *market.AssetInfo) paperStatus {
 	if info.Venue == "yahoo" {
 		return paperStatus{Symbol: &s, Note: "Paper-tradable as " + s + ", filled at its freshest quote, the price above (Yahoo's delayed regular-market price unless priceSource names a real-time feed; outside market hours, the last close)."}
 	}
-	return paperStatus{Symbol: &s, Note: "Paper-tradable as " + s + ", its Hyperliquid perp: paper fills use the perp's USD mark (get_asset_analysis), not this listing's price."}
+	return paperStatus{Symbol: &s, Note: "Paper-tradable as " + s + ", its " + info.VenueName() + " perp: paper fills use the perp's USD mark (get_asset_analysis), not this listing's price."}
 }
 
 func quoteSummary(q stockQuote) string {

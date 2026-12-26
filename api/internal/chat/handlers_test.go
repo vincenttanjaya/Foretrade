@@ -230,7 +230,7 @@ func TestStreamAgent(t *testing.T) {
 		t.Errorf("labels %q", labels)
 	}
 	for i, prefix := range []string{"BTC $100,000 · ", "BTC in 7d: median $", "Equity $100,000 · 0 open positions",
-		"107 assets · best ", "Brief · 1 headline", "1 article", "Read ", "BUY $2,000 of BTC at $100,000"} {
+		"139 assets · best ", "Brief · 1 headline", "1 article", "Read ", "BUY $2,000 of BTC at $100,000"} {
 		if !strings.HasPrefix(summaries[i], prefix) {
 			t.Errorf("summary %d = %q, want prefix %q", i, summaries[i], prefix)
 		}
@@ -556,6 +556,41 @@ func TestStreamPendingWhileRunning(t *testing.T) {
 	<-done
 	if g := apptest.JSON[got](t, e.Do("GET", "/api/chats/"+chatID, nil)); g.Chat.Pending || len(g.Chat.Messages) != 2 || g.Chat.Messages[1].Content != "All cash. **View:** neutral." {
 		t.Fatalf("after the run: %+v", g)
+	}
+}
+
+// Two answers in one chat (two tabs): the first to finish leaves the chat
+// pending until the other is stored too.
+func TestStreamPendingUntilTheLastAnswer(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { close(release) }) })
+	e := apptest.New(t, Register, apptest.Options{Reply: func(r llmtest.Request) llmtest.Reply {
+		if strings.HasSuffix(r.Prompt, "slow") {
+			close(entered)
+			<-release
+		}
+		return llmtest.Reply{Text: "All cash. **View:** neutral."}
+	}})
+	var c struct{ ChatID string }
+	json.Unmarshal(parseSSE(t, e.Do("POST", "/api/chat/stream", `{"message":"first"}`).Body.String())[0].Data, &c)
+	pending := func() bool {
+		return apptest.JSON[struct{ Chat struct{ Pending bool } }](t, e.Do("GET", "/api/chats/"+c.ChatID, nil)).Chat.Pending
+	}
+	done := make(chan struct{})
+	go func() {
+		e.Do("POST", "/api/chat/stream", `{"chatId":"`+c.ChatID+`","message":"slow"}`)
+		close(done)
+	}()
+	<-entered
+	e.Do("POST", "/api/chat/stream", `{"chatId":"`+c.ChatID+`","message":"quick one"}`)
+	if !pending() {
+		t.Error("the chat reads finished while an answer is still being generated")
+	}
+	once.Do(func() { close(release) })
+	<-done
+	if pending() {
+		t.Error("still pending after both answers")
 	}
 }
 

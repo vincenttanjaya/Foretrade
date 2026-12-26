@@ -639,6 +639,9 @@ func TestValidate(t *testing.T) {
 		req("4h", "2026-09-17", "2026-10-01", mom), // 15 days = 90 steps, over the 4h span
 		req("1d", "2026-09-01", "2026-09-30"),
 		{Cadence: "1d", Start: "2026-09-01", End: "2026-09-30", Agents: five},
+		{Cadence: "1d", Start: "2026-09-01", End: "2026-09-30", Agents: []agentReq{mom}, Name: "a\x00b"}, // Postgres rejects NUL
+		req("1d", "2026-09-01", "2026-09-30", agentReq{PersonaID: "custom", Name: "a\x00b", Instruction: "Buy ETH when it dips 5%."}),
+		req("1d", "2026-09-01", "2026-09-30", agentReq{PersonaID: "custom", Instruction: "Buy ETH when it \x00 dips 5%."}),
 		req("1d", "2026-09-01", "2026-09-30", mom, mom),
 		req("1d", "2026-09-01", "2026-09-30", agentReq{PersonaID: "yolo"}),
 		req("1d", "2026-09-01", "2026-09-30", agentReq{PersonaID: "custom", Instruction: "short"}),

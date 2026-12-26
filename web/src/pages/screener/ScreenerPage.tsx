@@ -206,7 +206,7 @@ export function ScreenerPage() {
           {error && (
             <p role="alert" className="border-b border-border px-5 py-2.5 text-[13px] text-down">
               {error}{' '}
-              <button type="button" className="underline" onClick={() => setAttempt((n) => n + 1)}>
+              <button type="button" className="tap underline" onClick={() => setAttempt((n) => n + 1)}>
                 Try again
               </button>
             </p>
@@ -215,13 +215,13 @@ export function ScreenerPage() {
             <LiveNote seconds={page!.pollSeconds!} at={load.at} moved={moved} error={refreshError} resorting={resorting} onResort={resort} />
           )}
           <div className="relative overflow-x-auto">
-            <table className="w-full min-w-[1100px] text-[13px]">
+            <table className="w-full md:min-w-[1100px] text-[13px]">
               <thead className="bg-surface-2">
                 <tr>
                   <Th sort={query.sort} col="ticker" onSort={(s) => set({ sort: s })} sticky>
                     Stock
                   </Th>
-                  <Th sort={query.sort} col="market" onSort={(s) => set({ sort: s })}>
+                  <Th sort={query.sort} col="market" onSort={(s) => set({ sort: s })} className={wide}>
                     Market · index
                   </Th>
                   <Th sort={query.sort} col="priceUsd" onSort={(s) => set({ sort: s })} right>
@@ -285,18 +285,21 @@ export function ScreenerPage() {
   )
 }
 
-const th = 'label px-2.5 py-2.5 text-left font-medium whitespace-nowrap first:pl-5 last:pr-5'
-const td = 'px-2.5 py-3 align-top whitespace-nowrap first:pl-5 last:pr-5'
+const th = 'label px-2.5 py-2.5 text-left font-medium whitespace-nowrap first:pl-4 last:pr-5 sm:first:pl-5'
+const td = 'px-2.5 py-3 align-top whitespace-nowrap first:pl-4 last:pr-5 sm:first:pl-5'
+// On a phone the price and its distance from the average come first: the market moves under the ticker.
+const wide = 'max-md:hidden'
 const sticky = 'sticky left-0 z-10 bg-surface'
 // The actions stay in view from md up: the table is wider than the page, and they are what a row is for.
 const stickyEnd = 'md:sticky md:right-0 md:z-10'
 
-function Th({ sort, col, onSort, right, sticky: stick, children }: {
+function Th({ sort, col, onSort, right, sticky: stick, className, children }: {
   sort: ScreenerSort
   col: ScreenerSortKey
   onSort: (s: ScreenerSort) => void
   right?: boolean
   sticky?: boolean
+  className?: string
   children: ReactNode
 }) {
   const { key, desc } = sortParts(sort)
@@ -304,12 +307,12 @@ function Th({ sort, col, onSort, right, sticky: stick, children }: {
   return (
     <th
       aria-sort={active ? (desc ? 'descending' : 'ascending') : 'none'}
-      className={cx(th, right && 'text-right', stick && cx(sticky, 'bg-surface-2'))}
+      className={cx(th, right && 'text-right', stick && cx(sticky, 'bg-surface-2'), className)}
     >
       <button
         type="button"
         onClick={() => onSort(nextSort(sort, col))}
-        className={cx('inline-flex items-center gap-1 uppercase hover:text-text', active && 'text-text')}
+        className={cx('inline-flex items-center gap-1 uppercase pointer-coarse:-my-2.5 pointer-coarse:h-11 hover:text-text', active && 'text-text')}
       >
         {children}
         <span aria-hidden="true" className={cx('text-[9px]', !active && 'opacity-0')}>
@@ -335,21 +338,26 @@ function Row({ row: r, marketName, now }: { row: ScreenerRow; marketName: string
   const stock = (
     <>
       {/* A dotted underline marks the ticker that opens the Trade page (no hover on a phone). */}
-      <div className={cx('font-mono font-semibold text-text', r.tradableSymbol && 'underline decoration-muted/45 decoration-dotted underline-offset-[3px] group-hover:text-accent-ink')}>{r.ticker}</div>
+      <div className="flex items-baseline gap-1.5">
+        <span className={cx('font-mono font-semibold text-text', r.tradableSymbol && 'underline decoration-muted/45 decoration-dotted underline-offset-[3px] group-hover:text-accent-ink')}>{r.ticker}</span>
+        <span className="font-mono text-[10.5px] text-muted md:hidden" title={`${marketName} · ${indexNames(r)}`}>
+          {r.market}
+        </span>
+      </div>
       <div className="truncate text-[12px] text-muted" title={r.listName !== r.name ? `${r.name} · listed as ${r.listName}` : r.name}>
         {r.name}
       </div>
     </>
   )
   return (
-    <tr aria-label={`${r.ticker} ${r.name}`} className={cx(stale && 'opacity-75')}>
-      <td className={cx(td, sticky, 'max-w-[9.5rem] sm:max-w-[12rem]')}>
+    <tr aria-label={`${r.ticker} ${r.name}`} className={cx(stale && 'opacity-90')}>
+      <td className={cx(td, sticky, 'max-w-[8.25rem] sm:max-w-[12rem]')}>
         {r.tradableSymbol ? (
           // The stock cell opens its Trade page too, like the Trade button at the row's end.
           <Link
             to={`/trade/${r.tradableSymbol}`}
             aria-label={tradeLabel!}
-            className="group -mx-1 -my-0.5 block rounded-md px-1 py-0.5 focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
+            className="group -mx-1 -my-0.5 block rounded-md px-1 py-0.5 pointer-coarse:-my-1 pointer-coarse:py-1 focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
           >
             {stock}
           </Link>
@@ -357,7 +365,7 @@ function Row({ row: r, marketName, now }: { row: ScreenerRow; marketName: string
           stock
         )}
       </td>
-      <td className={td}>
+      <td className={cx(td, wide)}>
         <div className="flex items-center gap-1.5">
           <Badge tone="outline" title={marketName}>
             {r.market}
@@ -385,7 +393,7 @@ function Row({ row: r, marketName, now }: { row: ScreenerRow; marketName: string
                   same line, so a quote going stale never makes its row taller. */}
               {quoteOld && (
                 <span className="ml-1.5 text-[11px] text-down md:hidden" title={staleTitle(r.quote!)}>
-                  stale quote
+                  stale
                 </span>
               )}
             </div>
@@ -438,7 +446,7 @@ function Row({ row: r, marketName, now }: { row: ScreenerRow; marketName: string
         <Updated row={r} now={now} />
       </td>
       <td className={cx(td, 'text-right', stickyEnd, 'bg-surface')}>
-        <div className="flex flex-col items-stretch gap-1.5">
+        <div className="flex items-stretch justify-end gap-1.5 md:flex-col">
           {r.tradableSymbol ? (
             <>
               <AlertDialog
@@ -544,7 +552,7 @@ function SkeletonRow() {
   return (
     <tr aria-hidden="true">
       {Array.from({ length: 9 }, (_, i) => (
-        <td key={i} className={td}>
+        <td key={i} className={cx(td, i === 1 && wide)}>
           <Skeleton className={cx('h-3.5', i === 0 ? 'w-24' : 'w-14')} />
         </td>
       ))}
@@ -678,7 +686,7 @@ function Footer({ page, live }: { page: Page; live: boolean }) {
         {page.schedule && ` Runs: ${lowerFirst(page.schedule)}`}
       </p>
       <details>
-        <summary className="cursor-pointer text-text">Index lists and sources</summary>
+        <summary className="cursor-pointer text-text pointer-coarse:py-3.5">Index lists and sources</summary>
         <ul className="mt-2 flex flex-col gap-1.5">
           {page.source.lists.map((l) => (
             <li key={l.index}>
@@ -694,7 +702,7 @@ function Footer({ page, live }: { page: Page; live: boolean }) {
         </ul>
       </details>
       <details>
-        <summary className="cursor-pointer text-text">How it is computed</summary>
+        <summary className="cursor-pointer text-text pointer-coarse:py-3.5">How it is computed</summary>
         <p className="mt-2 leading-relaxed">{page.method}</p>
       </details>
       <Disclaimer />

@@ -90,12 +90,15 @@ func (e *Engine) handleAttribution(w http.ResponseWriter, r *http.Request) {
 
 func bySource(t Trade) string { return t.Source }
 
-// stake is one prediction-market position since the reset (positions are
-// not trades): open ones sit in equity at cost, a settled one moves equity
-// by pnl at settledAt.
+// stake is one movement of the account since the reset that is not a trade. A
+// prediction-market position (kind ""): open ones sit in equity at cost, a
+// settled one moves equity by pnl at settledAt. Or a perp account's cash
+// (perp_cash): "funding", one per hour, and "insurance", what a liquidation's
+// shortfall was covered with.
 type stake struct {
 	settledAt *time.Time
-	pnl       float64 // payout − cost once settled, else 0
+	pnl       float64 // payout − cost once settled, else 0; perp_cash.amount
+	kind      string
 }
 
 // history is the portfolio, every trade since the last reset (oldest first)
@@ -129,13 +132,16 @@ func (e *Engine) history(ctx context.Context, userID string) (Portfolio, []Trade
 	if err != nil {
 		return Portfolio{}, nil, nil, err
 	}
-	rows, err = tx.Query(ctx, `select settled_at, coalesce(payout - cost, 0) from market_positions where user_id = $1 order by created_at`, userID)
+	rows, err = tx.Query(ctx, `select settled_at, pnl, kind from (
+			select settled_at, coalesce(payout - cost, 0) pnl, '' kind, created_at from market_positions where user_id = $1
+			union all select at, sum(amount), kind, at from perp_cash where user_id = $1 group by at, kind) x
+		order by created_at, kind`, userID)
 	if err != nil {
 		return Portfolio{}, nil, nil, err
 	}
 	stakes, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (stake, error) {
 		var s stake
-		return s, r.Scan(&s.settledAt, &s.pnl)
+		return s, r.Scan(&s.settledAt, &s.pnl, &s.kind)
 	})
 	if err != nil {
 		return Portfolio{}, nil, nil, err
@@ -217,18 +223,20 @@ func (e *Engine) equitySnapshot(ctx context.Context, p Portfolio, trades []Trade
 
 // replay values the account at each grid time (unix s, ascending): cash and
 // holdings after every trade booked at or before it, holdings at price(sym, t),
-// plus the P&L of every prediction stake settled by then. Cash moves exactly
-// as Book's CashDelta; a stake counts at cost until it settles, so buying one
-// moves nothing.
+// plus the P&L of every prediction stake settled by then and every funding
+// payment booked for an hour up to it. Cash moves exactly as Book's CashDelta;
+// a stake counts at cost until it settles, so buying one moves nothing.
 func replay(startingBalance float64, trades []Trade, stakes []stake, grid []int64, price func(sym string, t int64) float64) []Point {
 	cash, qty := startingBalance, map[string]float64{}
 	out := make([]Point, 0, len(grid))
-	i := 0
+	settled := slices.DeleteFunc(slices.Clone(stakes), func(s stake) bool { return s.settledAt == nil })
+	slices.SortStableFunc(settled, func(a, b stake) int { return a.settledAt.Compare(*b.settledAt) })
+	i, j, moved := 0, 0, 0.0
 	for _, t := range grid {
 		for ; i < len(trades) && trades[i].CreatedAt.Unix() <= t; i++ {
 			q := signedQty(trades[i])
 			cash += -q*trades[i].Price - trades[i].Fee
-			if qty[trades[i].Symbol] += q; math.Abs(qty[trades[i].Symbol]) < dust {
+			if qty[trades[i].Symbol] += q; flat(qty[trades[i].Symbol], q) {
 				delete(qty, trades[i].Symbol)
 			}
 		}
@@ -236,12 +244,10 @@ func replay(startingBalance float64, trades []Trade, stakes []stake, grid []int6
 		for sym, q := range qty {
 			v += q * price(sym, t)
 		}
-		for _, s := range stakes { // ponytail: O(grid × stakes); a running sum over sorted settlements if accounts hold thousands
-			if s.settledAt != nil && s.settledAt.Unix() <= t {
-				v += s.pnl
-			}
+		for ; j < len(settled) && settled[j].settledAt.Unix() <= t; j++ {
+			moved += settled[j].pnl
 		}
-		out = append(out, Point{t, v})
+		out = append(out, Point{t, v + moved})
 	}
 	return out
 }
@@ -254,7 +260,7 @@ func holdings(trades []Trade, at time.Time) map[string]float64 {
 			break
 		}
 		qty[t.Symbol] += signedQty(t)
-		if math.Abs(qty[t.Symbol]) < dust {
+		if flat(qty[t.Symbol], t.Qty) {
 			qty[t.Symbol] = 0
 		}
 	}
@@ -307,7 +313,7 @@ func attribute(trades []Trade, marks map[string]float64, key func(Trade) string)
 	for _, t := range trades {
 		q, left := signedQty(t), t.Qty
 		book := lots[t.Symbol]
-		for len(book) > 0 && left > dust && (book[0].qty > 0) != (q > 0) {
+		for len(book) > 0 && !flat(left, t.Qty) && (book[0].qty > 0) != (q > 0) {
 			l := &book[0]
 			take := min(math.Abs(l.qty), left)
 			s := src(l.source)
@@ -315,11 +321,11 @@ func attribute(trades []Trade, marks map[string]float64, key func(Trade) string)
 			s.Fees += t.Fee * take / t.Qty
 			l.qty -= take * sign(l.qty)
 			left -= take
-			if math.Abs(l.qty) < dust {
+			if flat(l.qty, t.Qty) {
 				book = book[1:]
 			}
 		}
-		if left > dust { // open, add, or the rest of a flip
+		if !flat(left, t.Qty) { // open, add, or the rest of a flip
 			s := src(key(t))
 			s.Trades++
 			s.Fees += t.Fee * left / t.Qty
@@ -350,17 +356,28 @@ func sortSources(out []SourcePnl) {
 
 // withPredictions appends the "prediction" source when there are stakes: the
 // positions opened, and their settled P&L as realized (no fees, no open P&L:
-// open stakes sit at cost).
+// open stakes sit at cost). A perp account's cash movements join as the sources
+// "funding" and "insurance", with no trades of their own.
+// ponytail: funding is one account-level row; split it over the lots held each hour if users ask what a source paid.
 func withPredictions(sources []SourcePnl, stakes []stake) []SourcePnl {
 	if len(stakes) == 0 {
 		return sources
 	}
-	s := SourcePnl{Source: "prediction", Trades: len(stakes)}
+	by := map[string]*SourcePnl{}
 	for _, st := range stakes {
-		s.RealizedPnl += st.pnl
+		name := cmp.Or(st.kind, "prediction")
+		if by[name] == nil {
+			by[name] = &SourcePnl{Source: name}
+		}
+		if st.kind == "" {
+			by[name].Trades++
+		}
+		by[name].RealizedPnl += st.pnl
 	}
-	s.TotalPnl = s.RealizedPnl
-	sources = append(sources, s)
+	for _, s := range by {
+		s.TotalPnl = s.RealizedPnl
+		sources = append(sources, *s)
+	}
 	sortSources(sources)
 	return sources
 }

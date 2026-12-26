@@ -8,6 +8,8 @@ import {
   assetName,
   fxNote,
   isStockPerp,
+  perpVenue,
+  POPDEX_PERPS,
   MARKET_GROUPS,
   marketGroup,
   VENUE_GROUPS,
@@ -74,6 +76,13 @@ describe('describeIndicator', () => {
     [{ kind: 'bb_upper', period: 20, stdDev: 2.5 }, 'the upper Bollinger band (20, 2.5σ)'],
     [{ kind: 'atr', period: 14 }, 'ATR(14)'],
     [{ kind: 'roc', period: 9 }, 'ROC(9)'],
+    [{ kind: 'wma', period: 9 }, 'WMA(9)'],
+    [{ kind: 'hma', period: 55 }, 'HMA(55)'],
+    [{ kind: 'adx', period: 14 }, 'ADX(14)'],
+    [{ kind: 'supertrend', period: 10, multiplier: 3 }, 'SuperTrend(10, 3)'],
+    [{ kind: 'atr_stop', period: 10, multiplier: 1.5 }, 'the ATR trailing stop (10, 1.5×)'],
+    [{ kind: 'stoch_k', period: 14, smooth: 3 }, 'stochastic %K(14, 3)'],
+    [{ kind: 'stoch_d', period: 14, smooth: 3, signal: 3 }, 'stochastic %D(14, 3, 3)'],
     [{ kind: 'const', value: 0.12345 }, '0.1235'],
     [{ kind: 'sma', period: NaN }, 'SMA(?)'],
     [{ kind: 'wobble' } as never, 'wobble'],
@@ -174,7 +183,7 @@ describe('formatting', () => {
     expect([fmtDD(18.42), fmtDD(0), fmtDD(undefined)]).toEqual(['−18.4%', '0.0%', '—'])
     expect([fmtNum(1.416), fmtNum(null), fmtNum(Infinity)]).toEqual(['1.42', '—', '—'])
     expect([assetName('SOL'), assetName('AAVE'), assetName('ZZZ')]).toEqual(['Solana', 'Aave', 'ZZZ'])
-    expect(SYMBOLS).toHaveLength(107 + 138) // crypto and perps, then the quote feeds
+    expect(SYMBOLS).toHaveLength(139 + 138) // crypto and perps, then the quote feeds
     expect([SYMBOLS[11][0], SYMBOLS[39][0]]).toEqual(['PAXG', 'STX'])
     expect([SYMBOLS[40][0], SYMBOLS[68][0], SYMBOLS[69][0], SYMBOLS[77][0]]).toEqual(['ZEC', 'PENDLE', 'NVDA', 'XYZ100'])
     expect([assetName('SP500'), assetName('XYZ100')]).toEqual(['S&P 500 perp', 'XYZ100 perp'])
@@ -182,7 +191,10 @@ describe('formatting', () => {
     // The second batch appends twelve US stocks, then seven Asia perps; nothing before them moves.
     expect([SYMBOLS[88][0], SYMBOLS[99][0], SYMBOLS[100][0], SYMBOLS[106][0]]).toEqual(['PLTR', 'CRWV', 'SKHY', 'KSTR'])
     expect([assetName('MSTR'), assetName('KIOXIA'), assetName('CXMT')]).toEqual(['Strategy Inc (MicroStrategy)', 'Kioxia Holdings', 'CXMT (ChangXin Memory)'])
-    expect([SYMBOLS[107][0], SYMBOLS[174][0], SYMBOLS[244][0], assetName('DBS')]).toEqual(['HSDT', 'KEPPEL', 'LPL', 'DBS Group'])
+    // The 32 only PopDEX lists, then the quote feeds.
+    expect([SYMBOLS[107][0], SYMBOLS[138][0], perpVenue('AVGO'), perpVenue('NVDA')]).toEqual(['AVGO', 'KR200', 'PopDEX', 'Hyperliquid'])
+    expect(SYMBOLS.slice(107, 139).map(([s]) => s)).toEqual([...POPDEX_PERPS])
+    expect([SYMBOLS[139][0], SYMBOLS[206][0], SYMBOLS[276][0], assetName('DBS')]).toEqual(['HSDT', 'KEPPEL', 'LPL', 'DBS Group'])
   })
 })
 
@@ -220,7 +232,7 @@ describe('markets by region', () => {
     expect(SYMBOLS.slice(88, 100).map(([s]) => symbolGroup(s))).toEqual(Array(12).fill('us'))
     expect(SYMBOLS.slice(100, 107).map(([s]) => symbolGroup(s))).toEqual(Array(7).fill('asia'))
     expect([marketGroup(a('KIOXIA', 'stock')), marketGroup(a('PLTR', 'stock')), marketGroup(a('CXMT', 'stock', { region: 'asia' }))]).toEqual(['asia', 'us', 'asia'])
-    expect(SYMBOLS.filter(([s]) => isStockPerp(s))).toHaveLength(38)
+    expect(SYMBOLS.filter(([s]) => isStockPerp(s))).toHaveLength(70)
   })
 
   it('labels the regular session by its venue, keeping the US wording for an API without one', () => {

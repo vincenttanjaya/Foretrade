@@ -311,7 +311,11 @@ func (h *handler) deploy(w http.ResponseWriter, r *http.Request) {
 		if disabled {
 			return app.ErrNotFound
 		}
-		if _, err := h.d.Paper.LockTx(ctx, tx, uid, nil); err != nil {
+		ledger, err := h.d.Paper.LockTx(ctx, tx, uid, nil)
+		if err != nil {
+			return err
+		}
+		if err := ledger.CheckAutomation(spec.Symbol, nil); err != nil { // an account on perp rules trades perps only
 			return err
 		}
 		if slices.ContainsFunc(market.Core, func(a market.AssetInfo) bool { return a.Symbol == spec.Symbol }) {
@@ -323,7 +327,6 @@ func (h *handler) deploy(w http.ResponseWriter, r *http.Request) {
 				return &app.Conflict{Msg: "Stop your copy plans before deploying a core-asset autopilot."}
 			}
 		}
-		var err error
 		p, err = scan(tx.QueryRow(ctx, `insert into autopilots(user_id,strategy_id,name,spec,allocation_usd,max_drawdown_pct,status,peak_equity)
    values($1,$2,$3,$4,$5,$6,'running',$5) on conflict(user_id) where status='running' do nothing returning `+columns, uid, st.ID, st.Name, spec, req.AllocationUsd, req.MaxDrawdownPct))
 		return err
@@ -460,7 +463,7 @@ func (h *handler) stop(w http.ResponseWriter, r *http.Request) {
 		app.WriteError(w, err)
 		return
 	}
-	if err := p.sync(ctx, h.d, pf, now); err != nil {
+	if err := p.sync(ctx, h.d, now); err != nil {
 		app.WriteError(w, err)
 		return
 	}
@@ -471,6 +474,9 @@ func (h *handler) stop(w http.ResponseWriter, r *http.Request) {
 		mark, err := h.d.Market.Price(ctx, p.Spec.Symbol)
 		if err == nil {
 			trades, after, err = p.trade(ctx, h.d, "flat", mark, now)
+		}
+		if errors.Is(err, paper.ErrPositionChanged) { // a stop or a sale got in between; nothing filled
+			err = &app.Conflict{Msg: "The position just changed. Try again."}
 		}
 		if err != nil {
 			app.WriteError(w, err)
@@ -541,19 +547,19 @@ func round2(x float64) float64 { return math.Round(x*100) / 100 }
 
 // usd is "$5,000", "$142.10" or "$0.2013".
 func usd(x float64) string {
-	if math.Abs(x) < 1 {
+	if x < 0 {
+		return "-" + usd(-x)
+	}
+	if x < 1 {
 		return "$" + strconv.FormatFloat(x, 'g', 4, 64)
 	}
-	whole, frac, _ := strings.Cut(strconv.FormatFloat(math.Abs(x), 'f', 2, 64), ".")
+	whole, frac, _ := strings.Cut(strconv.FormatFloat(x, 'f', 2, 64), ".")
 	for i := len(whole) - 3; i > 0; i -= 3 {
 		whole = whole[:i] + "," + whole[i:]
 	}
 	s := "$" + whole
 	if frac != "00" {
 		s += "." + frac
-	}
-	if x < 0 {
-		s = "-" + s
 	}
 	return s
 }

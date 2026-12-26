@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app/apptest"
+	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo/yahootest"
 )
 
 // Compatibility callers still send USD amounts. New notifications preserve
@@ -32,7 +33,12 @@ func TestNewForeignNotifyAlertsAlwaysUseNativeCurrency(t *testing.T) {
 
 	// The new native alerts stay active at SGD 27 even when its USD value
 	// falls below the old $20 input. A USD paper order still crosses at $20.
-	sgd(e, 27, 30, 40, 27)
+	current := func(last float64) { // a quote of this moment: an order alert waits out a stale one
+		c := yahootest.Daily("D05.SI", "SGD", 30, 40, last)
+		c.Meta.PriceTime = new(time.Now())
+		e.Yahoo.Set(c)
+	}
+	current(27)
 	e.Yahoo.SetFX("SGD", 0.5)
 	e.Market.Now = func() time.Time { return time.Now().Add(31 * time.Minute) }
 	if _, err := e.Market.FreshAssets(ctx); err != nil {
@@ -50,7 +56,7 @@ func TestNewForeignNotifyAlertsAlwaysUseNativeCurrency(t *testing.T) {
 		t.Fatalf("USD order did not keep its trigger basis: %+v", got)
 	}
 
-	sgd(e, 24, 30, 40, 24)
+	current(24)
 	e.Market.Now = func() time.Time { return time.Now().Add(62 * time.Minute) }
 	if err := checkPrices(ctx, e.Deps); err != nil {
 		t.Fatal(err)

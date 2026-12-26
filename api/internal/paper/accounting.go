@@ -32,7 +32,12 @@ type Fill struct {
 // reducing books P&L against it, and a flip opens the remainder at price.
 // The fee is FeeRate of the notional; price should already be a FillPrice.
 func Book(qty, avg, tradeQty, price float64) Fill {
-	f := Fill{Qty: qty + tradeQty, Fee: math.Abs(tradeQty) * price * FeeRate}
+	return BookAt(qty, avg, tradeQty, price, FeeRate)
+}
+
+// BookAt is Book at an account's own fee rate (Portfolio.FeeRate).
+func BookAt(qty, avg, tradeQty, price, feeRate float64) Fill {
+	f := Fill{Qty: qty + tradeQty, Fee: math.Abs(tradeQty) * price * feeRate}
 	f.CashDelta = -tradeQty*price - f.Fee
 	switch {
 	case qty == 0 || (qty > 0) == (tradeQty > 0): // open or add
@@ -44,11 +49,18 @@ func Book(qty, avg, tradeQty, price float64) Fill {
 		f.Realized = math.Abs(qty) * (price - avg) * sign(qty)
 		f.AvgPrice = price
 	}
-	if math.Abs(f.Qty) < dust {
+	if flat(f.Qty, tradeQty) {
 		f.Qty, f.AvgPrice = 0, 0
 	}
 	f.Realized -= f.Fee
 	return f
+}
+
+// flat reports that rest, what a fill of traded units left, is nothing: under
+// dust, or a float rounding error of a large fill (ten million units of a
+// one-cent coin round to more than dust).
+func flat(rest, traded float64) bool {
+	return math.Abs(rest) < max(dust, 1e-12*math.Abs(traded))
 }
 
 func sign(x float64) float64 {
@@ -104,13 +116,13 @@ func markOf(marks map[string]float64, sym string, p position) float64 {
 // ponytail: open stakes are valued at cost until settlement; mark-to-market from the refreshed yesPrice later
 func buildPortfolio(a account, positions map[string]position, marks map[string]float64) Portfolio {
 	p := Portfolio{Revision: a.Revision, Cash: a.Cash, StartingBalance: a.StartingBalance, RealizedPnl: a.RealizedPnl, Positions: []Position{},
-		PredictionStakes: a.Staked}
+		PredictionStakes: a.Staked, Mode: a.Mode}
 	for sym, pos := range positions {
 		mark := markOf(marks, sym, pos)
 		cost := math.Abs(pos.Qty) * pos.AvgPrice
 		pp := Position{Symbol: sym, Qty: pos.Qty, AvgPrice: pos.AvgPrice, MarkPrice: mark,
 			MarketValue: pos.Qty * mark, UnrealizedPnl: (mark - pos.AvgPrice) * pos.Qty,
-			StopLoss: pos.StopLoss, TakeProfit: pos.TakeProfit}
+			StopLoss: pos.StopLoss, TakeProfit: pos.TakeProfit, Exits: pos.exitsView(a.feeRateOn(sym))}
 		if cost > 0 {
 			pp.UnrealizedPnlPct = pp.UnrealizedPnl / cost * 100
 		}
@@ -124,5 +136,8 @@ func buildPortfolio(a account, positions map[string]position, marks map[string]f
 		p.TotalPnlPct = p.TotalPnl / a.StartingBalance * 100
 	}
 	p.BuyingPower = max(maxGross*p.Equity-p.GrossExposure, 0)
+	if a.Mode == ModePerp {
+		p.addMargin(a, positions, marks)
+	}
 	return p
 }

@@ -5,11 +5,15 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  // The artwork fixture is compiled only into the local mock build. It renders
-  // the real AssetIcon at review sizes without adding an application route.
-  build: process.env.VITE_API_URL === 'http://localhost:4010' ? {
-    rollupOptions: { input: { app: 'index.html', artwork: 'e2e/artwork-gallery.html' } },
-  } : undefined,
+  build: {
+    // Fonts stay files: an inlined one would travel in the stylesheet on every first visit, needed or not.
+    assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),
+    // The artwork fixture is compiled only into the local mock build. It renders
+    // the real AssetIcon at review sizes without adding an application route.
+    rollupOptions: process.env.VITE_API_URL === 'http://localhost:4010'
+      ? { input: { app: 'index.html', artwork: 'e2e/artwork-gallery.html' } }
+      : undefined,
+  },
   server: { port: 5173, strictPort: true },
   test: {
     environment: 'jsdom',

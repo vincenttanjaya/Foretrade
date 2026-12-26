@@ -1,6 +1,8 @@
 // Package notify delivers one bell item outside the app: an email through
-// Amazon SES, or a post to the user's own Lark custom bot. It knows nothing of
-// alerts or users; internal/alerts decides what to send and to whom.
+// Amazon SES, a post to the user's own Lark custom bot, a push to their phone
+// or browser (webpush.go), or a message from their own Telegram bot
+// (telegram.go). It knows nothing of alerts or users; internal/alerts decides
+// what to send and to whom.
 package notify
 
 import (
@@ -28,6 +30,11 @@ import (
 // Message is one bell item as sent: Link is absolute (the web app's origin + the item's path).
 type Message struct {
 	Title, Body, Link string
+
+	// Push and Telegram only.
+	Path    string // Link within the web app: a push opens it in the app the phone already has
+	Tag     string // a second push with it replaces the first on the lock screen
+	Urgency string // low, normal ("") or urgent (package bell)
 }
 
 // Mailer sends one email.
@@ -69,7 +76,7 @@ func emailBodies(m Message) (string, string) {
 	text := m.Body + "\n\n" + m.Link + "\n\n— Foretrade (paper trading). Turn these emails off in Account → Notifications.\n"
 	page := `<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;font-size:15px;line-height:1.5;color:#111">` +
 		`<p style="font-size:17px;font-weight:600;margin:0 0 8px">` + html.EscapeString(m.Title) + `</p>` +
-		`<p style="margin:0 0 16px">` + html.EscapeString(m.Body) + `</p>` +
+		`<p style="margin:0 0 16px">` + strings.ReplaceAll(html.EscapeString(m.Body), "\n", "<br>") + `</p>` +
 		`<p style="margin:0 0 24px"><a href="` + html.EscapeString(m.Link) + `">Open in Foretrade</a></p>` +
 		`<p style="font-size:12px;color:#666;margin:0">Paper trading only. Turn these emails off in Account → Notifications.</p></div>`
 	return text, page
@@ -138,7 +145,7 @@ func (l *Lark) Send(ctx context.Context, webhook, secret string, m Message) erro
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("lark: %w", err)
+		return fmt.Errorf("lark: %w", withoutURL(err)) // the URL holds the webhook's token
 	}
 	defer resp.Body.Close()
 	var out struct {

@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net"
 	"net/http"
@@ -43,6 +44,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/config"
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm/llmtest"
+	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market/markettest"
 	"github.com/vincenttanjaya/Foretrade/api/internal/store"
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo"
@@ -51,7 +53,40 @@ import (
 
 func TestMain(m *testing.M) {
 	time.Local = time.UTC // as main does, before any goroutine reads it
-	os.Exit(m.Run())
+	reached := loopbackOnly()
+	code := m.Run()
+	if hosts := reached(); len(hosts) > 0 {
+		fmt.Fprintln(os.Stderr, "FAIL: tests make no network calls, but these hosts were dialled (and refused):", hosts)
+		code = 1
+	}
+	os.Exit(code)
+}
+
+// loopbackOnly makes the default transport refuse every address that is not
+// this machine, and returns a func that lists the hosts it refused. The fear
+// and greed index has no base URL to fake, so its refusal is expected.
+func loopbackOnly() (reached func() []string) {
+	var mu sync.Mutex
+	refused := map[string]bool{}
+	t := http.DefaultTransport.(*http.Transport)
+	dial := t.DialContext
+	t.Proxy = nil
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, _, _ := net.SplitHostPort(addr)
+		if ip := net.ParseIP(host); host == "localhost" || ip != nil && ip.IsLoopback() {
+			return dial(ctx, network, addr)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		refused[host] = true
+		return nil, fmt.Errorf("integration tests do not dial %s", addr)
+	}
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		delete(refused, "api.alternative.me")
+		return slices.Sorted(maps.Keys(refused))
+	}
 }
 
 const (
@@ -66,18 +101,22 @@ const (
 )
 
 type options struct {
-	runtime *runOptions                         // private lifecycle observation, with production defaults otherwise
-	credits int                                 // AI_DAILY_CREDITS; 0 → the default 500
-	demo    bool                                // DEMO_EMAIL/DEMO_PASSWORD set: the demo user is upserted at boot
-	brave   bool                                // BRAVE_API_KEY and CRAWL_TOKEN set: search on, the news wire ingests at boot
-	model   func(llmtest.Request) llmtest.Reply // Bedrock's answers besides the market brief; nil → a call fails the test
-	gamma   http.HandlerFunc                    // POLYMARKET_BASE (Polymarket's Gamma API); nil → every search finds no events
-	live    bool                                // LIVE_ARENA on: the shared live desk steps at boot (its model calls go to model)
-	yahoo   func(*yahootest.Fake)               // Yahoo data served from boot: the screener's boot run reads the first 3 constituents
-	deep    bool                                // FORECAST_RESEARCH_MODE=deep; off pins quick, so forecasts keep the one-shot research plan
-	methods bool                                // FORECAST_METHODS on; off pins the event-frame roles and prompts for every question
-	signals bool                                // the signals board's job runs: it analyses every instrument at boot, so only tests that read a computed board opt in
-	rt      *realtimeOpts                       // real-time sources (KRX's alone by default) against a fake host, on the market's own clock; nil: every source off
+	runtime  *runOptions                         // private lifecycle observation, with production defaults otherwise
+	credits  int                                 // AI_DAILY_CREDITS; 0 → the default 500
+	demo     bool                                // DEMO_EMAIL/DEMO_PASSWORD set: the demo user is upserted at boot
+	brave    bool                                // BRAVE_API_KEY and CRAWL_TOKEN set: search on, the news wire ingests at boot
+	model    func(llmtest.Request) llmtest.Reply // Bedrock's answers besides the market brief; nil → a call fails the test
+	gamma    http.HandlerFunc                    // POLYMARKET_BASE (Polymarket's Gamma API); nil → every search finds no events
+	live     bool                                // LIVE_ARENA on: the shared live desk steps at boot (its model calls go to model)
+	yahoo    func(*yahootest.Fake)               // Yahoo data served from boot: the screener's boot run reads the first 3 constituents
+	deep     bool                                // FORECAST_RESEARCH_MODE=deep; off pins quick, so forecasts keep the one-shot research plan
+	value    bool                                // VALUE_COMPANIES=1: the conviction ideas job reads its first company, NVDA, at boot
+	earnings bool                                // the event calendar's job reads report dates
+	methods  bool                                // FORECAST_METHODS on; off pins the event-frame roles and prompts for every question
+	secret   string                              // SECRET_KEY; "" → none, so no push and no Telegram
+	signals  bool                                // the signals board's job runs: it analyses every instrument at boot, so only tests that read a computed board opt in
+	rt       *realtimeOpts                       // real-time sources (KRX's alone by default) against a fake host, on the market's own clock; nil: every source off
+	futures  bool                                // Binance's stock perps, from the fake
 }
 
 // realtimeOpts switches real-time sources on against base, with the market
@@ -140,13 +179,16 @@ func boot(t *testing.T, o options) *server {
 	isolateAWS(t, *s.bedrock.Config().BaseEndpoint)
 	env := map[string]string{
 		"DATABASE_URL": dsn, "PORT": "0", "ALLOWED_ORIGINS": origin + "," + adminOrigin, "ADMIN_ORIGINS": adminOrigin,
-		"AI_PROVIDER": "bedrock", "AI_MODEL": llmtest.Model, "AI_BASE_URL": "", "AI_API_KEY": "", "AI_EFFORT": "", "SECRET_KEY": "",
+		"AI_PROVIDER": "bedrock", "AI_MODEL": llmtest.Model, "AI_BASE_URL": "", "AI_API_KEY": "", "AI_EFFORT": "", "SECRET_KEY": o.secret, "SECRET_KEY_PREVIOUS": "",
 		"COOKIE_SECURE": "false", "AI_DAILY_CREDITS": strconv.Itoa(cmp.Or(o.credits, 500)), "MODEL_KNOWLEDGE_CUTOFF": "2026-06-30",
-		"BINANCE_BASE": s.binance.URL, "HYPERLIQUID_BASE": s.binance.URL /* markettest answers Hyperliquid's /info */, "DEMO_EMAIL": "", "DEMO_PASSWORD": "", "DEMO_NAME": "",
+		"BINANCE_BASE": s.binance.URL, "HYPERLIQUID_BASE": s.binance.URL, "POPDEX_BASE": s.binance.URL /* markettest answers for both */, "DEMO_EMAIL": "", "DEMO_PASSWORD": "", "DEMO_NAME": "",
 		"BRAVE_API_KEY": "", "BRAVE_BASE": "", "BRAVE_DAILY_LIMIT": "", "CRAWL_BASE": "http://127.0.0.1:1", "CRAWL_TOKEN": "",
 		"LIVE_ARENA": "off", // the live desk would call the model at boot; TestIntegrationLiveArena turns it on
 		"YAHOO_BASE": s.yahoo.Serve(t), "SCREENER_MAX_TICKERS": "3",
-		"QUOTES_REALTIME": "", "QUOTES_REALTIME_BASE": "", // no real-time source reaches out; TestIntegrationRealtimeQuotes points one at a fake
+		"VALUE_COMPANIES": "off", "SEC_USER_AGENT": "", "SEC_BASE": "", // the conviction ideas job only where a test asks for it
+		"EARNINGS_DATES":       "off",                          // the calendar's job too
+		"BINANCE_FUTURES_BASE": "off",                          // Binance's stock perps only where a test asks for them
+		"QUOTES_REALTIME":      "", "QUOTES_REALTIME_BASE": "", // no real-time source reaches out; TestIntegrationRealtimeQuotes points one at a fake
 		"FORECAST_RESEARCH_MODE": "quick", "FORECAST_RESEARCH_SEARCHES": "", // deep research only where a test asks for it
 		"FORECAST_METHODS": "off", // the desk's per-frame methods only where a test asks for them
 	}
@@ -155,6 +197,16 @@ func boot(t *testing.T, o options) *server {
 	}
 	if o.methods {
 		env["FORECAST_METHODS"] = "on"
+	}
+	if o.futures {
+		env["BINANCE_FUTURES_BASE"] = s.binance.URL
+		t.Cleanup(func() { market.RestoreFutures(nil) })
+	}
+	if o.value {
+		env["VALUE_COMPANIES"] = "1"
+	}
+	if o.earnings {
+		env["EARNINGS_DATES"] = ""
 	}
 	if o.live {
 		env["LIVE_ARENA"] = "on"
@@ -639,7 +691,7 @@ func isTime(t *testing.T, v any, path string) time.Time {
 
 // Contract §3 field sets, for shape.
 const (
-	userKeys       = "id email name role profile"
+	userKeys       = "id email name role managed profile"
 	creditsKeys    = "used limit resetsAt"
 	assetKeys      = "symbol pair name price change24hPct high24h low24h volume24hUsd range24hSource class venue session sessionChangeAt region sessionVenue underlying localCurrency"
 	candleKeys     = "t o h l c v"
@@ -649,13 +701,15 @@ const (
 	bucketKeys     = "label lo hi p"
 	tradeKeys      = "id symbol side qty price notional fee realizedPnl source note createdAt ref"
 	positionKeys   = "symbol qty avgPrice markPrice marketValue unrealizedPnl unrealizedPnlPct stopLoss takeProfit"
-	portfolioKeys  = "revision cash equity startingBalance unrealizedPnl realizedPnl totalPnl totalPnlPct grossExposure buyingPower positions predictionStakes"
+	portfolioKeys  = "revision cash equity startingBalance unrealizedPnl realizedPnl totalPnl totalPnlPct grossExposure buyingPower positions predictionStakes mode"
 	planKeys       = "symbol style direction entry stopLoss takeProfit riskReward confidence horizon rationale invalidation catalysts suggestedNotional interval higherTrend desk generatedAt"
 	newsKeys       = "id title url source description publishedAt symbols topic regions hasContent"
 	briefKeys      = "id headline summary bullets sentiment articleCount window createdAt"
 	specKeys       = "name symbol interval bars longEntry longExit stopLossPct positionPct feePct"
 	metricsKeys    = "totalReturnPct annualizedReturnPct buyHoldReturnPct sharpe sortino volatilityAnnPct maxDrawdownPct calmar winRatePct trades profitFactor exposurePct feesPct startT endT bars"
-	strategyKeys   = "id name description author prompt spec metrics equity benchmark trades explanation shortSample createdAt community forward"
+	strategyKeys   = "id name description author prompt spec metrics equity benchmark trades explanation shortSample createdAt community forward imported signal watching"
+	importedKeys   = "language title author license carried left"
+	signalKeys     = "side since asOf"
 	stratSumKeys   = "id name author symbol interval metrics sparkline shortSample createdAt community forward"
 	forwardKeys    = "since basis metrics early asOf stale reason equity benchmark trades"
 	fwdSumKeys     = "since basis metrics early asOf stale reason"
@@ -797,6 +851,13 @@ func (f *fakeWeb) queries() []url.Values {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.params)
+}
+
+// marketClient reads the fake exchange with a cold cache, so it sees a price just set.
+func (s *server) marketClient() *market.Client {
+	c := market.NewClient(s.binance.URL)
+	c.HyperliquidBase, c.PopdexBase = s.binance.URL, s.binance.URL
+	return c
 }
 
 func (f *fakeWeb) seen() ([]search, []string) {

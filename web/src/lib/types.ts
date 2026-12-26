@@ -2,6 +2,8 @@
 // Timestamps are ISO strings except `t` fields (unix seconds). Percentages are already ×100,
 // probabilities are 0..1.
 
+import type { ExitPlan, OrderGroup, PositionExits } from './exits'
+
 // ── Auth & credits ──────────────────────────────────────────────────────────
 export type RiskProfile = 'conservative' | 'balanced' | 'aggressive'
 export type Memory = { id: string; text: string; at: string }
@@ -19,7 +21,14 @@ export type ProfilePreferences = Pick<Profile, 'enabled' | 'riskProfile' | 'styl
 export type UpdateProfileRequest = ProfilePreferences & { revision: number }
 export type MemoryProposal = { proposalId: string; text: string; status: 'open' | 'confirmed' | 'deleted'; memoryId?: string }
 export type ConfirmMemoryRequest = Pick<MemoryProposal, 'proposalId' | 'text'>
-export type User = { id: string; email: string; name: string; role: 'user' | 'admin'; profile: Profile }
+export type User = {
+  id: string
+  email: string
+  name: string
+  role: 'user' | 'admin'
+  managed: boolean // the server's environment sets this account's password; it can't be changed in the app
+  profile: Profile
+}
 export type Credits = { used: number; limit: number; resetsAt: string } // per user per UTC day
 
 // ── Market ──────────────────────────────────────────────────────────────────
@@ -37,7 +46,7 @@ export type Asset = {
   low24h: number
   volume24hUsd: number
   class: 'crypto' | 'stock' | 'index'
-  venue: 'binance' | 'hyperliquid' | 'yahoo' // yahoo: a quote-feed stock (contract §2), priced in USD from Yahoo
+  venue: 'binance' | 'hyperliquid' | 'popdex' | 'yahoo' | 'binance-futures' // popdex: the perps only PopDEX lists; binance-futures: a Binance stock perp (binance.ts); yahoo: a quote-feed stock (contract §2), priced in USD from Yahoo
   session: 'open' | 'closed' | null // regular session of `sessionVenue` (NYSE before the field existed)
   sessionChangeAt: string | null
   range24hSource: 'ticker' | 'hourly_candles' | 'session' | 'unavailable' // session: a quote feed's latest regular session
@@ -65,7 +74,7 @@ export type Instrument = {
   localCurrency: NonNullable<Asset['localCurrency']> | null
   underlying: string | null
   yahoo: string | null // the Yahoo ticker ("D05.SI", "6501.T"); null for crypto and XYZ100
-  listed: boolean
+  listed: boolean // outside the named universe: an Asian index stock, or a stock only Binance prices
   index: string | null // a listed row's index ("Nikkei 225"), '' once it left every list; null for every named row
 }
 
@@ -101,10 +110,10 @@ export type QuoteTimeBasis = 'trade' | 'volume' | 'snapshot'
 
 export type Candle = { t: number; o: number; h: number; l: number; c: number; v: number } // t = open time
 
-/** Hyperliquid perp context; crypto paper fills use Binance spot, stock and index perps use their Hyperliquid marks. */
+/** Perp context from the venue that prices the symbol here (Hyperliquid for crypto), or PopDEX's own with `venue=popdex`. */
 export type Derivatives = {
   symbol: string
-  venue: 'Hyperliquid'
+  venue: 'Hyperliquid' | 'PopDEX' | 'Binance'
   markPrice: number
   fundingRatePct: number // hourly × 100
   fundingAnnualizedPct: number
@@ -112,6 +121,8 @@ export type Derivatives = {
   premiumPct: number
   volume24hUsd: number
   asOf: string
+  fundingIntervalHours?: number // Binance: settled every 4 or 8 hours; fundingRatePct is that rate per hour
+  nextFundingAt?: string
 }
 
 export type Analysis = {
@@ -266,7 +277,7 @@ export type OutlookLongHorizon = {
 
 // ── Paper trading ───────────────────────────────────────────────────────────
 export type Side = 'buy' | 'sell'
-export type TradeSource = 'manual' | 'copilot' | 'agent' | 'portfolio' | 'stop_loss' | 'take_profit' | 'autopilot' | 'alert' | 'copy'
+export type TradeSource = 'manual' | 'copilot' | 'agent' | 'portfolio' | 'stop_loss' | 'take_profit' | 'autopilot' | 'alert' | 'copy' | 'liquidation'
 
 export type Position = {
   symbol: string
@@ -278,6 +289,8 @@ export type Position = {
   unrealizedPnlPct: number
   stopLoss: number | null
   takeProfit: number | null
+  exits?: PositionExits // targets, break-even move and trailing stop, when it has any
+  perp?: PerpPosition // accounts on perp exchange rules only
 }
 
 export type Portfolio = {
@@ -293,7 +306,52 @@ export type Portfolio = {
   positions: Position[]
   revision?: number // bumps on every committed account change; absent from APIs that predate it
   predictionStakes?: number // Σ cost of open paper prediction positions; in equity at cost (absent on older accounts)
+  mode?: AccountMode // absent reads as standard
+  perp?: PerpAccount // accounts on perp exchange rules only
 }
+
+/** The rules a paper account trades under, chosen when it is reset (contract "Perp accounts"). */
+export type AccountMode = 'standard' | 'perp'
+export type PerpAccount = {
+  feeRate: number // taker fee, a fraction
+  marginEquity: number // equity without open prediction stakes
+  marginUsed: number // Σ initial margin
+  freeMargin: number
+  maintenanceMargin: number
+  marginRatioPct: number | null // maintenance / marginEquity; liquidated at 100, null with nothing open
+  funding: number // net since the reset, < 0 = paid
+  fundingMissedHours: number // position-hours with no rate: nothing was charged
+  unpriced: string[] // positions without a live mark: liquidation waits for them
+}
+export type PerpPosition = {
+  leverage: number
+  maxLeverage: number
+  marginUsed: number
+  maintenanceMargin: number
+  liquidationPrice: number | null // every other mark unchanged; null = no price of this one alone
+  funding: number // net since it opened
+}
+export type PerpTerms = {
+  maxLeverage: number // of the first tier
+  tiers: { upTo: number; maxLeverage: number; maintenanceRate: number }[] // each for the part of the position's value inside it
+  contract: string // PopDEX's; '' = it lists none, and the terms are our estimate
+  venue?: 'Binance' // whose contract and terms, when not PopDEX's
+  asOf?: string
+  feeRate?: number // that venue's taker fee, in place of PerpRules.feeRate
+  estimated?: boolean // no tiers are known for the contract: the most cautious ones stand in
+  wholeTier?: boolean // the whole value takes the leverage of the tier it falls in
+  noClosingFee?: boolean // maintenance has no fee on top
+}
+/** GET /api/portfolio/perp-rules. A symbol that is missing has no perpetual here. */
+export type PerpRules = {
+  asOf: string // YYYY-MM-DD
+  feeRate: number
+  slippage: number
+  symbols: Record<string, PerpTerms>
+  estimates: string[] // plain sentences for the user
+}
+/** GET /api/portfolio/funding: cash a perp account moved without a trade. */
+export type PerpCashEntry = { kind: 'funding' | 'insurance'; symbol: string; at: string; qty: number; price: number; rate: number; amount: number }
 
 export type Trade = {
   id: string
@@ -329,9 +387,12 @@ export type OrderRequest = {
   qty?: number
   stopLoss?: number
   takeProfit?: number
-  source?: Exclude<TradeSource, 'stop_loss' | 'take_profit'>
+  source?: Exclude<TradeSource, 'stop_loss' | 'take_profit' | 'liquidation'>
   note?: string
-  proposalId?: string // the agent card being confirmed: a repeat is 409 conflict
+  leverage?: number // perp accounts only: 1..the symbol's cap, for the whole position
+  exits?: ExitPlan
+  proposalId?: string // the agent card being confirmed, or a ticket's own id (lib/retryId.ts): a repeat is 409 conflict
+  accept?: string[] // the user's own reminders they ticked to go past (lib/plan.ts)
 }
 
 // ── Agent chat ──────────────────────────────────────────────────────────────
@@ -982,7 +1043,10 @@ export type TrackClaim = {
 // ── Strategy studio ─────────────────────────────────────────────────────────
 export type Indicator =
   | { kind: 'price' } // close
-  | { kind: 'sma' | 'ema' | 'rsi' | 'roc' | 'atr' | 'highest' | 'lowest' | 'volume_sma'; period: number }
+  | { kind: 'sma' | 'ema' | 'wma' | 'hma' | 'rsi' | 'roc' | 'atr' | 'adx' | 'highest' | 'lowest' | 'volume_sma'; period: number }
+  | { kind: 'supertrend' | 'atr_stop'; period: number; multiplier: number } // the trailing line, `multiplier` ATRs away
+  | { kind: 'stoch_k'; period: number; smooth: number } // smooth: SMA of raw %K, 1 = none
+  | { kind: 'stoch_d'; period: number; smooth: number; signal: number }
   | { kind: 'bb_upper' | 'bb_lower'; period: number; stdDev: number }
   | { kind: 'macd' | 'macd_signal'; fast: number; slow: number; signal: number }
   | { kind: 'volume' }
@@ -1037,7 +1101,8 @@ export type BacktestTrade = {
   entry: number
   exit: number
   pnlPct: number
-  reason: 'signal' | 'stop_loss' | 'trailing_stop' | 'take_profit' | 'end'
+  reason: 'signal' | 'stop_loss' | 'trailing_stop' | 'take_profit' | 'liquidation' | 'end' // liquidation: under perp rules
+  equityPct?: number // under perp rules: what the trade did to the whole account, funding included
 }
 
 export type Point = { t: number; v: number } // unix seconds
@@ -1060,6 +1125,27 @@ export type Strategy = {
   createdAt: string
   community?: CommunityInfo | null // null for built-in Labs (optional for older fixtures)
   forward?: StrategyForward | null // every API body; optional/null only for legacy fixtures
+  imported?: StrategyImport | null // read from a pasted script; null otherwise and on another user's strategy
+  signal?: StrategySignal | null // null while market data is unavailable (optional for older fixtures)
+  watching?: boolean // the user hears when `signal` changes side (optional for older fixtures)
+  follows?: string[] // the other markets they follow these rules on; absent without any, and in lists
+}
+
+/** Where a strategy read from a pasted chart script came from. The script itself is never kept. */
+export type StrategyImport = {
+  language: 'pine' | 'wrun'
+  title: string // "" when the script does not say, like author and license
+  author: string
+  license: string // the script's own licence line
+  carried: string[] // its buy and sell signals the rules keep
+  left: string[] // what they simplify or leave out
+}
+
+/** The position the saved rules hold after the last closed bar, over the strategy's newest `bars` candles. */
+export type StrategySignal = {
+  side: 'long' | 'short' | 'flat'
+  since: string | null // the close of the bar that gave it; null when flat for that whole history
+  asOf: string // the last closed bar's close
 }
 
 export type StrategySummary = {
@@ -1109,7 +1195,8 @@ export type CommunityInfo = {
   copiedFrom: { id: string; name: string; owner: string } | null // null when not a copy or the source is no longer visible
 }
 
-export type GenerateStrategyRequest = { prompt: string; symbol?: string; interval?: string }
+/** An idea in words, or a chart script's source (Pine or wrun, at most 40 KB): exactly one of the two. */
+export type GenerateStrategyRequest = ({ prompt: string; script?: undefined } | { script: string; prompt?: undefined }) & { symbol?: string; interval?: string }
 
 // ── AI backtest arena ───────────────────────────────────────────────────────
 export type ArenaCadence = '1d' | '4h'
@@ -1690,6 +1777,7 @@ export type OptimizeCell = {
   totalReturnPct: number
   maxDrawdownPct: number
   trades: number
+  liquidations?: number // under perp rules, when there were any
 }
 export type OptimizeResult = { grid: OptimizeCell[]; best: OptimizeCell[]; current: OptimizeCell } // grid: 5 stops × 5 targets, stops outer
 
@@ -1699,7 +1787,7 @@ export type AlertAction = 'notify' | 'buy' | 'sell' | 'research'
 export type NotifyWhen = 'always' | 'changed' | 'invalidated'
 export type Thesis = { statement: string; invalidation: string }
 export type ResearchVerdict = 'holds' | 'weakened' | 'invalidated' | 'unknown'
-export type AlertStatus = 'active' | 'fired' | 'failed' | 'cancelled' | 'paused'
+export type AlertStatus = 'active' | 'fired' | 'failed' | 'cancelled' | 'paused' | 'expired'
 export type AlertTrigger = 'price' | 'schedule' | 'odds' | 'drawdown' // schedules; odds on a forecast's Polymarket market (notify only); all-time-high drawdowns
 export type AlertEvery = 'day' | 'weekdays' | 'week' // weekdays: Monday to Friday
 export type AlertRun = {
@@ -1744,6 +1832,10 @@ export type Alert = {
   linkedMarket?: LinkedMarket | null
   drawdown?: Drawdown | null // drawdown triggers only; the API sends null otherwise
   currency?: string | null // price triggers: the level's currency when not USD (price and firedPrice in it); null is USD
+  leverage?: number // a buy/sell of a perp account that set one
+  exits?: ExitPlan // price orders: set on the position once it fills
+  expiresAt?: string // price orders; absent = until cancelled
+  group?: OrderGroup // price orders placed together
 }
 
 /**
@@ -1793,11 +1885,14 @@ export type AlertRequest = {
   weekday?: number // week only, 0 = Sunday
   action?: AlertAction // default notify
   notional?: number // buy/sell: ≥ 10
+  leverage?: number // buy/sell in a perp account
   stopLoss?: number
   takeProfit?: number
   note?: string // ≤ 200 chars
   source?: Alert['source'] // default manual
   proposalId?: string
+  exits?: ExitPlan // a buy/sell at a price only, as expiresAt
+  expiresAt?: string
   forecastId?: string // odds only
   marketSlug?: string // direct odds: exactly one of marketSlug or forecastId
   marketId?: string // optional direct numeric-ID cross-check
@@ -1842,6 +1937,7 @@ export type NotificationKind =
   | 'alert'
   | 'alert_order'
   | 'alert_failed'
+  | 'order_expired'
   | 'odds_alert' // a fired prediction-market odds trigger, linking to its forecast
   | 'drawdown_alert' // a drawdown trigger fired (notify, or nothing to sell)
   | 'drawdown_order' // its sale of the paper long filled
@@ -1852,23 +1948,88 @@ export type NotificationKind =
   | 'workflow_research'
   | 'stop_loss'
   | 'take_profit'
+  | 'liquidation' // an account on perp exchange rules ran out of margin
   | 'autopilot'
   | 'copy_order'
   | 'copy_stopped'
   | 'forecast_completed'
   | 'forecast_failed'
   | 'forecast_resolved'
+  | 'script_alert'
+  | 'script_alert_unread' // one that could not be read
+  | 'script_alert_more' // an hour's alerts past the ten announced one by one
+  | 'strategy_signal' // a followed strategy turned long, short or flat
 
 /** One bell item, derived on read from the last 14 days. */
-export type Notification = { id: string; kind: NotificationKind; title: string; body: string; symbol: string | null; link: string; at: string }
+export type Notification = {
+  id: string
+  kind: NotificationKind | (string & {}) // or a kind of its own, from a feature that posts items
+  title: string
+  body: string
+  symbol: string | null
+  link: string
+  at: string
+  urgency?: 'low' | 'normal' | 'urgent' // absent from an API without phone notifications
+}
 
-// Bell items also sent by email (SES) and to the user's own Lark custom bot (contract "Notification channels").
+// Alerts from chart scripts on OpenMarket and TradingView (contract "Script alerts").
+export type ScriptAlertAddress = { createdAt: string; notify: boolean } // the address itself is shown only when it is made
+/** Where addresses are served, and what in APP_URL itself keeps senders out ('' = nothing it can tell). */
+export type ScriptAlertServer = { origin: string; problem: '' | 'unset' | 'local' | 'private' | 'ipv6' | 'port'; https: boolean }
+/** One received alert. Everything the message said is untrusted text: render it as text only. */
+export type ScriptSignal = {
+  id: string
+  status: 'ok' | 'unknown_symbol' | 'not_understood'
+  symbol: string | null // Foretrade's; null unless ok
+  ticker: string // as the sender names it
+  action: 'buy' | 'sell' | 'close' | null
+  price: number | null // in the chart's currency
+  interval: string
+  note: string
+  sentAt: string | null
+  reason: string // why it is not ok
+  raw: string
+  test: boolean
+  count: number // times it came within 5 minutes
+  receivedAt: string
+  lastAt: string
+}
+export type ScriptAlerts = { address: ScriptAlertAddress | null; server: ScriptAlertServer; signals: ScriptSignal[] }
+
+// Bell items also sent by email (SES), to the user's own Lark or Telegram bot, and to their phones and browsers
+// (contract "Notification channels").
+export type NotificationChannel = 'email' | 'lark' | 'push' | 'telegram'
+export type NotificationTopic = 'everything' | 'positions' | 'alerts' | 'signals' | 'reviews'
+export type ChannelPrefs = { topics: NotificationTopic[]; digest: boolean } // digest: many at once arrive as one
+export type QuietHours = { enabled: boolean; from: string; to: string; timeZone: string; urgentThrough: boolean } // "HH:MM", may run over midnight
+/** One browser that takes notifications; `error` is why its last one did not arrive. */
+export type PushDevice = { id: string; name: string; createdAt: string; sentAt: string | null; error: string | null }
 export type NotificationChannels = {
   email: { enabled: boolean; address: string; available: boolean } // available: the server can send email
   lark: { enabled: boolean; webhook: string | null; signed: boolean } // webhook masked; signed: a signing secret is saved
+  push: { available: boolean; publicKey: string | null; devices: PushDevice[] } // available: the server has a SECRET_KEY
+  telegram: {
+    available: boolean
+    enabled: boolean
+    token: string | null // masked; null: no bot yet
+    bot: string | null
+    startUrl: string | null // opens the bot with a one-time code, until a chat is connected
+    chat: string | null
+    error: string | null
+  }
+  prefs: Record<NotificationChannel, ChannelPrefs>
+  quiet: QuietHours
 }
-export type UpdateNotificationChannels = { email?: boolean; lark?: boolean; larkWebhook?: string; larkSecret?: string }
-export type ChannelTestResult = { email: string; lark: string } // "sent" | "off" | the send's error
+export type UpdateNotificationChannels = {
+  email?: boolean
+  lark?: boolean
+  larkWebhook?: string
+  larkSecret?: string
+  telegram?: boolean
+  prefs?: Partial<Record<NotificationChannel, Partial<ChannelPrefs>>>
+  quiet?: Partial<QuietHours>
+}
+export type ChannelTestResult = { email: string; lark: string; push?: string; telegram?: string } // "sent" | "off" | the send's error
 
 // Shared live paper desk; no public provider/model identity.
 export type LiveDesk = {

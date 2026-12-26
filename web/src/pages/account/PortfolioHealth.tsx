@@ -50,7 +50,7 @@ export function PortfolioHealth({ revision }: { revision: number | null }) {
         actions={level && <Badge tone={level.tone}>{level.label}</Badge>}
       />
       <div className="px-5 pb-5" aria-busy={busy}>
-        {review && <p className="mb-3 break-words font-mono text-[11px] text-muted">{error ? 'Stale · ' : busy ? 'Refreshing · ' : 'Reviewed · '}{review.asOf} · revision {review.revision} (request time, not a market observation)</p>}
+        {review && <p className="mb-3 break-words font-mono text-[11px] text-muted">{error ? 'Stale · ' : busy ? 'Refreshing · ' : 'Reviewed · '}{fmtDate(review.asOf, { time: true })} · revision {review.revision} (request time, not a market observation)</p>}
         {error ? (
           <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-muted">
             {error}
@@ -68,7 +68,7 @@ export function PortfolioHealth({ revision }: { revision: number | null }) {
         )}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
           <div className="font-mono text-[11px] text-muted">
-            {review?.window.days ?? 90} requested daily returns · {review?.window.bars ?? 0} aligned dates · {review?.coverage.commonDays ?? 0} common days · venue candle history (Binance crypto / Hyperliquid perps) · BTC is a limited reference · <Disclaimer className="inline-flex" />
+            {review?.window.days ?? 90} requested daily returns · {review?.window.bars ?? 0} aligned dates · {review?.coverage.commonDays ?? 0} common days · venue candle history (Binance crypto / Hyperliquid and PopDEX perps) · BTC is a limited reference · <Disclaimer className="inline-flex" />
           </div>
           <Button variant="secondary" size="sm" disabled={!review || (review.positions === 0 && review.predictionStakes === 0)} onClick={() => navigate('/', { state: { prompt: REVIEW_PROMPT } })}>
             <IconAgent size={16} /> Review with the agent
@@ -79,6 +79,17 @@ export function PortfolioHealth({ revision }: { revision: number | null }) {
   )
 }
 
+/** The card's trading terms in plain words, behind one tap. */
+const TERMS = [
+  ['Gross exposure', 'Every position added up, longs and shorts alike. $5,000 long and $3,000 short is $8,000.'],
+  ['Net exposure', 'Longs minus shorts: how far you lean one way. The same book is +$2,000.'],
+  ['Beta', 'How hard your equity follows Bitcoin. At 1.5, a 2% fall in BTC has meant about a 3% fall for you.'],
+  ['VaR (value at risk)', 'With today’s positions, 95 of 100 past days would have cost you less than this. Worse days do happen.'],
+  ['CVaR', 'The average loss on those worst 5 days of 100.'],
+  ['Volatility', 'How widely your equity swings, scaled to a year.'],
+  ['ρ (correlation)', 'From −1 to 1. Near 1, two positions move together, so they are closer to one bigger bet than to two.'],
+] as const
+
 function Body({ review: r }: { review: PortfolioReview }) {
   const top = r.holdings[0]
   const c = r.concentration
@@ -88,25 +99,36 @@ function Body({ review: r }: { review: PortfolioReview }) {
     <>
       <div className="mb-5 text-[12.5px] leading-relaxed text-muted">
         {r.coverage.reason && <p>{r.coverage.reason}</p>}
-        {r.coverage.missingSymbols.length > 0 && <p>Missing support: {r.coverage.missingSymbols.join(', ')}</p>}
-        <p>Modeled gross exposure: {fmtUsd(r.coverage.modeledGrossExposure)} · {r.coverage.commonDays} common days.</p>
-        {r.holdings.some((h) => !h.markAvailable) && <p>Entry-price estimates for unmarked holdings, equity, exposure and concentration.</p>}
+        {r.coverage.missingSymbols.length > 0 && <p>No price history for {r.coverage.missingSymbols.join(', ')}, so some risk numbers can’t be worked out.</p>}
+        <p>Price history covers {fmtUsd(r.coverage.modeledGrossExposure)} of your positions, over {r.coverage.commonDays} days they share.</p>
+        {r.holdings.some((h) => !h.markAvailable) && <p>Some positions have no live price: they count at your entry price, so equity and exposure are estimates.</p>}
       </div>
       <dl className="mb-6 grid grid-cols-2 gap-5 sm:grid-cols-4">
         <Stat label="Gross exposure" value={fmtUsd(r.grossExposure, { decimals: 0 })} sub={r.exposurePct == null ? 'Equity share unavailable' : `${fmtPct(r.exposurePct)} of equity`} />
-        <Stat label="Net exposure" value={`${r.netExposure >= 0 ? '+' : '-'}${fmtUsd(Math.abs(r.netExposure), { decimals: 0 })}`} sub="signed long minus short" />
+        <Stat label="Net exposure" value={`${r.netExposure >= 0 ? '+' : '-'}${fmtUsd(Math.abs(r.netExposure), { decimals: 0 })}`} sub="longs minus shorts" />
         <Stat label="Equity" value={fmtUsd(r.equity, { decimals: 0 })} />
         <Stat label="Prediction stakes" value={fmtUsd(r.predictionStakes, { decimals: 0 })} sub={r.predictionStakesPct == null ? 'Equity share unavailable' : `${fmtPct(r.predictionStakesPct, { decimals: 2 })} of equity`} />
       </dl>
-      <p className="mb-5 text-[12px] text-muted">Daily cash-asset risk excludes outcome-contract tail risk. Concentration describes gross weights, not diversification.</p>
+      <p className="mb-5 text-[12px] text-muted">The risk numbers leave out prediction-market stakes, which can go to zero in one step. Concentration compares position sizes, not whether they move together.</p>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3 lg:grid-cols-6">
         <Stat label="Top holding" value={top ? `${top.symbol} ${fmtPct(top.pct, { decimals: 0 })}` : '—'} sub="of gross exposure" />
         <Stat label="Top three" value={c ? fmtPct(c.top3Pct, { decimals: 0 }) : '—'} sub={c ? `${c.effective} effective positions` : undefined} />
-        <Stat label="Beta to BTC" value={r.betaBtc == null ? '—' : r.betaBtc.toFixed(2)} sub="1% BTC move → % of equity" />
+        <Stat label="Beta to BTC" value={r.betaBtc == null ? '—' : r.betaBtc.toFixed(2)} sub="your equity’s move, in %, when BTC moves 1%" />
         <Stat label="1-day VaR · 95%" value={r.var ? fmtUsd(r.var.usd, { decimals: 0 }) : '—'} sub={r.var ? `${fmtPct(r.var.pct, { decimals: 1 })} of equity · CVaR ${fmtUsd(r.var.cvarUsd, { decimals: 0 })}` : 'Whole-book risk unavailable'} />
         <Stat label="Volatility · ann." value={r.volAnnPct == null ? '—' : fmtPct(r.volAnnPct, { decimals: 0 })} sub="of equity, from daily moves" />
         <Stat label="Drawdown · 30d" value={r.drawdown30dPct == null ? '—' : fmtPct(r.drawdown30dPct, { decimals: 1 })} sub="largest fall of your equity" tone={(r.drawdown30dPct ?? 0) >= 10 ? 'down' : 'neutral'} />
       </dl>
+      <details className="mt-4">
+        <summary className="tap w-fit cursor-pointer text-[13px] font-medium text-accent-ink">What these numbers mean</summary>
+        <dl className="mt-3 grid gap-x-6 gap-y-3 text-[13px] leading-relaxed sm:grid-cols-2">
+          {TERMS.map(([term, meaning]) => (
+            <div key={term}>
+              <dt className="font-medium text-text">{term}</dt>
+              <dd className="text-muted">{meaning}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <section aria-labelledby="exposure-by-holding">
@@ -119,7 +141,7 @@ function Body({ review: r }: { review: PortfolioReview }) {
             ))}
           </ul>
           {r.holdings.length > MAX_BARS && (
-            <p className="mt-2 text-[12px] text-muted">+ {r.holdings.length - MAX_BARS} more in the positions table below.</p>
+            <p className="mt-2 text-[12px] text-muted">+ {r.holdings.length - MAX_BARS} more in the positions table above.</p>
           )}
           <div className="mt-4">
             <h4 className="label">Move together</h4>

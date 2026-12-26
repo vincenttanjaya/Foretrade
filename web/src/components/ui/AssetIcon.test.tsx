@@ -18,7 +18,8 @@ const fileSymbol = (path: string) => fileName(path).replace(/\.(svg|png)$/i, '')
 type ListedLogo = { file?: string; monogram?: string; checked?: string }
 const listedLogos = Object.values(import.meta.glob<Record<string, ListedLogo>>('../../assets/stocks/listed-logos.json', { eager: true, import: 'default' }))[0] ?? {}
 
-// Every non-crypto row of the instrument table (US and Asia stocks, ETFs and indices) must ship a real logo.
+const { MONOGRAMS } = fx // recorded in LICENSE.md there
+// Every other non-crypto row of the instrument table (US and Asia stocks, ETFs and indices) must ship a real logo.
 const STOCK_SYMBOLS = SYMBOLS.map(([symbol]) => symbol).filter((symbol) => symbolGroup(symbol) !== 'crypto')
 const COIN_SYMBOLS = SYMBOLS.map(([symbol]) => symbol).filter((symbol) => symbolGroup(symbol) === 'crypto')
 
@@ -40,7 +41,8 @@ describe('stock logo files (src/assets/stocks, convention in LICENSE.md there)',
   it('has a logo file for every stock, ETF and index row in the instrument table', () => {
     expect(STOCK_SYMBOLS.length).toBeGreaterThan(0)
     const bundled = new Set(stockFiles.map(fileSymbol))
-    expect(STOCK_SYMBOLS.filter((symbol) => !bundled.has(symbol)), 'stock rows without src/assets/stocks/{ID}.svg|png').toEqual([])
+    expect(STOCK_SYMBOLS.filter((symbol) => !bundled.has(symbol)), 'stock rows without src/assets/stocks/{ID}.svg|png').toEqual(MONOGRAMS)
+    for (const symbol of MONOGRAMS) expect(stockLicense, `${symbol} is not recorded as a monogram`).toContain(`\`${symbol}\``)
   })
 
   it('names each file after a configured stock symbol or a listed stock with a file in listed-logos.json, with no coin duplicate', () => {
@@ -103,7 +105,7 @@ describe('AssetIcon', () => {
     expect(logo).toHaveClass('rounded-full', 'ring-2')
   })
 
-  it.each(STOCK_SYMBOLS)('draws the bundled %s stock logo on a padded white disc, not a monogram', (symbol) => {
+  it.each(STOCK_SYMBOLS.filter((symbol) => !MONOGRAMS.includes(symbol)))('draws the bundled %s stock logo on a padded white disc, not a monogram', (symbol) => {
     const { container } = render(<AssetIcon symbol={symbol} size={40} className="ring-2" />)
     const disc = container.firstElementChild as HTMLElement
     expect(disc.tagName).toBe('SPAN')
@@ -166,6 +168,12 @@ describe('AssetIcon', () => {
     const logo = container.querySelector('img')!
     expect(logo.getAttribute('src')).toMatch(/\/assets\/stocks\/DBS\.svg\b/)
     expect(logo).toHaveAttribute('loading', 'lazy') // a long market list does not load every mark at once
+  })
+
+  it("shows the company's mark on its perp at another exchange", () => {
+    const src = (symbol: string) => render(<AssetIcon symbol={symbol} />).container.querySelector('img')?.getAttribute('src')
+    expect(src('NVDA')).toBeTruthy()
+    expect(src('NVDA@BINANCE')).toBe(src('NVDA'))
   })
 
   it('keeps the neutral monogram for an unknown symbol', () => {

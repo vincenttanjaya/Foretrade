@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm"
+	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/profile"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
 	"github.com/vincenttanjaya/Foretrade/api/internal/researchrun"
@@ -52,7 +54,16 @@ func (r researchRunner) Run(ctx context.Context, req researchrun.Request) (resea
 	// read, slice mutation or database edit can alter this run's context.
 	owned := researchProfileSnapshot(req.Profile)
 	system := researchSystem(req, owned)
-	a := &agentRun{d: r.d, userID: req.UserID, userText: req.Prompt, profile: owned, forecasts: map[string]forecastRef{}}
+	var mode string
+	if r.d.Paper != nil {
+		var err error
+		if mode, err = r.d.Paper.Mode(actx, req.UserID); err != nil {
+			slog.Warn("research: paper account mode unavailable; reporting on the standard rules", "err", err)
+		} else if mode == paper.ModePerp {
+			system += "\n\n## The owner's paper account\n" + paper.PerpRulesText()
+		}
+	}
+	a := &agentRun{d: r.d, userID: req.UserID, userText: req.Prompt, profile: owned, forecasts: map[string]forecastRef{}, mode: mode}
 	var answer strings.Builder
 	g := turnGuard{chatID: req.RunID, emit: func(s string) {
 		answer.WriteString(s)

@@ -6,18 +6,22 @@ import { Card } from '../../components/ui/Card'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Input, Label, Select } from '../../components/ui/Input'
 import { IconAlert, IconArrowRight, IconForecast } from '../../components/ui/icons'
+import { LoadMore } from '../../components/ui/LoadMore'
 import { Skeleton } from '../../components/ui/Spinner'
 import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { fmtDate, fmtProb, timeAgo } from '../../lib/format'
 import type { ForecastShape, ForecastSummary } from '../../lib/types'
+import { useOlder, withNewest, type Paged } from '../../lib/paged'
 import { usePoll } from '../../lib/usePoll'
 import { errorMessage } from '../../lib/errors'
-import { CATEGORIES, categoryLabel, EXAMPLE_IDEAS, fmtDay, fmtQ, SHAPES, topOutcome, viewReading } from './forecast'
+import { CATEGORIES, categoryLabel, exampleIdeas, fmtDay, fmtQ, SHAPES, topOutcome, viewReading } from './forecast'
 import { PulseDot, ShapeBadge, StatusPill } from './parts'
 import { TrackRecordCard, type TrackRecords } from './TrackRecord'
 import { PredictionMarkets } from './PredictionMarkets'
 import { Tabs } from '../../components/ui/Tabs'
+
+const PAGE = 200 // GET /api/forecasts' default page
 
 type StatusFilter = 'all' | 'running' | 'completed' | 'failed' | 'archived'
 type Scope = 'mine' | 'replay'
@@ -47,8 +51,18 @@ export function ForecastsPage() {
   )
 }
 
+type Page = Paged<ForecastSummary>
+const page = (r: Awaited<ReturnType<typeof api.forecasts>>): Page => ({ rows: Array.isArray(r.forecasts) ? r.forecasts : [], next: r.nextCursor ?? null })
+
+/** The list without runs a loaded, completed update replaced: the API hides them too, but a page read before cannot know. */
+function lineageHeads(rows: ForecastSummary[]) {
+  const replaced = new Set(rows.map((f) => f.status === 'completed' && f.parentId))
+  return rows.filter((f) => !replaced.has(f.id))
+}
+
 function ForecastDashboard() {
-  const [list, setList] = useState<ForecastSummary[] | null>(null)
+  const [mine, setMine] = useState<Page | null>(null)
+  const list = mine && lineageHeads(mine.rows)
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState<StatusFilter>('all')
   const [shape, setShape] = useState<ForecastShape | null>(null)
@@ -58,7 +72,10 @@ function ForecastDashboard() {
   const [sort, setSort] = useState<SortOrder>('newest')
   const [scope, setScope] = useState<Scope>('mine')
   const [replay, setReplay] = useState<ForecastSummary[] | null>(null)
-  const [archived, setArchived] = useState<ForecastSummary[] | null>(null)
+  const [archive, setArchive] = useState<Page | null>(null)
+  const archived = archive?.rows ?? null
+  const olderMine = useOlder(mine, setMine, (before, signal) => api.forecasts({ before }, signal).then(page), 'Could not load older forecasts.')
+  const olderArchived = useOlder(archive, setArchive, (before, signal) => api.forecasts({ status: 'archived', before }, signal).then(page), 'Could not load older forecasts.')
   const [archiveError, setArchiveError] = useState<string | null>(null)
   const [archiveAttempt, setArchiveAttempt] = useState(0)
   const [records, setRecords] = useState<TrackRecords | null>(null)
@@ -85,10 +102,10 @@ function ForecastDashboard() {
   useEffect(() => {
     if (status !== 'archived' || scope !== 'mine') return
     let cancelled = false
-    setArchived(null)
+    setArchive(null)
     setArchiveError(null)
     api.forecasts({ status: 'archived' }).then(
-      (res) => { if (!cancelled) setArchived(Array.isArray(res.forecasts) ? res.forecasts : []) },
+      (res) => { if (!cancelled) setArchive(page(res)) },
       (err) => { if (!cancelled) setArchiveError(errorMessage(err)) },
     )
     return () => { cancelled = true }
@@ -105,7 +122,7 @@ function ForecastDashboard() {
       loading.current = true
       try {
         const res = await api.forecasts()
-        setList(Array.isArray(res.forecasts) ? res.forecasts : [])
+        setMine((loaded) => withNewest(loaded, page(res)))
         setError(null)
       } catch (err) {
         setError(errorMessage(err))
@@ -119,6 +136,7 @@ function ForecastDashboard() {
 
   const archiveView = scope === 'mine' && status === 'archived'
   const rows = scope === 'replay' ? replay : archiveView ? archived : list
+  const older = scope === 'replay' ? null : archiveView ? olderArchived : olderMine // the replay set is small and fixed
   const search = query.trim().toLocaleLowerCase()
   const today = new Date().toISOString().slice(0, 10)
   const shown = (rows ?? []).filter((f) => {
@@ -142,8 +160,10 @@ function ForecastDashboard() {
     setResolution('all')
     setSort('newest')
   }
-  const count = (s: StatusFilter) => s === 'archived' ? archived?.length :
-    (scope === 'replay' ? replay ?? [] : list ?? []).filter((f) => s === 'all' || f.status === s).length
+  // A count of loaded rows reads "200+" while older ones are not loaded; a running forecast is always among the newest.
+  const atLeast = (n: number | undefined, more: boolean) => n == null ? undefined : more ? `${n}+` : String(n)
+  const count = (s: StatusFilter) => s === 'archived' ? atLeast(archived?.length, olderArchived.more) :
+    atLeast((scope === 'replay' ? replay ?? [] : list ?? []).filter((f) => s === 'all' || f.status === s).length, scope === 'mine' && s !== 'running' && olderMine.more)
   const seeQuestions = () => {
     setScope('replay')
     if (status === 'archived') setStatus('all')
@@ -153,11 +173,11 @@ function ForecastDashboard() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-10">
       <section className="grid gap-4 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
-        <Hero total={list?.length} running={running} completed={completed} />
+        <Hero total={list?.length} running={running} completed={completed} more={olderMine.more} />
         <div className="grid grid-cols-3 gap-3 lg:grid-cols-1">
           <StatCard label="In flight" value={list && running} sub="live" live={running > 0} />
-          <StatCard label="Completed" value={list && completed} sub="with a result" />
-          <StatCard label="Total" value={list?.length} sub="on the desk" />
+          <StatCard label="Completed" value={list && atLeast(completed, olderMine.more)} sub="with a result" />
+          <StatCard label="Total" value={atLeast(list?.length, olderMine.more)} sub="on the desk" />
         </div>
       </section>
 
@@ -247,7 +267,7 @@ function ForecastDashboard() {
           {rows && (
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <p role="status" className="text-[12.5px] text-muted">
-                Showing {shown.length} of {rows.length} forecast{rows.length === 1 ? '' : 's'}
+                Showing {shown.length} of {rows.length} {older?.more && 'loaded '}forecast{rows.length === 1 ? '' : 's'}
                 {scope === 'replay' && ' · Track record'}
               </p>
               {hasFilters && shown.length > 0 && <Button variant="ghost" size="sm" onClick={clearFilters}>Clear filters</Button>}
@@ -301,6 +321,13 @@ function ForecastDashboard() {
                 ))}
               </ul>
             )}
+            {rows && older && !(archiveView && archiveError) && (
+              <LoadMore
+                older={older}
+                note={hasFilters && !(archiveView && shown.length === rows.length) ? `Search, filters and sorting cover the ${rows.length} forecasts loaded so far.` : `${rows.length} newest forecasts`}
+                end={rows.length > PAGE ? `All ${rows.length} forecasts` : undefined}
+              />
+            )}
           </Card>
           )}
         </>
@@ -309,7 +336,8 @@ function ForecastDashboard() {
   )
 }
 
-function Hero({ total, running, completed }: { total?: number; running: number; completed: number }) {
+function Hero({ total, running, completed, more }: { total?: number; running: number; completed: number; more: boolean }) {
+  const plus = more ? '+' : '' // older forecasts are not loaded
   return (
     <div className="relative overflow-hidden rounded-[14px] bg-ink p-6 text-ink-fg md:p-8">
       {/* Decorative target rings, echoing the Forecasts icon. */}
@@ -325,7 +353,7 @@ function Hero({ total, running, completed }: { total?: number; running: number; 
       </svg>
       <div className="relative">
         <div className="label text-ink-fg/60">
-          Foretrade · {total == null ? 'Forecast desk' : `${total} forecast${total === 1 ? '' : 's'}`}
+          Foretrade · {total == null ? 'Forecast desk' : `${total}${plus} forecast${total === 1 ? '' : 's'}`}
         </div>
         <h1 className="mt-3 font-display text-[40px] leading-[1.02] font-medium tracking-[-0.02em] md:text-[54px]">
           Your forecasts.
@@ -339,7 +367,7 @@ function Hero({ total, running, completed }: { total?: number; running: number; 
             <span aria-hidden="true" className="-mr-0.5 text-lg leading-none">+</span> New forecast
           </Link>
           <span className="font-mono text-[12px] tracking-wide text-ink-fg/60 tabular-nums">
-            {total == null ? ' ' : `${running} in flight · ${completed} completed`}
+            {total == null ? ' ' : `${running} in flight · ${completed}${plus} completed`}
           </span>
         </div>
       </div>
@@ -347,7 +375,7 @@ function Hero({ total, running, completed }: { total?: number; running: number; 
   )
 }
 
-function StatCard({ label, value, sub, live }: { label: string; value: number | null | undefined; sub: string; live?: boolean }) {
+function StatCard({ label, value, sub, live }: { label: string; value: number | string | null | undefined; sub: string; live?: boolean }) {
   return (
     <Card className="flex min-w-0 flex-col justify-between px-3 py-3.5 sm:p-4 lg:flex-row lg:items-center lg:px-5">
       <div className="min-w-0">
@@ -364,19 +392,19 @@ function StatCard({ label, value, sub, live }: { label: string; value: number | 
   )
 }
 
-function Chip({ active, onClick, count, children }: { active: boolean; onClick: () => void; count?: number; children: ReactNode }) {
+function Chip({ active, onClick, count, children }: { active: boolean; onClick: () => void; count?: number | string; children: ReactNode }) {
   return (
     <button
       type="button"
       aria-pressed={active}
       onClick={onClick}
       className={cx(
-        'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors',
+        'inline-flex h-8 pointer-coarse:h-11 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors',
         active ? 'border-ink bg-ink text-ink-fg' : 'border-border bg-surface text-muted hover:border-muted/45 hover:text-text',
       )}
     >
       {children}
-      {count != null && <span className={cx('font-mono text-[11px] tabular-nums', active ? 'text-ink-fg/65' : 'text-muted/80')}>{count}</span>}
+      {count != null && <span className={cx('font-mono text-[11px] tabular-nums', active ? 'text-ink-fg/65' : 'text-muted')}>{count}</span>}
     </button>
   )
 }
@@ -521,7 +549,7 @@ function FirstRun() {
       action={
         <div className="flex flex-col items-center gap-5">
           <div className="flex max-w-2xl flex-wrap justify-center gap-2">
-            {EXAMPLE_IDEAS.slice(0, 4).map((ex) => (
+            {exampleIdeas().slice(0, 4).map((ex) => (
               <Link
                 key={ex.idea}
                 to="/forecasts/new"

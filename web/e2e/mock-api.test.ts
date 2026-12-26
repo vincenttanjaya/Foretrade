@@ -30,6 +30,38 @@ const SOL = 150 // fixture mark
 const BUY_PX = SOL * 1.0002 // 2 bps slippage
 const SELL_PX = SOL * 0.9998
 
+describe('mock perp account', () => {
+  let stop: () => Promise<void>
+  beforeAll(async () => { stop = await globalSetup() })
+  afterAll(() => stop())
+
+  it('charges margin, the perp fee and funding, refuses what the rules refuse, and keeps its mode over a plain reset', async () => {
+    const send = await accountSession()
+    const book = async (path: string, body: unknown): Promise<Portfolio> => JSON.parse(await send(path, body)).portfolio
+    await expect(send('/api/orders', { symbol: 'NVDA', side: 'buy', notional: 1000, leverage: 5 })).rejects.toThrow('leverage needs an account on perp exchange rules')
+    await expect(send('/api/portfolio/reset', { mode: 'isolated' })).rejects.toThrow('mode must be standard or perp')
+    expect(await book('/api/portfolio/reset', { mode: 'perp' })).toMatchObject({ mode: 'perp', buyingPower: 440_000, perp: { marginRatioPct: null, marginUsed: 0 } })
+
+    // By hand (api/internal/paper/perp_test.go): $400,000 of NVDA at 20×, bought 2 bps over the mark, is liquidated 21.73% under it.
+    const p = await book('/api/orders', { symbol: 'NVDA', side: 'buy', notional: 400_000, leverage: 20 })
+    expect(p.perp!.marginUsed).toBeCloseTo(29_992, 0)
+    expect(p.perp!.marginRatioPct).toBeCloseTo(18.16, 1)
+    expect(p.positions[0].perp!.liquidationPrice! / p.positions[0].markPrice).toBeCloseTo(156.53564 / 200, 5)
+    const paid = await book('/__e2e/funding', { rate: 0.0000125 })
+    expect(paid.perp!.funding).toBeCloseTo(-4.999, 3)
+    expect(paid.cash).toBeCloseTo(p.cash - 4.999, 3)
+    expect(JSON.parse(await send('/api/portfolio/funding')).entries).toHaveLength(1)
+
+    await expect(send('/api/orders', { symbol: 'NVDA', side: 'buy', notional: 1000, leverage: 21 })).rejects.toThrow('a whole number from 1 to 20')
+    await expect(send('/api/orders', { symbol: '6501.T', side: 'buy', notional: 1000 })).rejects.toThrow('has no perpetual here')
+    await expect(send('/api/orders', { symbol: 'BTC', side: 'buy', notional: 5_000_000, leverage: 20 })).rejects.toThrow('Not enough margin')
+    expect((await book('/api/orders', { symbol: 'NVDA', side: 'sell', notional: 1000 })).positions[0].perp!.leverage).toBe(20) // a refusal or a cut leaves it
+
+    expect((await book('/api/portfolio/reset', {})).mode).toBe('perp')
+    expect(await book('/api/portfolio/reset', { mode: 'standard' })).toMatchObject({ mode: 'standard', buyingPower: 200_000 })
+  })
+})
+
 describe('mock paper engine', () => {
   it('fills a buy at the mark plus slippage, charges 0.1% and books −fee as realized', () => {
     const s = flat()
@@ -346,11 +378,13 @@ describe('mock strategy forward contract', () => {
       const { assets } = await request<{ assets: Asset[] }>('/api/market/assets')
       const perps = assets.filter((a) => a.venue !== 'yahoo')
       expect(perps.filter((a) => a.class === 'crypto')).toHaveLength(69)
-      expect(perps.filter((a) => a.class === 'stock')).toHaveLength(36)
-      expect(perps.filter((a) => a.class === 'index')).toHaveLength(2)
+      expect(perps.filter((a) => a.class === 'stock')).toHaveLength(36 + 29)
+      expect(perps.filter((a) => a.class === 'index')).toHaveLength(2 + 3)
       expect(perps.filter((a) => a.region === 'asia').map((a) => a.symbol)).toEqual(['TSM', 'BABA', 'SMSN', 'SKHX', 'HYUNDAI', 'SOFTBANK', 'MINIMAX', 'ZHIPU', 'EWJ', 'EWY',
-        'SKHY', 'CXMT', 'UNITREE', 'GIGADEV', 'KIOXIA', 'EWT', 'KSTR'])
-      expect(perps.filter((a) => a.region === 'us' && a.class === 'stock')).toHaveLength(19)
+        'SKHY', 'CXMT', 'UNITREE', 'GIGADEV', 'KIOXIA', 'EWT', 'KSTR', 'JP225', 'KR200'])
+      expect(perps.filter((a) => a.region === 'us' && a.class === 'stock')).toHaveLength(19 + 29)
+      expect(perps.filter((a) => a.venue === 'popdex')).toHaveLength(32)
+      expect(assets.find((a) => a.symbol === 'AVGO')).toMatchObject({ pair: 'popdex:AVGOUSDT', range24hSource: 'ticker', region: 'us', sessionVenue: 'NYSE' })
       // The quote feeds follow every perp: HSDT under US, the ADRs and local listings under Asia, each with its quote.
       const feeds = assets.slice(perps.length)
       expect(feeds).toHaveLength(138)
@@ -395,14 +429,14 @@ describe('mock strategy forward contract', () => {
     it('serves the catalogue and the listed rows by scope, as the API does (contract §2)', async () => {
       const request = await session()
       const { instruments } = await request<{ instruments: Instrument[] }>('/api/market/instruments')
-      expect(instruments).toHaveLength(248)
+      expect(instruments).toHaveLength(280)
       expect(instruments.filter((r) => r.listed).map((r) => r.symbol)).toEqual(['6501.T', '000810.KS', 'BBNI.JK'])
       const symbols = async (q: string) => (await request<{ assets: Asset[] }>(`/api/market/assets${q}`)).assets.map((a) => a.symbol)
-      expect(await symbols('')).toHaveLength(245) // no scope: the named rows only, as before
-      expect(await symbols('?scope=named')).toHaveLength(245)
-      expect((await symbols('?scope=named&with=6501.t,NOPE')).slice(244)).toEqual(['LPL', '6501.T'])
+      expect(await symbols('')).toHaveLength(277) // no scope: the named rows only, as before
+      expect(await symbols('?scope=named')).toHaveLength(277)
+      expect((await symbols('?scope=named&with=6501.t,NOPE')).slice(276)).toEqual(['LPL', '6501.T'])
       expect(await symbols('?scope=listed')).toEqual(['6501.T', '000810.KS', 'BBNI.JK'])
-      expect((await symbols('?scope=named&with=BBNI.JK,6501.T,DBS,MER.PS')).slice(245)).toEqual(['BBNI.JK', '6501.T']) // in its order; the rest ignored
+      expect((await symbols('?scope=named&with=BBNI.JK,6501.T,DBS,MER.PS')).slice(277)).toEqual(['BBNI.JK', '6501.T']) // in its order; the rest ignored
       const { cookie } = await http('/api/auth/login', DEMO)
       for (const q of ['?scope=all', '?with=6501.T', `?scope=named&with=${Array.from({ length: 21 }, (_, i) => `${7000 + i}.T`).join(',')}`])
         expect((await http(`/api/market/assets${q}`, undefined, cookie)).status, q).toBe(400)
@@ -1307,5 +1341,37 @@ describe('mock signals board states', () => {
     const removed = after.history.map((r) => Date.parse(r.removedAt))
     expect(removed).toEqual([...removed].sort((a, b) => b - a)) // newest removedAt first, as the API sorts
     expect(after.record).toMatchObject({ open: 4, all: { scored: 0 } })
+  })
+})
+
+describe('mock history paging and export', () => {
+  let stop: () => Promise<void>
+  beforeAll(async () => { stop = await globalSetup() })
+  afterAll(() => stop())
+
+  it('walks trades and forecasts by cursor, refuses a bad one, and exports every fill', async () => {
+    vi.unstubAllGlobals() // the listener is real
+    const signed = await fetch(`${API_URL}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(DEMO) })
+    const headers = { cookie: signed.headers.get('set-cookie')!.split(';')[0], 'Content-Type': 'application/json' }
+    const get = (path: string) => fetch(API_URL + path, { headers })
+    const worth = async () => (await (await get('/api/portfolio')).json()).portfolio as Portfolio
+    await fetch(`${API_URL}/__e2e/history-fixture`, { method: 'POST', headers, body: JSON.stringify({ trades: 250, forecasts: 201 }) })
+    const book = await worth()
+    expect(book.equity).toBeCloseTo(book.startingBalance + book.unrealizedPnl + book.realizedPnl, 6)
+    for (const [path, key, total] of [['/api/portfolio/trades', 'trades', 251], ['/api/forecasts', 'forecasts', 202]] as const) {
+      const ids: string[] = []
+      let next: string | null = ''
+      while (next !== null) {
+        const page: { nextCursor: string | null } & Record<string, { id: string }[]> = await (await get(`${path}?limit=100${next && `&before=${next}`}`)).json()
+        ids.push(...page[key].map((r) => r.id))
+        next = page.nextCursor
+      }
+      expect(ids).toHaveLength(total)
+      expect(new Set(ids).size).toBe(total)
+      expect((await get(`${path}?before=nope`)).status).toBe(400)
+    }
+    const file = await get('/api/portfolio/trades.csv')
+    expect(file.headers.get('content-disposition')).toMatch(/^attachment; filename="foretrade-trades-\d{4}-\d\d-\d\d\.csv"$/)
+    expect((await file.text()).split('\r\n')).toHaveLength(253) // header, 251 fills, the last line's end
   })
 })

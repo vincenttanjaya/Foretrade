@@ -108,6 +108,19 @@ export const IconInfo = (p: IconProps) => (
   </Svg>
 )
 
+/** A watched market: filled once it is. */
+export const IconStar = ({ filled, ...p }: IconProps & { filled?: boolean }) => (
+  <Svg fill={filled ? 'currentColor' : 'none'} {...p}>
+    <path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4.1-4 5.7-.8z" />
+  </Svg>
+)
+
+export const IconEdit = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4.5 19.5l.9-4L15.9 5a2 2 0 0 1 2.8 0l.3.3a2 2 0 0 1 0 2.8L8.5 18.6zM14 7l3 3" />
+  </Svg>
+)
+
 export const IconArrowRight = (p: IconProps) => (
   <Svg {...p}>
     <path d="M5 12h14M13 6l6 6-6 6" />
@@ -237,5 +250,56 @@ export const IconBell = (p: IconProps) => (
 export const IconBolt = (p: IconProps) => (
   <Svg {...p}>
     <path d="M13 3.5 5.5 13.5h6l-1 7 7.5-10h-6z" />
+  </Svg>
+)
+
+export const IconToday = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 18.5h18M6 14.5a6 6 0 0 1 12 0M12 3.5v2.5M3.5 14.5h.01M20.5 14.5h.01M5.6 8.1l1.4 1.4M18.4 8.1L17 9.5" />
+  </Svg>
+)
+
+export const IconMore = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 6.5h16M4 12h16M4 17.5h16" />
+  </Svg>
+)
+
+export const IconIdea = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 17a6.5 6.5 0 1 1 6 0v1.5H9zM9.8 21.5h4.4" />
+  </Svg>
+)
+
+export const IconHold = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M6.5 3.5h11M6.5 20.5h11M8 3.5c0 5.5 8 6 8 8.5s-8 3-8 8.5M16 3.5c0 5.5-8 6-8 8.5s8 3 8 8.5" />
+  </Svg>
+)
+
+export const IconRules = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 3.2l7 2.6v5.4c0 4.4-2.9 7.7-7 9.4-4.1-1.7-7-5-7-9.4V5.8z" />
+    <path d="M8.8 11.8l2.3 2.3 4.2-4.4" />
+  </Svg>
+)
+
+export const IconCalendar = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="4" y="5.5" width="16" height="15" rx="2" />
+    <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" />
+  </Svg>
+)
+
+export const IconJournal = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M6.5 3.5h11a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5zM9 8h6M9 12h6M9 16h3.5" />
+  </Svg>
+)
+
+export const IconPractice = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5M4.5 4.5v4h4" />
+    <path d="M10.5 9.2v5.6l4.5-2.8z" />
   </Svg>
 )

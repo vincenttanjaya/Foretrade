@@ -3,6 +3,7 @@
 package httpx
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,8 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"os"
+	"regexp"
 	"slices"
 	"time"
 )
@@ -36,23 +39,48 @@ const StatusClientClosed = 499
 // A request the client cancelled is not a server fault: debug log and 499.
 func ServerError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, context.Canceled) {
-		slog.Debug("request canceled", "method", r.Method, "path", r.URL.Path, "err", err)
+		slog.Debug("request canceled", "method", r.Method, "path", logPath(r), "err", err)
 		w.WriteHeader(StatusClientClosed)
 		return
 	}
-	slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	slog.Error("request failed", "method", r.Method, "path", logPath(r), "err", err)
 	Error(w, http.StatusInternalServerError, "internal", "Something went wrong.")
 }
 
-// Decode reads a JSON body capped at 64 KiB. Its error text is safe to show the client.
+// Decode reads a JSON body capped at 64 KiB, without NUL characters. Its error text is safe to show the client.
 func Decode(w http.ResponseWriter, r *http.Request, v any) error {
-	return DecodeLimit(w, r, v, maxBody)
+	return decode(w, r, v, maxBody, false)
 }
 
-// DecodeLimit preserves Decode's safe errors with an endpoint-specific wire cap.
+// escapedNUL is a JSON \u0000 escape, not an escaped backslash before "u0000".
+var escapedNUL = regexp.MustCompile(`(^|[^\\])(\\\\)*\\u0000`)
+
+// HasNUL reports whether any text in v (a value encoding/json accepts) holds a
+// NUL character, which Postgres can't store.
+func HasNUL(v any) bool {
+	b, err := json.Marshal(v)
+	return err == nil && escapedNUL.Match(b)
+}
+
+// ErrNUL refuses text HasNUL finds.
+var ErrNUL = errors.New("text can't contain a NUL character")
+
+// DecodeLimit preserves Decode's safe errors with an endpoint-specific wire
+// cap. It lets a NUL through, since attachments clean their own names: the
+// caller checks its other text with HasNUL.
 func DecodeLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) error {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
-	err := dec.Decode(v)
+	return decode(w, r, v, limit, true)
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any, limit int64, nul bool) error {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err == nil && !nul && escapedNUL.Match(body) {
+		return ErrNUL
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if err == nil {
+		err = dec.Decode(v)
+	}
 	if err == nil {
 		var extra any
 		err = dec.Decode(&extra)
@@ -73,6 +101,8 @@ func DecodeLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) err
 		return errors.New("request body must be a JSON object")
 	case errors.As(err, &tooBig):
 		return errors.New("request body is too large")
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		return errors.New("request body took too long to arrive")
 	case errors.As(err, &syntax), errors.Is(err, io.ErrUnexpectedEOF):
 		return errors.New("request body is not valid JSON")
 	case errors.As(err, &typ) && typ.Field != "":
@@ -146,7 +176,7 @@ func Log(next http.Handler) http.Handler {
 		if r.URL.Path == "/healthz" && rec.status == http.StatusOK {
 			return
 		}
-		slog.Info("http", "method", r.Method, "path", r.URL.Path, "status", rec.status,
+		slog.Info("http", "method", r.Method, "path", logPath(r), "status", rec.status,
 			"ms", time.Since(start).Milliseconds())
 	})
 }
@@ -177,6 +207,49 @@ func Recover(next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(w, r)
 	})
+}
+
+// A body gets bodyGrace plus a second per bodyRate bytes to arrive. The rate
+// lets the largest upload (32 MiB) through a slow phone's link.
+var bodyGrace = 30 * time.Second // a var for tests
+
+const (
+	bodyRate    = 32 << 10
+	largestBody = 32 << 20 // no endpoint reads more, and a chunked body names no length
+)
+
+// BodyDeadline bounds how long a request's body may take to arrive, whether or
+// not the handler reads it (the server drains an unread one before it answers).
+// http.Server.ReadTimeout would do it too, but it goes on after the body and
+// cuts off a long answer.
+func BodyDeadline(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n := r.ContentLength; n != 0 {
+			if n < 0 || n > largestBody {
+				n = largestBody
+			}
+			rc := http.NewResponseController(w)
+			if rc.SetReadDeadline(time.Now().Add(bodyGrace+time.Duration(n)*time.Second/bodyRate)) == nil {
+				r.Body = &timedBody{r.Body, rc}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// timedBody lifts the deadline once the whole body is in: from then on the
+// server reads the connection only to notice that the client left.
+type timedBody struct {
+	io.ReadCloser
+	rc *http.ResponseController
+}
+
+func (b *timedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF {
+		b.rc.SetReadDeadline(time.Time{})
+	}
+	return n, err
 }
 
 // CORS echoes an allowed Origin with credentials and answers preflights with 204.
@@ -217,7 +290,7 @@ func CSRF(allowed []string, next http.Handler) http.Handler {
 		origin := r.Header.Get("Origin")
 		badOrigin := origin != "" && !slices.Contains(allowed, origin)
 		if badOrigin {
-			slog.Warn("cross-site request rejected: origin not in ALLOWED_ORIGINS", "origin", origin, "path", r.URL.Path)
+			slog.Warn("cross-site request rejected: origin not in ALLOWED_ORIGINS", "origin", origin, "path", logPath(r))
 		}
 		if mt != "application/json" || badOrigin {
 			Error(w, http.StatusForbidden, "forbidden", "Cross-site request rejected.")

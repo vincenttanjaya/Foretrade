@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { lazy } from 'react'
 import { Route, Routes } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
@@ -6,6 +6,7 @@ import { api } from '../../lib/api'
 import * as fx from '../../test/fixtures'
 import { currentPath, renderPage, stubSession } from '../../test/utils'
 import { AppShell, PageHeader } from './AppShell'
+import { NAV } from './nav'
 
 function Boom(): never {
   throw new Error('chunk failed')
@@ -28,45 +29,92 @@ const creditsPill = () => document.querySelector('[aria-describedby="credits-tip
 const menu = { hidden: true }
 
 describe('AppShell', () => {
-  it('lists every area in the rail and eight in the bottom bar (Signals and Automations are rail-only)', async () => {
+  it('lists every area once in the grouped rail, and four with More in the bottom bar', async () => {
     stubSession()
     renderPage(shell, { route: '/news' })
     const navs = screen.getAllByRole('navigation', { name: 'Primary' })
     expect(navs).toHaveLength(2) // rail (md+) and bottom tab bar (< md)
-    const links = (nav: HTMLElement) =>
-      within(nav)
-        .getAllByRole('link')
-        .map((a) => [a.textContent, a.getAttribute('href')])
-    const tabs = [
-      ['Agent', '/'],
-      ['Trade', '/trade/BTC'],
-      ['Screener', '/screener'],
-      ['News', '/news'],
-      ['Forecasts', '/forecasts'],
-      ['Strategies', '/strategies'],
-      ['Portfolios', '/portfolios'],
-      ['Account', '/account'],
-    ]
-    expect(links(navs[0])).toEqual([...tabs.slice(0, 4), ['Signals', '/signals'], ['Automations', '/automations'], ...tabs.slice(4)])
-    expect(links(navs[1])).toEqual(tabs) // grid-cols-8: no horizontal scroll on a phone
-    expect(navs[1]).toHaveClass('grid-cols-8')
+    const links = (within: HTMLElement) => [...within.querySelectorAll('a')].map((a) => `${a.textContent} ${a.getAttribute('href')}`)
+    const groups = within(navs[0]).getAllByRole('group').map((g) => [g.getAttribute('aria-label'), links(g)])
+    expect(groups).toEqual([
+      ['Start', ['Today /today', 'Agent /']],
+      ['Trade', ['Trade /trade/BTC', 'My trades /live', 'Hold /hold']],
+      ['Research', ['Ideas /ideas', 'Screener /screener', 'News /news', 'Calendar /calendar', 'Signals /signals', 'Forecasts /forecasts']],
+      ['Automate', ['Strategies /strategies', 'Automations /automations', 'Portfolios /portfolios']],
+      ['Me', ['Journal /journal', 'My rules /account/rules', 'Account /account']],
+    ])
+    expect(links(navs[1])).toEqual(['Today /today', 'Trade /trade/BTC', 'Ideas /ideas', 'My trades /live'])
+    expect(navs[1]).toHaveClass('grid-cols-5') // no horizontal scroll on a phone
+    expect(within(navs[1]).getByRole('button')).toHaveAccessibleName('More, now on News')
     expect(screen.getByText('page body')).toBeInTheDocument()
     await screen.findByText('$100,194.00')
   })
 
-  it('puts the Asia screener right after Trade, titled and highlighted in the rail and the bottom bar', async () => {
+  it('opens every page from More, in two taps, and closes behind the choice', async () => {
     stubSession()
-    renderPage(shell, { route: '/screener?filter=deep' })
-    const [railNav, bar] = screen.getAllByRole('navigation', { name: 'Primary' })
-    for (const nav of [railNav, bar]) {
-      const names = within(nav).getAllByRole('link').map((a) => a.textContent)
-      expect(names.indexOf('Screener')).toBe(names.indexOf('Trade') + 1)
-      expect(within(nav).getByRole('link', { name: 'Screener' })).toHaveAttribute('aria-current', 'page')
-      expect(within(nav).getByRole('link', { name: 'Screener' }).querySelector('svg')).not.toBeNull()
-    }
-    expect(document.title).toBe('Asia screener · Foretrade')
-    expect(screen.getByRole('banner')).toHaveTextContent('Asia screener')
+    const { user } = renderPage(shell, { route: '/live' })
+    const bar = screen.getAllByRole('navigation', { name: 'Primary' })[1]
+    const more = within(bar).getByRole('button', { name: 'More' })
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('navigation', { name: 'All pages' })).toBeNull()
+
+    await user.click(more)
+    const sheet = screen.getByRole('dialog', { name: 'All pages' })
+    expect(more).toHaveAttribute('aria-expanded', 'true')
+    expect(within(sheet).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(NAV.flatMap((g) => g.items.map((i) => i.to)))
+    expect(within(sheet).getByRole('link', { name: 'My trades' })).toHaveAttribute('aria-current', 'page')
+    await user.click(within(sheet).getByRole('link', { name: 'My rules' }))
+    expect(currentPath()).toBe('/account/rules')
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    const again = within(bar).getByRole('button', { name: 'More, now on My rules' })
+    await user.click(again)
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(currentPath()).toBe('/account/rules')
     await screen.findByText('$100,194.00')
+  })
+
+  it.each([
+    ['/chat/c1', 'Agent', 'Agent'],
+    ['/trade/7203.T', 'Trade', 'Trade'],
+    ['/live', 'My trades', 'My trades'],
+    ['/hold?symbol=NVDA', 'Hold', 'Holding planner'],
+    ['/ideas/2330.TW', 'Ideas', 'Conviction ideas'],
+    ['/screener?filter=deep', 'Screener', 'Asia screener'],
+    ['/calendar', 'Calendar', 'Calendar'],
+    ['/journal', 'Journal', 'Journal'],
+    ['/journal/trades/t1', 'Journal', 'Journal'],
+    ['/account/rules', 'My rules', 'My rules'],
+    ['/account', 'Account', 'Paper account'],
+  ])('knows the area and the title of %s', async (route, label, title) => {
+    stubSession()
+    renderPage(shell, { route })
+    const current = within(rail()).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page')
+    expect(current.map((a) => a.textContent)).toEqual([label])
+    expect(document.title).toBe(`${title} · Foretrade`)
+    expect(screen.getByRole('banner')).toHaveTextContent(title)
+    await act(async () => {})
+  })
+
+  it('leaves the badge and the balance to the items on Today, which is about both kinds of money', async () => {
+    const { portfolio } = stubSession()
+    renderPage(shell, { route: '/today' })
+    await waitFor(() => expect(portfolio).toHaveBeenCalled())
+    await act(async () => {})
+    expect(document.title).toBe('Today · Foretrade')
+    expect(screen.getByRole('banner')).not.toHaveTextContent(/paper trading|paper equity|real/i)
+    expect(within(screen.getByRole('banner')).getByRole('link', { name: 'Ask the agent' })).toHaveAttribute('href', '/')
+  })
+
+  it('never shows the paper badge or balance on the page of real trades', async () => {
+    const { portfolio } = stubSession()
+    renderPage(shell, { route: '/live' })
+    await waitFor(() => expect(portfolio).toHaveBeenCalled())
+    await act(async () => {})
+    const bar = screen.getByRole('banner')
+    expect(within(bar).getByTitle('Your real trades. Foretrade can read them and can never trade them.')).toHaveTextContent('REAL · READ ONLY')
+    expect(bar).not.toHaveTextContent(/paper trading|paper equity|\$100,194/i)
   })
 
   it('titles the signals board and highlights it in the rail', async () => {

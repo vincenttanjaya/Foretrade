@@ -22,7 +22,7 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 
 func TestHIP3PublicDefault(t *testing.T) {
 	c := testMarketClient("http://127.0.0.1:1")
-	c.HyperliquidBase = ""
+	c.HyperliquidBase, c.PopdexBase = "", ""
 	var hits atomic.Int32
 	c.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.String() != "https://api.hyperliquid.xyz/info" {
@@ -45,7 +45,7 @@ func TestHIP3InvalidMarksAndIdentity(t *testing.T) {
 			}))
 			defer s.Close()
 			c := testMarketClient("http://127.0.0.1:1")
-			c.HyperliquidBase = s.URL
+			c.HyperliquidBase, c.PopdexBase = s.URL, s.URL
 			d, err := c.Derivatives(context.Background(), "AAPL")
 			if err != nil || d != nil {
 				t.Fatalf("invalid mark must be unavailable: %+v %v", d, err)
@@ -55,7 +55,7 @@ func TestHIP3InvalidMarksAndIdentity(t *testing.T) {
 	for _, body := range []string{`[{"universe":[{"name":"xyz:AAPL"}]},[]]`, `[{"universe":[{"name":"xyz:AAPL"},{"name":"xyz:AAPL"}]},[{"markPx":"200"},{"markPx":"201"}]]`} {
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) }))
 		c := testMarketClient("")
-		c.HyperliquidBase = s.URL
+		c.HyperliquidBase, c.PopdexBase = s.URL, s.URL
 		if _, err := c.xyzMarkets(context.Background()); !errors.Is(err, ErrUpstream) {
 			t.Errorf("malformed aligned identity accepted: %s %v", body, err)
 		}
@@ -68,7 +68,7 @@ func TestHIP3HistoryAdmissionAndCancellation(t *testing.T) {
 		release := make(chan struct{})
 		var active, peak atomic.Int32
 		c := testMarketClient("http://127.0.0.1:1")
-		c.HyperliquidBase = "https://fake.example"
+		c.HyperliquidBase, c.PopdexBase = "https://fake.example", "https://fake.example"
 		c.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			n := active.Add(1)
 			defer active.Add(-1)
@@ -149,8 +149,8 @@ func TestHIP3SharedContextsAndIsolation(t *testing.T) {
 		}
 	}
 	b.Down("xyz", true)
-	if rows, err := testMarketClient(b.URL).Assets(ctx); err != nil || len(rows) != 69 {
-		t.Fatalf("xyz outage removed Binance %d %v", len(rows), err)
+	if rows, err := testMarketClient(b.URL).Assets(ctx); err != nil || len(rows) != 69+len(PopdexPerps) {
+		t.Fatalf("xyz outage removed other venues' rows: %d %v", len(rows), err)
 	}
 }
 
@@ -278,7 +278,7 @@ func TestHIP3SharedAdmissionAcrossRangeCandlesAndPortfolio(t *testing.T) {
 		release := make(chan struct{})
 		var active, peak atomic.Int32
 		c := testMarketClient("http://127.0.0.1:1")
-		c.HyperliquidBase = "https://fake.example"
+		c.HyperliquidBase, c.PopdexBase = "https://fake.example", "https://fake.example"
 		c.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			n := active.Add(1)
 			defer active.Add(-1)

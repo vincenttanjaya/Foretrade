@@ -536,10 +536,8 @@ func fireDrawdown(ctx context.Context, d *app.Deps, id string, price float64, qu
 		}
 		t, err := ledger.Order(ctx, paper.OrderRequest{Symbol: symbol, Side: "sell", Qty: &qty, Source: "alert",
 			Note: DrawdownLabel(symbol, a.Drawdown.Pct, a.Drawdown.High, a.Drawdown.Currency), RefID: &a.ID})
-		var ve *paper.ValidationError
-		var halted *paper.HaltedError
 		switch {
-		case errors.As(err, &ve), errors.As(err, &halted), errors.Is(err, paper.ErrInsufficient), errors.Is(err, paper.ErrNoPosition):
+		case refused(err):
 			_, err = tx.Exec(ctx, "update alerts set status = 'failed', outcome = null, error = $2 where id = $1", id, orderError(id, err))
 			return err
 		case err != nil:

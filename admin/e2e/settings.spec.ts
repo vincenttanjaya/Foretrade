@@ -92,4 +92,16 @@ test.describe('settings', () => {
     await expect(box.getByRole('button', { name: 'Sign in with ChatGPT' })).toBeVisible()
     await expect(ai.getByRole('alert')).toContainText('Sign in with ChatGPT first.')
   })
+
+  test('Codex CLI: the server has it signed in, so an empty model saves', async ({ page }) => {
+    await page.goto('/settings')
+    const ai = page.getByRole('form', { name: 'AI provider' })
+    await ai.getByLabel('Provider').selectOption('codex')
+    await expect(ai.getByRole('region', { name: 'Codex on the server' })).toContainText('Codex is installed and signed in.')
+    await expect(ai.getByLabel('API key', { exact: true })).toHaveCount(0)
+    await ai.getByRole('button', { name: 'Test connection' }).click()
+    await expect(ai.getByText('Connected: the model answered in 420 ms.')).toBeVisible()
+    await ai.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved. AI now uses Codex CLI.')).toBeVisible()
+  })
 })

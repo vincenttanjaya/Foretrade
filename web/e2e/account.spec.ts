@@ -9,7 +9,7 @@ test('the account shows an equity curve with ranges and P&L by source that sums 
   await page.goto('/account')
   const equity = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Equity', exact: true }) })
   await expect(equity.locator('canvas').first()).toBeVisible()
-  await expect(equity).toContainText('Rebuilt from your fills and venue candle closes (Binance crypto / Hyperliquid perps) · started at $100,000')
+  await expect(equity).toContainText('Rebuilt from your fills and venue candle closes (Binance crypto / Hyperliquid and PopDEX perps) · started at $100,000')
   const thirty = page.waitForRequest((r) => r.url().includes('/api/portfolio/equity?range=30d'))
   await equity.getByRole('button', { name: '30D' }).click()
   await thirty

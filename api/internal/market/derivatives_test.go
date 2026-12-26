@@ -43,7 +43,7 @@ func TestDerivatives(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	c := testMarketClient("http://127.0.0.1:1")
-	c.HyperliquidBase = srv.URL
+	c.HyperliquidBase, c.PopdexBase = srv.URL, srv.URL
 	ctx := context.Background()
 
 	d, err := c.Derivatives(ctx, "btc")
@@ -89,7 +89,7 @@ func TestDerivatives(t *testing.T) {
 	for _, body := range []string{`{}`, `[{"universe":[{"name":"BTC"}]},[]]`, `not json`} {
 		bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) }))
 		c := testMarketClient("")
-		c.HyperliquidBase = bad.URL
+		c.HyperliquidBase, c.PopdexBase = bad.URL, bad.URL
 		if _, err := c.Derivatives(ctx, "BTC"); !errors.Is(err, ErrUpstream) {
 			t.Errorf("%s: %v", body, err)
 		}
@@ -98,7 +98,7 @@ func TestDerivatives(t *testing.T) {
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	fresh := testMarketClient("")
-	fresh.HyperliquidBase = srv.URL
+	fresh.HyperliquidBase, fresh.PopdexBase = srv.URL, srv.URL
 	if _, err := fresh.Derivatives(canceled, "BTC"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestDerivatives(t *testing.T) {
 func TestDerivativesHandler(t *testing.T) {
 	b := markettest.New(t)
 	c := testMarketClient(b.URL)
-	c.HyperliquidBase = b.URL
+	c.HyperliquidBase, c.PopdexBase = b.URL, b.URL
 	mux := mount(c)
 	ctx := context.Background()
 
@@ -137,7 +137,7 @@ func TestDerivativesHandler(t *testing.T) {
 	// Hyperliquid down: null, never a 502.
 	b.Down("", true)
 	down := testMarketClient(b.URL)
-	down.HyperliquidBase = b.URL
+	down.HyperliquidBase, down.PopdexBase = b.URL, b.URL
 	if w := get(mount(down), ctx, "/api/market/derivatives?symbol=BTC"); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"derivatives":null}` {
 		t.Fatalf("upstream down: %d %s", w.Code, w.Body)
 	}

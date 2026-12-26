@@ -1,14 +1,15 @@
 import { useLayoutEffect, useRef, type ComponentProps } from 'react'
 import { cx } from '../../lib/cx'
 
+// On a touch screen: 44 px tall, and 16 px text, because iOS zooms the whole page into any smaller field on focus.
 const field =
-  'w-full rounded-lg border border-border bg-surface text-sm text-text placeholder:text-muted/75 ' +
+  'w-full rounded-lg border border-border bg-surface text-sm text-text placeholder:text-muted pointer-coarse:text-base ' +
   'transition-[border-color,box-shadow] duration-150 hover:border-muted/45 ' +
   'focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/20 ' +
   'aria-invalid:border-down disabled:cursor-not-allowed disabled:opacity-55'
 
 export function Input({ className, ...rest }: ComponentProps<'input'>) {
-  return <input className={cx(field, 'h-10 px-3', className)} {...rest} />
+  return <input className={cx(field, 'h-10 px-3 pointer-coarse:min-h-11', className)} {...rest} />
 }
 
 /** Grows with its content; cap it with a max-h-* class (it scrolls past that). */
@@ -47,7 +48,7 @@ const chevron =
 export function Select({ className, style, ...rest }: ComponentProps<'select'>) {
   return (
     <select
-      className={cx(field, 'h-10 appearance-none bg-[length:16px] bg-[right_10px_center] bg-no-repeat pr-9 pl-3', className)}
+      className={cx(field, 'h-10 pointer-coarse:min-h-11 appearance-none bg-[length:16px] bg-[right_10px_center] bg-no-repeat pr-9 pl-3', className)}
       style={{ backgroundImage: chevron, ...style }}
       {...rest}
     />

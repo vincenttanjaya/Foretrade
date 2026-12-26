@@ -208,7 +208,7 @@ describe('PortfolioDetailPage · actual vs BTC', () => {
     await user.click(within(tabs).getByRole('button', { name: '6M' }))
     expect(screen.getByRole('heading', { name: 'Portfolio vs BTC' })).toBeInTheDocument()
     expect(stat('Return · measured window')).toHaveTextContent('▲up 18.0%')
-    expect(screen.getByText('Closed daily candles from Binance spot and Hyperliquid perps, according to each instrument. Past performance is not a forecast.')).toBeInTheDocument()
+    expect(screen.getByText('Closed daily candles from Binance spot and Hyperliquid or PopDEX perps, according to each instrument. Past performance is not a forecast.')).toBeInTheDocument()
   })
 
   it('keeps the backtest tabs when the invested series is not in yet', async () => {
@@ -225,7 +225,7 @@ describe('PortfolioDetailPage · private overlap', () => {
   it('renders caller directions and independent current/basket percentage scales, supported and unknown pairs', async () => {
     show(fx.aiPortfolio({ overlap: overlap() })); open()
     const section = await screen.findByRole('region', { name: 'Overlap with what you hold' })
-    expect(section).toHaveTextContent('BTC · short'); expect(section).toHaveTextContent('40% of your gross book'); expect(section).toHaveTextContent('50% of basket'); expect(section).toHaveTextContent('Shared symbol · may offset basket longs'); expect(section).toHaveTextContent('ETH · SOL'); expect(section).toHaveTextContent('ρ 0.91 · 31 shared days'); expect(section).toHaveTextContent('Unknown · 8 shared days'); expect(section).toHaveTextContent('Entry-price estimates for APT; basket comparisons unavailable for APT.'); expect(section).not.toHaveTextContent('5000%')
+    expect(section).toHaveTextContent('Oct 5, 2026, 5:00 AM · revision 1'); expect(section).toHaveTextContent('BTC · short'); expect(section).toHaveTextContent('40% of your gross book'); expect(section).toHaveTextContent('50% of basket'); expect(section).toHaveTextContent('Shared symbol · may offset basket longs'); expect(section).toHaveTextContent('ETH · SOL'); expect(section).toHaveTextContent('ρ 0.91 · 31 shared days'); expect(section).toHaveTextContent('Unknown · 8 shared days'); expect(section).toHaveTextContent('Entry-price estimates for APT; basket comparisons unavailable for APT.'); expect(section).not.toHaveTextContent('5000%')
   })
   it('refetches seeded list/build detail without trusting seeded private projection', async () => {
     const spy = show(fx.aiPortfolio({ overlap: overlap() })); renderPage(<PortfolioDetailPage />, { route: '/portfolios/p1', path: '/portfolios/:id', state: { portfolio: fx.aiPortfolio({ overlap: { ...overlap(), holdings: [{ symbol: 'PRIVATE', side: 'long', bookPct: 100, basketPct: 0, shared: false }] } }) } });

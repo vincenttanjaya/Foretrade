@@ -165,7 +165,8 @@ const preset = (p: Pick<ProviderInfo, 'id' | 'label' | 'wire'> & Partial<Provide
 
 export const providers: ProviderInfo[] = [
   preset({ id: 'anthropic', label: 'Anthropic', wire: 'messages', defaultBaseUrl: 'https://api.anthropic.com', defaultModel: 'claude-sonnet-5-5', needsKey: true, effortDefault: true, keyUrl: 'https://console.anthropic.com/settings/keys' }),
-  preset({ id: 'chatgpt', label: 'ChatGPT plan', wire: 'responses', defaultBaseUrl: 'https://api.openai.com/v1', effortDefault: true }),
+  preset({ id: 'chatgpt', label: 'ChatGPT plan', wire: 'responses', defaultBaseUrl: 'https://api.openai.com/v1', effortDefault: true, ownerOnly: true }),
+  preset({ id: 'codex', label: 'Codex CLI', wire: 'codex', effortDefault: true, modelOptional: true, ownerOnly: true }),
   preset({ id: 'bedrock', label: 'Amazon Bedrock', wire: 'converse', defaultModel: 'global.anthropic.claude-sonnet-5-5', effortDefault: true }),
   preset({ id: 'openrouter', label: 'OpenRouter', wire: 'chat', defaultBaseUrl: 'https://openrouter.ai/api/v1', needsKey: true, effortDefault: true, keyUrl: 'https://openrouter.ai/keys' }),
   preset({ id: 'ollama', label: 'Ollama', wire: 'chat', defaultBaseUrl: 'http://host.docker.internal:11434/v1' }),
@@ -183,6 +184,7 @@ export const aiSettings = (over: Partial<AISettings> = {}): AISettings => ({
   source: 'db',
   readOnly: false,
   chatgpt: { signedIn: false, email: '', error: '' },
+  codex: { found: false, signedIn: false, error: "The Codex CLI wasn't found." },
   status: 'ready',
   error: '',
   ...over,

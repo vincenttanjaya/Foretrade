@@ -77,7 +77,6 @@ type materialRun struct {
 	id        string
 	stored    []Material
 	files     map[string]attach.File // D id → validated bytes of a new file
-	charge    int                    // credits spent: CostForecast + new files × CostMaterial
 	failedNew int                    // new files the digest could not read: refunded on success
 }
 

@@ -7,6 +7,7 @@ import { Card, CardHeader } from '../../components/ui/Card'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { IconAccount, IconAgent, IconTrade } from '../../components/ui/icons'
 import { LineChart } from '../../components/ui/LineChart'
+import { LoadMore } from '../../components/ui/LoadMore'
 import { PriceChange } from '../../components/ui/PriceChange'
 import { Skeleton } from '../../components/ui/Spinner'
 import { Tabs } from '../../components/ui/Tabs'
@@ -14,25 +15,30 @@ import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { fmtPct, fmtUsd } from '../../lib/format'
 import { usePortfolio } from '../../lib/portfolio'
-import type { EquityCurve, EquityRange, MarketPosition, Portfolio, SourcePnl, Trade, TradeSource } from '../../lib/types'
+import type { AccountMode, EquityCurve, EquityRange, MarketPosition, Portfolio, SourcePnl, Trade, TradeSource } from '../../lib/types'
+import { RulesCard } from '../plan/RulesCard'
 import { PositionsTable, SourceBadge, TradesTable, useClosePosition, useTrades } from '../trade/tables'
 import { errorMessage } from '../../lib/errors'
 import { AccountCopyPlans } from '../arena/copy'
 import { PortfolioHealth } from './PortfolioHealth'
+import { MarginRatio, ModeChoice, PerpAccountCard } from './PerpAccountCard'
 import { Personalization } from './Personalization'
 import { NotificationSettings } from './NotificationSettings'
+import { Security } from './Security'
 import { cents, PositionChip } from '../forecasts/DeskVsMarket'
 
 // On the ink hero the regular --up/--down lack contrast, so it borrows the other theme's values
 // (ink is navy in light mode and near-white in dark mode).
 const heroTone = (n: number) =>
-  n > 0 ? 'text-[#4ADE80] dark:text-[#15803D]' : n < 0 ? 'text-[#F87171] dark:text-[#DC2626]' : 'text-ink-fg/70'
+  n > 0 ? 'text-[#4ADE80] dark:text-[#166534]' : n < 0 ? 'text-[#F87171] dark:text-[#B91C1C]' : 'text-ink-fg/70'
+
+const TRADES_PAGE = 100
 
 /** /account — equity hero, open positions, fill history, reset. */
 export function AccountPage() {
   const { portfolio, setPortfolio } = usePortfolio()
   const { toast } = useToast()
-  const trades = useTrades(100)
+  const trades = useTrades(TRADES_PAGE)
   const revision = portfolio?.revision ?? null
   const previousRevision = useRef<number | null>(null)
   useEffect(() => {
@@ -42,17 +48,21 @@ export function AccountPage() {
   const { closing, close } = useClosePosition()
   const dialog = useRef<HTMLDialogElement>(null)
   const [resetting, setResetting] = useState(false)
+  const [resetError, setResetError] = useState('') // shown in the dialog: a toast would sit behind its backdrop
   const count = portfolio?.positions.length ?? 0
+  const current = portfolio?.mode ?? 'standard'
+  const [mode, setMode] = useState<AccountMode | null>(null) // the rules picked in the dialog; null = the current ones
 
   async function reset() {
     setResetting(true)
+    setResetError('')
     try {
-      const res = await api.resetPortfolio()
+      const res = await api.resetPortfolio(mode && mode !== current ? mode : undefined)
       setPortfolio(res.portfolio)
       dialog.current?.close()
       toast(`Paper account reset. Cash is back to ${fmtUsd(res.portfolio.cash)}.`)
     } catch (err) {
-      toast(errorMessage(err, 'Could not reset the account. Please try again.'), 'error')
+      setResetError(errorMessage(err, 'Could not reset the account. Please try again.'))
     } finally {
       setResetting(false)
     }
@@ -76,19 +86,19 @@ export function AccountPage() {
         title="Paper account"
         subtitle="Equity, open positions and every simulated fill."
         actions={
-          <Button variant="danger" disabled={!portfolio} onClick={() => dialog.current?.showModal()}>
-            Reset portfolio
-          </Button>
+          <>
+            <a href="#settings" className={buttonClass('secondary')}>
+              Settings
+            </a>
+            <Button variant="danger" disabled={!portfolio} onClick={() => { setMode(null); setResetError(''); dialog.current?.showModal() }}>
+              Reset portfolio
+            </Button>
+          </>
         }
       />
 
       <Hero portfolio={portfolio} />
-      <Personalization />
-      <NotificationSettings />
-      <PortfolioHealth revision={portfolio ? (portfolio.revision ?? 0) : null} />
-      <Performance revision={portfolio ? (portfolio.revision ?? 0) : null} trades={trades.trades} tradesFailed={!!trades.error} />
-
-      <AccountCopyPlans revision={revision} onStopped={trades.reload} />
+      {portfolio?.perp && <PerpAccountCard portfolio={portfolio} />}
 
       <Card className="mt-6 overflow-hidden">
         <CardHeader
@@ -99,6 +109,7 @@ export function AccountPage() {
           positions={portfolio?.positions ?? null}
           closing={closing}
           onClose={close}
+          onChanged={trades.reload}
           empty={
             <EmptyState
               icon={<IconAccount size={20} />}
@@ -112,8 +123,13 @@ export function AccountPage() {
 
       <PredictionMarkets revision={portfolio ? (portfolio.revision ?? 0) : null} />
 
+      {/* The newest page only: "Load more" below must not switch the chart's range. */}
+      <Performance revision={portfolio ? (portfolio.revision ?? 0) : null} trades={trades.trades?.slice(0, TRADES_PAGE) ?? null} tradesFailed={!!trades.error} />
+      <PortfolioHealth revision={portfolio ? (portfolio.revision ?? 0) : null} />
+      <AccountCopyPlans revision={revision} onStopped={trades.reload} />
+
       <Card className="mt-6 overflow-hidden">
-        <CardHeader label="Trade history" title="Every simulated fill" />
+        <CardHeader label="Trade history" title="Every simulated fill" actions={<ExportTrades disabled={!trades.trades?.length} />} />
         <TradesTable
           trades={trades.trades}
           error={trades.error}
@@ -126,7 +142,20 @@ export function AccountPage() {
             />
           }
         />
+        <LoadMore
+          older={trades.older}
+          note={`${trades.trades?.length} newest trades`}
+          end={trades.trades && trades.trades.length > TRADES_PAGE ? `All ${trades.trades.length} trades` : undefined}
+        />
       </Card>
+
+      {/* Last: someone opening this page on a phone wants their positions, not three forms. The header links here. */}
+      <section id="settings" aria-label="Settings" className="scroll-mt-4">
+        <RulesCard />
+        <Personalization />
+        <NotificationSettings />
+        <Security />
+      </section>
 
       <dialog
         ref={dialog}
@@ -141,8 +170,10 @@ export function AccountPage() {
         </h2>
         <p id="reset-body" className="mt-2.5 text-sm leading-relaxed text-muted">
           This deletes {count === 0 ? '' : count === 1 ? 'your open position and ' : `all ${count} open positions and `}
-          your whole trade history, and restores the starting cash. It can't be undone.
+          your whole trade history, and restores the starting cash. It can't be undone. Your journal keeps its trades and notes.
         </p>
+        <ModeChoice value={mode ?? current} onChange={setMode} disabled={resetting} />
+        {resetError && <p role="alert" className="mt-3 text-[13px] text-down">{resetError}</p>}
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="secondary" disabled={resetting} onClick={() => dialog.current?.close()}>
             Cancel
@@ -153,6 +184,33 @@ export function AccountPage() {
         </div>
       </dialog>
     </div>
+  )
+}
+
+/** Downloads the whole trade history, not only the pages loaded here. */
+function ExportTrades({ disabled }: { disabled: boolean }) {
+  const { toast } = useToast()
+  const [busy, setBusy] = useState(false)
+
+  async function download() {
+    setBusy(true)
+    try {
+      const url = URL.createObjectURL(await api.tradesCsv())
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `foretrade-trades-${new Date().toISOString().slice(0, 10)}.csv` // the API's own name for the file
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000) // the browser reads the blob after the click returns
+    } catch (err) {
+      toast(errorMessage(err, 'The export was interrupted. Please try again.'), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Button variant="secondary" size="sm" disabled={disabled} loading={busy} onClick={download}>
+      Export CSV
+    </Button>
   )
 }
 
@@ -236,7 +294,7 @@ function Performance({ revision, trades, tradesFailed }: { revision: number | nu
             <Skeleton className="h-[240px] w-full" />
           )}
           <p className="mt-3 font-mono text-[11px] text-muted">
-            Rebuilt from your fills and venue candle closes (Binance crypto / Hyperliquid perps) · started at {fmtUsd(curve?.startingBalance ?? 100_000, { decimals: 0 })}
+            Rebuilt from your fills and venue candle closes (Binance crypto / Hyperliquid and PopDEX perps) · started at {fmtUsd(curve?.startingBalance ?? 100_000, { decimals: 0 })}
           </p>
         </div>
       </Card>
@@ -346,9 +404,18 @@ function Hero({ portfolio: p }: { portfolio: Portfolio | null }) {
         </div>
 
         <dl className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3 lg:grid-cols-2">
-          <HeroStat label="Cash" value={p && fmtUsd(p.cash)} />
-          <HeroStat label="Buying power" value={p && fmtUsd(p.buyingPower)} />
-          <HeroStat label="Gross exposure" value={p && fmtUsd(p.grossExposure)} />
+          {p?.perp ? ( // leveraged cash is mostly borrowed, so the margin says more
+            <>
+              <HeroStat label="Margin used" value={fmtUsd(p.perp.marginUsed)} />
+              <HeroStat label="Free margin" value={fmtUsd(p.perp.freeMargin)} />
+            </>
+          ) : (
+            <>
+              <HeroStat label="Cash" value={p && fmtUsd(p.cash)} />
+              <HeroStat label="Buying power" value={p && fmtUsd(p.buyingPower)} />
+            </>
+          )}
+          <HeroStat label="Gross exposure" value={p && fmtUsd(p.grossExposure)} hint="all positions added up" />
           <HeroStat label="Open positions" value={p && String(p.positions.length)} />
           <HeroStat label="Unrealized P&L" value={p && fmtUsd(p.unrealizedPnl, { sign: true })} tone={p && heroTone(p.unrealizedPnl)} />
           <HeroStat label="Realized P&L" value={p && fmtUsd(p.realizedPnl, { sign: true })} tone={p && heroTone(p.realizedPnl)} />
@@ -357,25 +424,32 @@ function Hero({ portfolio: p }: { portfolio: Portfolio | null }) {
       </div>
 
       <div className="relative mt-7 border-t border-ink-fg/15 pt-4">
-        <div className="flex items-baseline justify-between gap-3 text-[12.5px]">
-          <span className="label text-ink-fg/60">Exposure used</span>
-          <span className="font-mono text-ink-fg/80 tabular-nums">{p ? `${Math.round(used * 100)}% of the 2× limit` : '—'}</span>
-        </div>
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink-fg/12">
-          <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${used * 100}%` }} />
-        </div>
+        {p?.perp ? (
+          <MarginRatio perp={p.perp} />
+        ) : (
+          <>
+            <div className="flex items-baseline justify-between gap-3 text-[12.5px]">
+              <span className="label text-ink-fg/60">Exposure used</span>
+              <span className="font-mono text-ink-fg/80 tabular-nums">{p ? `${Math.round(used * 100)}% of the 2× limit` : '—'}</span>
+            </div>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink-fg/12">
+              <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${used * 100}%` }} />
+            </div>
+          </>
+        )}
       </div>
     </section>
   )
 }
 
-function HeroStat({ label, value, tone }: { label: string; value: ReactNode; tone?: string | null }) {
+function HeroStat({ label, value, tone, hint }: { label: string; value: ReactNode; tone?: string | null; hint?: string }) {
   return (
     <div className="min-w-0">
       <dt className="label text-ink-fg/60">{label}</dt>
       <dd className={cx('mt-1.5 truncate font-mono text-[15px] font-medium tabular-nums', tone || 'text-ink-fg')}>
         {value || <Bone className="h-5 w-24" />}
       </dd>
+      {hint && <dd className="mt-1 text-[11.5px] leading-tight text-ink-fg/60">{hint}</dd>}
     </div>
   )
 }

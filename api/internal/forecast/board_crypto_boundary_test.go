@@ -36,7 +36,7 @@ func TestBoardParserCryptoOnly(t *testing.T) {
 func TestBoardEstimatorRejectsForgedPerpRuleBeforeHistory(t *testing.T) {
 	fixture := markettest.New(t)
 	client := market.NewClient(fixture.URL)
-	client.HyperliquidBase = fixture.URL
+	client.HyperliquidBase, client.PopdexBase = fixture.URL, fixture.URL
 	// Fix the observation clock relative to the deterministic Binance history;
 	// the HIP3 rows are equally recent and usable, so refusal cannot pass merely
 	// because provider data are absent, stale, or malformed.

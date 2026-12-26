@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button'
 import { IconBolt } from '../../components/ui/icons'
 import { Input, Label, Select } from '../../components/ui/Input'
 import { api } from '../../lib/api'
+import { alertsChanged } from '../../lib/chartnotes'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
 import { fmtPct } from '../../lib/format'
@@ -129,6 +130,7 @@ function AlertForm({ id, symbol, given, initialKind, dialog }: { id: string; sym
         : { symbol, trigger: 'drawdown', drawdownPct: bps / 100, note: note.trim() || undefined }
     try {
       await api.createAlert(req)
+      alertsChanged()
       close()
       toast(kind === 'price' ? `Alert set · ${symbol} ${op} ${fmtIn(level, currency)}` : `Alert set · ${symbol} ${bps / 100}% below its all-time high`)
     } catch (err) {
@@ -160,7 +162,7 @@ function AlertForm({ id, symbol, given, initialKind, dialog }: { id: string; sym
               setError('')
             }}
             className={cx(
-              'h-8 rounded-lg border px-3 text-[12.5px] font-medium transition-colors',
+              'h-8 pointer-coarse:h-11 rounded-lg border px-3 text-[12.5px] font-medium transition-colors',
               kind === k ? 'border-accent bg-accent/10 text-accent-ink' : 'border-border text-text hover:bg-surface-2',
             )}
           >

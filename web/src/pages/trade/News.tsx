@@ -115,7 +115,7 @@ function SentimentRow({ s, at }: { s: Sentiment; at?: string }) {
       <span className="label pt-0.5">{s.symbol} sentiment</span>
       <Badge tone={mood.tone} title={score ? `Score ${score} on a −1 to +1 scale` : undefined}>
         <span aria-hidden="true">{mood.glyph}</span> {mood.label}
-        {score && <span className="opacity-70">{score}</span>}
+        {score && <span>{score}</span>}
       </Badge>
       {at && <span className="ml-auto font-mono text-[11px] text-muted">Wire brief · {timeAgo(at)}</span>}
       {s.reason && <p className="w-full text-[13px] leading-snug text-muted">{s.reason}</p>}

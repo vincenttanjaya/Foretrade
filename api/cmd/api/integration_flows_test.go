@@ -191,7 +191,7 @@ func contractRoutes(t *testing.T) []string {
 func TestIntegrationRoutesRequireSession(t *testing.T) {
 	s := boot(t, options{})
 	routes := contractRoutes(t)
-	if len(routes) != 106 || !slices.Contains(routes, "GET /api/notifications/channels") || !slices.Contains(routes, "PUT /api/notifications/channels") || !slices.Contains(routes, "POST /api/notifications/channels/test") || !slices.Contains(routes, "GET /api/market/quote-sources") || !slices.Contains(routes, "GET /api/screener/asia") || !slices.Contains(routes, "GET /api/screener/asia/quotes") || !slices.Contains(routes, "GET /api/market/instruments") || !slices.Contains(routes, "GET /api/alerts/ath") || !slices.Contains(routes, "GET /api/alerts/"+someID+"/runs") || !slices.Contains(routes, "POST /api/alerts/"+someID+"/resume") || !slices.Contains(routes, "GET /api/portfolio/review") || !slices.Contains(routes, "GET /api/arena/live") || !slices.Contains(routes, "GET /api/predictions/markets") || !slices.Contains(routes, "GET /api/predictions/markets/"+someID+"/draft") || !slices.Contains(routes, "POST /api/copy-plans/"+someID+"/stop") || !slices.Contains(routes, "POST /api/strategies/"+someID+"/publish") || !slices.Contains(routes, "POST /api/strategies/"+someID+"/star") || !slices.Contains(routes, "POST /api/strategies/"+someID+"/copy") || !slices.Contains(routes, "POST /api/forecasts/"+someID+"/restore") || !slices.Contains(routes, "PATCH /api/portfolio/positions/{symbol}") || !slices.Contains(routes, "GET /api/market/derivatives") || !slices.Contains(routes, "GET /api/signals") || !slices.Contains(routes, "POST /api/autopilots/"+someID+"/stop") || !slices.Contains(routes, "GET /api/portfolio/equity") ||
+	if len(routes) != 189 || !slices.Contains(routes, "PATCH /api/alerts/"+someID) || !slices.Contains(routes, "PUT /api/chart/drawings/"+someID) || !slices.Contains(routes, "PATCH /api/journal/trades/"+someID+"/note") || !slices.Contains(routes, "POST /api/journal/reviews") || !slices.Contains(routes, "GET /api/calendar") || !slices.Contains(routes, "GET /api/market/venues") || !slices.Contains(routes, "POST /api/strategy-scans") || !slices.Contains(routes, "DELETE /api/strategy-scans/"+someID) || !slices.Contains(routes, "PUT /api/watchlists/"+someID+"/items/{symbol}") || !slices.Contains(routes, "PUT /api/portfolio/positions/{symbol}/exits") || !slices.Contains(routes, "POST /api/alerts/oco") || !slices.Contains(routes, "POST /api/alerts/staged") || !slices.Contains(routes, "POST /api/alerts/staged/preview") || !slices.Contains(routes, "DELETE /api/alerts/groups/"+someID) || !slices.Contains(routes, "GET /api/today") || !slices.Contains(routes, "DELETE /api/notifications/channels/telegram") || !slices.Contains(routes, "POST /api/notifications/channels/telegram/find") || !slices.Contains(routes, "PUT /api/notifications/channels/telegram") || !slices.Contains(routes, "DELETE /api/notifications/channels/push/"+someID) || !slices.Contains(routes, "POST /api/notifications/channels/push") || !slices.Contains(routes, "POST /api/live/import/preview") || !slices.Contains(routes, "DELETE /api/live/accounts/"+someID) || !slices.Contains(routes, "GET /api/live") || !slices.Contains(routes, "POST /api/value/notes") || !slices.Contains(routes, "GET /api/hold/plan") || !slices.Contains(routes, "PUT /api/plan/rules") || !slices.Contains(routes, "PUT /api/strategies/"+someID+"/watch") || !slices.Contains(routes, "DELETE /api/strategies/"+someID+"/watch") || !slices.Contains(routes, "GET /api/portfolio/perp-rules") || !slices.Contains(routes, "GET /api/portfolio/funding") || !slices.Contains(routes, "GET /api/portfolio/trades.csv") || !slices.Contains(routes, "POST /api/hooks/alerts/{token}") || !slices.Contains(routes, "POST /api/script-alerts/address") || !slices.Contains(routes, "POST /api/me/password") || !slices.Contains(routes, "POST /api/me/sessions/revoke") || !slices.Contains(routes, "GET /api/notifications/channels") || !slices.Contains(routes, "PUT /api/notifications/channels") || !slices.Contains(routes, "POST /api/notifications/channels/test") || !slices.Contains(routes, "GET /api/market/quote-sources") || !slices.Contains(routes, "GET /api/screener/asia") || !slices.Contains(routes, "GET /api/screener/asia/quotes") || !slices.Contains(routes, "GET /api/market/instruments") || !slices.Contains(routes, "GET /api/alerts/ath") || !slices.Contains(routes, "GET /api/alerts/"+someID+"/runs") || !slices.Contains(routes, "POST /api/alerts/"+someID+"/resume") || !slices.Contains(routes, "GET /api/portfolio/review") || !slices.Contains(routes, "GET /api/arena/live") || !slices.Contains(routes, "GET /api/predictions/markets") || !slices.Contains(routes, "GET /api/predictions/markets/"+someID+"/draft") || !slices.Contains(routes, "POST /api/copy-plans/"+someID+"/stop") || !slices.Contains(routes, "POST /api/strategies/"+someID+"/publish") || !slices.Contains(routes, "POST /api/strategies/"+someID+"/star") || !slices.Contains(routes, "POST /api/strategies/"+someID+"/copy") || !slices.Contains(routes, "POST /api/forecasts/"+someID+"/restore") || !slices.Contains(routes, "PATCH /api/portfolio/positions/{symbol}") || !slices.Contains(routes, "GET /api/market/derivatives") || !slices.Contains(routes, "GET /api/signals") || !slices.Contains(routes, "POST /api/autopilots/"+someID+"/stop") || !slices.Contains(routes, "GET /api/portfolio/equity") ||
 		!slices.Contains(routes, "GET /api/portfolio/attribution") || !slices.Contains(routes, "POST /api/auth/login") || !slices.Contains(routes, "GET /api/arena/runs/"+someID+"/steps") ||
 		!slices.Contains(routes, "POST /api/forecasts/"+someID+"/resolve") || !slices.Contains(routes, "GET /api/forecasts/track-record") {
 		t.Fatalf("contract routes: %d %q", len(routes), routes)
@@ -210,7 +210,7 @@ func TestIntegrationRoutesRequireSession(t *testing.T) {
 	}
 
 	for _, route := range routes {
-		if route == "POST /api/auth/login" {
+		if route == "POST /api/auth/login" || route == "POST /api/hooks/alerts/{token}" { // the two public ones
 			continue
 		}
 		method, path, _ := strings.Cut(route, " ")
@@ -234,8 +234,8 @@ func TestIntegrationRoutesRequireSession(t *testing.T) {
 	}
 
 	// Signed in, every route is mounted: a JSON answer (an empty {} body is a
-	// 400, a random id a 404; POST /api/notifications/seen a bodiless 204), never
-	// the session error or the mux's plain 404/405.
+	// 400, a random id a 404; POST /api/notifications/seen a bodiless 204; the
+	// one CSV download), never the session error or the mux's plain 404/405.
 	c := s.signIn(t)
 	for _, route := range routes {
 		if route == "POST /api/auth/login" || route == "POST /api/auth/logout" {
@@ -243,7 +243,11 @@ func TestIntegrationRoutesRequireSession(t *testing.T) {
 		}
 		method, path, _ := strings.Cut(route, " ")
 		resp, b := c.send(c.request(method, path, body(method)))
-		if resp.StatusCode == 401 || resp.StatusCode == 405 || resp.StatusCode != 204 && resp.Header.Get("Content-Type") != "application/json" {
+		want := "application/json"
+		if strings.HasSuffix(path, ".csv") {
+			want = "text/csv; charset=utf-8"
+		}
+		if resp.StatusCode == 401 || resp.StatusCode == 405 || resp.StatusCode != 204 && resp.Header.Get("Content-Type") != want {
 			t.Errorf("%s signed in: %d %s %s", route, resp.StatusCode, resp.Header.Get("Content-Type"), b)
 		}
 	}
@@ -263,7 +267,7 @@ func TestIntegrationTrading(t *testing.T) {
 
 	assets := c.call("GET", "/api/market/assets", nil, 200)
 	shapeAll(t, assets, "assets", assetKeys)
-	if n := len(list(t, assets, "assets")); n != 107 || str(t, assets, "assets.0.symbol") != "BTC" || str(t, assets, "assets.11.symbol") != "PAXG" || str(t, assets, "assets.39.symbol") != "STX" ||
+	if n := len(list(t, assets, "assets")); n != 139 || str(t, assets, "assets.0.symbol") != "BTC" || str(t, assets, "assets.11.symbol") != "PAXG" || str(t, assets, "assets.39.symbol") != "STX" ||
 		num(t, assets, "assets.0.price") != markettest.Price("BTCUSDT") {
 		t.Fatalf("assets: %v", assets)
 	}
@@ -437,6 +441,10 @@ func TestIntegrationStrategies(t *testing.T) {
 	shapeAll(t, gen, "strategy.trades", btTradeKeys)
 	shape(t, gen, "credits", creditsKeys)
 	id := str(t, gen, "strategy.id")
+	if !isNull(t, gen, "strategy.imported") {
+		t.Fatalf("an idea is no import: %v", at(t, gen, "strategy.imported"))
+	}
+	shape(t, gen, "strategy.signal", signalKeys)
 	if str(t, gen, "strategy.author") != "Integration" || str(t, gen, "strategy.explanation") != "It rides 4h trends." ||
 		num(t, gen, "strategy.equity.0.v") != 100 || len(list(t, gen, "strategy.equity")) > 400 || num(t, gen, "strategy.metrics.trades") == 0 ||
 		num(t, gen, "strategy.metrics.bars") > 1000 || num(t, gen, "credits.used") != 2 {
@@ -446,6 +454,20 @@ func TestIntegrationStrategies(t *testing.T) {
 	if s.count(t, "select count(*) from strategies where user_id = $1 and id = $2", c.id, id) != 1 ||
 		s.count(t, "select credits from ai_usage where user_id = $1", c.id) != 2 {
 		t.Fatal("generate: strategy row or credits not stored")
+	}
+
+	// Following its signal shows on the strategy until it stops.
+	for _, on := range []bool{true, false} {
+		if on {
+			w := c.call("PUT", "/api/strategies/"+id+"/watch", map[string]any{}, 200)
+			shape(t, w, "", "watching signal")
+			shape(t, w, "signal", signalKeys)
+		} else {
+			c.call("DELETE", "/api/strategies/"+id+"/watch", nil, 204)
+		}
+		if got := at(t, c.call("GET", "/api/strategies/"+id, nil, 200), "strategy.watching"); got != on {
+			t.Fatalf("watching: %v, want %v", got, on)
+		}
 	}
 
 	// The same spec backtests to the same numbers, for free.
@@ -495,7 +517,7 @@ func TestIntegrationStrategies(t *testing.T) {
 		}
 	}
 	labsID := str(t, labs[0], "id")
-	if len(labs) != 8 || str(t, c.call("GET", "/api/strategies/"+labsID, nil, 200), "strategy.author") != "Foretrade Labs" {
+	if len(labs) != 10 || str(t, c.call("GET", "/api/strategies/"+labsID, nil, 200), "strategy.author") != "Foretrade Labs" {
 		t.Fatalf("labs: %d", len(labs))
 	}
 	c.fail("DELETE", "/api/strategies/"+labsID, nil, 404, "not_found")
@@ -508,6 +530,65 @@ func TestIntegrationStrategies(t *testing.T) {
 	c.fail("GET", "/api/strategies/"+id, nil, 404, "not_found")
 	if s.count(t, "select count(*) from strategies") != 0 {
 		t.Fatal("strategy row left after delete")
+	}
+}
+
+const pineScript = `//@version=6
+// © script_author
+indicator("Pasted Trend", overlay = true)
+[line, dir] = ta.supertrend(3, 10)
+plotshape(ta.change(dir) < 0, "Buy", shape.labelup, location.belowbar)
+plotshape(ta.change(dir) > 0, "Sell", shape.labeldown, location.abovebar)`
+
+// A pasted Pine script becomes a saved strategy on a US stock perp with the
+// script's notes and present signal; a script without rules is refused and
+// refunded; what is no script never reaches the model; other users see the
+// published rules but not where they came from.
+func TestIntegrationScriptImport(t *testing.T) {
+	s := boot(t, options{model: func(r llmtest.Request) llmtest.Reply {
+		switch {
+		case strings.HasPrefix(r.System, "You translate chart scripts") && strings.Contains(r.Prompt, "box.new"):
+			return llmtest.Reply{Text: `{"unsupported":"Its signals come from drawn boxes."}`}
+		case strings.HasPrefix(r.System, "You translate chart scripts"):
+			return llmtest.Reply{Text: `{"signals":[{"what":"Buy label when the SuperTrend turns up","rule":"longEntry"},{"what":"Sell label when it turns down","rule":"shortEntry"}],
+				"left":[],"name":"SuperTrend Flip","description":"Follows the SuperTrend (10, 3) both ways.","spec":{"symbol":"BTC","interval":"1d","bars":1000,"positionPct":100,"feePct":0.05,
+				"longEntry":{"all":[{"left":{"kind":"price"},"op":"crosses_above","right":{"kind":"supertrend","period":10,"multiplier":3}}]},
+				"shortEntry":{"all":[{"left":{"kind":"price"},"op":"crosses_below","right":{"kind":"supertrend","period":10,"multiplier":3}}]}}}`}
+		case strings.HasPrefix(r.System, "You explain a strategy backtest"):
+			return llmtest.Reply{Text: "It follows trends."}
+		}
+		t.Errorf("unexpected model call: %.60q", r.System)
+		return llmtest.Reply{Status: 400}
+	}})
+	c := s.signIn(t)
+	c.fail("POST", "/api/strategies/generate", map[string]string{"script": "https://www.tradingview.com/script/AbCd1234/"}, 400, "bad_request")
+	c.fail("POST", "/api/strategies/generate", map[string]string{"script": pineScript + "\nbox.new(0, 0, 1, 1)"}, 400, "bad_request")
+	if n := num(t, c.call("GET", "/api/me", nil, 200), "credits.used"); n != 0 {
+		t.Fatalf("a refusal costs %v credits", n)
+	}
+
+	gen := c.call("POST", "/api/strategies/generate", map[string]string{"script": pineScript, "symbol": "NVDA", "interval": "4h"}, 201)
+	shape(t, gen, "strategy", strategyKeys)
+	shape(t, gen, "strategy.imported", importedKeys)
+	shape(t, gen, "strategy.signal", signalKeys)
+	id := str(t, gen, "strategy.id")
+	if str(t, gen, "strategy.spec.symbol") != "NVDA" || str(t, gen, "strategy.spec.interval") != "4h" || num(t, gen, "strategy.metrics.trades") < 3 ||
+		str(t, gen, "strategy.imported.author") != "script_author" || str(t, gen, "strategy.imported.carried.0") != "Buy label when the SuperTrend turns up (opens a long)" ||
+		str(t, gen, "strategy.prompt") != "Pine script “Pasted Trend” by script_author" || num(t, gen, "credits.used") != 2 {
+		t.Fatalf("import: %v, credits %v", at(t, gen, "strategy.imported"), at(t, gen, "credits"))
+	}
+	if side := str(t, gen, "strategy.signal.side"); side != "long" && side != "short" { // reversing rules are never flat
+		t.Fatalf("signal: %v", at(t, gen, "strategy.signal"))
+	}
+	isTime(t, gen, "strategy.signal.since")
+	if s.count(t, "select count(*) from strategies where strategies::text like '%plotshape%'") != 0 {
+		t.Fatal("the script's source was stored")
+	}
+
+	c.call("POST", "/api/strategies/"+id+"/publish", map[string]bool{"published": true}, 200)
+	theirs := s.signIn(t).call("GET", "/api/strategies/"+id, nil, 200)
+	if !isNull(t, theirs, "strategy.imported") || str(t, theirs, "strategy.prompt") != "" || str(t, theirs, "strategy.name") != "SuperTrend Flip" {
+		t.Fatalf("another user sees %v, %v", at(t, theirs, "strategy.imported"), at(t, theirs, "strategy.prompt"))
 	}
 }
 

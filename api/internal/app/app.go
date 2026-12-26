@@ -19,7 +19,9 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/notify"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
+	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
+	"github.com/vincenttanjaya/Foretrade/api/internal/secretbox"
 	"github.com/vincenttanjaya/Foretrade/api/internal/usage"
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo"
 )
@@ -31,6 +33,7 @@ type Deps struct {
 	LLM      *llm.Client
 	Usage    *usage.Meter
 	Paper    *paper.Engine
+	Plan     *plan.Service // the user's trading rules, the position sizer and the pre-trade check; nil in package tests
 	Auth     *auth.Service
 	Research *research.Service // news/web search, page reading, stored wire, market brief
 	Yahoo    yahoo.Source      // keyless Yahoo Finance charts, quotes and FX; read it through YahooSource
@@ -54,14 +57,26 @@ type Deps struct {
 	// value keeps every question on the event-frame roles and prompts.
 	ForecastMethods bool
 
+	// Conviction ideas (internal/value).
+	ValueCompanies int    // VALUE_COMPANIES: how many companies its job reads; 0 → off
+	SECUserAgent   string // SEC_USER_AGENT: names a contact, as the SEC asks of automated readers; "" → its reader is off
+	SECBase        string // SEC_BASE: replaces the SEC's hosts (tests)
+
+	EarningsDates bool // EARNINGS_DATES != off: the event calendar's job reads when companies report
+
 	LiveArena bool // LIVE_ARENA: the shared live paper desk runs in this process (off = the board reads paused)
 
 	// Notification channels (contract "Notification channels"): bell items also
-	// sent by email and to each user's Lark bot. Mailer nil → email is off; Lark
-	// nil → a default client; AppURL is the web app's origin for the links.
-	Mailer notify.Mailer
-	Lark   *notify.Lark
-	AppURL string
+	// sent by email, to each user's Lark or Telegram bot, and to their phones and
+	// browsers. Mailer nil → email is off; Lark, Telegram or Push nil → a default
+	// client; AppURL is the web app's origin for the links.
+	Mailer   notify.Mailer
+	Lark     *notify.Lark
+	Telegram *notify.Telegram
+	Push     *notify.WebPush
+	AppURL   string
+
+	Secrets secretbox.Keys // SECRET_KEY: seals what users give the server to keep (bot tokens) and its own push key
 }
 
 // AIOff reports that d's model client has no provider configured: background
@@ -117,11 +132,15 @@ func WriteError(w http.ResponseWriter, err error) {
 	var conflict *Conflict
 	var invalid *paper.ValidationError
 	var halted *paper.HaltedError
+	var rule *paper.RuleError
 	switch {
 	case errors.As(err, &bad):
 		httpx.Error(w, http.StatusBadRequest, "bad_request", bad.Msg)
 	case errors.As(err, &conflict):
 		httpx.Error(w, http.StatusConflict, "conflict", conflict.Msg)
+	case errors.As(err, &rule): // before invalid, which it also is
+		status, code := rule.HTTP()
+		httpx.Error(w, status, code, rule.Msg)
 	case errors.As(err, &invalid):
 		httpx.Error(w, http.StatusBadRequest, "bad_request", invalid.Msg)
 	case errors.As(err, &halted):
@@ -131,7 +150,7 @@ func WriteError(w http.ResponseWriter, err error) {
 	case errors.Is(err, usage.ErrQuota):
 		httpx.Error(w, http.StatusTooManyRequests, "ai_quota", "You have used today's AI credits. They reset at 00:00 UTC.")
 	case errors.Is(err, paper.ErrInsufficient):
-		httpx.Error(w, http.StatusBadRequest, "insufficient_buying_power", "Not enough buying power: gross exposure may not exceed 2× equity.")
+		httpx.Error(w, http.StatusBadRequest, "insufficient_buying_power", paper.InsufficientMessage(err))
 	case errors.Is(err, ErrForbidden):
 		httpx.Error(w, http.StatusForbidden, "forbidden", "Admins only.")
 	case errors.Is(err, ErrNotFound), errors.Is(err, pgx.ErrNoRows), errors.Is(err, paper.ErrNoPosition), yahoo.IsNotFound(err):

@@ -17,7 +17,7 @@ cookie, so signing out here also signs that browser out of the app.
 | `/users` | Accounts table: search, filters, sorting, paging (all in the URL). **New user** shows a generated password once |
 | `/users/:id` | One account: edit, disable / enable, set password, revoke sessions, reset credits or portfolio, delete; usage, portfolio, activity and audit entries |
 | `/audit` | The admin audit log, 50 per page, newest first |
-| `/settings` | AI provider card: provider, model (with **Load models**), API key, base URL, reasoning effort, knowledge cutoff, AWS region for Bedrock; **Test connection**, and **Save**, which tests first. **Sign in with ChatGPT** uses a ChatGPT plan instead of an API key and puts AI in owner-only mode. Read-only when the server's `AI_PROVIDER` is set. Search card: Brave Search API key, crawl4ai base URL and token |
+| `/settings` | AI provider card: provider, model (with **Load models**), API key, base URL, reasoning effort, knowledge cutoff, AWS region for Bedrock; **Test connection**, and **Save**, which tests first. **Sign in with ChatGPT** uses a ChatGPT plan instead of an API key and puts AI in owner-only mode; so does the **Codex CLI**, whose install and sign-in on the server the card shows. Read-only when the server's `AI_PROVIDER` is set. Search card: Brave Search API key, crawl4ai base URL and token |
 
 Destructive actions ask for confirmation. You can't disable, demote or delete your own account, and the bootstrap
 accounts (`managed`) take their passwords from the server config. The API enforces all of this too.

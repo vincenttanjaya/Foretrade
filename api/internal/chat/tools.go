@@ -33,6 +33,7 @@ type agentRun struct {
 	withAttach bool            // files or images: this message cannot invoke the extra-paid forecast drafter
 	userText   string          // this message; read_page may open URLs it contains
 	profile    profile.Profile // one immutable owned snapshot for this turn
+	mode       string          // the paper account's rules (paper.ModePerp); "" reads as standard
 	summary    string
 	card       *Card
 	src        sources        // web sources shown to the model, numbered [n]
@@ -72,6 +73,10 @@ type tradeProposal struct {
 }
 
 func (a *agentRun) tools() []llm.Tool {
+	buying := "(2x equity minus gross exposure)"
+	if a.mode == paper.ModePerp {
+		buying = "(the size any symbol can still take on perp exchange rules), margin, margin ratio, funding, liquidation prices"
+	}
 	symbol := map[string]any{"type": "string", "enum": symbols(), "description": "Ticker from the universe, e.g. BTC."}
 	tools := append(a.tradeTools(), []llm.Tool{
 		{
@@ -83,7 +88,7 @@ func (a *agentRun) tools() []llm.Tool {
 		},
 		{
 			Name: "get_asset_analysis",
-			Description: "Technical snapshot of one asset from Binance crypto, Hyperliquid perp or Yahoo quote-feed candles: price, 1d/7d/30d returns %, " +
+			Description: "Technical snapshot of one asset from Binance crypto, Hyperliquid or PopDEX perp or Yahoo quote-feed candles: price, 1d/7d/30d returns %, " +
 				"90-day realized annualized volatility %, RSI(14), SMA 20/50/200, EMA 20, ATR(14), support/resistance " +
 				"(lowest low / highest high of the last 50 bars) and trend. Indicators use the chosen interval: " +
 				"15m or 1h for intraday, 4h (default) for swing, 1d for position trades.",
@@ -97,7 +102,7 @@ func (a *agentRun) tools() []llm.Tool {
 		{
 			Name: "get_portfolio",
 			Description: "The user's paper-trading account: cash, equity, P&L, gross exposure, buying power " +
-				"(2x equity minus gross exposure) and open positions with their stops and targets.",
+				buying + " and open positions with their stops and targets.",
 			Schema: schema(map[string]any{}),
 			Run:    a.portfolio,
 		},
@@ -422,6 +427,9 @@ func (a *agentRun) proposeTrade(ctx context.Context, input json.RawMessage) (str
 			held = p.Qty
 		}
 	}
+	if reason := pf.Untradable(in.Symbol); reason != "" {
+		return "", errors.New(reason)
+	}
 	next := after(held, in.Side, in.Notional, price)
 	// The paper engine would refuse it at Confirm: say so now, so no card offers it.
 	// Like paper.fillOrder, a dust flip under $10 counts only when it is no
@@ -714,7 +722,7 @@ func systemPrompt(now time.Time, focus string) string {
 Today is %s (UTC).
 
 ## Data discipline
-- Tradable universe: %s. Paper trading covers %s%s. Tickers are this app's own (TSM is TSMC); the list names each. Crypto price is Binance last trade; stock/index perp price is the Hyperliquid perp mark in USD, distinct from oracle and candle close; for a %s underlying the provider oracle converts to USD, so never quote it as a local-currency price.%s
+- Tradable universe: %s. Paper trading covers %s%s. Tickers are this app's own (TSM is TSMC); the list names each. Crypto price is Binance last trade; stock/index perp price is the Hyperliquid or PopDEX perp mark in USD, distinct from oracle and candle close; for a %s underlying the provider oracle converts to USD, so never quote it as a local-currency price.%s
 - Label perp price and a closed market honestly: a perp's session follows its sessionVenue (%s; lunch breaks count as closed, null means the calendar is unverified); session closure is informational and paper perps continue 24/7. Provider oracle-update age and tracking accuracy are unverified. Use range24hSource: unavailable high/low 0 sentinels are not measured bounds; hourly_candles are approximate. Forecast price rules remain crypto-only; arena stays the original Core.
 - Measured figures (prices, levels, returns, indicators, holdings, share counts, financials, market caps and portfolio figures) must come from a tool result in this conversation or a cited source [n], with its as-of date when it can move. Never estimate or recall one. If you need a number, call a tool; if no tool or source has it, name the missing figure and carry on with the rest of the analysis.
 - Never show a number you can't stand behind. A figure is unavailable, not a number to quote, when a tool leaves it null or its notes withhold or flag it, when it contradicts the same tool's other figures, or when it is implausible on its face (a lifetime high hundreds of times the price, a market cap far from price × shares). Say in one clause that it is unavailable and why, and work from the figures that hold up; when two sources disagree far beyond rounding, say so instead of picking one. Never patch a figure with an estimate.
@@ -849,8 +857,10 @@ func describeUniverse() universeBrief {
 		}
 	}
 	groups := []string{fmt.Sprintf("%d crypto from Binance", crypto)}
-	if len(perps) > 0 {
-		groups = append(groups, fmt.Sprintf("%d stock/index perps from Hyperliquid (%s)", len(perps), breakdown(perps)))
+	for _, venue := range []string{"Hyperliquid", "PopDEX"} {
+		if at := slices.DeleteFunc(slices.Clone(perps), func(a market.AssetInfo) bool { return a.VenueName() != venue }); len(at) > 0 {
+			groups = append(groups, fmt.Sprintf("%d stock/index perps from %s (%s)", len(at), venue, breakdown(at)))
+		}
 	}
 	var b universeBrief
 	if len(feeds) > 0 {

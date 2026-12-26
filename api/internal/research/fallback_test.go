@@ -268,7 +268,7 @@ func TestPublicIPOnlyAcceptsPublicIPv4AndGlobalIPv6(t *testing.T) {
 		want bool
 	}{
 		{"8.8.8.8", true}, {"93.184.216.34", true}, {"2001:4860:4860::8888", true}, {"2606:4700:4700::1111", true}, {"::ffff:8.8.8.8", true},
-		{"4000::1", false}, {"::2", false}, {"64:ff9b::a00:1", false}, {"::ffff:192.0.2.1", false}, {"3fff::1", false},
+		{"168.63.129.16", false}, {"169.254.169.254", false}, {"4000::1", false}, {"::2", false}, {"64:ff9b::a00:1", false}, {"::ffff:192.0.2.1", false}, {"3fff::1", false},
 	} {
 		t.Run(tc.ip, func(t *testing.T) {
 			if got := publicIP(net.ParseIP(tc.ip)); got != tc.want {

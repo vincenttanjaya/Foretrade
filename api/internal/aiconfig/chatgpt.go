@@ -272,7 +272,7 @@ func (s *Service) finish(ctx context.Context, p pending, q url.Values) error {
 		return audit(ctx, tx, p.admin, "settings.chatgpt.signin", changed)
 	})
 	if errors.Is(err, errForbidden) {
-		return invalid("The admin who started this sign-in no longer exists.")
+		return invalid("The account that started this sign-in is no longer an admin.")
 	}
 	if err != nil {
 		return err
@@ -290,19 +290,14 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !cur.stored["chatgpt"] {
-		httpx.JSON(w, http.StatusOK, s.view(cur))
+		httpx.JSON(w, http.StatusOK, s.view(ctx, cur))
 		return
 	}
 	confirmed := true
-	if cur.cred.signedIn() {
-		if err := s.revoke(ctx, cur.cred); err != nil {
-			slog.Warn("chatgpt revoke not confirmed", "err", err)
-			confirmed = false
-		}
-	}
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var provider string
-		if err := tx.QueryRow(ctx, "select provider from ai_settings where id = 1 for update").Scan(&provider); err != nil {
+		var sealed []byte
+		if err := tx.QueryRow(ctx, "select provider, chatgpt from ai_settings where id = 1 for update").Scan(&provider, &sealed); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `update ai_settings set chatgpt = null, provider = case when provider = 'chatgpt' then '' else provider end,
@@ -313,8 +308,21 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 		if provider == "chatgpt" {
 			changed = append(changed, "provider")
 		}
-		return audit(ctx, tx, admin, "settings.chatgpt.signout", changed)
+		if err := audit(ctx, tx, admin, "settings.chatgpt.signout", changed); err != nil {
+			return err // no longer an admin: nothing is revoked
+		}
+		// Still under the lock, so it is the token a refresh in flight has just rotated in, not the one it spent.
+		if c, err := s.openCred(sealed); err == nil && c.signedIn() {
+			if err := s.revoke(ctx, c); err != nil {
+				slog.Warn("chatgpt revoke not confirmed", "err", err)
+				confirmed = false
+			}
+		}
+		return nil
 	})
+	if err == nil {
+		err = s.reload(ctx)
+	}
 	if err == nil {
 		cur, err = s.read(ctx)
 	}
@@ -322,8 +330,7 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	s.apply(cur)
-	v := s.view(cur)
+	v := s.view(ctx, cur)
 	if !confirmed {
 		v.AI.ChatGPT.Error = "Signed out here, but ChatGPT did not confirm it: you can also disconnect Foretrade in ChatGPT's settings."
 	}

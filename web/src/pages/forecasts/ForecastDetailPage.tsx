@@ -200,7 +200,7 @@ function Header({ f, onChange }: { f: Forecast; onChange: (f: Forecast) => void 
   return (
     <header className="mb-8">
       <nav aria-label="Breadcrumb" className="label flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Link to="/forecasts" className="rounded-sm transition-colors hover:text-text">
+        <Link to="/forecasts" className="tap rounded-sm transition-colors hover:text-text">
           Forecast desk
         </Link>
         <span aria-hidden="true">/</span>
@@ -1117,7 +1117,7 @@ function Handoff({ f, final, view }: { f: Forecast; final: OutcomeP[]; view: Des
         {symbol ? 'Discuss a trade with the agent' : 'Ask the agent about this forecast'} <IconArrowRight size={15} />
       </Button>
       {symbol && (
-        <Link to={`/trade/${symbol}`} className="rounded-sm text-[13.5px] font-medium text-accent-ink hover:underline">
+        <Link to={`/trade/${symbol}`} className="tap rounded-sm text-[13.5px] font-medium text-accent-ink hover:underline">
           Open {symbol} in Trade
         </Link>
       )}

@@ -44,8 +44,12 @@ func (a AssetInfo) IsListed() bool {
 	return ok && Listed[i].Pair == a.Pair
 }
 
-// IsListed reports whether the row is a listed instrument's.
+// IsListed reports whether the row is a listed instrument's or a venue row's:
+// not one of the named universe, so not for a prompt or the market overview.
 func (a Asset) IsListed() bool {
+	if a.VenueRow() {
+		return true
+	}
 	i, ok := listedBy[a.Symbol]
 	return ok && Listed[i].Pair == a.Pair
 }
@@ -58,12 +62,14 @@ func ListedExcluded(ticker string) (reason string, ok bool) {
 	return reason, ok
 }
 
-// Instruments is every instrument, the named Universe then Listed, as a new
-// slice.
-func Instruments() []AssetInfo { return slices.Concat(Universe, Listed) }
+// Instruments is every instrument as a new slice: the named Universe, Listed,
+// then what only Binance prices here, while it does. Another venue's perp on
+// one of them (NVDA@BINANCE) is not repeated.
+func Instruments() []AssetInfo { return slices.Concat(Universe, Listed, currentFutures()) }
 
 // ByYahoo is the instrument whose listing is ticker on Yahoo: the first named
-// one in Universe order, else the listed row of that ticker.
+// one in Universe order, else the listed row of that ticker, else the stock
+// only Binance prices here.
 func ByYahoo(ticker string) (AssetInfo, bool) {
 	t := strings.ToUpper(strings.TrimSpace(ticker))
 	if t == "" {
@@ -76,6 +82,11 @@ func ByYahoo(ticker string) (AssetInfo, bool) {
 	}
 	if i, ok := listedBy[t]; ok {
 		return Listed[i], true
+	}
+	for _, a := range currentFutures() {
+		if a.Listing.Yahoo == t {
+			return a, true
+		}
 	}
 	return AssetInfo{}, false
 }

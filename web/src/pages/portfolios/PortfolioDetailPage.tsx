@@ -17,6 +17,7 @@ import { useAuth } from '../../lib/auth'
 import { usePrivateSnapshot } from '../../lib/usePrivateSnapshot'
 import { cx } from '../../lib/cx'
 import { fmtDate, fmtPct, fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
+import { feeText } from '../../lib/perp'
 import { usePortfolio } from '../../lib/portfolio'
 import type { AIPortfolio, AIPortfolioInvested, HoldingDriver, Trade } from '../../lib/types'
 import { BackLink, LoadError } from '../strategies/parts'
@@ -98,7 +99,7 @@ function Loaded({ p, onInvested, overlapError, overlapBusy }: { p: AIPortfolio; 
 function Overlap({ value: o, error, busy, retry }: { value: AIPortfolio['overlap']; error: string; busy: boolean; retry: () => void }) {
   return <section aria-label="Overlap with what you hold" aria-busy={busy} className="card p-5">
     <h2 className="font-display text-[19px] font-medium text-text">Overlap with what you hold</h2>
-    {o && <p className="mt-2 break-words font-mono text-[11px] text-muted">{error ? 'Stale · ' : busy ? 'Refreshing · ' : ''}{o.asOf} · revision {o.revision} (request time)</p>}
+    {o && <p className="mt-2 break-words font-mono text-[11px] text-muted">{error ? 'Stale · ' : busy ? 'Refreshing · ' : ''}{fmtDate(o.asOf, { time: true })} · revision {o.revision} (request time)</p>}
     {error && <div role="alert" className="mt-3 text-sm text-muted">{error} <Button size="sm" variant="secondary" onClick={retry}>Retry overlap</Button></div>}
     {!o ? <p className="mt-3 text-sm text-muted">{busy ? 'Loading current overlap…' : 'Current overlap unavailable. No inference about diversification.'}</p> : <>
       {o.coverage.reason && <p className="mt-3 text-[12px] text-muted">{o.coverage.reason}</p>}
@@ -278,7 +279,7 @@ function Backtest({ p }: { p: AIPortfolio }) {
       <p className="mt-4 break-words text-[12px] text-muted">{since && inv ? measuredWindow({ ...inv, series }, 'plotted') : measuredWindow({ series, windowStart: series[0]?.t, windowEnd: series.at(-1)?.t, bars: series.length })}</p>
       {since && !bench.length && <p className="mt-2 text-[12px] text-muted">Comparison unavailable for {selected.label} across the first investment and plotted window.</p>}
       <p className="mt-4 text-[12px] text-muted">
-        {since ? 'Your invest buys, fees included, valued at each instrument’s venue closes. Retained history may begin after your first buy; sells are not replayed.' : 'Closed daily candles from Binance spot and Hyperliquid perps, according to each instrument. Past performance is not a forecast.'}
+        {since ? 'Your invest buys, fees included, valued at each instrument’s venue closes. Retained history may begin after your first buy; sells are not replayed.' : 'Closed daily candles from Binance spot and Hyperliquid or PopDEX perps, according to each instrument. Past performance is not a forecast.'}
       </p>
     </Card>
   )
@@ -425,7 +426,7 @@ function Invest({ p, onInvested }: { p: AIPortfolio; onInvested: () => void }) {
               onClick={() => setText(String(v))}
               aria-pressed={amount === v}
               className={cx(
-                'h-7 rounded-md border px-2.5 font-mono text-[12px] transition-colors disabled:opacity-55',
+                'h-7 rounded-md border px-2.5 pointer-coarse:h-11 pointer-coarse:flex-1 font-mono text-[12px] transition-colors disabled:opacity-55',
                 amount === v ? 'border-ink bg-ink text-ink-fg' : 'border-border bg-surface text-text hover:bg-surface-2',
               )}
             >
@@ -457,7 +458,7 @@ function Invest({ p, onInvested }: { p: AIPortfolio; onInvested: () => void }) {
           {busy ? 'Placing paper orders…' : `Invest ${problem ? '' : fmtUsd(amount, { decimals: amount % 1 ? 2 : 0 })} (paper)`}
         </Button>
         <p className="mt-2.5 text-center text-[11.5px] leading-relaxed text-muted">
-          Market buys at the live price ± 2 bps, 0.1% fee. Simulated, nothing leaves this demo.
+          Market buys at the live price ± 0.02%, {feeText(portfolio)} fee. Simulated: no real order is placed.
         </p>
       </form>
     </Card>

@@ -105,7 +105,7 @@ func (h *handler) handleOpenPosition(w http.ResponseWriter, r *http.Request) {
 	pos.MaxPayout = pos.Contracts
 	p, err := h.d.Paper.Stake(ctx, user, req.Stake, func(ctx context.Context, tx pgx.Tx) error {
 		// Under the forecast's row lock: a resolution that commits first refuses the stake, one that waits settles it.
-		// ponytail: a resolve racing a stake of the same user can deadlock (Postgres aborts one; a retry works).
+		// Both lock the account first (Stake here, LockTx there), so neither can hold the row the other needs.
 		var open bool
 		err := tx.QueryRow(ctx, `select true from forecasts where id = $1 and status = 'completed' and outcome is null for share`, f.ID).Scan(&open)
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -1,12 +1,15 @@
 package config
 
 import (
+	"math"
 	"net/netip"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vincenttanjaya/Foretrade/api/internal/llm"
 )
 
 func TestMarketIntelligenceConfig(t *testing.T) {
@@ -50,11 +53,16 @@ func TestKnowledgeCutoff(t *testing.T) {
 // deprecated alias for bedrock, and an effort other than on/off fails Load.
 func TestAIEnv(t *testing.T) {
 	for _, k := range []string{"AI_PROVIDER", "AI_MODEL", "AI_BASE_URL", "AI_API_KEY", "AI_EFFORT", "AWS_REGION", "MODEL_KNOWLEDGE_CUTOFF",
-		"BEDROCK_MODEL", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "SECRET_KEY"} {
+		"BEDROCK_MODEL", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "SECRET_KEY", "SECRET_KEY_PREVIOUS", "CODEX_BIN", "CODEX_HOME"} {
 		t.Setenv(k, "")
 	}
-	if c, err := Load(); err != nil || c.AI.Provider != "" || c.AI.APIKey != "" || c.SecretKey != "" {
+	if c, err := Load(); err != nil || c.AI.Provider != "" || c.Codex != (llm.CodexCLI{}) || c.AI.APIKey != "" || c.SecretKey != "" || c.SecretKeyPrevious != "" {
 		t.Fatalf("unset: %+v %v", c.AI, err)
+	}
+	t.Setenv("CODEX_BIN", " /opt/codex ")
+	t.Setenv("CODEX_HOME", "/codex")
+	if c := FromEnv(); c.Codex != (llm.CodexCLI{Bin: "/opt/codex", Home: "/codex"}) {
+		t.Fatalf("codex: %+v", c.Codex)
 	}
 	t.Setenv("AI_PROVIDER", " Gemini ")
 	t.Setenv("GOOGLE_API_KEY", "google-key")
@@ -104,8 +112,9 @@ func TestAIEnv(t *testing.T) {
 	}
 	t.Setenv("AI_EFFORT", "")
 	t.Setenv("SECRET_KEY", " "+strings.Repeat("ab", 32)+" ")
-	if c := FromEnv(); c.SecretKey != strings.Repeat("ab", 32) {
-		t.Fatal("SECRET_KEY is trimmed")
+	t.Setenv("SECRET_KEY_PREVIOUS", strings.Repeat("cd", 32)+"\n")
+	if c := FromEnv(); c.SecretKey != strings.Repeat("ab", 32) || c.SecretKeyPrevious != strings.Repeat("cd", 32) {
+		t.Fatal("SECRET_KEY and SECRET_KEY_PREVIOUS are trimmed")
 	}
 }
 
@@ -232,6 +241,16 @@ func TestLiveArenaOptIn(t *testing.T) {
 	}
 }
 
+// VALUE_COMPANIES: unset or junk reads every company, N caps, 0/off stops the job.
+func TestValueCompanies(t *testing.T) {
+	for v, want := range map[string]int{"": math.MaxInt, "junk": math.MaxInt, "12": 12, "0": 0, " Off ": 0} {
+		t.Setenv("VALUE_COMPANIES", v)
+		if got := FromEnv().ValueCompanies; got != want {
+			t.Fatalf("VALUE_COMPANIES=%q: %d, want %d", v, got, want)
+		}
+	}
+}
+
 // SCREENER_MAX_TICKERS: unset or junk screens everything, N caps, 0/off stops the job.
 func TestScreenerCap(t *testing.T) {
 	for v, want := range map[string]int{"": 0, "abc": 0, "-3": 0, "25": 25, " 3 ": 3, "0": -1, "off": -1, " OFF ": -1} {
@@ -303,5 +322,15 @@ func TestQuotesRealtimeSwitches(t *testing.T) {
 	t.Setenv("QUOTES_REALTIME_TWSE_YAHOO", "on")
 	if !FromEnv().QuotesRealtimeTWSEYahoo {
 		t.Fatal("on")
+	}
+}
+
+// BINANCE_FUTURES_BASE: unset reads Binance itself, an address that one, an off word nothing.
+func TestBinanceFuturesBase(t *testing.T) {
+	for v, want := range map[string]string{"": "https://fapi.binance.com", " http://127.0.0.1:9 ": "http://127.0.0.1:9", "off": "", " Off ": "", "0": ""} {
+		t.Setenv("BINANCE_FUTURES_BASE", v)
+		if got := FromEnv().BinanceFuturesBase; got != want {
+			t.Fatalf("BINANCE_FUTURES_BASE=%q: %q, want %q", v, got, want)
+		}
 	}
 }

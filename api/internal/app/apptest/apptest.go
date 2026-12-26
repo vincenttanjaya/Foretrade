@@ -63,7 +63,7 @@ func New(t testing.TB, register func(*http.ServeMux, *app.Deps), o Options) *Env
 		rcfg = research.Config{BraveAPIKey: "test", BraveBase: srv.URL}
 	}
 	mkt := market.NewClient(bin.URL)
-	mkt.HyperliquidBase = bin.URL
+	mkt.HyperliquidBase, mkt.PopdexBase = bin.URL, bin.URL
 	meter := usage.NewMeter(pool, cmp.Or(o.Credits, 500))
 	d := &app.Deps{DB: pool, Market: mkt, LLM: ai, Usage: meter, Paper: paper.NewEngine(pool, mkt),
 		Auth: auth.NewService(pool, meter, false), Research: research.New(rcfg, pool, ai)}

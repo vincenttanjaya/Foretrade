@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app/apptest"
 	"github.com/vincenttanjaya/Foretrade/api/internal/notify"
@@ -211,7 +212,7 @@ func TestChannelsTest(t *testing.T) {
 	if w := e.Do("PUT", "/api/notifications/channels", map[string]any{"lark": true, "larkWebhook": hook}); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
-	w := e.Do("POST", "/api/notifications/channels/test", map[string]any{})
+	w := e.Do("POST", "/api/notifications/channels/test", nil)
 	var out map[string]string
 	json.Unmarshal(w.Body.Bytes(), &out)
 	if w.Code != 200 || out["email"] != "off" || out["lark"] != "sent" || len(lark.take()) != 1 || lark.signed[0] {
@@ -219,5 +220,61 @@ func TestChannelsTest(t *testing.T) {
 	}
 	if w := e.Do("POST", "/api/notifications/channels/test", map[string]any{}); w.Code != 429 {
 		t.Fatalf("throttle: %d", w.Code)
+	}
+}
+
+// hungMailer never answers until its send is cancelled.
+type hungMailer struct{ sending chan struct{} }
+
+func (f hungMailer) Send(ctx context.Context, _ string, _ notify.Message) error {
+	select {
+	case f.sending <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// A mail server or webhook that hangs holds up its messages, never the
+// price checks and the orders they place.
+func TestAHungDeliveryDoesNotHoldTheChecks(t *testing.T) {
+	old := runEvery
+	runEvery = 20 * time.Millisecond
+	t.Cleanup(func() { runEvery = old })
+	e := apptest.New(t, Register, apptest.Options{})
+	mail := hungMailer{make(chan struct{}, 1)}
+	e.Mailer = mail
+	if w := e.Do("PUT", "/api/notifications/channels", map[string]any{"email": true}); w.Code != 200 {
+		t.Fatalf("put: %d %s", w.Code, w.Body)
+	}
+	rctx, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { Run(rctx, e.Deps); close(done) }()
+	defer func() { stop(); <-done }()
+	arm := func() (id string) {
+		t.Helper()
+		if err := e.DB.QueryRow(ctx, `insert into alerts (user_id, symbol, op, price) values ($1, 'BTC', 'above', 1) returning id`, e.User).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	arm()
+	select {
+	case <-mail.sending:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first alert was never sent")
+	}
+	id := arm()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var status string
+		if err := e.DB.QueryRow(ctx, "select status from alerts where id = $1", id).Scan(&status); err != nil {
+			t.Fatal(err)
+		}
+		if status == "fired" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the alert is still %s while a send hangs", status)
+		}
 	}
 }

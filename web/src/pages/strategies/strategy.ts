@@ -1,4 +1,5 @@
 // Pure helpers for the strategy studio, shared with the AI portfolio pages. Checked by strategy.test.ts.
+import { onBinance } from '../../lib/binance'
 import { fmtPct } from '../../lib/format'
 import type { Asset, Condition, ForwardSummary, Indicator, Interval, Metrics, Point, RuleSet, StrategySpec } from '../../lib/types'
 import { QUOTE_FEED_LISTINGS, QUOTE_FEED_SYMBOLS } from './quoteFeeds'
@@ -116,18 +117,59 @@ const CONFIGURED = [
   ['KIOXIA', 'Kioxia Holdings'],
   ['EWT', 'iShares MSCI Taiwan ETF'],
   ['KSTR', 'KraneShares STAR 50 ETF'],
+  // Only PopDEX lists these, so its marks price them (contract §2).
+  ['AVGO', 'Broadcom'],
+  ['LLY', 'Eli Lilly'],
+  ['JPM', 'JPMorgan Chase'],
+  ['V', 'Visa'],
+  ['WMT', 'Walmart'],
+  ['XOM', 'ExxonMobil'],
+  ['UNH', 'UnitedHealth Group'],
+  ['PFE', 'Pfizer'],
+  ['MRNA', 'Moderna'],
+  ['GME', 'GameStop'],
+  ['QCOM', 'Qualcomm'],
+  ['AMAT', 'Applied Materials'],
+  ['MRVL', 'Marvell Technology'],
+  ['SMCI', 'Super Micro Computer'],
+  ['LITE', 'Lumentum'],
+  ['AAOI', 'Applied Optoelectronics'],
+  ['BE', 'Bloom Energy'],
+  ['NBIS', 'Nebius Group'],
+  ['CBRS', 'Cerebras Systems'],
+  ['ANT', 'Anthropic'],
+  ['SPCX', 'SpaceX'],
+  ['QQQ', 'Invesco QQQ ETF'],
+  ['TQQQ', 'ProShares UltraPro QQQ (3x)'],
+  ['SQQQ', 'ProShares UltraPro Short QQQ (-3x)'],
+  ['SOXL', 'Direxion Semiconductor Bull 3X'],
+  ['SOXS', 'Direxion Semiconductor Bear 3X'],
+  ['DRAM', 'Roundhill Memory ETF'],
+  ['SNXX', 'Tradr 2X Long SNDK (2x)'],
+  ['KORU', 'Direxion South Korea Bull 3X'],
+  ['TECH100', 'US Tech 100 perp'],
+  ['JP225', 'Japan 225 perp'],
+  ['KR200', 'Korea 200 perp'],
 ] as const
+const POPDEX_ASIA = ['JP225', 'KR200']
+const POPDEX_US = [
+  'AVGO', 'LLY', 'JPM', 'V', 'WMT', 'XOM', 'UNH', 'PFE', 'MRNA', 'GME', 'QCOM', 'AMAT', 'MRVL', 'SMCI', 'LITE', 'AAOI', 'BE', 'NBIS', 'CBRS', 'ANT', 'SPCX',
+  'QQQ', 'TQQQ', 'SQQQ', 'SOXL', 'SOXS', 'DRAM', 'SNXX', 'KORU', 'TECH100',
+]
+export const POPDEX_PERPS = new Set<string>([...POPDEX_US, ...POPDEX_ASIA])
 export const US_PERPS = new Set<string>([
   'NVDA', 'TSLA', 'AAPL', 'MSFT', 'AMZN', 'GOOGL', 'META', 'SP500', 'XYZ100',
-  'PLTR', 'COIN', 'HOOD', 'MSTR', 'INTC', 'AMD', 'ORCL', 'NFLX', 'CRCL', 'MU', 'SNDK', 'CRWV',
+  'PLTR', 'COIN', 'HOOD', 'MSTR', 'INTC', 'AMD', 'ORCL', 'NFLX', 'CRCL', 'MU', 'SNDK', 'CRWV', ...POPDEX_US,
 ])
 export const ASIA_PERPS = new Set<string>([
   'TSM', 'BABA', 'SMSN', 'SKHX', 'HYUNDAI', 'SOFTBANK', 'MINIMAX', 'ZHIPU', 'EWJ', 'EWY',
-  'SKHY', 'CXMT', 'UNITREE', 'GIGADEV', 'KIOXIA', 'EWT', 'KSTR',
+  'SKHY', 'CXMT', 'UNITREE', 'GIGADEV', 'KIOXIA', 'EWT', 'KSTR', ...POPDEX_ASIA,
 ])
 export const isUSPerp = (symbol: string) => US_PERPS.has(symbol)
-/** Any stock, ETF or index perp (US or Asia): Hyperliquid mark fills, no funding, dividends or split adjustment. */
-export const isStockPerp = (symbol: string) => US_PERPS.has(symbol) || ASIA_PERPS.has(symbol)
+/** Any stock, ETF or index perp (US or Asia): fills at its venue's mark, no funding, dividends or split adjustment. */
+export const isStockPerp = (symbol: string, venue?: Asset['venue']) => US_PERPS.has(symbol) || ASIA_PERPS.has(symbol) || onBinance(symbol, venue)
+/** The exchange whose mark prices a stock or index perp here. */
+export const perpVenue = (symbol: string, venue?: Asset['venue']) => (onBinance(symbol, venue) ? 'Binance' : POPDEX_PERPS.has(symbol) ? 'PopDEX' : 'Hyperliquid')
 
 export type MarketGroup = 'crypto' | 'us' | 'asia'
 export const MARKET_GROUPS: readonly { key: MarketGroup; label: string }[] = [
@@ -194,9 +236,10 @@ export function sessionLabel(symbol: string, a: Pick<Asset, 'session' | 'session
 }
 
 /** Paper-fill FX note for perps whose underlying lists in KRW/JPY/HKD/CNY; empty for USD listings and crypto. */
-export function fxNote(a: Pick<Asset, 'localCurrency'> | undefined) {
+export function fxNote(a: (Pick<Asset, 'localCurrency'> & { venue?: Asset['venue'] }) | undefined) {
   const ccy = a?.localCurrency
   if (!ccy || ccy === 'USD') return ''
+  if (a.venue === 'binance-futures') return `Price is Binance's USD perp mark of a ${ccy} listing. This app does no FX conversion.`
   // China A-shares: the oracle uses the offshore yuan (CNH) rate, not the onshore CNY fixing.
   const rate = ccy === 'CNY' ? ' at the offshore USD/CNH rate' : ''
   return `Price is the USD perp mark: trade.xyz's oracle converts the ${ccy} listing to USD${rate}. This app does no FX conversion.`
@@ -214,7 +257,7 @@ export const INTERVALS: { value: Interval; label: string }[] = [
 
 // Gold first, then distinct hues for multi-series charts and allocations; green and red stay
 // reserved for gains and losses.
-export const PALETTE = ['#C8962E', '#3B6FD8', '#0E9F8E', '#7C5CD6', '#D9467A', '#E07B39', '#64748B', '#8A9A2B']
+export const PALETTE = ['#C8962E', '#3B6FD8', '#0E9F8E', '#7C5CD6', '#D9467A', '#E07B39', '#64748B', '#8A9A2B', '#7A5230', '#4FB0E0']
 
 /** Index series (100 = start) → cumulative-return label for chart axes: 112.3 → "+12.3%". */
 export const fmtIndex = (v: number) => {
@@ -335,7 +378,18 @@ export function describeIndicator(ind: Indicator): string {
     case 'rsi':
     case 'roc':
     case 'atr':
+    case 'wma':
+    case 'hma':
+    case 'adx':
       return `${ind.kind.toUpperCase()}(${n(ind.period)})`
+    case 'supertrend':
+      return `SuperTrend(${n(ind.period)}, ${n(ind.multiplier)})`
+    case 'atr_stop':
+      return `the ATR trailing stop (${n(ind.period)}, ${n(ind.multiplier)}×)`
+    case 'stoch_k':
+      return `stochastic %K(${n(ind.period)}, ${n(ind.smooth)})`
+    case 'stoch_d':
+      return `stochastic %D(${n(ind.period)}, ${n(ind.smooth)}, ${n(ind.signal)})`
     case 'highest':
       return `the prior ${n(ind.period)}-bar high`
     case 'lowest':

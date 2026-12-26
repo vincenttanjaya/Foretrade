@@ -222,7 +222,7 @@ func TestAccountListsOwnerCapsEligibilityAndOutage(t *testing.T) {
 	}
 	e.Binance.Down("", true)
 	e.Deps.Market = market.NewClient(e.Binance.URL)
-	e.Deps.Market.HyperliquidBase = e.Binance.URL
+	e.Deps.Market.HyperliquidBase, e.Deps.Market.PopdexBase = e.Binance.URL, e.Binance.URL
 	e.Deps.Paper = paper.NewEngine(e.DB, e.Deps.Market)
 	text = accountResult(t, a, "get_ai_portfolios", `{}`, &portfolios)
 	if len(portfolios.Portfolios) != 1 || portfolios.Portfolios[0].ID != pf || portfolios.Portfolios[0].Invested != nil {

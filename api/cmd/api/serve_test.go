@@ -1,16 +1,24 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
+	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -124,6 +132,9 @@ func TestSites(t *testing.T) {
 		if h.Get("X-Frame-Options") != "DENY" || h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Referrer-Policy") != "strict-origin-when-cross-origin" {
 			t.Errorf("%s headers: %v", tc.target, h)
 		}
+		if h.Get("Cross-Origin-Opener-Policy") != "same-origin" || !strings.Contains(h.Get("Permissions-Policy"), "camera=()") {
+			t.Errorf("%s headers: %v", tc.target, h)
+		}
 	}
 	// A cached index revalidates to a 304.
 	r := httptest.NewRequest("GET", "/portfolio", nil)
@@ -135,11 +146,234 @@ func TestSites(t *testing.T) {
 	}
 }
 
+// Text assets go out gzipped to a client that takes it, once for each
+// version of the file; images, fonts, ranges and everyone else get the file.
+// Each form has its own ETag, length and type, and revalidates on its own.
+func TestSPACompression(t *testing.T) {
+	dir := t.TempDir()
+	js, html := strings.Repeat("const a = 1;\n", 500), strings.Repeat("<p>hi</p>\n", 200)
+	font, tiny := "wOF2"+strings.Repeat("\x00", 4000), "a{}"
+	write := func(name, body string, mod time.Time) {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(body), 0o644), os.Chtimes(p, mod, mod)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	built := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for name, body := range map[string]string{"index.html": html, "assets/app.js": js, "assets/x.woff2": font, "assets/tiny.css": tiny, "assets/logo.svg": "<svg>" + js, "notice.txt": js} {
+		write(name, body, built)
+	}
+	srv := httptest.NewServer(site(http.NotFoundHandler(), dir, webCSP, false))
+	defer srv.Close()
+	c := &http.Client{Transport: &http.Transport{DisableCompression: true}}
+	do := func(method, target string, headers ...string) (*http.Response, string) {
+		t.Helper()
+		r, err := http.NewRequest(method, srv.URL+target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < len(headers); i += 2 {
+			r.Header.Set(headers[i], headers[i+1])
+		}
+		resp, err := c.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, target, err)
+		}
+		if resp.Header.Get("Content-Encoding") == "gzip" && method == "GET" {
+			zr, err := gzip.NewReader(bytes.NewReader(b))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b, err = io.ReadAll(zr); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return resp, string(b)
+	}
+	const jsType, gz = "text/javascript; charset=utf-8", "gzip, deflate, br"
+	for _, tc := range []struct {
+		target, accept, encoding, ctype, body string
+		vary                                  bool
+	}{
+		{"/assets/app.js", gz, "gzip", jsType, js, true},
+		{"/assets/app.js", "", "", jsType, js, true},
+		{"/assets/app.js", "gzip;q=0", "", jsType, js, true},
+		{"/assets/app.js", "identity", "", jsType, js, true},
+		{"/assets/logo.svg", gz, "gzip", "image/svg+xml", "<svg>" + js, true},
+		{"/notice.txt", gz, "gzip", "text/plain; charset=utf-8", js, true},
+		{"/", gz, "gzip", "text/html; charset=utf-8", html, true},
+		{"/trade/BTC", gz, "gzip", "text/html; charset=utf-8", html, true},
+		{"/assets/x.woff2", gz, "", "font/woff2", font, false},
+		{"/assets/tiny.css", gz, "", "text/css; charset=utf-8", tiny, false}, // gzip would make it longer
+	} {
+		resp, body := do("GET", tc.target, "Accept-Encoding", tc.accept)
+		h := resp.Header
+		if resp.StatusCode != 200 || h.Get("Content-Encoding") != tc.encoding || h.Get("Content-Type") != tc.ctype || body != tc.body ||
+			(h.Get("Vary") == "Accept-Encoding") != tc.vary {
+			t.Errorf("%s %q: %d %v, %d bytes", tc.target, tc.accept, resp.StatusCode, h, len(body))
+		}
+		if resp.ContentLength <= 0 || (tc.encoding == "gzip") != (resp.ContentLength < int64(len(tc.body))) {
+			t.Errorf("%s %q: Content-Length %d of %d", tc.target, tc.accept, resp.ContentLength, len(tc.body))
+		}
+		head, _ := do("HEAD", tc.target, "Accept-Encoding", tc.accept)
+		if head.ContentLength != resp.ContentLength || head.Header.Get("Content-Encoding") != tc.encoding || head.Header.Get("ETag") != h.Get("ETag") {
+			t.Errorf("HEAD %s %q: %d %v", tc.target, tc.accept, head.ContentLength, head.Header)
+		}
+		// Unchanged: a 304 with the same tag and no body or encoding.
+		for _, cond := range [][2]string{{"If-None-Match", h.Get("ETag")}, {"If-Modified-Since", h.Get("Last-Modified")}} {
+			if cond[1] == "" {
+				t.Errorf("%s: nothing to revalidate with: %v", tc.target, h)
+			}
+			again, body := do("GET", tc.target, "Accept-Encoding", tc.accept, cond[0], cond[1])
+			if again.StatusCode != 304 || body != "" || again.Header.Get("ETag") != h.Get("ETag") || again.Header.Get("Vary") != h.Get("Vary") ||
+				again.Header.Get("Content-Encoding") != "" || again.Header.Get("Cache-Control") != h.Get("Cache-Control") {
+				t.Errorf("%s %q %s: %d %v", tc.target, tc.accept, cond[0], again.StatusCode, again.Header)
+			}
+		}
+	}
+
+	zipped, _ := do("GET", "/assets/app.js", "Accept-Encoding", gz)
+	bare, _ := do("GET", "/assets/app.js")
+	if zipped.Header.Get("ETag") == bare.Header.Get("ETag") {
+		t.Errorf("one ETag for two bodies: %s", bare.Header.Get("ETag"))
+	}
+	// A range is of the file, whatever the client accepts; one that follows a gzipped download starts over.
+	for _, tc := range []struct {
+		ifRange string
+		code    int
+		body    string
+	}{{"", 206, js[13:26]}, {bare.Header.Get("ETag"), 206, js[13:26]}, {zipped.Header.Get("ETag"), 200, js}} {
+		resp, body := do("GET", "/assets/app.js", "Accept-Encoding", gz, "Range", "bytes=13-25", "If-Range", tc.ifRange)
+		if resp.StatusCode != tc.code || body != tc.body || resp.ContentLength != int64(len(tc.body)) || resp.Header.Get("Content-Encoding") != "" {
+			t.Errorf("range, If-Range %q: %d %v %q", tc.ifRange, resp.StatusCode, resp.Header, body)
+		}
+	}
+	if resp, _ := do("GET", "/assets/app.js", "Accept-Encoding", gz, "Range", "bytes=99999-"); resp.StatusCode != 416 || resp.Header.Get("Content-Encoding") != "" {
+		t.Errorf("range past the end: %d %v", resp.StatusCode, resp.Header)
+	}
+	if resp, _ := do("GET", "/assets/app.js", "Accept-Encoding", gz, "If-Match", `"other"`); resp.StatusCode != 412 || resp.Header.Get("Content-Encoding") != "" {
+		t.Errorf("If-Match: %d %v", resp.StatusCode, resp.Header)
+	}
+	if resp, _ := do("GET", "/index.html", "Accept-Encoding", gz); resp.Request.URL.Path != "/" || resp.StatusCode != 200 {
+		t.Errorf("/index.html: %d at %s", resp.StatusCode, resp.Request.URL) // redirected to its directory
+	}
+
+	// An older build put back (a rollback) shows at once: its tag differs though its date is older.
+	page, _ := do("GET", "/", "Accept-Encoding", gz)
+	write("index.html", "<p>previous build</p>", built.Add(-time.Hour))
+	resp, body := do("GET", "/", "Accept-Encoding", gz, "If-None-Match", page.Header.Get("ETag"), "If-Modified-Since", page.Header.Get("Last-Modified"))
+	if resp.StatusCode != 200 || body != "<p>previous build</p>" {
+		t.Errorf("rollback: %d %q", resp.StatusCode, body)
+	}
+}
+
+// Each app's page carries its own policy: scripts from its origin and the
+// page's own inline ones by hash, read from the file served.
+func TestSPAContentSecurityPolicy(t *testing.T) {
+	web, admin := spaDirs(t)
+	adminLn := &net.TCPListener{}
+	h := sites(http.NotFoundHandler(), config.Config{WebDir: web, AdminDir: admin}, adminLn)
+	policy := func(onAdmin bool, target string) string {
+		r := httptest.NewRequest("GET", target, nil)
+		if onAdmin {
+			r = r.WithContext(listenerContext(r.Context(), adminLn, adminLn))
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Header().Get("Content-Security-Policy")
+	}
+	directive := func(csp, name string) string {
+		for d := range strings.SplitSeq(csp, "; ") {
+			if k, v, _ := strings.Cut(d, " "); k == name {
+				return v
+			}
+		}
+		return "(none)"
+	}
+	write := func(page string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(web, "index.html"), []byte(page), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hash := func(script string) string {
+		sum := sha256.Sum256([]byte(script))
+		return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	}
+
+	if got := directive(policy(false, "/"), "script-src"); got != "'self'" {
+		t.Errorf("no inline script: script-src %s", got)
+	}
+	theme := "\n  var theme = 'dark' // </b>\n  document.title = theme\n"
+	write("<head><script>" + theme + "</script>\n<script type=\"module\" crossorigin src=\"/assets/app-1a2b.js\"></script></head>")
+	for _, target := range []string{"/", "/trade/BTC"} {
+		if got := directive(policy(false, target), "script-src"); got != "'self' "+hash(theme) {
+			t.Errorf("%s: script-src %s", target, got)
+		}
+	}
+	// A checkout with CRLF line ends: the browser hashes the text it parsed, with \n.
+	write("<script>" + strings.ReplaceAll(theme, "\n", "\r\n") + "</script><SCRIPT>b()</SCRIPT>")
+	if got := directive(policy(false, "/"), "script-src"); got != "'self' "+hash(theme)+" "+hash("b()") {
+		t.Errorf("changed page: script-src %s", got)
+	}
+
+	for _, tc := range []struct {
+		onAdmin                        bool
+		connect, style, images, worker string
+	}{
+		{false, "'self' wss://data-stream.binance.vision", "'self' 'unsafe-inline'", "'self' data: blob:", "'self'"},
+		{true, "'self'", "'self'", "'self' data:", "(none)"},
+	} {
+		csp := policy(tc.onAdmin, "/")
+		for name, want := range map[string]string{"default-src": "'none'", "connect-src": tc.connect, "style-src": tc.style, "img-src": tc.images,
+			"worker-src": tc.worker, "manifest-src": tc.worker, "font-src": "'self'", "base-uri": "'none'", "form-action": "'none'", "frame-ancestors": "'none'"} {
+			if got := directive(csp, name); got != want {
+				t.Errorf("admin %v: %s %s", tc.onAdmin, name, got)
+			}
+		}
+		if s := directive(csp, "script-src"); strings.Contains(s, "unsafe") || !strings.HasPrefix(s, "'self'") {
+			t.Errorf("admin %v: script-src %s", tc.onAdmin, s)
+		}
+	}
+	if got := policy(false, "/assets/app-1a2b.js"); got != "" {
+		t.Errorf("a script needs no policy: %s", got)
+	}
+}
+
+// Every socket the web app opens is in its policy: without the entry the
+// chart's live candle stops, with nothing but a console error to show for it.
+func TestCSPCoversSockets(t *testing.T) {
+	src := os.DirFS("../../../web/src")
+	found := 0
+	err := fs.WalkDir(src, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(name, ".ts") && !strings.HasSuffix(name, ".tsx") || strings.Contains(name, ".test.") {
+			return err
+		}
+		b, err := fs.ReadFile(src, name)
+		for _, origin := range regexp.MustCompile(`wss?://[\w.-]+`).FindAllString(string(b), -1) {
+			found++
+			if !strings.Contains(webCSP, " "+origin+";") {
+				t.Errorf("%s opens %s, which webCSP refuses", name, origin)
+			}
+		}
+		return err
+	})
+	if err != nil || found == 0 {
+		t.Fatalf("%d sockets in web/src, %v", found, err)
+	}
+}
+
 // No path, however encoded, reads a file outside the SPA's directory: a
 // literal ".." is redirected to its clean in-root path, an escaped one refused.
 func TestSPATraversal(t *testing.T) {
 	web, _ := spaDirs(t)
-	h := site(http.NotFoundHandler(), web, false)
+	h := site(http.NotFoundHandler(), web, webCSP, false)
 	for target, want := range map[string]int{
 		"/../secret.txt": 307, "//../secret.txt": 307, "/secret.txt": 200,
 		"/..%2fsecret.txt": 400, "/%2e%2e/secret.txt": 400, "/%2e%2e%2fsecret.txt": 400, "/..%5csecret.txt": 400,

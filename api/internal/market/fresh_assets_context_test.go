@@ -27,7 +27,7 @@ func TestFreshAssetsWaitersCanCancel(t *testing.T) {
 			started, release := make(chan struct{}), make(chan struct{})
 			var hits atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/info" {
+				if r.URL.Path == "/info" || strings.HasPrefix(r.URL.Path, "/api/v1/market") { // Hyperliquid, PopDEX
 					http.Error(w, "xyz unavailable", 502)
 					return
 				}
@@ -103,7 +103,7 @@ func TestFreshAssetsFetchesAfterInflightQuote(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/info" {
+		if r.URL.Path == "/info" || strings.HasPrefix(r.URL.Path, "/api/v1/market") { // Hyperliquid, PopDEX
 			http.Error(w, "xyz unavailable", 502)
 			return
 		}
@@ -169,7 +169,7 @@ func (b freshCancelBody) Close() error {
 
 func TestFreshAssetsCanceledOwnerCannotPublish(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/info" {
+		if r.URL.Path == "/info" || strings.HasPrefix(r.URL.Path, "/api/v1/market") { // Hyperliquid, PopDEX
 			http.Error(w, "xyz unavailable", 502)
 			return
 		}

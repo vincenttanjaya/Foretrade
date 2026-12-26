@@ -107,6 +107,20 @@ func TestChatToolLoopReplay(t *testing.T) {
 		}, []string{`quote:{}`},
 			`{"role":"assistant","content":[{"thinking":[{"text":"Need a quote.","type":"text"}],"type":"thinking"},{"text":"Checking.","type":"text"}],` +
 				`"tool_calls":[{"id":"call_m1","type":"function","function":{"name":"quote","arguments":"{}"}}]}`},
+		{"parallel calls that all claim index 0", "custom", []string{
+			chunk(`{"role":"assistant","content":"","tool_calls":[{"index":0,"id":"call_b1","type":"function","function":{"name":"quote","arguments":"{\"symbol\":\"BTC\"}"}}]}`, ""),
+			chunk(`{"tool_calls":[{"index":0,"id":"call_b2","type":"function","function":{"name":"news","arguments":"{\"q\":"}}]}`, ""),
+			chunk(`{"tool_calls":[{"index":0,"id":"call_b2","type":"function","function":{"name":"news","arguments":"\"ETH\""}}]}`, ""),
+			chunk(`{"tool_calls":[{"index":0,"function":{"arguments":"}"}}]}`, ""),
+			chunk(`{}`, "tool_calls"),
+		}, []string{`quote:{"symbol":"BTC"}`, `news:{"q":"ETH"}`},
+			`{"role":"assistant","content":"","tool_calls":[{"id":"call_b1","type":"function","function":{"name":"quote","arguments":"{\"symbol\":\"BTC\"}"}},{"id":"call_b2","type":"function","function":{"name":"news","arguments":"{\"q\":\"ETH\"}"}}]}`},
+		{"a new id on every fragment of one call", "custom", []string{
+			chunk(`{"role":"assistant","content":"","tool_calls":[{"index":0,"id":"call_c1","type":"function","function":{"name":"quote","arguments":""}}]}`, ""),
+			chunk(`{"tool_calls":[{"index":0,"id":"call_c2","type":"function","function":{"arguments":"{\"symbol\":\"BTC\"}"}}]}`, ""),
+			chunk(`{}`, "tool_calls"),
+		}, []string{`quote:{"symbol":"BTC"}`},
+			`{"role":"assistant","content":"","tool_calls":[{"id":"call_c2","type":"function","function":{"name":"quote","arguments":"{\"symbol\":\"BTC\"}"}}]}`},
 		{"ollama whole calls without index", "ollama", []string{
 			chunk(`{"role":"assistant","content":"","reasoning":"hmm","tool_calls":[{"id":"call_a1","function":{"name":"quote","arguments":"{\"symbol\":\"BTC\"}"}}]}`, ""),
 			chunk(`{"role":"assistant","content":"","tool_calls":[{"id":"call_a2","function":{"name":"quote","arguments":"{\"symbol\":\"ETH\"}"}}]}`, ""),
@@ -311,6 +325,30 @@ func TestChatErrors(t *testing.T) {
 		if _, err := c.Complete(t.Context(), "", "x", ""); !errors.Is(err, llm.ErrUpstream) || !strings.Contains(err.Error(), want) {
 			t.Fatalf("want %q: %v", want, err)
 		}
+	}
+}
+
+// The key stays out of every error, not only a tidy JSON one: an error event
+// inside the stream, and a raw error page cut in the middle of the key.
+func TestErrorsNeverHoldTheKey(t *testing.T) {
+	const key = "sk-live-0123456789abcdefghijklmnopqrstuvwxyz"
+	page := strings.Repeat("x", 480) + key
+	leaks := func(err error) bool { return err == nil || strings.Contains(err.Error(), key[:12]) }
+	chat := newFake(t, failure(502, page), stream(sse(`{"error":{"message":"bad key `+key+`"}}`)))
+	c := chat.client(llm.Settings{Provider: "custom", Model: "m", APIKey: key})
+	if err := c.Test(t.Context()); leaks(err) {
+		t.Errorf("error page: %v", err)
+	}
+	if _, err := c.Complete(t.Context(), "", "x", ""); leaks(err) {
+		t.Errorf("chat stream: %v", err)
+	}
+	messages := newFake(t, stream(msgStart(), named("error", `{"type":"error","error":{"type":"authentication_error","message":"bad key `+key+`"}}`)))
+	if _, err := messages.client(llm.Settings{Provider: "anthropic", APIKey: key}).Complete(t.Context(), "", "x", ""); leaks(err) {
+		t.Errorf("messages stream: %v", err)
+	}
+	responses := newFake(t, stream(created(), rev("response.failed", `"response":{"error":{"code":"x","message":"bad key `+key+`"}}`)))
+	if _, err := responses.client(llm.Settings{Provider: "openai", Model: "m", APIKey: key}).Complete(t.Context(), "", "x", ""); leaks(err) {
+		t.Errorf("responses stream: %v", err)
 	}
 }
 

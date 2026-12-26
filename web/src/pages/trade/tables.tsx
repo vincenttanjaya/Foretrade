@@ -1,5 +1,5 @@
 // Positions and trade-history tables plus their data hooks, shared by the Trade and Account pages.
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useToast } from '../../components/toast'
 import { AssetIcon } from '../../components/ui/AssetIcon'
@@ -13,13 +13,20 @@ import { useAssetsIfAny } from '../../lib/assets'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
 import { fmtDate, fmtPct, fmtPrice, fmtQty, fmtUsd, timeAgo } from '../../lib/format'
+import { useOlder, withNewest, type Paged } from '../../lib/paged'
 import { usePortfolio } from '../../lib/portfolio'
 import type { Position, Trade, TradeRef, TradeSource } from '../../lib/types'
 import { feedPriceLine } from '../strategies/quoteFeeds'
+import { PositionExitsRow } from './PositionExits'
 
-/** Recent fills, newest first. `trades` stays null until the first answer; a reload keeps the old rows on screen. */
+const page = (r: Awaited<ReturnType<typeof api.trades>>): Paged<Trade> => ({ rows: r.trades ?? [], next: r.nextCursor ?? null })
+
+/**
+ * Recent fills, newest first. `trades` stays null until the first answer; a reload keeps the old rows on screen, and
+ * every page `older` has added.
+ */
 export function useTrades(limit: number) {
-  const [trades, setTrades] = useState<Trade[] | null>(null)
+  const [list, setList] = useState<Paged<Trade> | null>(null)
   const [error, setError] = useState('')
   const [nonce, setNonce] = useState(0)
 
@@ -29,7 +36,7 @@ export function useTrades(limit: number) {
       .trades(limit, ctrl.signal)
       .then((r) => {
         if (ctrl.signal.aborted) return
-        setTrades(r.trades ?? [])
+        setList((loaded) => withNewest(loaded, page(r)))
         setError('')
       })
       .catch((err) => {
@@ -39,7 +46,8 @@ export function useTrades(limit: number) {
   }, [limit, nonce])
 
   const reload = useCallback(() => setNonce((n) => n + 1), [])
-  return { trades, error, reload }
+  const older = useOlder(list, setList, (before, signal) => api.trades(limit, signal, before).then(page), 'Could not load older trades.')
+  return { trades: list?.rows ?? null, error, reload, older }
 }
 
 /** Close a whole position at market, then update the portfolio and toast the fill. */
@@ -121,18 +129,21 @@ export function PositionsTable({
   onClose,
   empty,
   active,
+  onChanged,
 }: {
   positions: Position[] | null
   closing: string | null
   onClose: (symbol: string) => void
   empty: ReactNode
   active?: string
+  onChanged?: () => void // after a partial close
 }) {
   const navigate = useNavigate()
   const quotes = useAssetsIfAny()?.bySymbol // a quote feed's mark says how fresh it is, as the Trade page does
   if (positions && positions.length === 0) return <div className="p-4">{empty}</div>
+  const perp = positions?.some((p) => p.perp)
   return (
-    <div className="relative overflow-x-auto">
+    <div className="@container relative overflow-x-auto">
       <table className="w-full min-w-[600px] text-[13px]">
         <thead className="bg-surface-2 text-left">
           <tr>
@@ -140,24 +151,25 @@ export function PositionsTable({
             <th className={cx(th, 'text-right')}>Qty</th>
             <th className={cx(th, 'text-right')}>Avg / Mark</th>
             <th className={cx(th, 'text-right')}>Unrealized P&amp;L</th>
+            {perp && <th className={cx(th, 'text-right')}>Liq. / Funding</th>}
             <th className={cx(th, 'text-right')}>Stop / Target</th>
             <th className={th}>
               <span className="sr-only">Actions</span>
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-border">
+        <tbody>
           {!positions ? (
             <SkeletonRows cols={6} />
           ) : (
-            positions.map((p) => (
+            positions.flatMap((p) => [
               <tr
                 key={p.symbol}
                 onClick={() => navigate(`/trade/${p.symbol}`)}
-                className={cx('cursor-pointer transition-colors hover:bg-surface-2/60', p.symbol === active && 'bg-accent-soft/40')}
+                className={cx('cursor-pointer border-t border-border transition-colors hover:bg-surface-2/60', p.symbol === active && 'bg-accent-soft/40')}
               >
                 <td className={td}>
-                  <Market symbol={p.symbol} sub={<Direction long={p.qty > 0}>{p.qty > 0 ? 'Long' : 'Short'}</Direction>} />
+                  <Market symbol={p.symbol} sub={<Direction long={p.qty > 0}>{`${p.qty > 0 ? 'Long' : 'Short'}${p.perp ? ` · ${p.perp.leverage}×` : ''}`}</Direction>} />
                 </td>
                 <td className={cx(td, num)}>{fmtQty(Math.abs(p.qty))}</td>
                 <td className={cx(td, num)}>
@@ -172,6 +184,16 @@ export function PositionsTable({
                     {fmtPct(p.unrealizedPnlPct, { sign: true })}
                   </span>
                 </td>
+                {perp && (
+                  <td className={cx(td, num)}>
+                    <span className="block" title={p.perp?.liquidationPrice == null ? `No ${p.symbol} price alone liquidates the account` : `The account is liquidated at this ${p.symbol} price if your other prices don’t move`}>
+                      {fmtPrice(p.perp?.liquidationPrice)}
+                    </span>
+                    <span className="block text-[11.5px] text-muted" title="Funding since the position opened">
+                      {fmtUsd(p.perp?.funding, { sign: true })}
+                    </span>
+                  </td>
+                )}
                 <td className={cx(td, num, 'text-muted')}>
                   <LevelEdit position={p} level="stopLoss" />
                   <LevelEdit position={p} level="takeProfit" className="text-[11.5px]" />
@@ -191,8 +213,9 @@ export function PositionsTable({
                     Close
                   </Button>
                 </td>
-              </tr>
-            ))
+              </tr>,
+              <PositionExitsRow key={`${p.symbol} exits`} position={p} cols={perp ? 7 : 6} onChanged={onChanged} />,
+            ])
           )}
         </tbody>
       </table>
@@ -215,8 +238,9 @@ function LevelEdit({ position: p, level, className }: { position: Position; leve
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const input = useRef<HTMLInputElement>(null)
-  // A refused save hands focus back to the field (the disabled ✓ dropped it), so the user can fix it or press Esc.
-  useEffect(() => {
+  // A refused save hands focus back to the field (the disabled ✓ dropped it), so the user can fix it or press Esc:
+  // before the message paints, or an Esc right after it would go nowhere.
+  useLayoutEffect(() => {
     if (error && !busy) input.current?.focus()
   }, [error, busy])
 
@@ -292,7 +316,7 @@ function LevelEdit({ position: p, level, className }: { position: Position; leve
   )
 }
 
-const SOURCES: Record<TradeSource | 'prediction', [label: string, tone: BadgeTone]> = {
+const SOURCES: Record<TradeSource | 'prediction' | 'funding' | 'insurance', [label: string, tone: BadgeTone]> = {
   manual: ['Manual', 'neutral'],
   copilot: ['Copilot', 'accent'],
   agent: ['Agent', 'accent'],
@@ -302,6 +326,9 @@ const SOURCES: Record<TradeSource | 'prediction', [label: string, tone: BadgeTon
   autopilot: ['Autopilot', 'accent'],
   alert: ['Alert', 'outline'],
   copy: ['Copy', 'accent'],
+  liquidation: ['Liquidation', 'down'], // perp exchange rules only, as are the two cash movements at the end
+  funding: ['Funding', 'neutral'],
+  insurance: ['Loss written off', 'neutral'],
   prediction: ['Prediction', 'accent'], // P&L by source only (paper prediction positions are not trades)
 }
 

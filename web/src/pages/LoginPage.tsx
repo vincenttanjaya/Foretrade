@@ -38,7 +38,7 @@ function loginError(err: unknown) {
 export function LoginPage() {
   const { user, loading, login } = useAuth()
   const location = useLocation()
-  const from = (location.state as { from?: string } | null)?.from ?? '/'
+  const from = (location.state as { from?: string } | null)?.from ?? '/today'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -139,7 +139,7 @@ export function LoginPage() {
       {/* Sign-in */}
       <section className="flex min-h-[60dvh] flex-col px-6 py-6 sm:px-10 lg:min-h-dvh lg:py-8">
         <div className="flex justify-end">
-          <ThemeToggle />
+          <ThemeToggle className="grid pointer-coarse:size-11" />
         </div>
         <div className="m-auto w-full max-w-[380px] animate-fade-up py-8">
           <div className="label">Welcome back</div>
@@ -182,7 +182,7 @@ export function LoginPage() {
                   onClick={() => setShowPassword((s) => !s)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                   aria-pressed={showPassword}
-                  className="absolute top-1/2 right-1.5 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-text"
+                  className="absolute top-1/2 right-1.5 grid size-8 pointer-coarse:right-0 pointer-coarse:size-11 -translate-y-1/2 place-items-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-text"
                 >
                   {showPassword ? <IconEyeOff size={17} /> : <IconEye size={17} />}
                 </button>

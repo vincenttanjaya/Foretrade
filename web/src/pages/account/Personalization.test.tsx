@@ -36,12 +36,12 @@ describe('Account personalization', () => {
     expect(localStorage.length).toBe(0)
   })
 
-  it('provides all 245 configured symbols (quote feeds included), filters by name, and caps ten while allowing deselection', async () => {
+  it('provides all 277 configured symbols (quote feeds included), filters by name, and caps ten while allowing deselection', async () => {
     const { user } = open()
     await screen.findByRole('textbox', { name: 'Custom instructions' })
-    // By label throughout: a role query walks the accessibility tree of all 245 boxes each time, which is slow under load.
+    // By label throughout: a role query walks the accessibility tree of all 277 boxes each time, which is slow under load.
     const boxes = () => screen.getAllByLabelText(/^Focus /)
-    expect(boxes()).toHaveLength(107 + 138)
+    expect(boxes()).toHaveLength(139 + 138)
     expect(boxes().every((b) => b.getAttribute('type') === 'checkbox')).toBe(true)
     const ten = ['BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'ADA', 'DOGE', 'AVAX', 'LINK', 'PAXG']
     for (const symbol of ten) await user.click(screen.getByLabelText(`Focus ${symbol}`))
@@ -50,11 +50,11 @@ describe('Account personalization', () => {
     await user.click(screen.getByLabelText('Focus BTC'))
     expect(screen.getByLabelText('Focus NVDA')).toBeEnabled()
     await user.click(screen.getByRole('textbox', { name: 'Search focus symbols' }))
-    await user.paste('NVIDIA') // one input event: typing re-filters all 245 rows per key
+    await user.paste('NVIDIA') // one input event: typing re-filters all 277 rows per key
     expect(boxes()).toHaveLength(1)
     expect(screen.getByLabelText('Focus NVDA')).toBeInTheDocument()
     expect(screen.getByText(/Selected:/)).toHaveTextContent('ETH')
-  }, 30_000) // ten clicks and a filter re-render 245 rows: 15-16.5 s under coverage on a loaded machine
+  }, 30_000) // ten clicks and a filter re-render 277 rows: 15-16.5 s under coverage on a loaded machine
 
   it('counts Unicode codepoints: accepts 600 emoji, blocks 601, and discards only on explicit click', async () => {
     const { user } = open(fx.profile({ customPrompt: '🧭'.repeat(600) }))

@@ -7,7 +7,6 @@ import (
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/alerts"
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
-	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo/yahootest"
 )
@@ -47,7 +46,7 @@ func TestIntegrationDrawdownAlerts(t *testing.T) {
 	c.fail("POST", "/api/alerts", map[string]any{"symbol": "SOL", "trigger": "drawdown", "drawdownPct": 100}, 400, "bad_request")
 
 	s.binance.SetPrice("SOLUSDT", level)
-	mkt := market.NewClient(s.binance.URL) // a cold cache sees the new price
+	mkt := s.marketClient()
 	if err := alerts.Check(context.Background(), &app.Deps{DB: s.db, Market: mkt, Paper: paper.NewEngine(s.db, mkt)}); err != nil {
 		t.Fatal(err)
 	}

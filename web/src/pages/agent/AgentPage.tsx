@@ -8,6 +8,7 @@ import { useAuth } from '../../lib/auth'
 import { cx } from '../../lib/cx'
 import { usePoll } from '../../lib/usePoll'
 import type { ChatAttachmentInput, ChatLens, ChatMessage, ChatMode, ChatStreamRequest, ChatSummary } from '../../lib/types'
+import { keepUnsent } from '../../lib/unsent'
 import { inputMetadata } from './attachments'
 import { ChatHistory } from './ChatHistory'
 import { Composer } from './Composer'
@@ -85,6 +86,9 @@ export function AgentPage() {
   const context = useRef<ChatContext | undefined>(undefined) // from the entry state; sent with every message of this chat
   const entered = useRef<unknown>(null) // the entry state already sent
   const polls = useRef(0) // re-reads of a pending chat so far
+  const unstored = useRef('') // the last message, until the server says it has it
+  const path = useRef(location.pathname)
+  path.current = location.pathname
   const retryImages = useRef<{ userKey: string; attachments: ChatAttachmentInput[] } | null>(null)
 
   const waiting = turns.some((t) => t.status === 'pending')
@@ -127,6 +131,7 @@ export function AgentPage() {
     stream.current?.abort()
     stream.current = null
     retryImages.current = null
+    unstored.current = ''
     setComposerEpoch(n => n + 1)
     shown.current = undefined
     context.current = undefined
@@ -152,7 +157,13 @@ export function AgentPage() {
     return () => ctrl.abort()
   }, [chatId, loadAttempt])
 
-  useEffect(() => () => { stream.current?.abort(); retryImages.current = null }, []) // leaving the page ends the stream
+  // Leaving the page ends the stream. A message the server never stored goes back to the composer if the session ended.
+  useEffect(() => () => {
+    stream.current?.abort()
+    keepUnsent(path.current, 'message', unstored.current)
+    if (unstored.current) keepUnsent(path.current, 'files', retryImages.current?.attachments)
+    retryImages.current = null
+  }, [])
 
   // The answer to a reopened chat is still being generated (its stream was left): re-read the chat until it is stored.
   usePoll(
@@ -226,6 +237,7 @@ export function AgentPage() {
     const reply = pendingAssistant()
     // Images show as thumbnails while this page holds their bytes; history keeps names only.
     const user = userTurn(text, attachments?.map(a => ({ ...inputMetadata(a), ...(a.kind === 'image' ? { preview: `data:${a.mediaType};base64,${a.data}` } : {}) })))
+    unstored.current = text
     retryImages.current = attachments?.length ? { userKey: user.key, attachments } : null
     stick.current = true
     setTurns((ts) => [...ts, user, reply])
@@ -235,6 +247,7 @@ export function AgentPage() {
       (ev) => {
         if (ctrl.signal.aborted) return
         if (ev.event === 'chat') {
+          unstored.current = ''
           const { chatId: id, title } = ev.data
           setChats((cs) => cs && [{ id, title, updatedAt: new Date().toISOString() }, ...cs.filter((c) => c.id !== id)])
           if (shown.current !== id) {
@@ -287,6 +300,7 @@ export function AgentPage() {
     shown.current = undefined
     context.current = undefined
     retryImages.current = null
+    unstored.current = ''
     setComposerEpoch(n => n + 1)
     setTurns([])
     setLoad({ state: 'idle' })
@@ -300,8 +314,9 @@ export function AgentPage() {
       setChats((cs) => cs && cs.filter((c) => c.id !== id))
       if (id === chatId || id === shown.current) newChat()
       toast('Chat deleted', 'success')
-    } catch (err) {
-      toast(asApiError(err, "Couldn't delete the chat.").message, 'error')
+      return true
+    } catch {
+      return false // the row says so: a toast would sit under the phone's history drawer
     }
   }
 
@@ -386,7 +401,7 @@ export function AgentPage() {
           <button
             type="button"
             popoverTarget="agent-chat-history"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text"
+            className="inline-flex h-8 pointer-coarse:h-11 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text"
           >
             <IconHistory size={17} />
             Chats
@@ -399,7 +414,7 @@ export function AgentPage() {
             onClick={newChat}
             aria-label="New chat"
             title="New chat"
-            className="grid size-8 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-text"
+            className="grid size-8 pointer-coarse:size-11 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-text"
           >
             <IconPlus size={18} />
           </button>
@@ -418,7 +433,7 @@ export function AgentPage() {
               tabIndex={away ? 0 : -1}
               aria-hidden={!away}
               className={cx(
-                'absolute -top-11 left-1/2 inline-flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-surface px-3 text-[12.5px] font-medium text-text shadow-[0_8px_24px_-12px_rgb(15_27_45/0.35)] transition-opacity duration-150 hover:bg-surface-2',
+                'absolute -top-11 pointer-coarse:-top-13 left-1/2 inline-flex h-8 pointer-coarse:h-11 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-surface px-3 text-[12.5px] font-medium text-text shadow-[0_8px_24px_-12px_rgb(15_27_45/0.35)] transition-opacity duration-150 hover:bg-surface-2',
                 away ? 'opacity-100' : 'pointer-events-none opacity-0',
               )}
             >
@@ -428,6 +443,7 @@ export function AgentPage() {
             <Composer
               key={composerEpoch}
               className="mx-auto max-w-3xl"
+              compact
               onSend={send}
               onStop={stop}
               streaming={streaming}

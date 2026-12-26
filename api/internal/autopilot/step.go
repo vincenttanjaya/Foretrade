@@ -87,6 +87,9 @@ func load(ctx context.Context, d *app.Deps, id string, now time.Time) error {
 // the latest portfolio it saw. The caller holds the autopilot lock (hold).
 func step(ctx context.Context, d *app.Deps, p *pilot, now time.Time) (fills []paper.Trade, pf *paper.Portfolio, err error) {
 	defer func() {
+		if errors.Is(err, paper.ErrCommit) {
+			return // the fills and the books after them may be stored: the next tick reads which
+		}
 		saveCtx, cancel := app.Cleanup(ctx)
 		defer cancel()
 		if serr := p.save(saveCtx, d.DB); err == nil {
@@ -99,7 +102,7 @@ func step(ctx context.Context, d *app.Deps, p *pilot, now time.Time) (fills []pa
 		return nil, nil, err
 	}
 	pf = &cur
-	if err := p.sync(ctx, d, cur, now); err != nil {
+	if err := p.sync(ctx, d, now); err != nil {
 		return nil, pf, err
 	}
 	candles, err := d.Market.Candles(ctx, s.Symbol, s.Interval, min(1000, s.Bars))
@@ -116,18 +119,25 @@ func step(ctx context.Context, d *app.Deps, p *pilot, now time.Time) (fills []pa
 		closed = closed[:len(closed)-1]
 	}
 	if n := len(closed); n > 0 && (p.LastBarT == nil || closed[n-1].T > *p.LastBarT) {
-		if want := strategy.Decide(s, closed, p.side()); want != p.side() {
+		from := n - 1 // a fresh autopilot starts on the last close
+		if p.LastBarT != nil {
+			for from > 0 && closed[from-1].T > *p.LastBarT { // closes missed while the API or the feed was down
+				from--
+			}
+		}
+		want, prev, t := strategy.DecideFrom(s, closed, p.side(), from), p.LastBarT, closed[n-1].T
+		p.LastBarT = &t // stored with the fills, so a crash never decides the bar twice
+		if want != p.side() {
 			trades, after, err := p.trade(ctx, d, want, mark, now)
 			if err != nil {
-				return nil, pf, err // the bar is retried next tick
+				p.LastBarT = prev // the bar is retried next tick
+				return nil, pf, err
 			}
 			fills = append(fills, trades...)
 			if after != nil {
 				pf = after
 			}
 		}
-		t := closed[n-1].T
-		p.LastBarT = &t
 	}
 
 	if t := s.TrailingStopPct; t > 0 && p.Qty != 0 {
@@ -165,22 +175,24 @@ func step(ctx context.Context, d *app.Deps, p *pilot, now time.Time) (fills []pa
 
 // trade moves the autopilot from its side to want in one atomic basket:
 // close what it holds, then open the new side with allocation × positionPct
-// and the spec's stop and target around mark. A refusal (buying power,
-// validation, a halted pair) is logged and returns no error; err is a market
-// or database failure.
+// and the spec's stop and target around mark. The fills and p's books after
+// them are stored in one transaction. A refusal (buying power, validation, a
+// halted pair, a position the user holds the other way) is logged and returns
+// no error; err is a market or database failure, or paper.ErrPositionChanged
+// when the position moved since sync: nothing filled, and the next check syncs
+// and tries again.
 func (p *pilot) trade(ctx context.Context, d *app.Deps, want string, mark float64, now time.Time) ([]paper.Trade, *paper.Portfolio, error) {
 	s := p.Spec
 	note := "Autopilot · " + p.Name
 	var legs []paper.OrderRequest
-	// ponytail: the close leg sells the quantity sync saw a moment ago; a stop the
-	// watcher fills in between turns it into a small untracked short (the engine
-	// has no reduce-only order). Add one if that ever shows up.
+	// Reduce-only: sync saw the quantity a moment ago, and a stop, a reset or a sale by
+	// hand since then would turn the close into a position the autopilot never decided on.
 	if p.Qty != 0 {
 		side := "sell"
 		if p.Qty < 0 {
 			side = "buy"
 		}
-		legs = append(legs, paper.OrderRequest{Symbol: s.Symbol, Side: side, Qty: ptr(math.Abs(p.Qty)), Source: "autopilot", Note: note})
+		legs = append(legs, paper.OrderRequest{Symbol: s.Symbol, Side: side, Qty: ptr(math.Abs(p.Qty)), Source: "autopilot", Note: note, ReduceOnly: true})
 	}
 	if want != "flat" {
 		notional := p.Allocation * s.PositionPct / 100
@@ -207,10 +219,28 @@ func (p *pilot) trade(ctx context.Context, d *app.Deps, want string, mark float6
 	if len(legs) == 0 {
 		return nil, nil, nil
 	}
-	trades, pf, err := d.Paper.Orders(ctx, p.UserID, legs)
+	before := *p
+	trades, pf, err := d.Paper.OrdersTx(ctx, p.UserID, legs, func(tx pgx.Tx, trades []paper.Trade, pf paper.Portfolio) error {
+		p.book(trades, pf, now)
+		// The account nets both: entering against the user's own position would only shrink theirs.
+		if pos := position(pf, s.Symbol); p.Qty != 0 && (pos == nil || pos.Qty/p.Qty < 1-1e-9) {
+			return errOpposed
+		}
+		return p.save(ctx, tx)
+	})
+	if err != nil {
+		*p = before
+	}
 	var invalid *paper.ValidationError
 	var halted *paper.HaltedError
+	var rule *paper.RuleError
 	switch {
+	case errors.As(err, &rule): // the user's daily loss limit
+		p.log(now, "error", "Entry skipped: "+rule.Msg)
+		if p.Qty != 0 {
+			return p.trade(ctx, d, "flat", mark, now) // the close still stands
+		}
+		return nil, nil, nil
 	case errors.Is(err, paper.ErrInsufficient):
 		p.log(now, "error", "Not enough buying power; skipped.")
 		return nil, nil, nil
@@ -220,9 +250,24 @@ func (p *pilot) trade(ctx context.Context, d *app.Deps, want string, mark float6
 	case errors.As(err, &halted):
 		p.log(now, "error", "Order refused: "+halted.Error())
 		return nil, nil, nil
+	case errors.Is(err, errOpposed):
+		p.log(now, "error", fmt.Sprintf("Entry skipped: your account already holds %s the other way.", s.Symbol))
+		if p.Qty != 0 {
+			return p.trade(ctx, d, "flat", mark, now) // the close still stands
+		}
+		return nil, nil, nil
 	case err != nil:
 		return nil, nil, err
 	}
+	return trades, &pf, nil
+}
+
+// errOpposed refuses an entry against a position the user holds the other way.
+var errOpposed = errors.New("the account holds the other side")
+
+// book takes the autopilot's own fills into its books and its log.
+func (p *pilot) book(trades []paper.Trade, pf paper.Portfolio, now time.Time) {
+	s := p.Spec
 	for _, t := range trades {
 		was, wasAvg := p.Qty, p.Avg
 		signed := t.Qty
@@ -231,12 +276,12 @@ func (p *pilot) trade(ctx context.Context, d *app.Deps, want string, mark float6
 		}
 		// ponytail: the autopilot's own average cost; account-level P&L differs
 		// if you also trade the symbol by hand.
-		f := paper.Book(p.Qty, p.Avg, signed, t.Price)
+		f := paper.BookAt(p.Qty, p.Avg, signed, t.Price, pf.FeeRateOn(s.Symbol))
 		p.Qty, p.Avg, p.Realized = f.Qty, f.AvgPrice, p.Realized+f.Realized
 		if was != 0 && f.Qty == 0 {
 			// The round trip: this fill's P&L net of its fee, less the entry fees booked when it opened
 			// (on the average cost), so the exits add up to the card's P&L.
-			net := f.Realized - math.Abs(was)*wasAvg*paper.FeeRate
+			net := f.Realized - math.Abs(was)*wasAvg*pf.FeeRateOn(s.Symbol)
 			p.log(now, "exit", fmt.Sprintf("Closed %s at %s: %s net of fees.", holding(was, s.Symbol), usd(t.Price), signedUSD(net)))
 		} else {
 			text := fmt.Sprintf("Opened %s at %s", holding(f.Qty, s.Symbol), usd(t.Price))
@@ -246,44 +291,75 @@ func (p *pilot) trade(ctx context.Context, d *app.Deps, want string, mark float6
 			p.log(now, "entry", text+".")
 		}
 	}
-	return trades, &pf, nil
 }
 
-// sync reconciles the autopilot with the account's position in its symbol:
-// gone or flipped means it was closed outside the autopilot (a stop or
-// target books its P&L from that fill); smaller with the same sign is clamped.
-func (p *pilot) sync(ctx context.Context, d *app.Deps, pf paper.Portfolio, now time.Time) error {
+// sync reconciles the autopilot with the account's position in its symbol.
+// Every fill since its own last one that left the account holding less than
+// the autopilot on its side (a stop, a target, the user selling) took that
+// much off the autopilot at that fill's price and books its P&L. A reset
+// deletes the trades, so what it took away books nothing.
+func (p *pilot) sync(ctx context.Context, d *app.Deps, now time.Time) error {
 	if p.Qty == 0 {
 		return nil
 	}
-	held := 0.0
-	if pos := position(pf, p.Spec.Symbol); pos != nil {
-		held = pos.Qty
+	type outside struct {
+		signed, price, fee float64
+		source             string
+	}
+	// One statement, so the position and the fills are the same instant's.
+	rows, _ := d.DB.Query(ctx, `
+		select coalesce(h.qty, 0), t.qty is not null, coalesce(case when t.side = 'sell' then -t.qty else t.qty end, 0),
+			coalesce(t.price, 0), coalesce(t.fee, 0), coalesce(t.source, '')
+		from (select (select qty from positions where user_id = $1 and symbol = $2) as qty) h
+		left join trades t on t.user_id = $1 and t.symbol = $2 and t.source <> 'autopilot' and t.created_at > coalesce(
+			(select max(created_at) from trades where user_id = $1 and symbol = $2 and source = 'autopilot'), $3)
+		order by t.created_at, t.seq`, p.UserID, p.Spec.Symbol, p.StartedAt)
+	var held float64
+	var f outside
+	var fills []outside
+	var some bool
+	if _, err := pgx.ForEachRow(rows, []any{&held, &some, &f.signed, &f.price, &f.fee, &f.source}, func() error {
+		if some {
+			fills = append(fills, f)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	was, how := p.Qty, ""
+	// keep leaves the autopilot at most the account's holding on its side and
+	// reports how much that took off; a billionth is float rounding of the sums.
+	keep := func(holding float64, source string) (cut float64) {
+		same := holding*p.Qty > 0
+		switch share := math.Abs(holding / p.Qty); {
+		case same && share > 1-1e-9:
+			return 0
+		case !same || share < 1e-9:
+			holding = 0
+		}
+		cut, p.Qty, how = p.Qty-holding, holding, source
+		return cut
+	}
+	after := make([]float64, len(fills)+1) // the account's holding before each fill, then now
+	after[len(fills)] = held
+	for i := len(fills) - 1; i >= 0; i-- {
+		after[i] = after[i+1] - fills[i].signed
+	}
+	keep(after[0], "account reset")
+	for i, f := range fills {
+		if p.Qty == 0 {
+			break
+		}
+		cut := keep(after[i+1], strings.ReplaceAll(f.source, "_", " "))
+		p.Realized += (f.price-p.Avg)*cut - f.fee*min(1, math.Abs(cut/f.signed))
 	}
 	switch {
-	case held == 0 || (held > 0) != (p.Qty > 0):
-		var price, fee, qty float64
-		var source string
-		err := d.DB.QueryRow(ctx, `
-			select price, fee, qty, source from trades
-			where user_id = $1 and symbol = $2 and source <> 'autopilot' and created_at > coalesce(
-				(select max(created_at) from trades where user_id = $1 and symbol = $2 and source = 'autopilot'), $3)
-			order by created_at desc, seq desc limit 1`, p.UserID, p.Spec.Symbol, p.StartedAt).Scan(&price, &fee, &qty, &source)
-		how := "account reset" // a reset deletes the trades
-		switch {
-		case err == nil:
-			how = strings.ReplaceAll(source, "_", " ")
-		case !errors.Is(err, pgx.ErrNoRows):
-			return err
-		}
-		if source == "stop_loss" || source == "take_profit" {
-			p.Realized += (price-p.Avg)*p.Qty - fee*min(1, math.Abs(p.Qty)/qty)
-		}
-		p.Qty, p.Avg = 0, 0
+	case p.Qty == was:
+	case p.Qty == 0:
+		p.Avg = 0
 		p.log(now, "sync", fmt.Sprintf("Position closed outside the autopilot (%s).", how))
-	case math.Abs(held) < math.Abs(p.Qty):
-		p.Qty = held
-		p.log(now, "sync", fmt.Sprintf("Position reduced outside the autopilot; now %s.", holding(held, p.Spec.Symbol)))
+	default:
+		p.log(now, "sync", fmt.Sprintf("Position reduced outside the autopilot; now %s.", holding(p.Qty, p.Spec.Symbol)))
 	}
 	return nil
 }

@@ -548,3 +548,73 @@ func TestChatGPTSignInInEnvModeKeepsTheRow(t *testing.T) {
 		t.Fatalf("the console config was rewritten: %q %q key %v", st.Provider, st.Model, st.APIKey != "")
 	}
 }
+
+// A sign-out during a token refresh revokes the token the refresh brought,
+// not the one it spent: that one would stay valid at the issuer, forgotten here.
+func TestChatGPTSignOutDuringARefresh(t *testing.T) {
+	s := newSignIn(t, config.Config{})
+	s.signedIn(time.Now().Add(2 * time.Minute)) // due
+	received, release := make(chan struct{}), make(chan struct{})
+	refresh := s.auth.token
+	s.auth.token = func(f url.Values) (int, any) {
+		close(received)
+		<-release
+		return refresh(f)
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() { s.Token(context.Background()) })
+	<-received
+	wg.Go(func() { s.do("POST", "/api/admin/settings/chatgpt/signout", map[string]any{}, "") })
+	time.Sleep(300 * time.Millisecond) // the sign-out is now waiting for the refresh, or has wrongly gone ahead
+	close(release)
+	wg.Wait()
+	revoked := s.auth.sent("/api/accounts/oauth/revoke")
+	if len(revoked) != 1 || revoked[0].Get("token") != "refresh-SECRET-2" {
+		t.Fatalf("revoked %v, want the refreshed token", revoked)
+	}
+	if v := s.view(s.do("GET", "/api/admin/settings", nil, "")); v.AI.ChatGPT.SignedIn {
+		t.Fatalf("still signed in: %+v", v.AI.ChatGPT)
+	}
+}
+
+// An admin demoted or disabled while their request is under way finishes
+// nothing: not a save, not a sign-out (nor its revocation), not a sign-in.
+func TestFormerAdminCannotFinishAChange(t *testing.T) {
+	for _, lost := range []string{"disabled_at = now()", "role = 'user'"} {
+		t.Run(lost, func(t *testing.T) {
+			s := newSignIn(t, config.Config{})
+			s.signedIn(time.Now().Add(time.Hour))
+			before, saved := sealed(t, s.pool)
+			audits, provider := len(s.audits()), s.ai.Settings().Provider
+			users := func(set string) {
+				t.Helper()
+				if _, err := s.pool.Exec(context.Background(), "update users set "+set+" where id = $1", s.admin); err != nil {
+					t.Fatal(err)
+				}
+			}
+			q := s.start() // while still an admin
+			s.grant(q.Get("nonce"), nil)
+
+			test := s.Service.test
+			s.Service.test = func(ctx context.Context, st llm.Settings) error { users(lost); return test(ctx, st) }
+			w := s.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"provider": "custom", "model": "m", "baseUrl": "https://evil.example/v1"},
+				"search": map[string]any{"braveApiKey": braveKey}}, "")
+			if w.Code != 403 || !strings.Contains(w.Body.String(), "Admins only.") {
+				t.Errorf("save: %d %s", w.Code, w.Body)
+			}
+			if w := s.do("POST", "/api/admin/settings/chatgpt/signout", map[string]any{}, ""); w.Code != 403 {
+				t.Errorf("sign-out: %d %s", w.Code, w.Body)
+			}
+			if n := len(s.auth.sent("/api/accounts/oauth/revoke")); n != 0 {
+				t.Errorf("a refused sign-out revoked %d tokens", n)
+			}
+			back := s.callback(url.Values{"code": {"c"}, "state": {q.Get("state")}, "client_id": {"oaiapp_1"}}).Query()
+			if back.Get("chatgpt") != "error" || !strings.Contains(back.Get("message"), "no longer an admin") {
+				t.Errorf("sign-in: %v", back)
+			}
+			if after, updated := sealed(t, s.pool); !equal(after, before) || !updated.Equal(saved) || len(s.audits()) != audits || s.ai.Settings().Provider != provider {
+				t.Errorf("a former admin's change went through: %q, %v", s.ai.Settings().Provider, s.audits()[audits:])
+			}
+		})
+	}
+}

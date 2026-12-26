@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useToast } from '../../components/toast'
 import { AssetIcon } from '../../components/ui/AssetIcon'
@@ -15,12 +15,15 @@ import { Skeleton } from '../../components/ui/Spinner'
 import { api } from '../../lib/api'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
-import { fmtDate, fmtPct, fmtPrice } from '../../lib/format'
-import type { Autopilot, BacktestResult, BacktestTrade, Metrics, OptimizeCell, Strategy, StrategySpec } from '../../lib/types'
+import { fmtDate, fmtPct } from '../../lib/format'
+import { optimizePerp, type PerpOptions } from '../../lib/perpBacktest'
+import type { Autopilot, BacktestResult, Metrics, OptimizeCell, Strategy, StrategySpec } from '../../lib/types'
 import { AutopilotCard, DeployButton } from './autopilot'
 import { byline, CopiedFrom, CopyButton, PublishControl, StarButton } from './Community'
 import { BackLink, LoadError, useLoad } from './parts'
 import { ForwardCard } from './forward'
+import { ImportCard, SignalLine } from './imported'
+import { LeverageCard } from './leverage'
 import {
   describeRules,
   fmtDD,
@@ -34,6 +37,8 @@ import {
   tuneText,
   type TuneInput,
 } from './strategy'
+import { ScanCard } from './scan'
+import { TradesCard } from './trades'
 
 /** /strategies/:id — metrics, equity vs buy & hold, readable rules, a free re-tune and the trade log. */
 export function StrategyDetailPage() {
@@ -43,11 +48,17 @@ export function StrategyDetailPage() {
 
 function Detail({ id }: { id: string }) {
   // Coming straight from Generate, the new strategy rides along in router state: no refetch.
-  const seeded = (useLocation().state as { strategy?: Strategy } | null)?.strategy
+  const location = useLocation()
+  const navigate = useNavigate()
+  const seeded = (location.state as { strategy?: Strategy } | null)?.strategy
   const { data: s, error, retry } = useLoad(
     (signal) => api.strategy(id, signal).then((r) => r.strategy),
     seeded?.id === id ? seeded : null,
   )
+  // Used once: a reload or Back must load it again, not show it as it was before it was followed or published.
+  useEffect(() => {
+    if (seeded) navigate(location.pathname, { replace: true, state: null })
+  }, [seeded])
 
   // Back to where it is listed: another user's on Community, a built-in on the Labs board, an own one in the studio.
   const back =
@@ -74,6 +85,7 @@ function Loaded({ s: initial }: { s: Strategy }) {
   const [s, setS] = useState(initial) // a publish or unpublish replaces it
   const publicationVersion = useRef(0) // completed mutations invalidate older saved-state reads
   const [run, setRun] = useState<Run | null>(null) // an unsaved re-tune, shown in place of the saved backtest
+  const [perp, setPerp] = useState<PerpOptions | null>(null) // the exchange rules last tested with, which the optimizer follows
   const [optimizing, setOptimizing] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const saved: Run = { spec: s.spec, metrics: s.metrics, equity: s.equity ?? [], benchmark: s.benchmark ?? [], trades: s.trades ?? [] }
@@ -132,7 +144,7 @@ function Loaded({ s: initial }: { s: Strategy }) {
           <p className="mt-3 font-mono text-[13px] text-text">{returnHeadline(s.metrics)}</p>
           {own && s.prompt && !c?.copiedFrom && (
             <blockquote className="mt-4 rounded-xl border-l-2 border-accent bg-surface-2/70 px-4 py-2.5 text-[14px] leading-relaxed text-text">
-              <span className="label mr-2">You asked</span>“{s.prompt}”
+              {s.imported ? <><span className="label mr-2">Imported from</span>{s.prompt}</> : <><span className="label mr-2">You asked</span>“{s.prompt}”</>}
             </blockquote>
           )}
         </div>
@@ -159,6 +171,10 @@ function Loaded({ s: initial }: { s: Strategy }) {
 
       {pilot && <AutopilotCard key={pilot.id} initial={pilot} onChange={setLatest} className="mt-8" />}
 
+      <SignalLine s={s} pilotRunning={pilot?.status === 'running'} onWatching={(watching) => setS((cur) => ({ ...cur, watching }))} />
+
+      {s.imported && <ImportCard from={s.imported} />}
+
       <MetricsRow m={shown.metrics} saved={run ? s.metrics : null} interval={interval} />
 
       <Card className="mt-6 p-5">
@@ -183,6 +199,10 @@ function Loaded({ s: initial }: { s: Strategy }) {
         )}
       </Card>
 
+      <LeverageCard spec={shown.spec} onRules={setPerp} />
+
+      <ScanCard s={s} onChange={setS} />
+
       <ForwardCard s={s} modified={!!run} onRefresh={refreshForward} refreshing={refreshing} />
 
       <div className={cx('mt-6 grid gap-6', !theirs && 'lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]')}>
@@ -201,8 +221,9 @@ function Loaded({ s: initial }: { s: Strategy }) {
 
       {optimizing && (
         <Optimize
-          key={shown.spec.positionPct} // the grid is backtested at the current position size
+          key={`${shown.spec.positionPct}/${JSON.stringify(perp)}`} // the grid is backtested at the current position size and leverage
           spec={shown.spec}
+          perp={perp}
           onApply={(c) =>
             backtest({
               ...s.spec,
@@ -332,7 +353,7 @@ function Rules({ spec, modified }: { spec: StrategySpec | undefined; modified: b
         </p>
         {/* No black box: the exact spec, not a paraphrase. */}
         <details className="mt-4 border-t border-border pt-3">
-          <summary className="cursor-pointer text-[13px] font-medium text-text marker:text-muted">Rule spec (JSON)</summary>
+          <summary className="tap cursor-pointer text-[13px] font-medium text-text marker:text-muted">Rule spec (JSON)</summary>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <p className="text-[12.5px] text-muted">This JSON is exactly what the backtester and Autopilot run. No hidden code.</p>
             <Button
@@ -467,8 +488,8 @@ function Tune({
 }
 
 /** "Optimize stops": Sharpe over the 5×5 stop × target grid, and the top 3 to apply. Loads once per mount. */
-function Optimize({ spec, onApply }: { spec: StrategySpec; onApply: (c: OptimizeCell) => Promise<void> }) {
-  const { data, error } = useLoad(() => api.optimize(spec))
+function Optimize({ spec, perp, onApply }: { spec: StrategySpec; perp: PerpOptions | null; onApply: (c: OptimizeCell) => Promise<void> }) {
+  const { data, error } = useLoad(() => (perp ? optimizePerp(spec, perp) : api.optimize(spec)))
   const [applying, setApplying] = useState<OptimizeCell | null>(null)
   const [applyError, setApplyError] = useState<string | null>(null)
   const grid = data?.grid ?? []
@@ -492,7 +513,7 @@ function Optimize({ spec, onApply }: { spec: StrategySpec; onApply: (c: Optimize
 
   return (
     <Card id="optimize-panel" className="mt-6">
-      <CardHeader label="Optimize stops · free" title="Sharpe by stop and target" />
+      <CardHeader label="Optimize stops · free" title={perp ? `Sharpe by stop and target at ${perp.leverage}×` : 'Sharpe by stop and target'} />
       <div className="px-5 pb-5">
         {error ? (
           <p role="alert" className="text-[13px] text-down">
@@ -550,6 +571,7 @@ function Optimize({ spec, onApply }: { spec: StrategySpec; onApply: (c: Optimize
                               className="pointer-events-none invisible absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 rounded-md bg-ink px-2 py-1 text-[11px] whitespace-nowrap text-ink-fg group-hover:visible group-focus:visible"
                             >
                               Return {fmtPct(c.totalReturnPct, { sign: true, decimals: 1 })} · Max DD {fmtDD(c.maxDrawdownPct)} · {c.trades} trades
+                              {!!c.liquidations && ` · ${c.liquidations} liquidated`}
                             </span>
                           </td>
                         )
@@ -599,98 +621,29 @@ function Optimize({ spec, onApply }: { spec: StrategySpec; onApply: (c: Optimize
   )
 }
 
-const REASON: Record<BacktestTrade['reason'], string> = {
-  signal: 'Signal',
-  stop_loss: 'Stop loss',
-  trailing_stop: 'Trailing stop',
-  take_profit: 'Take profit',
-  end: 'End of test',
-}
-
-function TradesCard({ trades, daily, modified }: { trades: BacktestTrade[]; daily: boolean; modified: boolean }) {
-  const rows = [...trades].reverse() // newest first
-  const when = (t: number) => fmtDate(isoAt(t, daily), { time: !daily })
-  const th = 'label px-3 py-2.5 font-medium whitespace-nowrap first:pl-5 last:pr-5'
-  const td = 'px-3 py-3 whitespace-nowrap first:pl-5 last:pr-5'
-
-  return (
-    <Card className="mt-6 overflow-hidden">
-      <CardHeader
-        label={modified ? 'Trade log · modified backtest' : 'Trade log'}
-        title={trades.length ? `${trades.length === 100 ? 'Last 100' : trades.length} ${trades.length === 1 ? 'trade' : 'trades'}` : 'Trades'}
-      />
-      {rows.length ? (
-        <div className="relative max-h-[480px] overflow-auto border-t border-border">
-          <table className="w-full min-w-[720px] text-[13px]">
-            <thead className="sticky top-0 z-10 bg-surface-2">
-              <tr>
-                <th className={cx(th, 'text-left')}>Side</th>
-                <th className={cx(th, 'text-left')}>Entry</th>
-                <th className={cx(th, 'text-left')}>Exit</th>
-                <th className={cx(th, 'text-right')}>Entry price</th>
-                <th className={cx(th, 'text-right')}>Exit price</th>
-                <th className={cx(th, 'text-right')}>P&L</th>
-                <th className={cx(th, 'text-left')}>Reason</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rows.map((t, i) => (
-                <tr key={`${t.entryT}-${i}`}>
-                  <td className={td}>
-                    <span className="inline-flex items-center gap-1.5 font-medium text-text">
-                      <span aria-hidden="true" className={cx('text-[0.7em]', t.side === 'long' ? 'text-up' : 'text-down')}>
-                        {t.side === 'long' ? '▲' : '▼'}
-                      </span>
-                      {t.side === 'long' ? 'Long' : 'Short'}
-                    </span>
-                  </td>
-                  <td className={cx(td, 'text-muted')}>{when(t.entryT)}</td>
-                  <td className={cx(td, 'text-muted')}>{when(t.exitT)}</td>
-                  <td className={cx(td, 'text-right font-mono tabular-nums')}>{fmtPrice(t.entry)}</td>
-                  <td className={cx(td, 'text-right font-mono tabular-nums')}>{fmtPrice(t.exit)}</td>
-                  <td className={cx(td, 'text-right')}>
-                    <PriceChange value={t.pnlPct} />
-                  </td>
-                  <td className={td}>
-                    <Badge tone={t.reason === 'stop_loss' || t.reason === 'trailing_stop' ? 'down' : t.reason === 'take_profit' ? 'up' : 'neutral'}>
-                      {REASON[t.reason] ?? t.reason}
-                    </Badge>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="border-t border-border px-5 py-10 text-center text-sm text-muted">
-          No trades: the entry rules never fired in this window. Loosen a threshold or try a longer interval.
-        </p>
-      )}
-    </Card>
-  )
-}
-
 function DeleteButton({ s }: { s: Strategy }) {
   const navigate = useNavigate()
   const { toast } = useToast()
   const dialog = useRef<HTMLDialogElement>(null)
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('') // shown in the dialog: a toast would sit behind its backdrop
 
   async function remove() {
     setBusy(true)
+    setError('')
     try {
       await api.deleteStrategy(s.id)
       toast(`Deleted "${s.name}".`)
       navigate('/strategies', { replace: true })
     } catch (err) {
-      toast(errorMessage(err, 'Could not delete the strategy.'), 'error')
+      setError(errorMessage(err, 'Could not delete the strategy.'))
       setBusy(false)
     }
   }
 
   return (
     <>
-      <Button variant="danger" onClick={() => dialog.current?.showModal()}>
+      <Button variant="danger" onClick={() => { setError(''); dialog.current?.showModal() }}>
         Delete
       </Button>
       <dialog
@@ -704,6 +657,7 @@ function DeleteButton({ s }: { s: Strategy }) {
           Delete “{s.name}”?
         </h2>
         <p className="mt-2.5 text-sm leading-relaxed text-muted">The rules and the saved backtest are removed. This can't be undone.</p>
+        {error && <p role="alert" className="mt-3 text-[13px] text-down">{error}</p>}
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => dialog.current?.close()} disabled={busy}>
             Cancel

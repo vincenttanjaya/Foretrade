@@ -101,7 +101,7 @@ func (c *Client) dailyHistory(ctx context.Context, symbol string, usd bool) (Dai
 		return DailySeries{}, fmt.Errorf("%w: no daily bars for %s", ErrUpstream, info.Pair)
 	}
 	if info.Perp() {
-		s.Source = fmt.Sprintf("Hyperliquid perp daily closes (%s), venue history since %s", info.Pair, s.Closes[0].T.Format(time.DateOnly))
+		s.Source = fmt.Sprintf("%s perp daily closes (%s), venue history since %s", info.VenueName(), info.Pair, s.Closes[0].T.Format(time.DateOnly))
 	} else {
 		s.Source = "Binance daily closes (" + strings.TrimSuffix(info.Pair, "USDT") + "/USDT)"
 	}

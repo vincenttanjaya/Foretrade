@@ -400,15 +400,27 @@ func TestQuoteFeedVenueSessions(t *testing.T) {
 		{SGX, at("Asia/Singapore", 2026, 12, 24, 13, 30), false, at("Asia/Singapore", 2026, 12, 28, 9, 0), true}, // then Christmas and the weekend
 		{SGX, at("Asia/Singapore", 2026, 12, 31, 12, 30), false, at("Asia/Singapore", 2027, 1, 4, 9, 0), true},   // New Year's Eve half-day, then 1 January
 		{SGX, at("Asia/Singapore", 2027, 1, 1, 10, 0), false, at("Asia/Singapore", 2027, 1, 4, 9, 0), true},
-		{SGX, at("Asia/Singapore", 2027, 2, 4, 18, 0), false, time.Time{}, true},                               // the next open is past the horizon
-		{SGX, at("Asia/Singapore", 2027, 2, 5, 10, 0), false, time.Time{}, false},                              // the unpublished Lunar New Year eve
-		{SGX, at("Asia/Singapore", 2026, 2, 16, 12, 30), false, at("Asia/Singapore", 2026, 2, 19, 9, 0), true}, // the 2026 eve half-day
+		{SGX, at("Asia/Singapore", 2027, 2, 4, 18, 0), false, at("Asia/Singapore", 2027, 2, 5, 9, 0), true},
+		{SGX, at("Asia/Singapore", 2027, 2, 5, 10, 0), true, at("Asia/Singapore", 2027, 2, 5, 12, 0), true},      // Lunar New Year's Eve half-day
+		{SGX, at("Asia/Singapore", 2027, 2, 5, 13, 30), false, at("Asia/Singapore", 2027, 2, 9, 9, 0), true},     // then the weekend and the observed Monday
+		{SGX, at("Asia/Singapore", 2027, 12, 24, 12, 30), false, at("Asia/Singapore", 2027, 12, 27, 9, 0), true}, // Christmas falls on the Saturday
+		{SGX, at("Asia/Singapore", 2027, 12, 31, 12, 30), false, time.Time{}, true},                              // the next open is past the horizon
+		{SGX, at("Asia/Singapore", 2026, 2, 16, 12, 30), false, at("Asia/Singapore", 2026, 2, 19, 9, 0), true},   // the 2026 eve half-day
 		{SET, at("Asia/Bangkok", 2026, 10, 6, 13, 0), false, at("Asia/Bangkok", 2026, 10, 6, 14, 0), true},
 		{SET, at("Asia/Bangkok", 2026, 10, 12, 16, 0), true, at("Asia/Bangkok", 2026, 10, 12, 16, 30), true},
 		{SET, at("Asia/Bangkok", 2026, 10, 12, 17, 0), false, at("Asia/Bangkok", 2026, 10, 14, 10, 0), true}, // the Great Memorial Day
+		{SET, at("Asia/Bangkok", 2026, 10, 15, 17, 0), false, at("Asia/Bangkok", 2026, 10, 19, 10, 0), true}, // the added special holiday (Fri)
+		{SET, at("Asia/Bangkok", 2026, 12, 15, 17, 0), false, at("Asia/Bangkok", 2026, 12, 17, 10, 0), true}, // the other one (Wed)
+		{SET, at("Asia/Bangkok", 2026, 12, 30, 17, 0), false, at("Asia/Bangkok", 2027, 1, 4, 10, 0), true},
+		{SET, at("Asia/Bangkok", 2027, 4, 12, 17, 0), false, at("Asia/Bangkok", 2027, 4, 16, 10, 0), true}, // Songkran
+		{SET, at("Asia/Bangkok", 2027, 12, 30, 17, 0), false, time.Time{}, true},                           // the next open is past the horizon
 		{TWSE, at("Asia/Taipei", 2026, 10, 8, 13, 0), true, at("Asia/Taipei", 2026, 10, 8, 13, 30), true},
 		{TWSE, at("Asia/Taipei", 2026, 10, 8, 14, 0), false, at("Asia/Taipei", 2026, 10, 12, 9, 0), true}, // 9 October adjusted holiday
-		{TWSE, at("Asia/Taipei", 2027, 1, 4, 10, 0), false, time.Time{}, false},
+		{TWSE, at("Asia/Taipei", 2027, 1, 4, 10, 0), true, at("Asia/Taipei", 2027, 1, 4, 13, 30), true},
+		{TWSE, at("Asia/Taipei", 2027, 2, 1, 14, 0), false, at("Asia/Taipei", 2027, 2, 11, 9, 0), true}, // two settlement-only days, then Lunar New Year
+		{TWSE, at("Asia/Taipei", 2027, 4, 29, 14, 0), false, at("Asia/Taipei", 2027, 5, 3, 9, 0), true}, // Labour Day, observed on the Friday
+		{TWSE, at("Asia/Taipei", 2027, 12, 30, 14, 0), false, time.Time{}, true},                        // 31 December observes New Year's Day 2028
+		{TWSE, at("Asia/Taipei", 2028, 1, 4, 10, 0), false, time.Time{}, false},
 		{IDX, at("Asia/Jakarta", 2026, 10, 6, 10, 0), false, time.Time{}, false},
 		{BURSA, at("Asia/Kuala_Lumpur", 2026, 10, 6, 10, 0), false, time.Time{}, false},
 		{HOSE, at("Asia/Ho_Chi_Minh", 2026, 10, 6, 10, 0), false, time.Time{}, false},

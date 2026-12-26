@@ -229,6 +229,17 @@ func TestHeadline(t *testing.T) {
 	}
 }
 
+// The draft prompt's year end and examples are always in the future, on 31 December too.
+func TestDraftPromptYearEnd(t *testing.T) {
+	for day, year := range map[string]string{"2026-12-30": "2026", "2026-12-31": "2027", "2027-01-01": "2027"} {
+		today, _ := time.Parse(time.DateOnly, day)
+		p := draftPrompt(today)
+		if !strings.Contains(p, `"End of the year" means `+year+"-12-31.") || strings.Count(p, year+"-12-31") != 3+strings.Count(p, "resolve on "+year+"-12-31") || strings.Contains(p, "%!") {
+			t.Errorf("%s: want %s-12-31 throughout:\n%s", day, year, p)
+		}
+	}
+}
+
 func TestRepair(t *testing.T) {
 	today := time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)
 	d := repair(Draft{Shape: "Binary", Question: " Will BTC close above $120,000 on 2026-12-31? ", Outcomes: []string{"Yes", "No", "Maybe"},
@@ -279,6 +290,7 @@ func TestValidate(t *testing.T) {
 		"bad date":        func(d *Draft) { d.ResolutionDate = "31/12/2026" },
 		"short question":  func(d *Draft) { d.Question = "BTC up?" },
 		"shape":           func(d *Draft) { d.Shape = "range" },
+		"NUL":             func(d *Draft) { d.Context = "a\x00b" },
 		"category":        func(d *Draft) { d.Category = "finance" },
 	} {
 		d := ok()
@@ -379,7 +391,7 @@ func TestStore(t *testing.T) {
 	if _, err := h.get(ctx, alice, "not-a-uuid"); !errors.Is(err, app.ErrNotFound) {
 		t.Fatalf("bad id: %v", err)
 	}
-	list, err := h.list(ctx, alice, "running", "", false)
+	list, _, err := h.list(ctx, alice, "running", "", false, maxList, nil)
 	if err != nil || len(list) != 1 || list[0].Headline != nil || list[0].ResolutionDate != "2030-01-01" {
 		t.Fatalf("running list: %v %+v", err, list)
 	}
@@ -393,16 +405,16 @@ func TestStore(t *testing.T) {
 		!slices.Equal(got.Outcomes, yesNo) || got.ResolutionDate != "2030-01-01" {
 		t.Fatalf("completed: %v %+v", err, got)
 	}
-	if list, _ := h.list(ctx, alice, "", "binary", false); len(list) != 1 || list[0].Headline == nil || list[0].Headline.P != 0.3 {
+	if list, _, _ := h.list(ctx, alice, "", "binary", false, maxList, nil); len(list) != 1 || list[0].Headline == nil || list[0].Headline.P != 0.3 {
 		t.Fatalf("headline: %+v", list)
 	}
-	if list, _ := h.list(ctx, alice, "", "ordered", false); len(list) != 0 {
+	if list, _, _ := h.list(ctx, alice, "", "ordered", false, maxList, nil); len(list) != 0 {
 		t.Fatalf("shape filter: %+v", list)
 	}
 	if err := h.archive(ctx, alice, f.ID); err != nil {
 		t.Fatal(err)
 	}
-	if list, _ := h.list(ctx, alice, "", "", false); len(list) != 0 {
+	if list, _, _ := h.list(ctx, alice, "", "", false, maxList, nil); len(list) != 0 {
 		t.Fatalf("archived must be hidden: %+v", list)
 	}
 
@@ -411,6 +423,29 @@ func TestStore(t *testing.T) {
 	fresh, _ := h.insert(ctx, alice, draft, nil, nil)
 	if _, err := pool.Exec(ctx, "update forecasts set created_at = now() - interval '11 minutes' where id = $1", stale.ID); err != nil {
 		t.Fatal(err)
+	}
+	// Runs archived while running: the crash lost one's worker, the other's finished.
+	lost, _ := h.insert(ctx, alice, draft, nil, nil)
+	ended, _ := h.insert(ctx, alice, draft, nil, nil)
+	for _, f := range []Forecast{lost, ended} {
+		if err := h.archive(ctx, alice, f.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.complete(ctx, ended.ID, res); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "update forecasts set created_at = now() - interval '11 minutes' where id = any($1::uuid[])", []string{lost.ID, ended.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := failOrphans(ctx, d); err != nil || n != 2 { // stale and lost
+		t.Fatalf("orphans: %d %v", n, err)
+	}
+	if n, err := failOrphans(ctx, d); err != nil || n != 0 { // never refunded twice
+		t.Fatalf("orphans again: %d %v", n, err)
+	}
+	if got, _ := h.get(ctx, alice, lost.ID); got.Status != "archived" {
+		t.Fatalf("archived orphan: %+v", got)
 	}
 	Recover(ctx, d)
 	if got, _ := h.get(ctx, alice, stale.ID); got.Status != "failed" || got.Error == nil || *got.Error != "interrupted by restart" {

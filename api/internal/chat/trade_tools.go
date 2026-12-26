@@ -54,7 +54,7 @@ func (a *agentRun) tradeTools() []llm.Tool {
 		},
 		{
 			Name: "get_derivatives",
-			Description: "Perpetual-futures positioning from Hyperliquid: funding (hourly, annualized), open interest USD, " +
+			Description: "Perpetual-futures positioning from Hyperliquid (PopDEX for the stocks only it lists): funding (hourly, annualized), open interest USD, " +
 				"mark premium, 24h volume. Use for positioning, crowding, leverage or funding questions. Context only: " +
 				"crypto paper trades fill at Binance spot; stock and index perps at this perp's mark.",
 			Schema: schema(map[string]any{"symbol": symbol}, "symbol"),

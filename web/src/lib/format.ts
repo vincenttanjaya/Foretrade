@@ -13,7 +13,7 @@ export function fmtUsd(n: number | null | undefined, opts: { decimals?: number; 
     notation: opts.compact ? 'compact' : 'standard',
     minimumFractionDigits: opts.compact ? 0 : d,
     maximumFractionDigits: d,
-    signDisplay: opts.sign ? 'exceptZero' : 'auto',
+    signDisplay: opts.sign ? 'exceptZero' : 'negative',
   })
 }
 
@@ -27,7 +27,7 @@ export function fmtPrice(n: number | null | undefined) {
       : a >= 1
         ? { minimumFractionDigits: 2, maximumFractionDigits: 4 }
         : { minimumSignificantDigits: 4, maximumSignificantDigits: 6 }
-  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', ...digits })
+  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', signDisplay: 'negative', ...digits })
 }
 
 /**
@@ -93,7 +93,7 @@ export function fmtPct(n: number | null | undefined, opts: { sign?: boolean; dec
   const s = n.toLocaleString('en-US', {
     minimumFractionDigits: d,
     maximumFractionDigits: d,
-    signDisplay: opts.sign ? 'exceptZero' : 'auto',
+    signDisplay: opts.sign ? 'exceptZero' : 'negative',
   })
   return `${s}%`
 }
@@ -101,13 +101,13 @@ export function fmtPct(n: number | null | undefined, opts: { sign?: boolean; dec
 /** 1234567 → "1.2M". */
 export function fmtCompact(n: number | null | undefined) {
   if (!ok(n)) return DASH
-  return n.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 })
+  return n.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1, signDisplay: 'negative' })
 }
 
 /** Position / order size: up to 6 decimals, trailing zeros dropped. */
 export function fmtQty(n: number | null | undefined) {
   if (!ok(n)) return DASH
-  return n.toLocaleString('en-US', { maximumFractionDigits: Math.abs(n) >= 1 ? 4 : 6 })
+  return n.toLocaleString('en-US', { maximumFractionDigits: Math.abs(n) >= 1 ? 4 : 6, signDisplay: 'negative' })
 }
 
 /** Probability 0..1 → "62%". */

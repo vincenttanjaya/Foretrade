@@ -320,22 +320,27 @@ func TestForwardOnReads(t *testing.T) {
 }
 
 func TestForwardLabs(t *testing.T) {
-	defer func(t0 time.Time) { labsCreated = t0 }(labsCreated)
+	defer func(t0 time.Time, added map[string]time.Time) { labsCreated, labsAdded = t0, added }(labsCreated, labsAdded)
 	labsCreated = markettest.End.Add(-40 * 24 * time.Hour) // inside the fake's history
+	later := labsCreated.Add(20 * 24 * time.Hour)          // the ones added after the launch start on their own date
+	labsAdded = map[string]time.Time{"NVDA SuperTrend": later, "TSLA ATR Trailing Stop": later}
 	e := apptest.New(t, Register, apptest.Options{})
 	l := apptest.JSON[struct{ Strategies []Summary }](t, e.Do("GET", "/api/strategies?scope=top", nil)).Strategies
 	if len(l) != len(labs) {
 		t.Fatalf("top: %d", len(l))
 	}
 	for _, s := range l {
-		f, sec := s.Forward, market.BarSeconds(s.Interval)
-		if s.Metrics.EndT >= labsCreated.Unix() || f == nil || f.Basis != "launch" || !f.Since.Equal(labsCreated) || f.Metrics == nil ||
-			f.Metrics.StartT != labsCreated.Unix()-sec || !s.CreatedAt.Equal(labsCreated) {
+		f, sec, since := s.Forward, market.BarSeconds(s.Interval), labsCreated
+		if s.Symbol == "NVDA" || s.Symbol == "TSLA" {
+			since = later
+		}
+		if s.Metrics.EndT >= since.Unix() || f == nil || f.Basis != "launch" || !f.Since.Equal(since) || f.Metrics == nil ||
+			f.Metrics.StartT != since.Unix()-sec || !s.CreatedAt.Equal(since) {
 			t.Errorf("%s: backtest ends %d, forward %+v", s.Name, s.Metrics.EndT, f)
 		}
 	}
 	d := apptest.JSON[got](t, e.Do("GET", "/api/strategies/"+l[0].ID, nil)).Strategy
-	if d.Forward == nil || d.Forward.Metrics == nil || len(d.Forward.Equity) == 0 || d.Forward.Equity[0].T != labsCreated.Unix()-market.BarSeconds(d.Spec.Interval) {
+	if d.Forward == nil || d.Forward.Metrics == nil || len(d.Forward.Equity) == 0 || d.Forward.Equity[0].T != d.CreatedAt.Unix()-market.BarSeconds(d.Spec.Interval) {
 		t.Fatalf("labs detail forward: %+v", d.Forward)
 	}
 }

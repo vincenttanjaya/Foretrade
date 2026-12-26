@@ -31,23 +31,34 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/arena"
 	"github.com/vincenttanjaya/Foretrade/api/internal/auth"
 	"github.com/vincenttanjaya/Foretrade/api/internal/autopilot"
+	"github.com/vincenttanjaya/Foretrade/api/internal/calendar"
+	"github.com/vincenttanjaya/Foretrade/api/internal/chartnotes"
 	"github.com/vincenttanjaya/Foretrade/api/internal/chat"
 	"github.com/vincenttanjaya/Foretrade/api/internal/config"
 	"github.com/vincenttanjaya/Foretrade/api/internal/copilot"
 	"github.com/vincenttanjaya/Foretrade/api/internal/forecast"
+	"github.com/vincenttanjaya/Foretrade/api/internal/hold"
 	"github.com/vincenttanjaya/Foretrade/api/internal/httpx"
+	"github.com/vincenttanjaya/Foretrade/api/internal/journal"
+	"github.com/vincenttanjaya/Foretrade/api/internal/live"
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market/rtquote"
 	"github.com/vincenttanjaya/Foretrade/api/internal/notify"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
+	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
 	"github.com/vincenttanjaya/Foretrade/api/internal/profile"
 	"github.com/vincenttanjaya/Foretrade/api/internal/research"
 	"github.com/vincenttanjaya/Foretrade/api/internal/screener"
+	"github.com/vincenttanjaya/Foretrade/api/internal/scriptalerts"
+	"github.com/vincenttanjaya/Foretrade/api/internal/secretbox"
 	"github.com/vincenttanjaya/Foretrade/api/internal/signals"
 	"github.com/vincenttanjaya/Foretrade/api/internal/store"
 	"github.com/vincenttanjaya/Foretrade/api/internal/strategy"
+	"github.com/vincenttanjaya/Foretrade/api/internal/today"
 	"github.com/vincenttanjaya/Foretrade/api/internal/usage"
+	"github.com/vincenttanjaya/Foretrade/api/internal/value"
+	"github.com/vincenttanjaya/Foretrade/api/internal/venues"
 	"github.com/vincenttanjaya/Foretrade/api/internal/yahoo"
 )
 
@@ -127,6 +138,13 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 
 	mkt := market.NewClient(cfg.BinanceBase)
 	mkt.HyperliquidBase = cfg.HyperliquidBase
+	mkt.PopdexBase = cfg.PopdexBase
+	if cfg.BinanceFuturesBase != "" {
+		mkt.Futures = market.NewBinanceFutures(cfg.BinanceFuturesBase)
+	}
+	if err := venues.Restore(ctx, pool); err != nil {
+		return err
+	}
 	meter := usage.NewMeter(pool, cfg.AIDailyCredits)
 	authSvc := auth.NewService(pool, meter, cfg.CookieSecure)
 	authSvc.TrustedProxies = cfg.TrustedProxies
@@ -139,7 +157,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	if err != nil {
 		return err
 	}
-	meter.OwnerOnly = func() bool { return ai.Settings().Provider == "chatgpt" } // the plan is the owner's alone
+	meter.OwnerOnly = ai.OwnerOnly
 	intel := research.New(research.Config{BraveBase: cfg.BraveBase, DailyLimit: cfg.BraveDailyLimit}, pool, ai)
 	settings := aiconfig.New(pool, cfg, ai, intel)
 	// puts the stored provider and search keys in force: a bad secret or provider is logged; only a database error stops boot
@@ -152,6 +170,8 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	deps.ForecastDeepResearch, deps.ForecastSearches = cfg.ForecastDeepResearch, cfg.ForecastSearches
 	deps.ForecastMethods = cfg.ForecastMethods
 	deps.LiveArena = cfg.LiveArena
+	deps.ValueCompanies, deps.SECUserAgent, deps.SECBase = cfg.ValueCompanies, cfg.SECUserAgent, cfg.SECBase
+	deps.EarningsDates = cfg.EarningsDates
 	if cfg.NotifyEmailFrom != "" {
 		awsCfg, err := awsconfig.LoadDefaultConfig(ctx)
 		if err != nil {
@@ -160,6 +180,12 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 		deps.Mailer = notify.NewSES(awsCfg, cfg.NotifyEmailFrom)
 	}
 	deps.AppURL = cfg.AppURL
+	deps.Plan = plan.New(pool, mkt, engine)
+	engine.Guard = deps.Plan // the user's own rules, asked at every paper fill that adds risk
+	deps.Secrets = secretbox.Keys{Current: secretbox.New(cfg.SecretKey), Previous: secretbox.New(cfg.SecretKeyPrevious)}
+	if err := alerts.Reseal(ctx, deps); err != nil { // finishes a SECRET_KEY rotation, as settings.Load does for its own
+		return err
+	}
 	deps.Yahoo = yahoo.New(yahoo.Config{Base: cfg.YahooBase})
 	mkt.Yahoo = deps.Yahoo // prices and charts the quote-feed stocks
 	mkt.Interest = feedInterest(pool)
@@ -175,6 +201,8 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	if o.deps != nil {
 		o.deps(deps)
 	}
+	events := calendar.Of(deps)
+	deps.Plan.Events = calendar.Rule{Service: events} // the "nothing new before earnings" rule
 	launch := func(name string, work func()) {
 		tasks.Go(name, func(context.Context) {
 			if o.worker != nil {
@@ -191,10 +219,17 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 	launch("scheduled_research", func() { researchScheduler.Run(ctx) })
 	launch("signals", func() { signals.Run(ctx, deps) })
 	launch("forecast_recovery", forecast.Recover(ctx, deps))
+	journal.Recover(ctx, deps)
 	launch("arena_recovery", arena.Recover(ctx, deps))
 	launch("live_arena", func() { arena.RunLive(ctx, deps) })
 	launch("autopilot", func() { autopilot.Run(ctx, deps) })
+	launch("strategy_watches", func() { strategy.RunWatches(ctx, deps) })
+	launch("live_accounts", func() { live.New(deps).Run(ctx) })
 	launch("screener", func() { screener.Run(ctx, deps, screener.Options{MaxTickers: cfg.ScreenerMaxTickers}) })
+	launch("value", func() { value.Of(deps).Run(ctx) })
+	launch("calendar", func() { events.Run(ctx) })
+	launch("calendar_reminders", func() { events.RunReminders(ctx) })
+	launch("venues", func() { venues.Run(ctx, pool, mkt) })
 	launch("quote_feeds", func() { mkt.RunFeeds(ctx) })
 	launch("realtime_quotes", func() { mkt.RunRealtime(ctx) })
 
@@ -232,6 +267,7 @@ func runWithOptions(ctx context.Context, cfg config.Config, ln net.Listener, o r
 		shutdown <- err
 	}()
 	warnCalendarHorizons(time.Now())
+	calendar.WarnHorizons(time.Now())
 	slog.Info("listening", "addr", ln.Addr().String(), "ai", ai.Settings().Provider, "model", ai.Model(),
 		"search", intel.Enabled(), "liveArena", cfg.LiveArena)
 	adminErr := serveAdmin(srv, o.admin, tasks.Stop)
@@ -261,11 +297,13 @@ func useRealtime(mkt *market.Client, cfg config.Config) {
 }
 
 // feedInterest is the quote-feed poller's interest set: every symbol a user
-// holds, has an active alert on, or runs an autopilot on (strategy.Spec's
-// JSON key is "symbol"). Those rows are read every minute while open.
+// holds, on paper or as a real position entered by hand, has an active alert
+// on, or runs an autopilot on (strategy.Spec's JSON key is "symbol"). Those
+// rows are read every minute while open.
 func feedInterest(pool *pgxpool.Pool) func(context.Context) ([]string, error) {
 	return func(ctx context.Context) ([]string, error) {
 		rows, err := pool.Query(ctx, `select symbol from positions where qty <> 0
+			union select symbol from live_manual where closed_at is null
 			union select symbol from alerts where status = 'active' and symbol <> ''
 			union select spec->>'symbol' from autopilots where status = 'running' and spec->>'symbol' is not null`)
 		if err != nil {
@@ -343,6 +381,8 @@ var apiVersion = sync.OnceValue(version)
 // handler mounts every route and wraps them in the middleware chain.
 func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	mux := http.NewServeMux()
+	public := http.NewServeMux() // scriptalerts' receiving route; every other request goes through the CSRF check to mux
+	public.Handle("/", httpx.CSRF(allowedOrigins, mux))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Api-Commit", apiVersion()) // the commit id only
 		if d.Market != nil {
@@ -360,16 +400,27 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	d.Paper.Register(mux, d.Auth.Require)
 	d.Research.Register(mux, d.Auth.Require)
 	signals.Register(mux, d)
+	scriptalerts.Register(mux, public, d)
 	d.Paper.RegisterHistory(mux, d.Auth.Require)
+	if d.Plan != nil {
+		d.Plan.Register(mux, d.Auth.Require)
+	}
 	chat.Register(mux, d)
 	copilot.Register(mux, d)
+	hold.Register(mux, d, hold.New(d))
 	forecast.Register(mux, d)
 	strategy.Register(mux, d)
 	aipf.Register(mux, d)
 	arena.Register(mux, d)
+	live.New(d).Register(mux)
+	today.Register(mux, d)
 	autopilot.Register(mux, d)
 	alerts.Register(mux, d)
+	chartnotes.Register(mux, d)
 	screener.Register(mux, d)
+	journal.Register(mux, d)
+	value.Register(mux, d)
+	calendar.Register(mux, d)
 	admin.Register(mux, d)
-	return httpx.Log(httpx.Recover(httpx.CORS(allowedOrigins, httpx.CSRF(allowedOrigins, mux))))
+	return httpx.Log(httpx.Recover(httpx.BodyDeadline(httpx.Gzip(httpx.CORS(allowedOrigins, public)))))
 }

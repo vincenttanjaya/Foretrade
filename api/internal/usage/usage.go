@@ -29,6 +29,8 @@ const (
 	CostMaterial  = 1 // each file newly attached to a forecast run (read once); refunded when the desk cannot read it
 	CostStrategy  = 2
 	CostPortfolio = 2
+	CostJournal   = 2 // a written weekly review; refunded when it fails
+	CostValueNote = 3 // a "Why is it down?" note; refunded when it fails
 )
 
 type Credits struct {
@@ -41,8 +43,8 @@ type Meter struct {
 	db    *pgxpool.Pool
 	limit int // default daily limit; a user's credit_limit overrides it
 
-	// OwnerOnly, when set and true, keeps the AI to admins: the ChatGPT plan
-	// behind it is bound to the one person who signed in.
+	// OwnerOnly, when set and true, keeps the AI to admins: the ChatGPT plan or
+	// Codex sign-in behind it is bound to the one person who signed in.
 	OwnerOnly func() bool
 }
 

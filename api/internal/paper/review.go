@@ -342,6 +342,15 @@ func review(p Portfolio, halted map[string]bool, r dailyReturns, missing []strin
 		}
 		out.Holdings = append(out.Holdings, h)
 	}
+	// Days a year the book moves, by exposure: a quote-feed stock moves on its sessions only.
+	perYear := 0.0
+	for i, q := range pos {
+		if info, _ := market.Lookup(q.Symbol); info.QuoteFeed() {
+			perYear += weight[i] * 252
+		} else {
+			perYear += weight[i] * 365
+		}
+	}
 	common := make([]int, 0, bars)
 	for day := range bars {
 		valid := day < len(btc) && !math.IsNaN(btc[day]) && !math.IsInf(btc[day], 0)
@@ -430,7 +439,7 @@ func review(p Portfolio, halted map[string]bool, r dailyReturns, missing []strin
 		for _, x := range pnl {
 			ss += (x/p.Equity - mean) * (x/p.Equity - mean)
 		}
-		out.VolAnnPct = ptrTo(round(math.Sqrt(ss/float64(bars-1))*math.Sqrt(365)*100, 1))
+		out.VolAnnPct = ptrTo(round(math.Sqrt(ss/float64(bars-1))*math.Sqrt(perYear)*100, 1))
 		sorted := slices.Clone(pnl)
 		slices.Sort(sorted)
 		k := int(math.Ceil(varTail * float64(bars)))

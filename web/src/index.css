@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import './fonts.css';
 
 /* `dark:` follows the app theme (data-theme on <html>), not the OS setting. */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
@@ -17,8 +18,8 @@
   --accent-soft: #f6ecd6;
   /* Gold that passes AA as small text on light surfaces; use for accent-coloured text and links. */
   --accent-ink: #8a6516;
-  --up: #15803d;
-  --down: #dc2626;
+  --up: #166534;
+  --down: #b91c1c;
   color-scheme: light;
 }
 
@@ -35,7 +36,7 @@
   --accent-soft: #2a2414;
   --accent-ink: #e0b252;
   --up: #22c55e;
-  --down: #ef4444;
+  --down: #f87171;
   color-scheme: dark;
 }
 
@@ -143,6 +144,22 @@
     letter-spacing: 0.12em;
     text-transform: uppercase;
     color: var(--muted);
+  }
+
+  /* A small control (text link, chip, icon) that keeps its look but gets a 44 px finger target on a touch screen. */
+  @media (pointer: coarse) {
+    .tap {
+      position: relative;
+    }
+    .tap::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
   }
 
   /* Rendered markdown (agent answers, explanations). */
@@ -296,8 +313,8 @@
     --accent: #c8962e;
     --accent-soft: #f6ecd6;
     --accent-ink: #8a6516;
-    --up: #15803d;
-    --down: #dc2626;
+    --up: #166534;
+    --down: #b91c1c;
     color-scheme: light;
   }
 }

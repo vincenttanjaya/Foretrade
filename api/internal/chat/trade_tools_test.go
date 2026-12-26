@@ -92,7 +92,7 @@ func TestSetProtection(t *testing.T) {
 // get_derivatives returns the perp context or says there is none.
 func TestGetDerivatives(t *testing.T) {
 	e := apptest.New(t, Register, apptest.Options{})
-	e.Market.HyperliquidBase = e.Binance.URL // markettest answers Hyperliquid's /info too
+	e.Market.HyperliquidBase, e.Market.PopdexBase = e.Binance.URL, e.Binance.URL // markettest answers Hyperliquid's /info too
 	a := &agentRun{d: e.Deps, userID: e.User}
 	ctx := context.Background()
 
@@ -113,7 +113,7 @@ func TestGetDerivatives(t *testing.T) {
 	}
 	e.Binance.Down("", true) // Hyperliquid down too: not an error, just no data
 	mkt := testMarketClient(e.Binance.URL)
-	mkt.HyperliquidBase = e.Binance.URL
+	mkt.HyperliquidBase, mkt.PopdexBase = e.Binance.URL, e.Binance.URL
 	if out, err := (&agentRun{d: &app.Deps{Market: mkt}}).getDerivatives(ctx, json.RawMessage(`{"symbol":"BTC"}`)); err != nil || out != "No perp data for BTC right now." {
 		t.Fatalf("upstream down: %q %v", out, err)
 	}
@@ -201,7 +201,7 @@ func TestHaltedPairInChat(t *testing.T) {
 	e.Paper = paper.NewEngine(e.DB, e.Market)
 	a := &agentRun{d: e.Deps, userID: e.User, forecasts: map[string]forecastRef{}}
 
-	if out, err := a.marketOverview(ctx, nil); err != nil || strings.Contains(out, `"TON"`) || !strings.HasPrefix(a.summary, "106 assets ·") {
+	if out, err := a.marketOverview(ctx, nil); err != nil || strings.Contains(out, `"TON"`) || !strings.HasPrefix(a.summary, "138 assets ·") {
 		t.Fatalf("overview: %v %s %.200s", err, a.summary, out)
 	}
 	var halted *paper.HaltedError
@@ -230,10 +230,11 @@ func TestHaltedPairInChat(t *testing.T) {
 
 	e.Binance.Halt("", true)
 	perps := &agentRun{d: &app.Deps{Market: testMarketClient(e.Binance.URL)}}
-	if out, err := perps.marketOverview(ctx, nil); err != nil || !strings.HasPrefix(perps.summary, "38 assets ·") || strings.Contains(out, `"TON"`) {
+	if out, err := perps.marketOverview(ctx, nil); err != nil || !strings.HasPrefix(perps.summary, "70 assets ·") || strings.Contains(out, `"TON"`) {
 		t.Fatalf("Binance halt must preserve healthy perps: %v %s", err, out)
 	}
 	e.Binance.Down("xyz", true)
+	e.Binance.Down("popdex", true)
 	if _, err := (&agentRun{d: &app.Deps{Market: testMarketClient(e.Binance.URL)}}).marketOverview(ctx, nil); err == nil ||
 		!strings.Contains(err.Error(), "No configured instrument has an available live price") {
 		t.Fatalf("all halted: %v", err)

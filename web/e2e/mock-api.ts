@@ -4,10 +4,24 @@
 // Playwright runs it as globalSetup (default export); mock-api.test.ts unit-tests the engine.
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { isStockPerp } from '../src/pages/strategies/strategy'
+import { isStockPerp, isUSPerp, POPDEX_PERPS } from '../src/pages/strategies/strategy'
+import { initialMargin, liquidationPrice, maintenanceMargin as maintenanceOf } from '../src/lib/perpMargin'
 import * as fx from '../src/test/fixtures'
 import { linkedMarket, predictionMarket } from '../src/test/predictions'
+import { registerChart } from './mock-chart'
+import { registerCalendar } from './mock-calendar'
+import { registerJournal } from './mock-journal'
+import { registerHold } from './mock-hold'
+import { leveraged } from './mock-leverage'
+import { mockPlan } from './mock-plan'
+import { registerPush } from './mock-push'
+import { exitsView, mountExits, resolveExits, trailRefusal, type MockExits } from './mock-exits'
+import { registerScan } from './mock-scan'
 import { attributeLots, EQUITY_GRIDS, replayPoints, summarizeEquity } from './account-ledger'
+import { valueRoutes } from './mock-value'
+import { registerLive } from './mock-live'
+import { registerToday } from './mock-today'
+import { registerWatch } from './mock-watch'
 import type {
   AIPortfolio,
   Alert,
@@ -47,7 +61,7 @@ import type {
   PredictionDraft,
   NewsItem,
   OrderRequest,
-  UpdateNotificationChannels,
+  PerpCashEntry,
   Point,
   Portfolio,
   PortfolioReview,
@@ -64,6 +78,8 @@ import type {
   ScreenerFilter,
   ScreenerQuote,
   ScreenerRow,
+  ScriptAlerts,
+  ScriptSignal,
   User,
 } from '../src/lib/types'
 
@@ -104,10 +120,13 @@ const mark = (symbol: string) => {
 // ponytail: every login gets a fresh state, so parallel tests never share a book. The real API keys state by user;
 // the demo has one shared login, which would make parallel tests race.
 
-type Lot = { qty: number; avgPrice: number; stopLoss: number | null; takeProfit: number | null }
+type Lot = { qty: number; avgPrice: number; stopLoss: number | null; takeProfit: number | null; exits?: MockExits }
 
 export type State = {
   ownerId: string
+  password: string // this session's own copy, so a test that changes it can't break another's sign-in
+  passwordTries: number
+  otherSessions: number // sessions the account has elsewhere
   profile: Profile
   memoryReceipts: Map<string, { memoryId: string; status: 'confirmed' | 'deleted'; at: string }>
   revision: number
@@ -131,6 +150,9 @@ export const SEED = { chat: 'c-seed', forecast: 'f-seed', portfolio: 'p-seed', r
 export function createState(): State {
   const s: State = {
     ownerId: randomUUID(),
+    password: DEMO.password,
+    passwordTries: 0,
+    otherSessions: 2,
     profile: fx.profile(),
     memoryReceipts: new Map(),
     revision: 0,
@@ -175,12 +197,13 @@ export function portfolioOf(s: State): Portfolio {
       unrealizedPnlPct: (unrealizedPnl / (Math.abs(l.qty) * l.avgPrice)) * 100,
       stopLoss: l.stopLoss,
       takeProfit: l.takeProfit,
+      ...exitsView(l, perpOf.has(s) ? PERP_FEE : FEE),
     }
   })
   const equity = s.cash + positions.reduce((a, p) => a + p.marketValue, 0)
   const grossExposure = positions.reduce((a, p) => a + Math.abs(p.marketValue), 0)
   const unrealizedPnl = positions.reduce((a, p) => a + p.unrealizedPnl, 0)
-  return {
+  const p: Portfolio = {
     revision: s.revision,
     cash: s.cash,
     equity,
@@ -192,21 +215,100 @@ export function portfolioOf(s: State): Portfolio {
     grossExposure,
     buyingPower: Math.max(0, 2 * equity - grossExposure),
     positions,
+    mode: 'standard',
+  }
+  const perp = perpOf.get(s)
+  return perp ? withMargin(p, perp) : p
+}
+
+// Perp accounts (contract "Perp accounts"): each position's leverage, and the cash funding moved. A standard account has no entry.
+type PerpState = { leverage: Map<string, number>; funding: Map<string, number>; entries: PerpCashEntry[] }
+const perpOf = new WeakMap<State, PerpState>()
+const PERP_FEE = 0.00032
+const perpTerms = (symbol: string) => {
+  const { stock, low, major } = fx.perpLadders
+  const table = ['BTC', 'ETH', 'SOL'].includes(symbol) ? major : ['NVDA', 'AAPL', 'TSLA', 'GOOGL', 'META', 'COIN', 'MSTR', 'SP500'].includes(symbol) || POPDEX_PERPS.has(symbol) ? stock : low
+  return { ...table, contract: table === low ? '' : `${symbol === 'SP500' ? 'US500' : symbol}USDT` }
+}
+const hasPerp = (symbol: string) => !tradable.find((a) => a.symbol === symbol)?.quoteFeed
+
+/** The largest position a margin carries on the most cautious terms, tier by tier. */
+function carries(margin: number) {
+  let from = 0
+  for (const t of fx.perpLadders.low.tiers) {
+    const need = (t.upTo - from) / t.maxLeverage
+    if (margin <= need) return from + margin * t.maxLeverage
+    margin -= need
+    from = t.upTo
+  }
+  return from
+}
+
+function withMargin(p: Portfolio, x: PerpState): Portfolio {
+  const rows = p.positions.map((pos) => {
+    const value = Math.abs(pos.marketValue)
+    const terms = perpTerms(pos.symbol)
+    const leverage = x.leverage.get(pos.symbol) ?? terms.maxLeverage
+    return { pos, terms, leverage, marginUsed: initialMargin(terms, value, leverage), maintenanceMargin: maintenanceOf(terms, value, PERP_FEE) }
+  })
+  const marginUsed = rows.reduce((a, r) => a + r.marginUsed, 0)
+  const maintenanceMargin = rows.reduce((a, r) => a + r.maintenanceMargin, 0)
+  const freeMargin = Math.max(0, p.equity - marginUsed)
+  return {
+    ...p,
+    mode: 'perp',
+    buyingPower: carries(freeMargin),
+    perp: {
+      feeRate: PERP_FEE,
+      marginEquity: p.equity,
+      marginUsed,
+      freeMargin,
+      maintenanceMargin,
+      marginRatioPct: rows.length ? Math.min(1000, p.equity > 0 ? (maintenanceMargin / p.equity) * 100 : 1000) : null,
+      funding: x.entries.reduce((a, e) => a + e.amount, 0),
+      fundingMissedHours: 0,
+      unpriced: [],
+    },
+    positions: rows.map(({ pos, terms, leverage, marginUsed: used, maintenanceMargin: own }) => ({
+      ...pos,
+      perp: {
+        leverage,
+        maxLeverage: terms.maxLeverage,
+        marginUsed: used,
+        maintenanceMargin: own,
+        liquidationPrice: liquidationPrice(terms, PERP_FEE, pos.qty, pos.markPrice, p.equity, maintenanceMargin - own),
+        funding: x.funding.get(pos.symbol) ?? 0,
+      },
+    })),
   }
 }
 
-/** Fills a market order at the mark ± 2 bps with a 0.1% fee; average-cost accounting, signed positions. */
+/** What an account's rules refuse about an order before its size: the instrument, and the leverage it asks for. */
+function checkPerpOrder(s: State, symbol: string, leverage: number | undefined) {
+  if (!perpOf.has(s)) {
+    if (leverage != null) throw new Fail(400, 'bad_request', 'leverage needs an account on perp exchange rules; this one uses standard rules')
+    return
+  }
+  if (!hasPerp(symbol)) throw new Fail(400, 'bad_request', `${symbol} has no perpetual here, so an account on perp exchange rules can't trade it`)
+  const { maxLeverage } = perpTerms(symbol)
+  if (leverage != null && !(Number.isInteger(leverage) && leverage >= 1 && leverage <= maxLeverage))
+    throw new Fail(400, 'bad_request', `leverage for ${symbol} must be a whole number from 1 to ${maxLeverage}`)
+}
+
+/** Fills a market order at the mark ± 2 bps with the account's fee; average-cost accounting, signed positions. */
 export function placeOrder(s: State, o: OrderRequest): Trade {
   const price = mark(o.symbol)
   if (o.side !== 'buy' && o.side !== 'sell') throw new Fail(400, 'bad_request', 'side must be buy or sell')
   if ((o.notional == null) === (o.qty == null)) throw new Fail(400, 'bad_request', 'send exactly one of notional or qty')
   if (o.notional != null && !(o.notional >= 10)) throw new Fail(400, 'bad_request', 'the minimum order is $10')
   if (o.qty != null && !(o.qty > 0)) throw new Fail(400, 'bad_request', 'qty must be positive')
+  checkPerpOrder(s, o.symbol, o.leverage)
+  const perp = perpOf.get(s)
 
   const px = price * (o.side === 'buy' ? 1 + SLIPPAGE : 1 - SLIPPAGE)
   const qty = o.qty ?? o.notional! / px
   const dq = o.side === 'buy' ? qty : -qty
-  const lot = s.positions.get(o.symbol) ?? { qty: 0, avgPrice: 0, stopLoss: null, takeProfit: null }
+  const lot: Lot = s.positions.get(o.symbol) ?? { qty: 0, avgPrice: 0, stopLoss: null, takeProfit: null }
   const after = lot.qty + dq
   const long = after > 0
   const below = (v: number) => (long ? v < px : v > px)
@@ -217,13 +319,15 @@ export function placeOrder(s: State, o: OrderRequest): Trade {
   const closed = reducing ? Math.min(Math.abs(dq), Math.abs(lot.qty)) : 0
   const realized = closed * (px - lot.avgPrice) * Math.sign(lot.qty)
   const notional = qty * px
-  const fee = notional * FEE
+  const fee = notional * (perp ? PERP_FEE : FEE)
   const next: Lot = {
     qty: after,
     avgPrice: !reducing ? (Math.abs(lot.qty) * lot.avgPrice + qty * px) / Math.abs(after) : Math.sign(after) === Math.sign(lot.qty) ? lot.avgPrice : px,
     stopLoss: o.stopLoss ?? lot.stopLoss,
     takeProfit: o.takeProfit ?? lot.takeProfit,
+    exits: after * lot.qty > 0 ? lot.exits : undefined, // a flip or a new position starts without
   }
+  if (o.exits) next.exits = resolveExits(o.exits, next, price, perp ? PERP_FEE : FEE, (msg) => { throw new Fail(400, 'bad_request', msg) })
 
   const before = { cash: s.cash, realized: s.realized, lot: s.positions.get(o.symbol) }
   s.cash -= dq * px + fee
@@ -231,15 +335,21 @@ export function placeOrder(s: State, o: OrderRequest): Trade {
   if (Math.abs(after * px) < 0.01) s.positions.delete(o.symbol)
   else s.positions.set(o.symbol, next)
   if (Math.abs(after) > Math.abs(lot.qty)) {
+    const held = perp?.leverage.get(o.symbol)
+    perp?.leverage.set(o.symbol, o.leverage ?? (lot.qty && held ? held : Math.min(20, perpTerms(o.symbol).maxLeverage)))
     const p = portfolioOf(s)
-    if (p.grossExposure > 2 * p.equity || p.equity <= 0) {
+    if (p.equity <= 0 || (p.perp ? p.perp.marginUsed > p.equity : p.grossExposure > 2 * p.equity)) {
       s.cash = before.cash
       s.realized = before.realized
       if (before.lot) s.positions.set(o.symbol, before.lot)
       else s.positions.delete(o.symbol)
+      if (held) perp?.leverage.set(o.symbol, held)
+      if (p.perp)
+        throw new Fail(400, 'insufficient_buying_power', `Not enough margin: open positions would need $${p.perp.marginUsed.toFixed(2)} of initial margin after this order and the account would have $${Math.max(0, p.equity).toFixed(2)}.`)
       throw new Fail(400, 'insufficient_buying_power', 'This order would take gross exposure above 2× equity.')
     }
   }
+  if (after * lot.qty <= 0) perp?.funding.set(o.symbol, 0) // funding is counted per position
 
   const trade: Trade = {
     id: randomUUID(),
@@ -799,7 +909,8 @@ function savedBacktest(x: Strategy, savedAt: string): Strategy {
   const span = x.metrics.endT - x.metrics.startT
   const startT = endT - span
   const curve = (points: Point[]) => points.map((p, i) => ({ ...p, t: Math.floor((startT + span * i / Math.max(1, points.length - 1)) / step) * step }))
-  return { ...x, metrics: { ...x.metrics, startT, endT }, equity: curve(x.equity), benchmark: curve(x.benchmark),
+  const signal = x.signal ?? { side: 'long' as const, since: new Date((endT - 5 * step) * 1000).toISOString(), asOf: new Date((endT + step) * 1000).toISOString() }
+  return { ...x, imported: x.imported ?? null, signal, metrics: { ...x.metrics, startT, endT }, equity: curve(x.equity), benchmark: curve(x.benchmark),
     trades: x.trades.map((t) => ({ ...t, entryT: startT + (t.entryT - x.metrics.startT), exitT: startT + (t.exitT - x.metrics.startT) })) }
 }
 
@@ -915,7 +1026,10 @@ const routes: Route[] = []
 const on = (method: string, path: string, handler: Route['handler'], status = 200) =>
   routes.push({ method, re: new RegExp(`^${path.replace(':id', '([^/]+)')}$`), status, handler })
 
+registerJournal(on, Fail)
+
 const sessions = new Map<string, State>()
+registerHold(on, tradable, (status, code, message) => new Fail(status, code, message))
 
 const find = <T>(m: Map<string, T>, id: string, what: string) => {
   const v = m.get(id)
@@ -925,6 +1039,23 @@ const find = <T>(m: Map<string, T>, id: string, what: string) => {
 
 const userOf = (s: State): User => ({ ...fx.user, id: s.ownerId, profile: s.profile })
 on('GET', '/api/me', ({ s }): Res<'me'> => ({ user: userOf(s), credits: s.credits }))
+const revokeOthers = (s: State) => {
+  const revoked = s.otherSessions
+  s.otherSessions = 0
+  return { revoked }
+}
+on('POST', '/api/me/password', ({ s, body }): Res<'changePassword'> => {
+  const { currentPassword: current, newPassword: next } = body
+  if (typeof current !== 'string' || !current) throw new Fail(400, 'bad_request', 'currentPassword is required.')
+  const bytes = typeof next === 'string' ? Buffer.byteLength(next) : 0
+  if (bytes < 12 || bytes > 72 || !next.trim()) throw new Fail(400, 'bad_request', 'newPassword must be 12..72 bytes and not only spaces.')
+  if (next === current) throw new Fail(400, 'bad_request', 'The new password must be different from the current one.')
+  if (++s.passwordTries > 10) throw new Fail(429, 'rate_limited', 'Too many attempts to change the password. Try again in a few minutes.')
+  if (current !== s.password) throw new Fail(400, 'wrong_password', 'The current password is wrong.')
+  s.password = next
+  return revokeOthers(s)
+})
+on('POST', '/api/me/sessions/revoke', ({ s }): Res<'revokeOtherSessions'> => revokeOthers(s))
 on('GET', '/api/me/profile', ({ s }): Res<'profile'> => ({ profile: s.profile }))
 const badProfile = (message: string): never => { throw new Fail(400, 'bad_request', message) }
 const conflictProfile = (): never => { throw new Fail(409, 'conflict', 'Profile changed, memory limit reached, or proposal already confirmed. Refetch your profile.') }
@@ -997,6 +1128,10 @@ on('GET', '/api/market/instruments', ({ res }): Omit<Res<'instruments'>, 'etag'>
   res.setHeader('ETag', `"mock-${fx.instruments.length}"`)
   return { instruments: fx.instruments }
 })
+// Binance's stock perps are off in the mock; binance.spec.ts answers for a server that has them.
+on('GET', '/api/market/venues', (): Res<'priceVenues'> => ({
+  venues: [{ venue: 'binance-futures', name: 'Binance', state: 'off', message: 'Binance\'s stock perps are turned off on this server.', since: null, retryAt: null, only: 0, also: [] }],
+}))
 on('GET', '/api/market/candles', ({ q }): Res<'candles'> => {
   const interval = q.get('interval') as ChartInterval
   if (!Object.hasOwn(STEP, interval) && interval !== '1w' && interval !== '1M') throw new Fail(400, 'bad_request', 'unknown interval')
@@ -1013,22 +1148,71 @@ on('GET', '/api/market/candles', ({ q }): Res<'candles'> => {
 })
 
 on('GET', '/api/portfolio', ({ s }): Res<'portfolio'> => ({ portfolio: portfolioOf(s) }))
+/** One page of newest-first `rows` by the contract's cursor: opaque, exclusive, null once nothing older follows. */
+function pageOf<T extends { id: string; createdAt: string }>(rows: T[], q: URLSearchParams, defaultLimit: number) {
+  const limit = Number(q.get('limit') || defaultLimit)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Fail(400, 'bad_request', 'limit must be 1..200.')
+  let from = 0
+  if (q.get('before')) {
+    let id: unknown
+    try {
+      id = JSON.parse(Buffer.from(q.get('before')!, 'base64url').toString()).id
+    } catch { /* refused below */ }
+    if (typeof id !== 'string') throw new Fail(400, 'bad_request', 'Invalid history cursor.')
+    // A row that is gone (a reset) has nothing older than it either.
+    const at = rows.findIndex((r) => r.id === id)
+    from = at < 0 ? rows.length : at + 1
+  }
+  const page = rows.slice(from, from + limit)
+  const last = page.at(-1)
+  const nextCursor = last && from + limit < rows.length ? Buffer.from(JSON.stringify({ at: last.createdAt, id: last.id })).toString('base64url') : null
+  return { page, nextCursor }
+}
 on('GET', '/api/portfolio/trades', ({ s, q }): Res<'trades'> => {
-  const limit = Number(q.get('limit') ?? 50)
-  if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Fail(400, 'bad_request', 'limit must be 1..200')
-  return { trades: s.trades.slice(0, limit).map(t => ({ ...t, ref: ownedRef(s, t) })) }
+  const { page, nextCursor } = pageOf(s.trades, q, 50)
+  return { trades: page.map(t => ({ ...t, ref: ownedRef(s, t) })), nextCursor }
+})
+on('GET', '/api/portfolio/trades.csv', ({ s, res }) => {
+  const text = (v: string) => (/^[=+\-@\t\r\n＝＋－＠]/.test(v) ? `'${v}` : v)
+  const cell = (v: string | number) => (/[",\r\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : String(v))
+  const rows = s.trades.map((t) => {
+    const ref = ownedRef(s, t)
+    return [t.createdAt, t.symbol, t.side, t.qty, t.price, t.notional, t.fee, t.realizedPnl, t.source, text(t.note), ref?.kind ?? '', ref?.id ?? '', text(ref?.label ?? ''), t.id]
+  })
+  const header = 'createdAt,symbol,side,qty,price,notional,fee,realizedPnl,source,note,refKind,refId,refLabel,id'.split(',')
+  res.writeHead(200, {
+    'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store',
+    'Content-Disposition': `attachment; filename="foretrade-trades-${now().slice(0, 10)}.csv"`,
+  }).end([header, ...rows].map((r) => r.map(cell).join(',') + '\r\n').join(''))
+})
+/** A long-used account: `trades` older fills (SOL round trips, so the books still balance) and `forecasts` older runs. */
+on('POST', '/__e2e/history-fixture', ({ s, body }) => {
+  const old = (i: number) => new Date(Date.now() - (i + 30) * 3 * 3600_000).toISOString()
+  const n = 2 * Math.round((body.trades ?? 0) / 2)
+  for (let i = 0; i < n; i++) { // newest first: each pair is a sell, then the buy it closes
+    const side = i % 2 ? 'buy' : 'sell', entry = 140 + ((i >> 1) % 17), price = side === 'buy' ? entry : entry + ((i >> 1) % 5) - 1.5
+    const notional = price * 10, fee = notional / 1000, realizedPnl = (side === 'buy' ? 0 : (price - entry) * 10) - fee
+    s.trades.push({ id: `old-t${i}`, symbol: 'SOL', side, qty: 10, price, notional, fee, realizedPnl, source: 'manual', note: `Swing ${n - i}`, createdAt: old(i) })
+    s.cash += (side === 'buy' ? -notional : notional) - fee
+    s.realized += realizedPnl
+  }
+  const kept = [...s.forecasts]
+  const older = Array.from({ length: body.forecasts ?? 0 }, (_, i): [string, Forecast] => {
+    const id = `old-f${i}`
+    return [id, fx.forecast({ id, question: `Will SOL close week ${i + 1} above $${120 + (i % 40)}?`, createdAt: old(body.forecasts - i), completedAt: old(body.forecasts - i) })]
+  })
+  s.forecasts = new Map([...older, ...kept])
+  s.revision++
+  return {}
 })
 on('POST', '/api/orders', ({ s, body }): Res<'placeOrder'> => {
   const o = body as OrderRequest
   if (o.proposalId && filledBy(s, o.proposalId)) throw new Fail(409, 'conflict', 'This proposal was already filled.')
+  const keep = holdToRules(s, o)
   const trade = placeOrder(s, o)
+  keep(trade.id)
   if (o.proposalId) s.fills.set(o.proposalId, trade.id)
   if (o.proposalId) trade.ref = chatRef(s, o.proposalId)
-  return { trade, portfolio: portfolioOf(s) }
-})
-on('POST', '/api/portfolio/close', ({ s, body }): Res<'closePosition'> => {
-  const lot = find(s.positions, body.symbol, 'position')
-  const trade = placeOrder(s, { symbol: body.symbol, side: lot.qty > 0 ? 'sell' : 'buy', qty: Math.abs(lot.qty), source: 'manual' })
   return { trade, portfolio: portfolioOf(s) }
 })
 // ── Trade desk: protection edits, perps context, trade refs, invested state ── begin
@@ -1053,6 +1237,8 @@ on('PATCH', '/api/portfolio/positions/:id', ({ s, id, body }): Res<'setProtectio
   for (const v of [stop, take]) if (v != null && !(v > 0)) throw new Fail(400, 'bad_request', 'stopLoss and takeProfit must be positive prices.')
   if (stop != null && (long ? stop >= px : stop <= px)) throw new Fail(400, 'bad_request', `For a ${side}, the stop must be ${long ? 'below' : 'above'} the price (${price}).`)
   if (take != null && (long ? take <= px : take >= px)) throw new Fail(400, 'bad_request', `For a ${side}, the target must be ${long ? 'above' : 'below'} the price (${price}).`)
+  const held = stop !== undefined ? trailRefusal(lot, stop) : null
+  if (held) throw new Fail(400, 'bad_request', held)
   if (stop !== undefined) lot.stopLoss = stop
   if (take !== undefined) lot.takeProfit = take
   s.revision++
@@ -1062,7 +1248,9 @@ on('PATCH', '/api/portfolio/positions/:id', ({ s, id, body }): Res<'setProtectio
 on('GET', '/api/market/derivatives', ({ q }): Res<'derivatives'> => {
   const symbol = q.get('symbol') ?? ''
   const markPrice = mark(symbol) // unknown → 400
-  return { derivatives: symbol === 'PAXG' ? null : fx.derivatives({ symbol, markPrice }) }
+  if (q.get('venue') === 'popdex' && !perpTerms(symbol).contract) return { derivatives: null }
+  const venue = q.get('venue') === 'popdex' || POPDEX_PERPS.has(symbol) ? 'PopDEX' : 'Hyperliquid'
+  return { derivatives: symbol === 'PAXG' ? null : fx.derivatives({ symbol, markPrice, venue }) }
 })
 
 /** The caller's paper position in a portfolio: its invest legs at the mock's flat marks (null before any). */
@@ -1086,7 +1274,42 @@ function investedIn(s: State, p: AIPortfolio): AIPortfolio {
 }
 // ── Trade desk ── end
 
-on('POST', '/api/portfolio/reset', ({ s }): Res<'resetPortfolio'> => {
+const perpRulesOf = (): Res<'perpRules'> => ({
+  asOf: '2026-12-24',
+  feeRate: PERP_FEE,
+  slippage: SLIPPAGE,
+  symbols: Object.fromEntries(tradable.filter((a) => hasPerp(a.symbol)).map((a) => [a.symbol, perpTerms(a.symbol)])),
+  estimates: fx.perpRules.estimates,
+})
+on('GET', '/api/portfolio/perp-rules', perpRulesOf)
+/** "My rules" (mock-plan.ts): refuses an order that breaks one. */
+const holdToRules = mockPlan({ on, refuse: (...a) => new Fail(...a), portfolioOf, mark, perpRules: perpRulesOf })
+on('GET', '/api/portfolio/funding', ({ s, q }): Res<'perpFunding'> => {
+  const limit = Number(q.get('limit') ?? 100)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Fail(400, 'bad_request', 'limit must be 1..500')
+  return { entries: (perpOf.get(s)?.entries ?? []).slice(0, limit) }
+})
+/** Test control: another hour passes, and every position of a perp account pays or receives funding at `rate`. */
+on('POST', '/__e2e/funding', ({ s, body }) => {
+  const perp = perpOf.get(s)
+  if (!perp) throw new Fail(400, 'bad_request', 'funding needs a perp account')
+  const last = perp.entries[0]?.at
+  const at = last ? new Date(Date.parse(last) + 3600_000).toISOString() : now()
+  for (const { symbol, qty, markPrice: price } of portfolioOf(s).positions) {
+    const amount = -qty * price * body.rate
+    perp.entries.unshift({ kind: 'funding', symbol, at, qty, price, rate: body.rate, amount })
+    perp.funding.set(symbol, (perp.funding.get(symbol) ?? 0) + amount)
+    s.cash += amount
+    s.realized += amount
+  }
+  s.revision++
+  return { portfolio: portfolioOf(s) }
+})
+on('POST', '/api/portfolio/reset', ({ s, body }): Res<'resetPortfolio'> => {
+  const mode = body?.mode || (perpOf.has(s) ? 'perp' : 'standard') // none keeps the account's rules
+  if (mode !== 'standard' && mode !== 'perp') throw new Fail(400, 'bad_request', 'mode must be standard or perp')
+  if (mode === 'perp') perpOf.set(s, { leverage: new Map(), funding: new Map(), entries: [] })
+  else perpOf.delete(s)
   Object.assign(s, { cash: START, realized: 0, positions: new Map(), trades: [] })
   s.revision++
   for (const p of liveState(s).plans) { p.positions = []; p.log.unshift({ t: now(), kind: 'sync', text: 'Account reset; reconciled holdings and attribution cleared.' }); valueCopyPlan(s, p) }
@@ -1459,10 +1682,11 @@ const UPDATED: ForecastResult = {
   changeNote: 'Fresh ETH ETF inflows since the last run moved the desk up.',
 }
 // ── Forecast updates ── end
-on('GET', '/api/forecasts', ({ s, q }): Res<'forecasts'> => ({
-  forecasts: (q.get('scope') === 'replay' ? REPLAY : [...s.forecasts.values()].filter((f) => q.get('status') === 'archived'
-    ? f.status === 'archived' : f.status !== 'archived' && !superseded(s, f)).reverse()).map(summaryOf),
-}))
+on('GET', '/api/forecasts', ({ s, q }): Res<'forecasts'> => {
+  const { page, nextCursor } = pageOf(q.get('scope') === 'replay' ? REPLAY : [...s.forecasts.values()].filter((f) => q.get('status') === 'archived'
+    ? f.status === 'archived' : f.status !== 'archived' && !superseded(s, f)).reverse(), q, 200)
+  return { forecasts: page.map(summaryOf), nextCursor }
+})
 on('GET', '/api/forecasts/track-record', ({ s }): Res<'trackRecord'> => {
   // ponytail: the replay record is the fixture; yours scores binary P(Yes) only, like the e2e forecasts. Both stay under
   // claimMinN, so their claim is too_few.
@@ -1530,11 +1754,31 @@ on('POST', '/api/forecasts/:id/restore', ({ s, id }): Res<'restoreForecast'> => 
   return { forecast: f }
 })
 
+/** The import's own answers: a link, no script, one without rules (drawn boxes), else fx.importedStrategy on the chosen market. */
+function importScript(s: State, script: string, symbol: string, interval: Interval): Strategy {
+  const code = script.replace(/\/\/[^\n]*/g, '')
+  const wrun = /\bon(Bar|Start)\s*\(\s*\)/.test(code)
+  if (!wrun && !/\b(indicator|study|strategy)\s*\(/.test(code)) {
+    throw new Fail(400, 'bad_request', /https?:\/\//.test(script)
+      ? 'That is a link, and Foretrade does not open script pages. Open it yourself, copy the whole source code and paste that here. A protected or invite-only script shows no source, so it cannot be imported.'
+      : 'This does not look like a Pine or wrun script: there is no indicator(…), study(…) or strategy(…) line and no onBar() function. Paste the whole source code, or describe the idea in words instead.')
+  }
+  if (/box\.new/.test(code)) throw new Fail(400, 'bad_request', 'This script cannot become a Foretrade strategy. Its signals come from drawn zones. You can describe the idea in your own words instead.')
+  const from = fx.importedStrategy()
+  const createdAt = now()
+  const strategy = savedBacktest({ ...from, id: randomUUID(), createdAt, spec: { ...from.spec, symbol, interval },
+    prompt: wrun ? 'wrun script' : from.prompt,
+    imported: { ...from.imported!, language: wrun ? 'wrun' : 'pine', ...(wrun && { title: '', author: '', license: '' }) } }, createdAt)
+  s.strategies.set(strategy.id, strategy)
+  return strategy
+}
+
 on(
   'POST',
   '/api/strategies/generate',
   ({ s, body }): Res<'generateStrategy'> => {
-    const { prompt, symbol = 'SOL', interval = '4h' } = body as GenerateStrategyRequest
+    const { prompt, script, symbol = 'SOL', interval = '4h' } = body as GenerateStrategyRequest
+    if (script?.trim()) return { strategy: importScript(s, script, symbol, interval as Interval), credits: spend(s, 2) }
     if (!prompt || prompt.trim().length < 5) throw new Fail(400, 'bad_request', 'prompt must be 5..1000 characters')
     const name = `${symbol} EMA cross`
     const createdAt = now()
@@ -1556,11 +1800,15 @@ on('POST', '/api/strategies/backtest', ({ body }): Res<'backtest'> => {
   const { stopLossPct = null, takeProfitPct = null } = (body.spec ?? {}) as { stopLossPct?: number; takeProfitPct?: number }
   const cell = fx.optimizeResult.grid.find((c) => c.stopLossPct === stopLossPct && c.takeProfitPct === takeProfitPct)
   const { metrics, equity, benchmark, trades } = fx.strategy()
-  return { metrics: cell ? { ...metrics, sharpe: cell.sharpe, totalReturnPct: cell.totalReturnPct } : metrics, equity, benchmark, trades }
+  const plain = { metrics: cell ? { ...metrics, sharpe: cell.sharpe, totalReturnPct: cell.totalReturnPct } : metrics, equity, benchmark, trades }
+  return body.perp ? leveraged(body.spec, body.perp, plain, (message) => new Fail(400, 'bad_request', message)) : plain
 })
 on('POST', '/api/strategies/optimize', ({ body }): Res<'optimize'> => {
   if (!body.spec) throw new Fail(400, 'bad_request', 'spec is required.')
-  return fx.optimizeResult
+  if (!body.perp) return fx.optimizeResult
+  const { grid, best, current } = fx.optimizeResult
+  const under = (c: typeof current) => (c.stopLossPct != null && c.stopLossPct < 5 ? c : { ...c, liquidations: 2 })
+  return { grid: grid.map(under), best: best.map(under), current: under(current) }
 })
 
 // ── Autopilot (contract "Autopilot"): the mock enters at once on deploy and never ticks ──
@@ -1862,6 +2110,98 @@ on('GET', '/api/signals', ({ s }) => signalsFor(s))
 // Explicit authenticated mock-only control. Application flows never call it.
 on('POST', '/__e2e/signals-fixture', ({ s, body }) => setSignalsFixture(s, body.scenario))
 
+// Script alerts (contract "Script alerts"). The parser reads the documented JSON, also inside a string field, and knows
+// NVDA, TSLA, BTC and AAPL; the real one is api/internal/scriptalerts.
+type ScriptState = Omit<ScriptAlerts, 'server'> & { token: string }
+const scriptStates = new WeakMap<State, ScriptState>()
+const scriptTokens = new Map<string, State>()
+const scriptOf = (s: State): ScriptState => {
+  let x = scriptStates.get(s)
+  if (!x) scriptStates.set(s, (x = { token: '', address: null, signals: [] }))
+  return x
+}
+function readScriptAlert(raw: string, test: boolean): ScriptSignal {
+  const base = fx.scriptSignal({ id: randomUUID(), raw, test, receivedAt: now(), lastAt: now(), status: 'not_understood', symbol: null, ticker: '', action: null, price: null, interval: '' })
+  type Fields = Record<string, unknown>
+  let found: Fields | undefined
+  const look = (v: unknown, depth = 0): void => {
+    if (typeof v === 'string' && v.startsWith('{')) {
+      try {
+        look(JSON.parse(v), depth + 1)
+      } catch {
+        /* not JSON */
+      }
+    } else if (v && typeof v === 'object' && depth < 5) {
+      if ('action' in v) found = v as Fields
+      Object.values(v).forEach((x) => look(x, depth + 1))
+    }
+  }
+  look(raw)
+  if (!found) return { ...base, reason: "No signal found in this JSON. Put the JSON message from the setup steps in the alert's own message or note." }
+  const unfilled = /\{\{[^{}]+\}\}/.exec(`${found.symbol} ${found.action}`)
+  if (unfilled) return { ...base, reason: `${unfilled[0]} was not filled in. Check its spelling, and that the message is in the alert's own message or note.` }
+  const ticker = [found.exchange, found.symbol].filter(Boolean).join(':')
+  const symbol = ['NVDA', 'TSLA', 'BTC', 'AAPL'].find((x) => x === String(found!.symbol).replace(/^.*:/, '').replace(/([-/]?(USDT|USD))$/, '')) ?? null
+  return {
+    ...base, status: symbol ? 'ok' : 'unknown_symbol', symbol, ticker, action: found.action as ScriptSignal['action'],
+    price: Number(found.price) || null, interval: String(found.interval ?? ''), note: String(found.note ?? ''),
+  }
+}
+function keepScriptAlert(s: State, raw: string, test: boolean) {
+  const x = scriptOf(s)
+  const next = readScriptAlert(raw, test)
+  const last = x.signals.find((o) => o.ticker === next.ticker && o.test === test)
+  if (last && last.status === next.status && last.action === next.action && (next.status !== 'not_understood' || last.raw === raw)) {
+    last.count++
+    last.lastAt = next.lastAt
+    return last
+  }
+  x.signals.unshift(next)
+  return next
+}
+function receiveScriptAlert(token: string, raw: string) {
+  const s = scriptTokens.get(token)
+  if (!s) throw new Fail(404, 'not_found', 'Not found.')
+  if (!raw.trim()) throw new Fail(400, 'bad_request', 'The message is empty.')
+  return { status: keepScriptAlert(s, raw, false).status }
+}
+on('GET', '/api/script-alerts', ({ s, q }): Res<'scriptAlerts'> => ({
+  address: scriptOf(s).address, server: { origin: 'https://trade.example.com', problem: '', https: true },
+  signals: scriptOf(s).signals.slice(0, Number(q.get('limit') ?? 100)),
+}))
+on('POST', '/api/script-alerts/address', ({ s }): Res<'createScriptAddress'> => {
+  const x = scriptOf(s)
+  scriptTokens.delete(x.token)
+  x.token = `fth_${randomBytes(32).toString('base64url')}`
+  scriptTokens.set(x.token, s)
+  x.address = { createdAt: now(), notify: x.address?.notify ?? true }
+  return { url: `https://trade.example.com/api/hooks/alerts/${x.token}`, address: x.address }
+}, 201)
+on('PATCH', '/api/script-alerts/address', ({ s, body }): Res<'updateScriptAddress'> => {
+  const x = scriptOf(s)
+  if (typeof body.notify !== 'boolean') throw new Fail(400, 'bad_request', 'notify must be true or false.')
+  if (!x.address) throw new Fail(404, 'not_found', 'Not found.')
+  return { address: (x.address = { ...x.address, notify: body.notify }) }
+})
+on('DELETE', '/api/script-alerts/address', ({ s }) => {
+  const x = scriptOf(s)
+  scriptTokens.delete(x.token)
+  Object.assign(x, { token: '', address: null })
+}, 204)
+on('POST', '/api/script-alerts/test', ({ s, body }): Res<'testScriptAlert'> => {
+  if (!scriptOf(s).address) throw new Fail(409, 'conflict', 'Create your address first.')
+  if (typeof body.message !== 'string' || !body.message.trim()) throw new Fail(400, 'bad_request', 'The message is empty.')
+  const values: Record<string, string> = {
+    symbol: 'NVDA/USD', ticker: 'NVDA', exchange: 'NASDAQ', close: '180.5', interval: '60', time: now(), timenow: now(), 'strategy.order.action': 'buy',
+  }
+  return { signal: keepScriptAlert(s, body.message.replace(/\{\{([^{}]+)\}\}/g, (all: string, name: string) => values[name] ?? all), true) }
+}, 201)
+
+registerLive(on, Fail)
+registerToday(on, Fail)
+registerWatch(on, Fail)
+registerCalendar(on, (status, code, message) => new Fail(status, code, message))
+
 // Asia screener (contract "Asia screener"): the fixture rows filtered, sorted and paged as the API does. The
 // cursor is an offset here; the client treats it as opaque either way.
 const SCREENER_MARKETS = ['JP', 'KR', 'TW', 'HK', 'SG', 'ID', 'TH', 'MY', 'PH', 'VN'] as const
@@ -1980,6 +2320,11 @@ on('GET', '/api/portfolio/equity', ({ s, q }): Res<'portfolioEquity'> => {
 
 export function attributionOf(s: State): Res<'portfolioAttribution'> {
   const sources = attributeLots(orderedTrades(s), mark)
+  const paid = perpOf.get(s)?.entries ?? []
+  if (paid.length) {
+    const realizedPnl = paid.reduce((sum, e) => sum + e.amount, 0)
+    sources.push({ source: 'funding', trades: 0, realizedPnl, unrealizedPnl: 0, fees: 0, totalPnl: realizedPnl })
+  }
   if (stakes(s).length) {
     const realizedPnl = stakes(s).reduce((sum, p) => sum + (p.pnl ?? 0), 0)
     sources.push({ source: 'prediction', trades: stakes(s).length, realizedPnl, unrealizedPnl: 0, fees: 0, totalPnl: realizedPnl })
@@ -2004,7 +2349,7 @@ export function reviewOf(s: State): PortfolioReview {
   const hhi = weights.reduce((n, w) => n + w * w, 0)
   const uncovered = holdings.filter((h) => h.stopStatus !== 'valid')
   const distance = p.positions.reduce((n, x) => n + (holdings.find((h) => h.symbol === x.symbol)?.stopStatus === 'valid' ? Math.abs(x.qty) * Math.abs(x.markPrice - x.stopLoss!) : 0), 0)
-  return { asOf: now(), revision: s.revision, window: { days: 90, bars: 0 }, coverage: { modeledGrossExposure: 0, missingSymbols: holdings.map((h) => h.symbol), commonDays: 0, reason: holdings.length ? 'Mock daily history unavailable; whole-book risk is unknown.' : null }, positions: holdings.length, equity, grossExposure: gross, netExposure: p.positions.reduce((n, x) => n + x.marketValue, 0), exposurePct: equity > 0 ? gross / equity * 100 : null, predictionStakes: stake, predictionStakesPct: equity > 0 ? stake / equity * 100 : null, holdings, concentration: hhi ? { level: hhi >= .4 ? 'high' : hhi >= .25 ? 'medium' : 'low', top1Pct: holdings[0].pct, top3Pct: holdings.slice(0, 3).reduce((n, h) => n + h.pct, 0), hhi, effective: 1 / hhi } : null, betaBtc: null, volAnnPct: null, var: null, worstDay: null, drawdown30dPct: null, stress: [], correlations: [], clusters: [], stops: { covered: holdings.length - uncovered.length, uncovered: uncovered.map((h) => h.symbol), uncoveredPct: uncovered.reduce((n, h) => n + h.pct, 0), atRiskUsd: distance }, notes: holdings.length ? ['Known gross weights and stops remain useful; daily asset risk is unavailable.'] : stake ? ['Outcome stakes are separate from daily asset risk.'] : [] }
+  return { asOf: now(), revision: s.revision, window: { days: 90, bars: 0 }, coverage: { modeledGrossExposure: 0, missingSymbols: holdings.map((h) => h.symbol), commonDays: 0, reason: holdings.length ? 'Mock daily history unavailable; whole-book risk is unknown.' : null }, positions: holdings.length, equity, grossExposure: gross, netExposure: p.positions.reduce((n, x) => n + x.marketValue, 0), exposurePct: equity > 0 ? gross / equity * 100 : null, predictionStakes: stake, predictionStakesPct: equity > 0 ? stake / equity * 100 : null, holdings, concentration: hhi ? { level: hhi >= .4 ? 'high' : hhi >= .25 ? 'medium' : 'low', top1Pct: holdings[0].pct, top3Pct: holdings.slice(0, 3).reduce((n, h) => n + h.pct, 0), hhi, effective: Math.round(10 / hhi) / 10 } : null, betaBtc: null, volAnnPct: null, var: null, worstDay: null, drawdown30dPct: null, stress: [], correlations: [], clusters: [], stops: { covered: holdings.length - uncovered.length, uncovered: uncovered.map((h) => h.symbol), uncoveredPct: uncovered.reduce((n, h) => n + h.pct, 0), atRiskUsd: distance }, notes: holdings.length ? ['Known gross weights and stops remain useful; daily asset risk is unavailable.'] : stake ? ['Outcome stakes are separate from daily asset risk.'] : [] }
 }
 function overlapIn(s: State, p: AIPortfolio): AIPortfolio {
   const r = reviewOf(s)
@@ -2048,6 +2393,7 @@ on(
     if (r.op === 'above' ? !(price > px) : !(price < px))
       throw new Fail(400, 'bad_request', `${r.symbol} is already ${r.op} ${money(price)} (now ${money(px)}).`)
     if (action !== 'notify' && !((r.notional ?? 0) >= 10)) throw new Fail(400, 'bad_request', 'notional must be at least $10')
+    if (action !== 'notify') checkPerpOrder(s, r.symbol ?? '', r.leverage)
     if (r.proposalId && myAlerts(s).some((a) => a.proposalId === r.proposalId)) throw new Fail(409, 'conflict', 'This alert was already set.')
     validateAlertReceipt(s, r)
     const alert: Alert = {
@@ -2070,12 +2416,38 @@ on(
       createdAt: now(),
       firedAt: null,
       currency: ccy,
+      ...(r.leverage != null && { leverage: r.leverage }),
     }
     myAlerts(s).unshift(alert)
     return { alert }
   },
   201,
 )
+mountExits<State>({
+  on,
+  fail: (status, code, message) => { throw new Fail(status, code, message) },
+  mark,
+  at: (symbol, price, fn) => { // synchronous, so no other session sees it
+    const was = prices[symbol]
+    prices[symbol] = price
+    try { return fn() } finally { prices[symbol] = was }
+  },
+  lots: (s) => s.positions,
+  feeRate: (s) => (perpOf.has(s) ? PERP_FEE : FEE),
+  placeOrder,
+  portfolioOf,
+  clone: (s) => {
+    const copy = { ...s, positions: new Map([...s.positions].map(([k, l]) => [k, { ...l }])), trades: [] }
+    const perp = perpOf.get(s)
+    if (perp) perpOf.set(copy, { leverage: new Map(perp.leverage), funding: new Map(perp.funding), entries: perp.entries })
+    return copy
+  },
+  filled: (s, proposalId) => !!filledBy(s, proposalId),
+  book: (s, proposalId, trade) => void s.fills.set(proposalId, trade.id),
+  alerts: myAlerts,
+  alertRoute: routes.find((r) => r.method === 'POST' && r.re.test('/api/alerts'))!,
+  revise: (s) => void s.revision++,
+})
 on('DELETE', '/api/alerts/:id', ({ s, id }) => {
   const a = find(new Map(myAlerts(s).map((x) => [x.id, x])), id, 'alert')
   if (a.status !== 'active' && a.status !== 'paused') throw new Fail(409, 'conflict', 'This alert already fired.')
@@ -2090,34 +2462,8 @@ on('GET', '/api/notifications', ({ s, q }): Res<'notifications'> => {
 })
 on('POST', '/api/notifications/seen', ({ s }) => void bellSeen.add(s), 204)
 
-// Notification channels: email "available" like a server with SES; Lark accepts a custom-bot URL and never posts.
-type Channels = Res<'notificationChannels'>['channels']
-const channelState = new WeakMap<State, Channels>()
-const channelsOf = (s: State): Channels => {
-  let c = channelState.get(s)
-  if (!c) channelState.set(s, (c = { email: { enabled: false, address: fx.user.email, available: true }, lark: { enabled: false, webhook: null, signed: false } }))
-  return c
-}
-on('GET', '/api/notifications/channels', ({ s }): Res<'notificationChannels'> => ({ channels: channelsOf(s) }))
-on('PUT', '/api/notifications/channels', ({ s, body }): Res<'updateNotificationChannels'> => {
-  const b = body as UpdateNotificationChannels
-  const c = structuredClone(channelsOf(s))
-  if (b.larkWebhook !== undefined) {
-    if (b.larkWebhook && !/^https:\/\/open\.(larksuite\.com|feishu\.cn)\/open-apis\/bot\/v2\/hook\/[^/?#\s]+$/.test(b.larkWebhook))
-      throw new Fail(400, 'bad_request', 'Paste the webhook URL of a Lark custom bot (https://open.larksuite.com/open-apis/bot/v2/hook/…).')
-    c.lark.webhook = b.larkWebhook ? b.larkWebhook.replace(/hook\/.*?(.{0,4})$/, 'hook/…$1') : null
-  }
-  if (b.larkSecret !== undefined) c.lark.signed = !!b.larkSecret
-  if (b.email !== undefined) c.email.enabled = b.email
-  if (b.lark !== undefined) c.lark.enabled = b.lark
-  if (c.lark.enabled && !c.lark.webhook) throw new Fail(400, 'bad_request', "Add your Lark bot's webhook URL to turn Lark on.")
-  channelState.set(s, c)
-  return { channels: c }
-})
-on('POST', '/api/notifications/channels/test', ({ s }): Res<'testNotificationChannels'> => {
-  const c = channelsOf(s)
-  return { email: c.email.enabled ? 'sent' : 'off', lark: c.lark.enabled ? 'sent' : 'off' }
-})
+registerPush(on, Fail) // notification channels: mock-push.ts
+registerChart(on, Fail, myAlerts, (symbol, ccy) => (ccy ? tradable.find((a) => a.symbol === symbol)!.quoteFeed!.localPrice : mark(symbol))) // drawings, a moved alert: mock-chart.ts
 
 // ── All-time-high drawdown triggers. The mock high is a fixed 1.6 × the fixture price on Jan 19, 2025 (test
 // data, labelled like the API's sources); the mock never fires a trigger. A quote feed's high and price are its
@@ -2646,7 +2992,7 @@ for (const r of routes) {
     if (!p || !('cash' in p)) return out
     const staked = openStakes(c.s)
     const equity = p.equity + staked
-    return { ...out, portfolio: { ...p, equity, totalPnl: equity - START, totalPnlPct: ((equity - START) / START) * 100, buyingPower: Math.max(0, 2 * equity - p.grossExposure), predictionStakes: staked } }
+    return { ...out, portfolio: { ...p, equity, totalPnl: equity - START, totalPnlPct: ((equity - START) / START) * 100, buyingPower: p.perp ? p.buyingPower : Math.max(0, 2 * equity - p.grossExposure), predictionStakes: staked } }
   }
 }
 // ── Prediction markets ── end
@@ -2825,7 +3171,7 @@ const published = (s: State, id: string) => {
 
 // Every own strategy carries its community info (the generated one rides along in router state, so it has it too).
 around<'generateStrategy'>('POST', '/api/strategies/generate', (out, { s }) => {
-  s.strategies.set(out.strategy.id, own({ ...out.strategy, forward: unavailableForward(out.strategy.createdAt, 'saved') }))
+  s.strategies.set(out.strategy.id, own({ ...out.strategy, watching: false, forward: unavailableForward(out.strategy.createdAt, 'saved') }))
   return { ...out, strategy: s.strategies.get(out.strategy.id)! }
 })
 {
@@ -2847,7 +3193,7 @@ around<'generateStrategy'>('POST', '/api/strategies/generate', (out, { s }) => {
     ...detail,
     handler: async (c): Promise<Res<'strategy'>> => {
       const other = othersOf(c.s).get(c.id)
-      if (other) return { strategy: { ...other, prompt: '' } }
+      if (other) return { strategy: { ...other, prompt: '', imported: null } }
       const out = (await detail.handler(c)) as Res<'strategy'>
       return { strategy: c.s.strategies.has(c.id) ? own(out.strategy) : out.strategy } // Labs carry community null
     },
@@ -2863,6 +3209,41 @@ on('POST', '/api/strategies/:id/publish', ({ s, id, body }): Res<'publishStrateg
   s.strategies.set(id, { ...x, community, forward: x.forward?.since === since && x.forward.basis === basis ? x.forward : unavailableForward(since, basis) })
   return { strategy: s.strategies.get(id)! }
 })
+// Follows a strategy's signal; the mock's never changes side. The symbols by strategy, '' for its own market.
+const watching = new WeakMap<State, Map<string, Set<string>>>()
+const watchesOf = (s: State, id: string) => {
+  const all = watching.get(s) ?? watching.set(s, new Map()).get(s)!
+  return all.get(id) ?? all.set(id, new Set()).get(id)!
+}
+const openable = (s: State, id: string) => s.strategies.get(id) ?? find(new Map(labStrategies().map((x) => [x.id, x])), id, 'strategy')
+const watchedMarket = (s: State, id: string, q: URLSearchParams) => {
+  const symbol = q.get('symbol') ?? ''
+  return symbol === (s.strategies.get(id) ?? labStrategies().find((x) => x.id === id))?.spec.symbol ? '' : symbol
+}
+{
+  const detail = routes.find((r) => r.method === 'GET' && r.re.test('/api/strategies/x'))!
+  routes.unshift({
+    ...detail,
+    handler: async (c): Promise<Res<'strategy'>> => {
+      const { strategy } = (await detail.handler(c)) as Res<'strategy'>
+      const set = watchesOf(c.s, c.id)
+      return { strategy: { ...strategy, watching: set.has(''), follows: [...set].filter(Boolean).sort() } }
+    },
+  })
+}
+on('PUT', '/api/strategies/:id/watch', ({ s, id, q }): Res<'watchStrategy'> => {
+  watchesOf(s, id).add(watchedMarket(s, id, q))
+  return { watching: true, signal: { side: 'flat', since: null, asOf: now() } }
+})
+on('DELETE', '/api/strategies/:id/watch', ({ s, id, q }) => void watchesOf(s, id).delete(watchedMarket(s, id, q)), 204)
+const market = (test: (symbol: string) => boolean) => tradable.filter((a) => test(a.symbol)).map((a) => ({ symbol: a.symbol, name: a.name, price: mark(a.symbol) }))
+registerScan<State>(
+  on,
+  { us: market(isUSPerp), asia: market((x) => isStockPerp(x) && !isUSPerp(x)), crypto: market((x) => (CORE_SYMBOLS as readonly string[]).includes(x) && !isStockPerp(x)) },
+  openable,
+  watchesOf,
+  (status, code, message) => new Fail(status, code, message),
+)
 on('POST', '/api/strategies/:id/star', ({ s, id, body }): Res<'starStrategy'> => {
   const x = published(s, id)
   const was = x.community!
@@ -2880,7 +3261,7 @@ on(
     if (src.community && src.community.mine === false) src.community = { ...src.community, copies: src.community.copies + 1 }
     const copiedFrom = { id: src.id, name: src.name, owner: lab ? 'Foretrade Labs' : (src.community?.owner ?? fx.user.name) }
     const createdAt = now()
-    const copy = savedBacktest({ ...src, id: randomUUID(), author: fx.user.name, prompt: src.community?.mine === false ? '' : src.prompt,
+    const copy = savedBacktest({ ...src, id: randomUUID(), author: fx.user.name, prompt: src.community?.mine === false ? '' : src.prompt, imported: src.community?.mine === false ? null : src.imported,
       createdAt, forward: unavailableForward(createdAt, 'saved'), community: fx.community({ owner: fx.user.name, copiedFrom }) }, createdAt)
     s.strategies.set(copy.id, copy)
     return { strategy: copy }
@@ -2938,6 +3319,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (size > bodyLimit) throw new Fail(400, 'bad_request', 'Request body too large.')
     raw += chunk
   }
+  // The one public route outside the CSRF rule: a script's alert, whose token stands in for a session.
+  const hook = /^\/api\/hooks\/alerts\/([^/]+)$/.exec(url.pathname)
+  if (method === 'POST' && hook) return json(res, 200, receiveScriptAlert(hook[1], raw))
   // CSRF rule: every non-GET carries a JSON content type, and a cross-origin request must come from the web origin.
   if (method !== 'GET' && (!req.headers['content-type']?.startsWith('application/json') || (req.headers.origin && req.headers.origin !== WEB_URL)))
     throw new Fail(403, 'forbidden', 'cross-site or non-JSON request')
@@ -3228,5 +3612,6 @@ export function seedAccountFixture(s: State, scenario: 'ledger' | 'references' |
   if (boundedFixture) for (let i = 0; i < 55; i++) s.portfolios.unshift(fx.aiPortfolio({ id: `uninvested-${i}`, createdAt: now() }))
   if (scenario === 'unavailable') accountUnavailable.add(s)
 }
+valueRoutes(on, { fail: (status, code, message) => new Fail(status, code, message), spend })
 on('POST', '/__e2e/account-fixture', ({ s, body }) => { seedAccountFixture(s, body.scenario); return { revision: s.revision } })
 // ── Prediction-market odds triggers ── end

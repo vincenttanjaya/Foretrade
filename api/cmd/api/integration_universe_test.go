@@ -26,7 +26,7 @@ func TestIntegrationUniverse(t *testing.T) {
 	assets := c.call("GET", "/api/market/assets", nil, 200)
 	rows := list(t, assets, "assets")
 	shapeAll(t, assets, "assets", assetKeys)
-	if len(rows) != 107 {
+	if len(rows) != 139 {
 		t.Fatalf("configured mixed assets %d", len(rows))
 	}
 	for i, a := range market.Universe[:len(market.Universe)-len(market.QuoteFeeds)] { // the empty Yahoo fake prices no quote feed
@@ -67,6 +67,18 @@ func TestIntegrationUniverse(t *testing.T) {
 		if !near(num(t, fill, "trade.price"), paper.FillPrice(mark, order.side == "buy")) || !near(num(t, fill, "trade.fee"), num(t, fill, "trade.notional")*.001) {
 			t.Fatalf("signed stock fill %v", fill)
 		}
+	}
+	// A stock only PopDEX lists charts and fills at PopDEX's prices.
+	avgo := c.call("POST", "/api/orders", map[string]any{"symbol": "AVGO", "side": "buy", "qty": 1}, 200)
+	if !near(num(t, avgo, "trade.price"), paper.FillPrice(markettest.Price("popdex:AVGOUSDT"), true)) {
+		t.Fatalf("AVGO fill %v", avgo)
+	}
+	c.call("POST", "/api/orders", map[string]any{"symbol": "AVGO", "side": "sell", "qty": 1}, 200)
+	if bars := list(t, c.call("GET", "/api/market/candles?symbol=AVGO&interval=1d&limit=10", nil, 200), "candles"); len(bars) != 10 {
+		t.Fatalf("AVGO history %v", bars)
+	}
+	if d := c.call("GET", "/api/market/derivatives?symbol=AVGO", nil, 200); str(t, d, "derivatives.venue") != "PopDEX" || num(t, d, "derivatives.markPrice") != markettest.Price("popdex:AVGOUSDT") {
+		t.Fatalf("AVGO derivatives %v", d)
 	}
 	// TSMC, an Asian perp, fills like any stock perp, and its everyday name resolves.
 	tsm := c.call("POST", "/api/orders", map[string]any{"symbol": "TSMC", "side": "buy", "qty": 1}, 200)

@@ -5,9 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -82,6 +85,9 @@ func newEnvOn(t *testing.T, pool *pgxpool.Pool, cfg config.Config) *env {
 	}
 	e := &env{t: t, pool: pool, admin: admin, ai: ai, rs: research.New(research.Config{BraveBase: cfg.BraveBase}, nil, nil), mux: http.NewServeMux(),
 		logs: &syncBuffer{}}
+	if cfg.Codex.Bin == "" {
+		cfg.Codex.Bin = "/nonexistent/codex" // never the one of whoever runs the tests
+	}
 	e.Service = New(pool, cfg, ai, e.rs)
 	e.Service.test = func(_ context.Context, s llm.Settings) error {
 		e.mu.Lock()
@@ -433,5 +439,110 @@ func TestMissingRowIsRecreated(t *testing.T) {
 	e.pool.Exec(context.Background(), "delete from ai_settings")
 	if v := e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"provider": "ollama"}}, "")); v.AI.Provider != "ollama" {
 		t.Fatalf("save after a reset: %+v", v.AI)
+	}
+}
+
+// Two admins saving at once: a key entered for one server is never stored
+// beside another base URL that landed while it was being tested.
+func TestConcurrentSavesDontMixAKeyWithAnotherServer(t *testing.T) {
+	e := newEnv(t, config.Config{SecretKey: keyA})
+	custom := map[string]any{"provider": "custom", "model": "m", "baseUrl": "https://one.example/v1", "apiKey": envAPIKey}
+	e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": custom}, ""))
+	test := e.Service.test
+	e.Service.test = func(ctx context.Context, s llm.Settings) error { // the other admin saves during this test
+		e.Service.test = test
+		e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"baseUrl": "https://two.example/v1"}}, ""))
+		return test(ctx, s)
+	}
+	w := e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"apiKey": apiKey}}, "")
+	if st := e.ai.Settings(); st.BaseURL == "https://two.example/v1" && st.APIKey != "" {
+		t.Errorf("the key for one.example is in force for %s", st.BaseURL)
+	}
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "changed") {
+		t.Errorf("the late save: %d %s", w.Code, w.Body)
+	}
+	if v := e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"apiKey": apiKey}}, "")); !v.AI.APIKey.Set {
+		t.Errorf("a save after it: %+v", v.AI)
+	}
+}
+
+// The console's two cards save on their own: search keys saved while the AI
+// save is still testing don't cost it.
+func TestSearchSaveDuringAnAITest(t *testing.T) {
+	e := newEnv(t, config.Config{SecretKey: keyA})
+	test := e.Service.test
+	e.Service.test = func(ctx context.Context, s llm.Settings) error {
+		e.Service.test = test
+		e.view(e.do("PUT", "/api/admin/settings", map[string]any{"search": map[string]any{"braveApiKey": braveKey}}, ""))
+		return test(ctx, s)
+	}
+	v := e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"provider": "anthropic", "model": "m", "apiKey": apiKey}}, ""))
+	if !v.AI.APIKey.Set || !v.Search.BraveAPIKey.Set {
+		t.Fatalf("both saves count: %+v %+v", v.AI, v.Search)
+	}
+}
+
+// Whatever order concurrent saves reload in, the row's settings end up in force.
+func TestConcurrentReloads(t *testing.T) {
+	e := newEnv(t, config.Config{SecretKey: keyA})
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, "update ai_settings set provider = 'ollama', model = 'm'"); err != nil {
+		t.Fatal(err)
+	}
+	for round := range 40 {
+		var wg sync.WaitGroup
+		for i := range 6 {
+			wg.Go(func() {
+				if _, err := e.pool.Exec(ctx, "update ai_settings set model = $1", fmt.Sprintf("m-%d-%d", round, i)); err != nil {
+					t.Error(err)
+				}
+				if err := e.reload(ctx); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		var model string
+		if err := e.pool.QueryRow(ctx, "select model from ai_settings").Scan(&model); err != nil || e.ai.Model() != model {
+			t.Fatalf("round %d: %q in force, the row says %q (%v)", round, e.ai.Model(), model, err)
+		}
+	}
+}
+
+// codex runs the CLI the environment names, never one from the console, and
+// the view says what is missing before it can be used. Like the ChatGPT plan
+// it has a fixed endpoint and is the owner's alone.
+func TestCodexSettings(t *testing.T) {
+	cli := llm.CodexCLI{Bin: filepath.Join(t.TempDir(), "codex"), Home: t.TempDir()}
+	e := newEnv(t, config.Config{SecretKey: keyA, Codex: cli})
+	get := func() View { return e.view(e.do("GET", "/api/admin/settings", nil, "")) }
+	if v := get(); v.AI.Codex.Found || v.AI.Codex.SignedIn || !strings.Contains(v.AI.Codex.Error, "CODEX_BIN") || v.AI.Status != "off" || v.AI.Error != "" {
+		t.Fatalf("no CLI: %+v", v.AI)
+	}
+	if err := os.WriteFile(cli.Bin, []byte("#!/bin/sh\n[ \"$*\" = 'login status' ]\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	v := e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"provider": "codex", "baseUrl": "https://elsewhere.example/v1"}}, ""))
+	if !v.AI.Codex.Found || v.AI.Codex.SignedIn || v.AI.Status != "error" || !strings.Contains(v.AI.Error, "`codex login`") || v.AI.BaseURL != "" || v.AI.Model != "" {
+		t.Fatalf("signed out: %+v", v.AI)
+	}
+	if st := e.ai.Settings(); st.Provider != "codex" || st.Codex != cli || e.lastTested().Codex != cli || !e.ai.OwnerOnly() || e.ai.Model() != "default" {
+		t.Fatalf("in force: %+v", st)
+	}
+	if err := os.WriteFile(filepath.Join(cli.Home, "auth.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if v = get(); v.AI.Codex != (llm.CodexStatus{Found: true, SignedIn: true}) || v.AI.Status != "ready" || v.AI.Error != "" {
+		t.Fatalf("ready: %+v", v.AI)
+	}
+	for _, body := range []string{`{"ai":{"codex":{"bin":"/bin/sh","Bin":"/bin/sh"},"model":"m"}}`, `{"ai":{"bin":"/bin/sh","codexBin":"/bin/sh","model":"m"}}`} {
+		e.do("POST", "/api/admin/settings/test", json.RawMessage(body), "")
+		if got := e.lastTested().Codex; got != cli {
+			t.Fatalf("%s chose the program: %+v", body, got)
+		}
+	}
+	e.view(e.do("PUT", "/api/admin/settings", map[string]any{"ai": map[string]any{"provider": "groq", "model": "m", "apiKey": apiKey}}, ""))
+	if e.ai.OwnerOnly() || e.ai.Settings().Codex != (llm.CodexCLI{}) {
+		t.Fatal("owner-only outlives the provider")
 	}
 }

@@ -317,10 +317,8 @@ func (h *handler) measure(ctx context.Context, fr frame, d Draft, now time.Time)
 	switch {
 	case s.Class == market.Crypto || s.Yahoo == "":
 		if a, err := h.d.Market.Quote(ctx, s.Symbol); err == nil && a.Price > 0 {
-			src := "Binance spot"
-			if s.Class != market.Crypto {
-				src = "Hyperliquid perp mark"
-			}
+			info, _ := market.Lookup(s.Symbol)
+			src := info.VenueName() + map[bool]string{true: " spot", false: " perp mark"}[s.Class == market.Crypto]
 			m.ref, ccy = &ViewRef{Value: a.Price, Label: s.Symbol + " " + map[bool]string{true: "spot", false: "perp mark"}[s.Class == market.Crypto], AsOf: now.UTC().Format(time.RFC3339), Source: src}, "USD"
 		} else {
 			slog.Warn("forecast subject without a live price", "symbol", s.Symbol, "err", err)
@@ -699,6 +697,8 @@ func historyNote(m *measurement) string {
 		feed = "Binance"
 	case strings.HasPrefix(m.series.Source, "Hyperliquid"):
 		feed = "Hyperliquid"
+	case strings.HasPrefix(m.series.Source, "PopDEX"):
+		feed = "PopDEX"
 	}
 	return fmt.Sprintf(" + %s daily history (%s since %s)", feed, m.sub.Symbol, m.stats.From[:4])
 }

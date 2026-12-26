@@ -18,6 +18,7 @@ REQUIRED_TESTS = frozenset((
     "TestIntegrationRoutesRequireSession",
     "TestIntegrationTrading",
     "TestIntegrationStrategies",
+    "TestIntegrationScriptImport",
     "TestIntegrationAIPortfolio",
     "TestIntegrationCopilot",
     "TestIntegrationForecast",
@@ -70,9 +71,19 @@ REQUIRED_TESTS = frozenset((
     "TestIntegrationForecastMethodsYahooDown",
     "TestIntegrationListed",
     "TestIntegrationScreenerLive",
+    "TestIntegrationValueIdeas",
+    "TestIntegrationBinanceStocks",
     "TestIntegrationRealtimeQuotes",
     "TestIntegrationRealtimeVenues",
+    "TestIntegrationPush",
     "TestIntegrationListeners",
+    "TestIntegrationHistory",
+    "TestIntegrationAccountSecurity",
+    "TestIntegrationScriptAlerts",
+    "TestIntegrationPerpAccount",
+    "TestIntegrationHold",
+    "TestIntegrationPlan",
+    "TestIntegrationCalendar",
 ))
 
 

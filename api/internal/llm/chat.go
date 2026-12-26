@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 )
@@ -93,7 +94,7 @@ func (w *chatWire) body(c *call) ([]byte, error) {
 				if err != nil {
 					return nil, err
 				}
-				content = append(content, obj{"type": "text", "text": "<file name=" + attr(fileName(p.doc)) + ">\n" + text + "\n</file>"})
+				content = append(content, obj{"type": "text", "text": fileText(p.doc, text)})
 			default:
 				content = append(content, obj{"type": "text", "text": p.text})
 			}
@@ -160,6 +161,7 @@ func (s *chatStream) accept(data []byte, onEvent func(Event) error) error {
 		Choices []struct {
 			Delta struct {
 				Content          json.RawMessage   `json:"content"`
+				Refusal          string            `json:"refusal"`
 				ReasoningContent string            `json:"reasoning_content"`
 				ReasoningDetails []json.RawMessage `json:"reasoning_details"`
 				ToolCalls        []struct {
@@ -191,6 +193,7 @@ func (s *chatStream) accept(data []byte, onEvent func(Event) error) error {
 	if err != nil {
 		return errors.New("malformed stream chunk")
 	}
+	text += d.Refusal // a refusal is the model's own words, sent instead of content
 	s.text.WriteString(text)
 	if err := emit(onEvent, text); err != nil {
 		return err
@@ -259,11 +262,19 @@ func chatContent(raw json.RawMessage) (string, string, error) {
 	return text.String(), thinking.String(), nil
 }
 
-// slot finds a call by index, else by id; a fragment with neither id nor name
-// continues the last call, anything else opens a new one.
+// slot finds the newest call with this index, else by id; a fragment with
+// neither id nor name continues the last call, anything else opens a new one.
+// A second id and name on an index already in use is another call: some
+// servers put every parallel call on index 0.
 func (s *chatStream) slot(index *int, id, name string) *chatSlot {
-	for _, c := range s.calls {
-		if index != nil && c.index != nil && *c.index == *index || index == nil && id != "" && c.id == id {
+	for _, c := range slices.Backward(s.calls) {
+		if index != nil && c.index != nil && *c.index == *index {
+			if id != "" && name != "" && c.id != "" && c.id != id {
+				continue
+			}
+			return c
+		}
+		if index == nil && id != "" && c.id == id {
 			return c
 		}
 	}
@@ -282,8 +293,11 @@ func (s *chatStream) reply() (reply, error) {
 		return reply{}, errors.New("response ended before finish_reason")
 	}
 	r := reply{text: s.text.String(), stop: stopEnd}
-	if s.finish == "length" {
+	switch {
+	case s.finish == "length":
 		r.stop = stopMaxTokens
+	case s.finish == "content_filter" && len(s.calls) == 0 && strings.TrimSpace(r.text) == "":
+		return reply{}, errRefused
 	}
 	msg := chatAssistant{Role: "assistant", Content: r.text, ReasoningContent: s.reasoning.String(), ReasoningDetails: s.details}
 	thinking := s.thinking.String()

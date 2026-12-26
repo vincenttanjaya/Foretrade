@@ -52,6 +52,14 @@ describe('parseSSE', () => {
 })
 
 describe('api client', () => {
+  it('fetches the trade export as a file with the session cookie, and throws the API error', async () => {
+    fetchMock().mockResolvedValueOnce(new Response('createdAt\r\n', { headers: { 'Content-Type': 'text/csv; charset=utf-8' } }))
+    expect(await (await api.tradesCsv()).text()).toBe('createdAt\r\n')
+    expect(lastCall()).toEqual({ url: `${API_URL}/api/portfolio/trades.csv`, init: { method: 'GET', credentials: 'include', signal: undefined } })
+    fetchMock().mockResolvedValueOnce(json({ error: { code: 'internal', message: 'Something went wrong.' } }, 500))
+    await expect(api.tradesCsv()).rejects.toMatchObject({ status: 500, code: 'internal' })
+  })
+
   it('reads the free prediction sample and canonical draft with encoded queries, cookies and abort ownership', async () => {
     fetchMock().mockImplementation(async () => json({}))
     const signal = new AbortController().signal
@@ -126,6 +134,10 @@ describe('api client', () => {
     fetchMock().mockImplementation(async () => json({}))
     const bodies: [() => Promise<unknown>, string, unknown][] = [
       [() => api.login('a@b.c', 'pw'), '/api/auth/login', { email: 'a@b.c', password: 'pw' }],
+      [() => api.changePassword('old', 'new'), '/api/me/password', { currentPassword: 'old', newPassword: 'new' }],
+      [() => api.revokeOtherSessions(), '/api/me/sessions/revoke', {}],
+      [() => api.createScriptAddress(), '/api/script-alerts/address', {}],
+      [() => api.testScriptAlert('Buy NVDA'), '/api/script-alerts/test', { message: 'Buy NVDA' }],
       [() => api.copilotPlan({ symbol: 'BTC', style: 'day', bias: 'auto' }), '/api/copilot/plan', { symbol: 'BTC', style: 'day', bias: 'auto' }],
       [() => api.draftForecast('btc 150k'), '/api/forecasts/draft', { idea: 'btc 150k' }],
       [() => api.buildPortfolio('l1s'), '/api/ai-portfolios/build', { prompt: 'l1s' }],
@@ -169,6 +181,8 @@ describe('api client', () => {
       [() => api.aiPortfolios(), 'GET', '/api/ai-portfolios'],
       [() => api.aiPortfolio('p1'), 'GET', '/api/ai-portfolios/p1'],
       [() => api.trades(50), 'GET', '/api/portfolio/trades?limit=50'],
+      [() => api.trades(100, undefined, 'eyJ_-'), 'GET', '/api/portfolio/trades?limit=100&before=eyJ_-'],
+      [() => api.forecasts({ status: 'archived', before: 'eyJ_-' }), 'GET', '/api/forecasts?status=archived&before=eyJ_-'],
       [() => api.arenaOptions(), 'GET', '/api/arena/options'],
       [() => api.arenaRuns(), 'GET', '/api/arena/runs'],
       [() => api.arenaRun('r1'), 'GET', '/api/arena/runs/r1'],
@@ -266,6 +280,12 @@ describe('api client', () => {
     it('does not treat bad login credentials as a lost session', async () => {
       fetchMock().mockResolvedValue(json({ error: { code: 'invalid_credentials', message: 'Wrong password' } }, 401))
       await expect(api.login('a@b.c', 'x')).rejects.toMatchObject({ code: 'invalid_credentials' })
+      expect(onUnauthorized).not.toHaveBeenCalled()
+    })
+
+    it('does not treat a wrong current password as a lost session', async () => {
+      fetchMock().mockResolvedValue(json({ error: { code: 'wrong_password', message: 'The current password is wrong.' } }, 400))
+      await expect(api.changePassword('x', 'y')).rejects.toMatchObject({ status: 400, code: 'wrong_password' })
       expect(onUnauthorized).not.toHaveBeenCalled()
     })
   })
@@ -441,6 +461,16 @@ describe('api · signals history and optimize', () => {
     await api.signals()
     expect(lastCall().url).toBe(API_URL + '/api/signals')
     expect(lastCall().init.method).toBe('GET')
+  })
+
+  it('reads the script alerts and changes their address', async () => {
+    fetchMock().mockImplementation(async () => json({}))
+    await api.scriptAlerts(500)
+    expect(lastCall().url).toBe(API_URL + '/api/script-alerts?limit=500')
+    await api.updateScriptAddress(false)
+    expect([lastCall().url, lastCall().init.method, lastCall().init.body]).toEqual([API_URL + '/api/script-alerts/address', 'PATCH', '{"notify":false}'])
+    await api.deleteScriptAddress()
+    expect([lastCall().url, lastCall().init.method]).toEqual([API_URL + '/api/script-alerts/address', 'DELETE'])
   })
 })
 

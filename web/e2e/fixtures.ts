@@ -23,11 +23,8 @@ export const test = base.extend<Fixtures>({
 
   page: async ({ page, signedIn, allowedErrors, binance }, use) => {
     void binance // set up before the first navigation
-    // Google Fonts gets an empty stylesheet; anything else off-box is blocked and shows up as a console error.
-    await page.context().route(
-      (url) => !isLocal(url),
-      (route) => (route.request().resourceType() === 'stylesheet' ? route.fulfill({ contentType: 'text/css', body: '' }) : route.abort()),
-    )
+    // Anything off-box is blocked and shows up as a console error: the app loads nothing from another origin.
+    await page.context().route((url) => !isLocal(url), (route) => route.abort())
     const errors: string[] = []
     page.on('console', (m) => void (m.type() === 'error' && errors.push(m.text())))
     page.on('pageerror', (e) => void errors.push(e.message))
@@ -49,7 +46,8 @@ export const httpError = (status: number) => new RegExp(`status of ${status}`)
 export async function expectAccessible(page: Page, { main = true } = {}) {
   if (main) await expect(page.getByRole('main')).toBeVisible()
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
-  for (const button of await page.getByRole('button').all()) await expect(button).toHaveAccessibleName(/\S/)
+  // All at once: the Trade page has over 300 buttons, and a toast's can go while they are read one by one.
+  await expect(page.getByRole('button', { name: /^\s*$/ }), 'buttons without a name').toHaveCount(0)
 }
 
 /** Neither the page nor the shell's scrolling <main> may scroll sideways. */

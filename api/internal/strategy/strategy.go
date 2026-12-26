@@ -38,8 +38,12 @@ type Strategy struct {
 	Explanation string         `json:"explanation"`
 	ShortSample bool           `json:"shortSample"` // see shortSample
 	CreatedAt   time.Time      `json:"createdAt"`
-	Community   *CommunityInfo `json:"community"` // nil for built-in Labs
-	Forward     *Forward       `json:"forward"`   // the saved rules' forward result or explicit availability state
+	Community   *CommunityInfo `json:"community"`         // nil for built-in Labs
+	Forward     *Forward       `json:"forward"`           // the saved rules' forward result or explicit availability state
+	Imported    *Imported      `json:"imported"`          // read from a pasted script; nil otherwise and for other users
+	Signal      *Signal        `json:"signal"`            // where the rules stand now; nil in lists and while market data is unavailable
+	Watching    bool           `json:"watching"`          // the user hears when Signal changes (watch.go); false in lists
+	Follows     []string       `json:"follows,omitempty"` // the other markets they follow these rules on; absent in lists
 }
 
 type Summary struct {
@@ -89,14 +93,18 @@ func summarize(s Strategy) Summary {
 }
 
 type handler struct {
-	d    *app.Deps
-	labs labsCache
-	fwd  forwardCache
+	d       *app.Deps
+	labs    labsCache
+	fwd     forwardCache
+	funding fundingCache
+	scans   scanner
 }
 
-// Register mounts /api/strategies* behind the session check.
-func Register(mux *http.ServeMux, d *app.Deps) {
-	h := &handler{d: d}
+// Register mounts /api/strategies* and /api/strategy-scans* behind the session check.
+func Register(mux *http.ServeMux, d *app.Deps) { register(mux, &handler{d: d}) }
+
+func register(mux *http.ServeMux, h *handler) {
+	d := h.d
 	auth := func(f http.HandlerFunc) http.Handler { return d.Auth.Require(f) }
 	mux.Handle("POST /api/strategies/generate", auth(h.generate))
 	mux.Handle("POST /api/strategies/backtest", auth(h.backtest))
@@ -107,21 +115,58 @@ func Register(mux *http.ServeMux, d *app.Deps) {
 	mux.Handle("POST /api/strategies/{id}/publish", auth(h.publish))
 	mux.Handle("POST /api/strategies/{id}/star", auth(h.star))
 	mux.Handle("POST /api/strategies/{id}/copy", auth(h.copy))
+	mux.Handle("PUT /api/strategies/{id}/watch", auth(h.watch))
+	mux.Handle("DELETE /api/strategies/{id}/watch", auth(h.unwatch))
+	mux.Handle("POST /api/strategy-scans", auth(h.startScan))
+	mux.Handle("GET /api/strategy-scans", auth(h.latestScan))
+	mux.Handle("GET /api/strategy-scans/{id}", auth(h.getScan))
+	mux.Handle("DELETE /api/strategy-scans/{id}", auth(h.stopScan))
 }
 
-// closed fetches the spec's candles without the still-open last one:
-// signals only read closed bars.
+// closed fetches the spec's last Bars closed candles: signals never read the
+// bar still open. The last one returned has often closed already (a stock out
+// of hours, a halted pair), and then it counts.
 func (h *handler) closed(ctx context.Context, s Spec) ([]market.Candle, error) {
 	candles, err := h.d.Market.Candles(ctx, s.Symbol, s.Interval, min(s.Bars+1, 3000))
 	if err != nil {
 		return nil, err
 	}
-	return candles[:len(candles)-1], nil
+	now, sec := time.Now().Unix(), market.BarSeconds(s.Interval)
+	for len(candles) > 0 && candles[len(candles)-1].T+sec > now {
+		candles = candles[:len(candles)-1]
+	}
+	return candles[max(0, len(candles)-s.Bars):], nil
 }
 
-// run fetches the spec's closed candles and backtests them.
-func (h *handler) run(ctx context.Context, s Spec) (Result, error) {
+// run fetches the spec's closed candles and backtests them; perp is nil for the plain engine.
+func (h *handler) run(ctx context.Context, s Spec, perp *PerpOptions) (Result, error) {
 	candles, err := h.closed(ctx, s)
+	if err != nil {
+		return Result{}, err
+	}
+	engine := func(s Spec, _ []int) (Result, error) { return Backtest(s, candles) }
+	if perp != nil {
+		if engine, err = h.perpEngine(ctx, s.Symbol, s.Interval, candles, *perp); err != nil {
+			return Result{}, err
+		}
+	}
+	res, err := engine(s, leverageLevels)
+	if err != nil {
+		return Result{}, &app.BadRequest{Msg: err.Error()}
+	}
+	return res, nil
+}
+
+// runBefore is run on the spec's bars that opened before end, an in-sample
+// window that never overlaps the live forward from end (the built-ins). A
+// built-in is served from its commit, which can be hours before its date: until
+// then its window ends with the last closed bar.
+func (h *handler) runBefore(ctx context.Context, s Spec, end time.Time) (Result, error) {
+	sec := market.BarSeconds(s.Interval)
+	if open := time.Unix(time.Now().Unix()/sec*sec, 0); open.Before(end) {
+		end = open
+	}
+	candles, err := h.d.Market.CandlesBefore(ctx, s.Symbol, s.Interval, end, s.Bars)
 	if err != nil {
 		return Result{}, err
 	}
@@ -132,27 +177,12 @@ func (h *handler) run(ctx context.Context, s Spec) (Result, error) {
 	return res, nil
 }
 
-// runBefore is run on the spec's bars that opened before end, an in-sample
-// window that never overlaps the live forward from end (the built-ins).
-func (h *handler) runBefore(end time.Time) func(context.Context, Spec) (Result, error) {
-	return func(ctx context.Context, s Spec) (Result, error) {
-		candles, err := h.d.Market.CandlesBefore(ctx, s.Symbol, s.Interval, end, s.Bars)
-		if err != nil {
-			return Result{}, err
-		}
-		res, err := Backtest(s, candles)
-		if err != nil {
-			return Result{}, &app.BadRequest{Msg: err.Error()}
-		}
-		return res, nil
-	}
-}
-
-// specOf reads and validates the {spec} body of /backtest and /optimize; on
-// false it has written the 400.
-func specOf(w http.ResponseWriter, r *http.Request) (Spec, bool) {
+// specOf reads the {spec, perp?} body of /backtest and /optimize and
+// validates both; on false it has written the 400.
+func specOf(w http.ResponseWriter, r *http.Request) (Spec, *PerpOptions, bool) {
 	var req struct {
-		Spec *Spec `json:"spec"`
+		Spec *Spec        `json:"spec"`
+		Perp *PerpOptions `json:"perp"`
 	}
 	err := httpx.Decode(w, r, &req)
 	if err == nil && req.Spec == nil {
@@ -161,19 +191,22 @@ func specOf(w http.ResponseWriter, r *http.Request) (Spec, bool) {
 	if err == nil {
 		err = req.Spec.Validate()
 	}
+	if err == nil && req.Perp != nil {
+		err = req.Perp.on(req.Spec.Symbol)
+	}
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
-		return Spec{}, false
+		return Spec{}, nil, false
 	}
-	return *req.Spec, true
+	return *req.Spec, req.Perp, true
 }
 
 func (h *handler) backtest(w http.ResponseWriter, r *http.Request) {
-	s, ok := specOf(w, r)
+	s, perp, ok := specOf(w, r)
 	if !ok {
 		return
 	}
-	res, err := h.run(r.Context(), s)
+	res, err := h.run(r.Context(), s, perp)
 	if err != nil {
 		app.WriteError(w, err)
 		return
@@ -189,6 +222,7 @@ type OptimizeCell struct {
 	TotalReturnPct float64  `json:"totalReturnPct"`
 	MaxDrawdownPct float64  `json:"maxDrawdownPct"`
 	Trades         int      `json:"trades"`
+	Liquidations   int      `json:"liquidations,omitempty"` // under perp rules
 }
 
 var (
@@ -202,21 +236,28 @@ const (
 )
 
 // optimize backtests the spec as sent and over the 5×5 stop × target grid,
-// all on one candle fetch: free, not saved.
+// all on one candle fetch and under perp's rules when it names some: free, not saved.
 func (h *handler) optimize(w http.ResponseWriter, r *http.Request) {
-	s, ok := specOf(w, r)
+	s, perp, ok := specOf(w, r)
 	if !ok {
 		return
 	}
 	candles, err := h.closed(r.Context(), s)
+	engine := func(s Spec, _ []int) (Result, error) { return Backtest(s, candles) }
+	if err == nil && perp != nil {
+		engine, err = h.perpEngine(r.Context(), s.Symbol, s.Interval, candles, *perp)
+	}
 	if err != nil {
 		app.WriteError(w, err)
 		return
 	}
 	cell := func(s Spec) (OptimizeCell, error) {
-		res, err := Backtest(s, candles)
+		res, err := engine(s, nil)
 		m := res.Metrics
 		c := OptimizeCell{Sharpe: m.Sharpe, TotalReturnPct: m.TotalReturnPct, MaxDrawdownPct: m.MaxDrawdownPct, Trades: m.Trades}
+		if res.Perp != nil {
+			c.MaxDrawdownPct, c.Liquidations = res.Perp.WorstDrawdownPct, res.Perp.Liquidations
+		}
 		if s.StopLossPct > 0 {
 			c.StopLossPct = num(s.StopLossPct)
 		}
@@ -245,25 +286,45 @@ func (h *handler) optimize(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"grid": grid, "best": best[:min(len(best), maxBest)], "current": current})
 }
 
-// generated is what the model returns for a strategy idea.
+// generated is what the model returns for a strategy idea, and for a pasted
+// script with what it found in it.
 type generated struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Spec        Spec   `json:"spec"`
+
+	Signals     []scriptSignal `json:"signals,omitempty"`
+	Left        []string       `json:"left,omitempty"`
+	Unsupported string         `json:"unsupported,omitempty"` // why the script has no rules here
 }
 
 func (h *handler) generate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Prompt   string `json:"prompt"`
+		Script   string `json:"script"` // a chart script's source, instead of prompt
 		Symbol   string `json:"symbol"`
 		Interval string `json:"interval"`
 	}
-	if err := httpx.Decode(w, r, &req); err != nil {
+	if err := httpx.DecodeLimit(w, r, &req, maxScriptBody); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
 	prompt := strings.TrimSpace(req.Prompt)
-	if n := utf8.RuneCountInString(prompt); n < 5 || n > 1000 {
+	var script string
+	var src *Imported // nil when the trader described an idea
+	if strings.TrimSpace(req.Script) != "" {
+		var err error
+		if prompt != "" {
+			err = errors.New("Send an idea or a script, not both.")
+		} else {
+			script, src, err = readScript(req.Script)
+		}
+		if err != nil {
+			httpx.Error(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+		prompt = src.line()
+	} else if n := utf8.RuneCountInString(prompt); n < 5 || n > 1000 || strings.ContainsRune(prompt, 0) { // Postgres rejects NUL
 		httpx.Error(w, http.StatusBadRequest, "bad_request", "prompt must be 5..1000 characters.")
 		return
 	}
@@ -290,42 +351,52 @@ func (h *handler) generate(w http.ResponseWriter, r *http.Request) {
 		app.WriteError(w, err)
 		return
 	}
-	ask := designPrompt(prompt, symbol, interval)
+	system, ask := designSystem, designPrompt(prompt, symbol, interval)
+	if src != nil {
+		system, ask = importSystem[src.Language], importPrompt(src, script, symbol, interval)
+	}
 	var g generated
-	if err := h.d.LLM.CompleteJSON(ctx, designSystem, ask, llm.Medium, &g); err != nil {
+	if err := h.d.LLM.CompleteJSON(ctx, system, ask, llm.Medium, &g); err != nil {
 		if ctx.Err() == nil { // nothing usable came back; a client that hung up still pays
 			h.d.Usage.Refund(ctx, uid, usage.CostStrategy)
 		}
 		app.WriteError(w, err)
 		return
 	}
-	res, err := h.check(ctx, &g, symbol, interval)
+	res, err := h.check(ctx, &g, symbol, interval, script)
 	var bad *app.BadRequest
-	if errors.As(err, &bad) {
+	var stop *unusable
+	if errors.As(err, &bad) && !errors.As(err, &stop) {
 		// One repair round: show the model its spec and the validation error.
 		prev, _ := json.Marshal(g)
 		ask += fmt.Sprintf("\n\nYour previous reply was:\n%s\nIt was rejected: %s\nReply with the corrected JSON object only.", prev, bad.Msg)
 		g = generated{}
-		if err := h.d.LLM.CompleteJSON(ctx, designSystem, ask, llm.Medium, &g); err != nil {
+		if err := h.d.LLM.CompleteJSON(ctx, system, ask, llm.Medium, &g); err != nil {
 			app.WriteError(w, err)
 			return
 		}
-		if res, err = h.check(ctx, &g, symbol, interval); errors.As(err, &bad) {
+		if res, err = h.check(ctx, &g, symbol, interval, script); errors.As(err, &bad) && !errors.As(err, &stop) {
 			err = fmt.Errorf("%w: strategy spec still invalid after retry: %s", llm.ErrUpstream, bad.Msg)
 		}
 	}
 	if err != nil {
+		if stop != nil && ctx.Err() == nil { // a script with no strategy in it: nothing usable came back either
+			h.d.Usage.Refund(ctx, uid, usage.CostStrategy)
+		}
 		app.WriteError(w, err)
 		return
 	}
 
-	s := Strategy{Name: g.Name, Description: g.Description, Prompt: prompt, Spec: g.Spec, Result: res, ShortSample: shortSample(res.Metrics)}
+	if src != nil {
+		src.notes(g, script)
+	}
+	s := Strategy{Name: g.Name, Description: g.Description, Prompt: prompt, Spec: g.Spec, Result: res, ShortSample: shortSample(res.Metrics), Imported: src}
 	s.Explanation = h.explain(ctx, s)
 	err = h.d.DB.QueryRow(ctx, `
-		insert into strategies (user_id, name, description, prompt, spec, metrics, equity, benchmark, trades, explanation)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		insert into strategies (user_id, name, description, prompt, spec, metrics, equity, benchmark, trades, explanation, imported)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		returning id, created_at, (select name from users where id = $1)`,
-		uid, s.Name, s.Description, s.Prompt, s.Spec, s.Metrics, s.Equity, s.Benchmark, s.Trades, s.Explanation,
+		uid, s.Name, s.Description, s.Prompt, s.Spec, s.Metrics, s.Equity, s.Benchmark, s.Trades, s.Explanation, s.Imported,
 	).Scan(&s.ID, &s.CreatedAt, &s.Author)
 	if err != nil {
 		app.WriteError(w, err)
@@ -333,22 +404,47 @@ func (h *handler) generate(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Community = &CommunityInfo{Owner: s.Author, Mine: true}
 	s.Forward = h.forward(ctx, s) // saved just now: nothing to run or fetch yet
+	s.Signal = h.signal(ctx, s.Spec)
 	httpx.JSON(w, http.StatusCreated, map[string]any{"strategy": s, "credits": credits})
 }
 
 // check fills what the model left out from the user's selected market,
-// validates, and backtests. Spec problems come back as *app.BadRequest.
-func (h *handler) check(ctx context.Context, g *generated, symbol, interval string) (Result, error) {
-	g.Name = clip(cmp.Or(strings.TrimSpace(g.Name), strings.TrimSpace(g.Spec.Name), "AI strategy"), 80)
-	g.Description = clip(strings.TrimSpace(g.Description), 500)
+// validates, and backtests. Spec problems come back as *app.BadRequest; for a
+// pasted script (script != ""), what no second try can fix as *unusable.
+func (h *handler) check(ctx context.Context, g *generated, symbol, interval, script string) (Result, error) {
+	if script != "" {
+		if strings.TrimSpace(g.Unsupported) != "" {
+			return Result{}, refused(g.Unsupported)
+		}
+		g.Spec.Symbol, g.Spec.Interval = symbol, interval // the trader's market, whatever the script or an example names
+	}
+	g.Name = clip(cmp.Or(strings.TrimSpace(plain(g.Name)), strings.TrimSpace(plain(g.Spec.Name)), "AI strategy"), 80)
+	g.Description = clip(strings.TrimSpace(plain(g.Description)), 500)
+	if script != "" && quotes(g.Description, script) {
+		g.Description = "Rules read from a pasted script."
+	}
+	if script != "" && quotes(g.Name, script) {
+		g.Name = "Imported strategy"
+	}
 	g.Spec.Name = g.Name
 	g.Spec.Symbol = cmp.Or(g.Spec.Symbol, symbol)
 	g.Spec.Interval = cmp.Or(g.Spec.Interval, interval)
 	g.Spec.Bars = max(g.Spec.Bars, barsFloor[g.Spec.Interval])
-	if err := g.Spec.Validate(); err != nil {
+	err := g.Spec.Validate()
+	if err == nil && script != "" {
+		err = g.checkSignals()
+	}
+	if err != nil {
 		return Result{}, &app.BadRequest{Msg: err.Error()}
 	}
-	return h.run(ctx, g.Spec)
+	res, err := h.run(ctx, g.Spec, nil)
+	var short *app.BadRequest
+	if script != "" && errors.As(err, &short) {
+		// A valid spec the market is too young for. Asking the model again
+		// would only change the script's own periods.
+		err = &unusable{fmt.Sprintf("The script reads fine, but %s has too little %s history for it (%s). Pick a shorter interval or another market.", symbol, interval, short.Msg)}
+	}
+	return res, err
 }
 
 // explain asks for a short reading of the computed metrics; a failure falls
@@ -382,7 +478,7 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch r.URL.Query().Get("scope") {
 	case "top":
-		list, err = h.labs.get(ctx, h.runBefore(labsCreated))
+		list, err = h.labs.get(ctx, h.runBefore)
 		list = slices.Clone(list) // the cache's own rows stay without a forward
 	case "", "mine":
 		list, err = h.mine(ctx, httpx.UserID(ctx))
@@ -415,7 +511,7 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 // ponytail: counts are correlated subqueries per row (≤ 100 rows a page; autopilots has no strategy_id index).
 var selectStrategy = `
 	select s.id, s.name, s.description, u.name, s.prompt, s.spec, s.metrics, s.equity, s.benchmark, s.trades,
-		s.explanation, s.created_at, s.published_at, s.user_id = $1, k.stars, k.starred, k.copies, k.deploys, src.id, src.name, src.owner
+		s.explanation, s.created_at, s.published_at, s.user_id = $1, k.stars, k.starred, k.copies, k.deploys, src.id, src.name, src.owner, s.imported
 	from strategies s join users u on u.id = s.user_id
 	cross join lateral (select
 		(select count(*) from strategy_stars where strategy_id = s.id) stars,
@@ -449,14 +545,14 @@ func scan(row interface{ Scan(...any) error }, s *Strategy) error {
 	var srcID, srcName, srcOwner *string
 	err := row.Scan(&s.ID, &s.Name, &s.Description, &s.Author, &s.Prompt, &s.Spec, &s.Metrics, &s.Equity,
 		&s.Benchmark, &s.Trades, &s.Explanation, &s.CreatedAt, &c.PublishedAt, &c.Mine, &c.Stars, &c.Starred, &c.Copies, &c.Deploys,
-		&srcID, &srcName, &srcOwner)
+		&srcID, &srcName, &srcOwner, &s.Imported)
 	c.Published, c.Owner = c.PublishedAt != nil, s.Author
 	if c.CopiedFrom = labsSource(*s); srcID != nil {
 		c.CopiedFrom = &Source{ID: *srcID, Name: *srcName, Owner: *srcOwner}
 	}
 	s.Community = c
 	if !c.Mine {
-		s.Prompt = "" // another user's own words stay private; copies carry the rules, not the ask
+		s.Prompt, s.Imported = "", nil // another user's own words stay private; copies carry the rules, not the ask
 	}
 	// ponytail: rows saved before the 90-day rule annualized short windows, and
 	// before the null win rate stored 0 for no trades (older ones also lack
@@ -482,13 +578,19 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if slices.ContainsFunc(labs, func(l labsStrategy) bool { return nameID(l.spec.Name) == id }) {
-		list, err := h.labs.get(ctx, h.runBefore(labsCreated))
+		list, err := h.labs.get(ctx, h.runBefore)
 		if err != nil {
 			app.WriteError(w, err)
 			return
 		}
-		s := list[slices.IndexFunc(list, func(s Strategy) bool { return s.ID == id })]
+		i := slices.IndexFunc(list, func(s Strategy) bool { return s.ID == id })
+		if i < 0 { // left out: its own market is down
+			app.WriteError(w, market.ErrUpstream)
+			return
+		}
+		s := list[i]
 		s.Forward = h.forward(ctx, s)
+		h.stands(ctx, httpx.UserID(ctx), &s)
 		httpx.JSON(w, http.StatusOK, map[string]any{"strategy": s})
 		return
 	}
@@ -498,6 +600,7 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Forward = h.forward(ctx, s)
+	h.stands(ctx, httpx.UserID(ctx), &s)
 	httpx.JSON(w, http.StatusOK, map[string]any{"strategy": s})
 }
 
@@ -511,7 +614,7 @@ func Find(ctx context.Context, d *app.Deps, userID, id string) (Strategy, error)
 	if i := slices.IndexFunc(labs, func(l labsStrategy) bool { return nameID(l.spec.Name) == id }); i >= 0 {
 		l := labs[i]
 		return Strategy{ID: id, Name: l.spec.Name, Description: l.description, Author: labsAuthor, Prompt: l.description,
-			Spec: l.spec, CreatedAt: labsCreated}, nil
+			Spec: l.spec, CreatedAt: labsSince(l.spec.Name)}, nil
 	}
 	var s Strategy
 	err := scan(d.DB.QueryRow(ctx, selectStrategy+" where s.id = $2 and s.user_id = $1", userID, id), &s)
@@ -534,6 +637,10 @@ func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
 	}
 	if tag.RowsAffected() == 0 {
 		app.WriteError(w, app.ErrNotFound)
+		return
+	}
+	if _, err := h.d.DB.Exec(ctx, "delete from strategy_watches where strategy_id = $1", id); err != nil { // anyone's: its page is gone
+		app.WriteError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

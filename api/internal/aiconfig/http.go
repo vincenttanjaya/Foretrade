@@ -33,10 +33,11 @@ func (e invalid) Error() string { return string(e) }
 
 var (
 	errEnv       = errors.New("AI settings are set by the environment (AI_PROVIDER): change them there and restart.")
-	errForbidden = errors.New("the acting admin no longer exists")
+	errMoved     = errors.New("The settings were changed meanwhile, so nothing was saved: check them and save again.")
+	errForbidden = errors.New("the caller is no longer an active admin")
 )
 
-// fail writes err: an invalid → 400 with its text, errEnv → 409, else a logged 500.
+// fail writes err: an invalid → 400 with its text, errEnv and errMoved → 409, else a logged 500.
 func fail(w http.ResponseWriter, r *http.Request, err error) {
 	var bad invalid
 	switch {
@@ -44,6 +45,8 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, http.StatusBadRequest, "bad_request", string(bad))
 	case errors.Is(err, errEnv):
 		httpx.Error(w, http.StatusConflict, "conflict", errEnv.Error())
+	case errors.Is(err, errMoved):
+		httpx.Error(w, http.StatusConflict, "conflict", errMoved.Error())
 	case errors.Is(err, errForbidden):
 		httpx.Error(w, http.StatusForbidden, "forbidden", "Admins only.")
 	default:
@@ -57,7 +60,7 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, s.view(row))
+	httpx.JSON(w, http.StatusOK, s.view(r.Context(), row))
 }
 
 // draft is a partial AI config; an absent field keeps the current value.
@@ -140,8 +143,8 @@ func merge(cur llm.Settings, keyStored bool, d *draft) (llm.Settings, []string, 
 		}
 	}
 	next.Provider = strings.ToLower(next.Provider)
-	if next.Provider == "chatgpt" {
-		next.BaseURL = "" // a fixed endpoint (withChatGPT): store no base URL that a later switch would inherit
+	if p, _ := llm.ProviderByID(next.Provider); p.OwnerOnly {
+		next.BaseURL = "" // a fixed endpoint (withSignIn): store no base URL that a later switch would inherit
 	}
 	if next.Effort != "" && next.Effort != "on" && next.Effort != "off" {
 		return cur, nil, invalid(`effort must be "", "on" or "off".`)
@@ -203,7 +206,9 @@ func mergeSearch(cur search, stored map[string]bool, d *searchDraft) (search, []
 // put saves a partial change. Any AI change is tested first (one Test on
 // the merged draft): a failure saves nothing and returns the provider's
 // message. Only the changed columns are written, in one transaction with
-// the settings.update audit row naming them.
+// the settings.update audit row naming them, and only while the section they
+// were merged with is as it was: a save that landed during the test may have
+// changed the base URL a new key is for.
 func (s *Service) put(w http.ResponseWriter, r *http.Request) {
 	var b body
 	if err := httpx.Decode(w, r, &b); err != nil {
@@ -233,13 +238,27 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request) {
 		sets, args, err = s.columns(admin, next, changed) // seals new secrets: no SECRET_KEY fails here, before a test
 	}
 	if err == nil && len(aiChanged) > 0 && next.ai.Provider != "" {
-		if err = s.check(ctx, s.withChatGPT(next.ai)); err != nil {
+		if err = s.check(ctx, s.withSignIn(next.ai)); err != nil {
 			err = invalid(err.Error())
 		}
 	}
 	if err == nil && len(changed) > 0 {
 		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, "update ai_settings set "+strings.Join(sets, ", ")+" where id = 1", args...); err != nil {
+			where := "id = 1"
+			for _, g := range []struct {
+				saves    bool
+				cols, as string
+			}{{len(aiChanged) > 0, aiCols, cur.aiAs}, {len(searchChanged) > 0, searchCols, cur.searchAs}} {
+				if g.saves {
+					args = append(args, g.as)
+					where += fmt.Sprintf(" and %s = $%d", g.cols, len(args))
+				}
+			}
+			tag, err := tx.Exec(ctx, "update ai_settings set "+strings.Join(sets, ", ")+" where "+where, args...)
+			if err == nil && tag.RowsAffected() == 0 {
+				err = errMoved
+			}
+			if err != nil {
 				return err
 			}
 			return audit(ctx, tx, admin, "settings.update", changed)
@@ -307,6 +326,8 @@ func (s *Service) columns(admin string, next row, changed []string) (sets []stri
 
 // reload reads the row and puts it in force.
 func (s *Service) reload(ctx context.Context) error {
+	s.reloads.Lock()
+	defer s.reloads.Unlock()
 	r, err := s.read(ctx)
 	if err == nil {
 		s.apply(r)
@@ -315,10 +336,12 @@ func (s *Service) reload(ctx context.Context) error {
 }
 
 // audit writes one admin_audit row in tx naming the changed fields, never
-// their values (the same row admin's record writes, without a target user).
+// their values (the same row admin's record writes, without a target user). A
+// caller deleted, disabled or demoted since RequireAdmin let the request in
+// gets errForbidden, which rolls the change back.
 func audit(ctx context.Context, tx pgx.Tx, admin, action string, changed []string) error {
 	err := tx.QueryRow(ctx, `insert into admin_audit (admin_id, admin_email, action, detail)
-		select id, email, $2, $3 from users where id = $1 returning id`, admin, action, map[string]any{"changed": changed}).Scan(new(string))
+		select id, email, $2, $3 from users where id = $1 and role = 'admin' and disabled_at is null returning id`, admin, action, map[string]any{"changed": changed}).Scan(new(string))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errForbidden
 	}
@@ -351,7 +374,7 @@ func (s *Service) draftSettings(w http.ResponseWriter, r *http.Request) (llm.Set
 			return llm.Settings{}, err
 		}
 	}
-	return s.withChatGPT(base), nil
+	return s.withSignIn(base), nil
 }
 
 // testDraft is POST /api/admin/settings/test: always 200, ok or the provider's error.

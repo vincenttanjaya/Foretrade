@@ -133,6 +133,9 @@ func (h *handler) publish(w http.ResponseWriter, r *http.Request) {
 		_, err = h.d.DB.Exec(ctx, "update strategies set published_at = case when $3::boolean then coalesce(published_at, now()) end where id = $1 and user_id = $2",
 			id, uid, *req.Published)
 	}
+	if err == nil && !*req.Published { // others can no longer open it to stop following it
+		_, err = h.d.DB.Exec(ctx, "delete from strategy_watches where strategy_id = $1 and user_id <> $2", id, uid)
+	}
 	var s Strategy
 	if err == nil {
 		s, err = h.load(ctx, uid, id, "s.user_id = $1")
@@ -142,6 +145,7 @@ func (h *handler) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Forward = h.forward(ctx, s) // since moved to the publish (nothing to run yet) or back to the save
+	h.stands(ctx, uid, &s)
 	httpx.JSON(w, http.StatusOK, map[string]any{"strategy": s})
 }
 
@@ -215,7 +219,7 @@ func (h *handler) copy(w http.ResponseWriter, r *http.Request) {
 		app.WriteError(w, err)
 		return
 	}
-	res, err := h.run(ctx, src.Spec)
+	res, err := h.run(ctx, src.Spec, nil)
 	if err != nil {
 		app.WriteError(w, err)
 		return
@@ -226,9 +230,9 @@ func (h *handler) copy(w http.ResponseWriter, r *http.Request) {
 	}
 	var newID string
 	err = h.d.DB.QueryRow(ctx, `
-		insert into strategies (user_id, name, description, prompt, spec, metrics, equity, benchmark, trades, explanation, copied_from)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`,
-		uid, c.Name, c.Description, c.Prompt, c.Spec, c.Metrics, c.Equity, c.Benchmark, c.Trades, c.Explanation, from).Scan(&newID)
+		insert into strategies (user_id, name, description, prompt, spec, metrics, equity, benchmark, trades, explanation, copied_from, imported)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id`,
+		uid, c.Name, c.Description, c.Prompt, c.Spec, c.Metrics, c.Equity, c.Benchmark, c.Trades, c.Explanation, from, src.Imported).Scan(&newID)
 	if err == nil {
 		c, err = h.load(ctx, uid, newID, "s.user_id = $1")
 	}
@@ -237,5 +241,6 @@ func (h *handler) copy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.Forward = h.forward(ctx, c) // saved just now: its forward starts here
+	h.stands(ctx, uid, &c)
 	httpx.JSON(w, http.StatusCreated, map[string]any{"strategy": c})
 }

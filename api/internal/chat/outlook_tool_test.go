@@ -25,7 +25,7 @@ import (
 func TestPriceOutlookLongHorizon(t *testing.T) {
 	b := markettest.New(t)
 	mkt := market.NewClient(b.URL)
-	mkt.HyperliquidBase = b.URL
+	mkt.HyperliquidBase, mkt.PopdexBase = b.URL, b.URL
 	run := func(days int) (*agentRun, map[string]any, error) {
 		a := &agentRun{d: &app.Deps{Market: mkt}, today: horizonToday}
 		out, err := a.priceOutlook(context.Background(), json.RawMessage(fmt.Sprintf(`{"symbol":"BTC","horizon_days":%d,"horizon_reason":"test"}`, days)))
@@ -133,7 +133,7 @@ func outlookRun(t *testing.T, text string) (*agentRun, *market.Client, *yahootes
 	t.Helper()
 	b := markettest.New(t)
 	mkt := market.NewClient(b.URL)
-	mkt.HyperliquidBase = b.URL
+	mkt.HyperliquidBase, mkt.PopdexBase = b.URL, b.URL
 	f := yahootest.New()
 	f.Set(yahootest.Daily("TSM", "USD", tsmListing()...))
 	// the drift caps' benchmarks: synthetic, about 6%/yr

@@ -15,6 +15,7 @@ NAMES = (
     "TestIntegrationRoutesRequireSession",
     "TestIntegrationTrading",
     "TestIntegrationStrategies",
+    "TestIntegrationScriptImport",
     "TestIntegrationAIPortfolio",
     "TestIntegrationCopilot",
     "TestIntegrationForecast",
@@ -67,9 +68,19 @@ NAMES = (
     "TestIntegrationForecastMethodsYahooDown",
     "TestIntegrationListed",
     "TestIntegrationScreenerLive",
+    "TestIntegrationValueIdeas",
+    "TestIntegrationBinanceStocks",
     "TestIntegrationRealtimeQuotes",
     "TestIntegrationRealtimeVenues",
+    "TestIntegrationPush",
     "TestIntegrationListeners",
+    "TestIntegrationHistory",
+    "TestIntegrationAccountSecurity",
+    "TestIntegrationScriptAlerts",
+    "TestIntegrationPerpAccount",
+    "TestIntegrationHold",
+    "TestIntegrationPlan",
+    "TestIntegrationCalendar",
 )
 
 

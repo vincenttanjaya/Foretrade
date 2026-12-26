@@ -4,6 +4,7 @@ package config
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"net/netip"
 	"os"
 	"slices"
@@ -35,9 +36,16 @@ type Config struct {
 	// A Provider puts the whole AI config in env mode: the admin console shows
 	// it read-only. Without one the stored settings rule.
 	AI llm.Settings // APIKey: never log
+	// Codex is the Codex command-line tool the codex provider runs: CODEX_BIN
+	// ("" → codex on PATH) and CODEX_HOME ("" → ~/.codex). The environment
+	// alone sets it, in either mode.
+	Codex llm.CodexCLI
 	// SecretKey encrypts the stored AI and search secrets (SECRET_KEY, 64 hex
 	// characters); unset or invalid, they cannot be saved.
 	SecretKey string // never log
+	// SecretKeyPrevious is the SECRET_KEY it replaced (SECRET_KEY_PREVIOUS,
+	// optional): what only that key opens is stored again under SecretKey at boot.
+	SecretKeyPrevious string // never log
 
 	// Demo user and bootstrap admin, each ensured at boot when its email and
 	// password are both set (created when missing, else only the password is refreshed).
@@ -69,6 +77,11 @@ type Config struct {
 
 	// HyperliquidBase is the perp-data API behind the trade page's derivatives row; "" → https://api.hyperliquid.xyz.
 	HyperliquidBase string
+	// PopdexBase is PopDEX's public market-data API; "" → https://api.popdex.xyz.
+	PopdexBase string
+	// BinanceFuturesBase is Binance's futures API, the second venue of the stock perps
+	// (BINANCE_FUTURES_BASE): unset → https://fapi.binance.com, "off" → "", not read at all.
+	BinanceFuturesBase string
 
 	// YahooBase is the keyless Yahoo Finance chart/quote API; "" → https://query1.finance.yahoo.com.
 	YahooBase string
@@ -77,6 +90,18 @@ type Config struct {
 	// screens every constituent, N > 0 the first N, and -1 ("0" or "off") turns the job and
 	// the screener's own quote tier (market.Client.Watch) off.
 	ScreenerMaxTickers int
+
+	// ValueCompanies is how many companies the conviction ideas job reads, those with a
+	// perpetual first (VALUE_COMPANIES): unset reads all, "0" or "off" turns the job off.
+	ValueCompanies int
+	// SECUserAgent turns on reading company accounts from the SEC (SEC_USER_AGENT). Its rules
+	// ask automated readers to name a contact there; without one the reader stays off.
+	SECUserAgent string
+	SECBase      string
+
+	// EarningsDates turns on the event calendar's job, which reads when companies report
+	// (EARNINGS_DATES; "0" or "off" turns it off).
+	EarningsDates bool
 
 	// LiveArena runs the shared live paper desk (contract "Live arena") in this
 	// process. Opt-in (LIVE_ARENA=on): its model calls spend the operator's key.
@@ -171,8 +196,10 @@ func FromEnv() Config {
 		CrawlBase:       os.Getenv("CRAWL_BASE"),
 		CrawlToken:      os.Getenv("CRAWL_TOKEN"),
 
-		AI:        aiFromEnv(),
-		SecretKey: strings.TrimSpace(os.Getenv("SECRET_KEY")),
+		AI:                aiFromEnv(),
+		Codex:             llm.CodexCLI{Bin: strings.TrimSpace(os.Getenv("CODEX_BIN")), Home: strings.TrimSpace(os.Getenv("CODEX_HOME"))},
+		SecretKey:         strings.TrimSpace(os.Getenv("SECRET_KEY")),
+		SecretKeyPrevious: strings.TrimSpace(os.Getenv("SECRET_KEY_PREVIOUS")),
 
 		ForecastDeepResearch: !strings.EqualFold(strings.TrimSpace(os.Getenv("FORECAST_RESEARCH_MODE")), "quick"),
 		ForecastSearches:     min(max(envInt("FORECAST_RESEARCH_SEARCHES", 18), 5), 40),
@@ -181,12 +208,20 @@ func FromEnv() Config {
 		PolymarketBase: cmp.Or(os.Getenv("POLYMARKET_BASE"), "https://gamma-api.polymarket.com"),
 
 		HyperliquidBase: os.Getenv("HYPERLIQUID_BASE"),
+		PopdexBase:      os.Getenv("POPDEX_BASE"),
+
+		BinanceFuturesBase: cmp.Or(strings.TrimSpace(os.Getenv("BINANCE_FUTURES_BASE")), "https://fapi.binance.com"),
 
 		YahooBase: os.Getenv("YAHOO_BASE"),
 
 		ScreenerMaxTickers: screenerCap(os.Getenv("SCREENER_MAX_TICKERS")),
 
-		LiveArena: strings.EqualFold(strings.TrimSpace(os.Getenv("LIVE_ARENA")), "on"),
+		ValueCompanies: valueCompanies(os.Getenv("VALUE_COMPANIES")),
+		SECUserAgent:   strings.TrimSpace(os.Getenv("SEC_USER_AGENT")),
+		SECBase:        os.Getenv("SEC_BASE"),
+
+		EarningsDates: !offWord(os.Getenv("EARNINGS_DATES")),
+		LiveArena:     strings.EqualFold(strings.TrimSpace(os.Getenv("LIVE_ARENA")), "on"),
 
 		QuotesRealtimeTWSEYahoo: !offWord(os.Getenv("QUOTES_REALTIME_TWSE_YAHOO")),
 		QuotesRealtimeBase:      strings.TrimSpace(os.Getenv("QUOTES_REALTIME_BASE")),
@@ -194,6 +229,9 @@ func FromEnv() Config {
 	c.CookieSecure, _ = strconv.ParseBool(strings.TrimSpace(os.Getenv("COOKIE_SECURE")))
 	c.TrustedProxies, _ = prefixes(os.Getenv("TRUSTED_PROXIES"))
 	c.QuotesRealtime, c.QuotesRealtimeUnknown = rtquote.ParseSwitches(os.Getenv("QUOTES_REALTIME"))
+	if offWord(c.BinanceFuturesBase) {
+		c.BinanceFuturesBase = ""
+	}
 	if from := strings.TrimSpace(os.Getenv("NOTIFY_EMAIL_FROM")); !offWord(from) {
 		c.NotifyEmailFrom = from
 	}
@@ -270,6 +308,19 @@ func screenerCap(s string) int {
 		return n
 	}
 	return 0
+}
+
+// valueCompanies reads VALUE_COMPANIES: unset or invalid → all of them, a
+// positive N → N, "0" or "off" → 0 (no job).
+func valueCompanies(s string) int {
+	switch n := screenerCap(s); n {
+	case -1:
+		return 0
+	case 0:
+		return math.MaxInt
+	default:
+		return n
+	}
 }
 
 // prefixes parses a comma list of CIDRs or single addresses; bad is the first
