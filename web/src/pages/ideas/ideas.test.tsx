@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import raw from '../../../e2e/fixtures/value.json'
+import { proof } from '../../../e2e/fixtures/value-proof'
 import { api, ApiError } from '../../lib/api'
 import { fmtLocal, fmtTimes, valueApi, type Fit, type IdeaBoard, type IdeaNote, type IdeaStock } from '../../lib/value'
 import * as fx from '../../test/fixtures'
@@ -30,7 +31,10 @@ const one = (s: IdeaStock) => {
   const read = vi.spyOn(valueApi, 'stock').mockResolvedValue(s)
   return { read, ...renderPage(<IdeaPage />, { route: `/ideas/${s.symbol}`, path: '/ideas/:symbol' }) }
 }
-beforeEach(() => stubSession())
+beforeEach(() => {
+  stubSession()
+  vi.spyOn(valueApi, 'record').mockResolvedValue(proof)
+})
 
 describe('the ideas list', () => {
   it('ranks as the server does, shows three separate answers and the warnings, and says what is not known', async () => {
@@ -45,8 +49,8 @@ describe('the ideas list', () => {
     expect(unread).toHaveTextContent('Yahoo Finance serves no prices for this listing.')
     expect(unread).not.toHaveTextContent('P/E')
     expect(ideas).toHaveBeenCalledWith(expect.objectContaining({ fit: 'ideas', limit: 30 }), expect.anything())
-    expect(screen.getByText(/have not been backtested/)).toBeInTheDocument()
-    expect(screen.getByText(/too few to say whether these rules work/)).toBeInTheDocument()
+    expect(screen.getByText(/Whether these rules pick winners is not proven/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Has this worked?' })).toBeInTheDocument()
   })
 
   it('keeps its filters in the address and asks for exactly those', async () => {

@@ -189,7 +189,10 @@ internal/venues/            keeps Binance's stock perps in force: the stored lis
 internal/value/             Conviction ideas: /api/value/*. facts.go and periods.go (accounts point in time), edgar.go (the
                             SEC reader, off without SEC_USER_AGENT), measure.go (numbers), judge.go (the three parts and
                             the trap check, applied on read), job.go (weekdays 22:30 UTC), note.go ("Why is it down?"),
-                            value.go (Of, Ideas, Snapshot and the handlers)
+                            value.go (Of, Ideas, Snapshot and the handlers). "Has this worked?": proof.go (pure maths:
+                            results, ranges, what may be claimed), keep.go (picks and verdicts kept, results falling due),
+                            replay.go (the same rules on past dates, in the background). Change a threshold in judge.go
+                            and rulesVersion together
 internal/board/             GET /api/market/order-cost (cost.go: Walk and the cost of an order on the real order book, pure)
                             and GET /api/board (board.go: every stock perp on PopDEX and Binance). days.go: the worker
                             for daily histories, exchange rates and Binance's open interest, in memory. Reads

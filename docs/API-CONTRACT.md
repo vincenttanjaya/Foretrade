@@ -5703,9 +5703,33 @@ from two thirds passed, `mixed` from half, else `fail`. The three are never adde
 one mixed) · `no` · `not_enough` (a part is unknown and none failed). **Ranking** is by rules, stated in `rankedBy`: fit,
 then fewer warnings, then the larger discount to its own median P/E.
 
-**Not backtested**, and `tested` says why: the free source keeps about four years of accounts, does not say when each was
-published, and has nothing on companies that failed. Instead `record` follows every stock for a year from the first close
-it fitted on (`value_picks`): its change, its deepest fall and the S&P 500 over the same days, prices only.
+**Has this worked?** (`GET /api/value/record`, `tested` points to it). Three scores, each with what it cannot know.
+- *Real picks* (`forward`). A pick is a company whose `fit` is `fits` or `fits_warnings` (`close` is not one: a question did
+  not pass), once in 365 days for each. It is stored the day the page first shows it, with its close, the three verdicts,
+  the warnings, the P/E and the version of the rules (`rulesVersion`: change it with any threshold), together with every
+  company of its region the rules could judge that day. Database triggers refuse to change or delete any of it.
+- *Results* are taken 30, 91, 182 and 365 days on, from the first close **after** the day shown (the first price anyone could
+  act on), in the stock's own currency, and stored once. Two comparisons: its home index (S&P 500, or the index the app has
+  for its market; `noIndex` counts picks from markets without one), price against price, because an index's dividends are not
+  known here; and the rest of that day's list, dividends counted on both sides (`noDividend` counts those the source has none
+  for). The typical pick and the share that did better are set against the list's *middle* company, the average pick against
+  its *average*: a few big winners carry an average, so a middle company nearly always trails it.
+- *Delisted* picks and list members are never dropped. 30 days after a result was due without a close (120 when the source is
+  only failing) they count at their last price, in `gone`. A bankruptcy can be worse than its last price.
+- *What may be said* (`rule`, `status`): `too_few` under 30 results or under 5 separate stretches of time as long as the
+  period; `better` or `worse` only when the 90% ranges of both the typical and the average pick lie on one side of zero; else
+  `unclear`. Ranges resample whole stretches, since picks of one day, and of months that overlap, share their luck, and are
+  widened for few stretches (Student's t). The headline is 6 months against the list, fixed in advance.
+- *The past* (`past`): the same rules at each month end of the past five years for the companies the app covers today. Prices,
+  index, exchange rates and accounts are cut at that day (a figure counts from its `filed`), and results start at the next
+  close. Run in the background after a daily read, one chart request for each company, through the same gate and pace;
+  repeated each quarter or when the rules change; a restart carries on. Stored, never computed for a page. `biases` go beside
+  the result, with the way each leans: survivorship first (failed companies are not in today's list), then the list itself, hindsight
+  in the rules, corrected figures seen early, assumed filing dates, no costs. SEC notices are not part of it.
+- *Verdicts* (`verdicts`): the first "Why is it down?" verdict on a stock in 365 days is kept, without the user. After 182 and
+  365 days `temporary` was right if the stock won back at least half of its fall from the 52-week high; `structural` if not.
+  Only stocks at least 10% below that high count (`other`: undecided, or not far enough down). `differencePct` is how much more
+  often "temporary" came back than "lasting" did, because a rising market brings both back; a claim needs 10 of each kind too.
 
 **The job** runs weekdays at 22:30 UTC and at boot for whatever is missing: named companies daily, listed constituents
 once a week (a fifth each weekday), at most one company every 2.5 s, about two Yahoo requests each. Ten failures in a row
@@ -5717,8 +5741,6 @@ end a run; it is tried again after three hours. No forward P/E is shown: no free
 // sort: pe | fall | growth, else the ranking; limit 0..200 (0 → 50)
 { ideas: Idea[]; total: number; counts: Record<Fit, number>;   // counts: under every filter but fit
   covered: number; read: number; sectors: string[]; asOf: string | null; rankedBy: string; tested: string;
-  record: { picks: { symbol, name, fit, pickedOn, lastOn: string; changePct, lowPct: number; indexPct: number | null }[]; // newest 50
-            count: number; since: string; up: number; medianChangePct, medianIndexPct, medianLowPct: number | null; note: string };
   sec: boolean; running: boolean }                             // the SEC reader and the job are on
 type Fit = 'fits' | 'fits_warnings' | 'close' | 'no' | 'not_enough'
 interface PartSum { verdict: 'pass' | 'mixed' | 'fail' | 'unknown'; passed: number; made: number }
@@ -5726,6 +5748,22 @@ interface Idea { symbol, name, venue: string; perp: boolean; region, sector, cur
   fit: Fit; reason: string;                                    // reason: why there is not enough data, else ""
   business: PartSum; cheap: PartSum; pressure: PartSum; warnings: string[]; serious: boolean;
   pe, peMedian, peDiscountPct, epsGrowthPct, from52wPct: number | null; accountsTo: string; spark: number[]; saved: boolean; summary: string }
+```
+`GET /api/value/record` → `200`, kept in memory until the next result (no query parameters)
+```ts
+{ rule: string;
+  forward: { since: string; count: number; status: Status; text: string; lines: Line[];          // text: the headline
+             picks: { symbol, name, fit, pickedOn: string; price: number | null; currency: string; // newest 100
+                      to: string; changePct, indexPct: number | null; index: string; gone: boolean }[] };  // to "": no close since
+  past: { state: 'off' | 'waiting' | 'running' | 'done'; read, of: number; finishedAt: string | null; from, to: string;
+          dates, companies, judged, thin, dated, picks, unread: number; lines: Line[]; status: Status; text: string;
+          biases: { text: string; leans: 'flatters' | 'harms' | 'either' }[] };                  // lines, biases: [] until done
+  verdicts: { rule: string; count, waiting, other: number; lines: { months: number; temporary, lasting: { n, recovered: number };
+              differencePct: number | null; range: [number, number] | null; stretches: number; status: Status; text: string }[] } }
+type Status = 'too_few' | 'unclear' | 'better' | 'worse'
+interface Line { months, n, gone: number; medianPct: number | null; index: Score; list: Score; noDividend, noIndex: number }
+interface Score { n, beat: number; medianPct, averagePct: number | null; medianRange, averageRange: [number, number] | null;  // points
+                  stretches: number; status: Status; text: string }
 ```
 `GET /api/value/stocks/{symbol}` → `200` the company in full, or `404` for a coin, fund, index or unknown symbol
 ```ts
@@ -7264,9 +7302,30 @@ create table value_companies (symbol text primary key, status text not null chec
   reason text, attempted_at timestamptz not null, currency text not null default '', accounts_at timestamptz, accounts_error text,
   sec_at timestamptz, cik bigint not null default 0, sec_currency text not null default '', filings jsonb,
   splits jsonb not null default '[]', splits_at timestamptz, measured jsonb, measured_at timestamptz);
+-- 0063_value_proof.sql: "Has this worked?". Rows of value_picks, _cohorts, _pick_outcomes, _verdicts and _verdict_outcomes
+-- are frozen: a trigger refuses update and delete.
 create table value_picks (id bigint generated always as identity primary key, symbol text not null,
-  fit text not null check (fit in ('fits', 'fits_warnings')), picked_on date not null, change_pct double precision not null default 0,
-  low_pct double precision not null default 0, index_pct double precision, last_on date not null, unique (symbol, picked_on));
+  fit text not null check (fit in ('fits', 'fits_warnings')), picked_on date not null, price double precision, price_on date,
+  currency text not null default '', region text not null default '', benchmark text not null default '', rules text not null default '',
+  scores jsonb not null default '{}', summary text not null default '', recorded_at timestamptz not null default now(), unique (symbol, picked_on));
+create table value_cohorts (picked_on date not null, region text not null, symbols text[] not null, recorded_at timestamptz not null default now(),
+  primary key (picked_on, region));
+create table value_pick_outcomes (pick_id bigint not null references value_picks, days int not null, from_on date not null, to_on date not null,
+  price_pct double precision not null, total_pct double precision, index_pct double precision, list_avg_pct double precision,
+  list_mid_pct double precision, list_n int not null default 0, list_gone int not null default 0, gone boolean not null,
+  settled_at timestamptz not null default now(), primary key (pick_id, days));
+create table value_verdicts (id bigint generated always as identity primary key, symbol text not null,  -- no user: outlives the account
+  verdict text not null check (verdict in ('temporary', 'structural', 'mixed', 'unclear')), judged_on date not null, fall_pct double precision,
+  recorded_at timestamptz not null default now(), unique (symbol, judged_on));
+create table value_verdict_outcomes (verdict_id bigint not null references value_verdicts, days int not null, to_on date not null,
+  price_pct double precision not null, recovered boolean not null, gone boolean not null, settled_at timestamptz not null default now(),
+  primary key (verdict_id, days));
+create table value_closes (symbol text primary key, days date[] not null, closes double precision[] not null,  -- last price of what is gone
+  adjusted double precision[] not null, read_at timestamptz not null);
+create table value_replays (id bigint generated always as identity primary key, rules text not null, dates date[] not null,
+  started_at timestamptz not null, finished_at timestamptz, done text[] not null default '{}', result jsonb);
+create table value_replay_rows (replay_id bigint not null references value_replays on delete cascade, on_date date not null,
+  symbol text not null, measured jsonb not null, moves jsonb not null, primary key (replay_id, on_date, symbol));  -- until the result
 create table value_saves (user_id uuid not null references users on delete cascade, symbol text not null, price double precision,
   currency text not null default '', saved_at timestamptz not null default now(), primary key (user_id, symbol));
 create table value_notes (id uuid primary key default gen_random_uuid(), user_id uuid not null references users on delete cascade,

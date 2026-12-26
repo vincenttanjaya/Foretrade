@@ -780,7 +780,7 @@ func yahooPage(symbol string) string {
 	return "https://finance.yahoo.com/quote/" + url.PathEscape(symbol) + "/financials"
 }
 
-const notTested = "These rules have not been backtested: the free source keeps about four years of accounts, does not say when each was published, and has no figures for companies that failed. The page keeps a record of every stock that fits from now on instead."
+const tested = "Whether these rules pick winners is not proven. The ideas page keeps the score under \"Has this worked?\": every pick against its home index and against the rest of the list, and the same rules run on past dates, which flatters them, because only companies that still exist can be tested."
 
 func assess(r record, info market.AssetInfo, p peers, measuredAt, now time.Time) Snapshot {
 	j := judge{r: r, co: companies[r.Symbol], p: p, now: now}
@@ -788,7 +788,7 @@ func assess(r record, info market.AssetInfo, p peers, measuredAt, now time.Time)
 		Currency: r.Currency, Accounts: r.Accounts, Price: r.Price, PriceDate: r.PriceDate,
 		Business: j.business(), Cheap: j.cheap(), Pressure: j.pressure(), Trap: j.trap(),
 		Measures: j.measures(), Quarters: r.Quarters, PEHistory: r.PEHistory, Prices: r.Prices,
-		Source: sourceName(r.Source), Tested: notTested}
+		Source: sourceName(r.Source), Tested: tested}
 	if !measuredAt.IsZero() {
 		s.MeasuredAt = &measuredAt
 	}

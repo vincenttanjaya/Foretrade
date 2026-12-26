@@ -34,17 +34,56 @@ export type Idea = {
   summary: string
 }
 
-export type IdeaPick = { symbol: string; name: string; fit: string; pickedOn: string; lastOn: string; changePct: number; lowPct: number; indexPct: number | null }
-
-export type IdeaRecord = {
-  picks: IdeaPick[] // newest 50
-  count: number // of the picks with at least one close since
-  since: string
-  up: number
-  medianChangePct: number | null
-  medianIndexPct: number | null
-  medianLowPct: number | null
-  note: string
+/** Picks against one thing: an index, or the rest of the list. Differences are in percentage points, ranges are 90%. */
+export type PickScore = {
+  n: number
+  beat: number
+  medianPct: number | null
+  medianRange: [number, number] | null
+  averagePct: number | null
+  averageRange: [number, number] | null
+  stretches: number // separate periods as long as the one measured
+  status: ProofStatus
+  text: string
+}
+export type ProofStatus = 'too_few' | 'unclear' | 'better' | 'worse'
+export type PickLine = {
+  months: number
+  n: number
+  gone: number // stopped trading, counted at the last price
+  medianPct: number | null
+  index: PickScore // prices only
+  list: PickScore // with dividends
+  noDividend: number
+  noIndex: number
+}
+export type IdeaPick = { symbol: string; name: string; fit: string; pickedOn: string; price: number | null; currency: string; to: string; changePct: number | null; indexPct: number | null; index: string; gone: boolean }
+export type VerdictTally = { n: number; recovered: number }
+export type VerdictLine = { months: number; temporary: VerdictTally; lasting: VerdictTally; differencePct: number | null; range: [number, number] | null; stretches: number; status: ProofStatus; text: string }
+/** "Has this worked?" (GET /api/value/record). */
+export type IdeaProof = {
+  rule: string
+  forward: { since: string; count: number; status: ProofStatus; text: string; lines: PickLine[]; picks: IdeaPick[] /* newest 100 */ }
+  past: {
+    state: 'off' | 'waiting' | 'running' | 'done'
+    read: number
+    of: number
+    finishedAt: string | null
+    from: string
+    to: string
+    dates: number
+    companies: number
+    judged: number
+    thin: number
+    dated: number
+    picks: number
+    unread: number
+    lines: PickLine[]
+    status: ProofStatus
+    text: string
+    biases: { text: string; leans: 'flatters' | 'harms' | 'either' }[]
+  }
+  verdicts: { rule: string; count: number; waiting: number; other: number; lines: VerdictLine[] }
 }
 
 export type IdeaBoard = {
@@ -57,7 +96,6 @@ export type IdeaBoard = {
   asOf: string | null
   rankedBy: string
   tested: string
-  record: IdeaRecord
   sec: boolean
   running: boolean
 }
@@ -149,6 +187,7 @@ export const valueApi = {
     const s = q.toString()
     return request<IdeaBoard>('GET', `/api/value/ideas${s && `?${s}`}`, undefined, signal)
   },
+  record: (signal?: AbortSignal) => request<IdeaProof>('GET', '/api/value/record', undefined, signal),
   stock: (symbol: string, signal?: AbortSignal) => request<IdeaStock>('GET', `/api/value/stocks/${id(symbol)}`, undefined, signal),
   save: (symbol: string) => request<IdeaSave>('PUT', `/api/value/saves/${id(symbol)}`),
   unsave: (symbol: string) => request<void>('DELETE', `/api/value/saves/${id(symbol)}`),

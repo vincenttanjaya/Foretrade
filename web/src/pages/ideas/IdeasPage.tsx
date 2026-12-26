@@ -12,8 +12,9 @@ import { Sparkline } from '../../components/ui/Sparkline'
 import { cx } from '../../lib/cx'
 import { errorMessage } from '../../lib/errors'
 import { fmtPct } from '../../lib/format'
-import { fmtDay, fmtLocal, fmtTimes, valueApi, type Idea, type IdeaBoard, type IdeaQuery, type IdeaRecord } from '../../lib/value'
-import { FitBadge, Fold, PartAnswer, QUESTIONS } from './parts'
+import { fmtDay, fmtLocal, fmtTimes, valueApi, type Idea, type IdeaBoard, type IdeaQuery } from '../../lib/value'
+import { FitBadge, PartAnswer, QUESTIONS } from './parts'
+import { Proof } from './Proof'
 import { useSave } from './useSave'
 
 const PAGE = 30
@@ -160,8 +161,8 @@ export function IdeasPage() {
       </div>
 
       {data && (
-        <div className="mt-10 grid items-start gap-5 lg:grid-cols-2">
-          <Record record={data.record} />
+        <div className="mt-10 space-y-5">
+          <Proof />
           <section className="card p-5" aria-labelledby="how">
             <h2 id="how" className="font-display text-[19px] font-medium text-text">How the list is made</h2>
             <div className="mt-2 space-y-2.5 text-[13.5px] leading-relaxed text-muted">
@@ -247,41 +248,3 @@ const Fact = ({ label, sub, children }: { label: string; sub?: string; children:
     {sub && <dd className="text-[12px] text-muted tabular-nums">{sub}</dd>}
   </div>
 )
-
-const signed = (n: number | null) => fmtPct(n, { sign: true, decimals: 1 })
-
-/** What the stocks that fitted did next: the page's own record, since it cannot be backtested. */
-function Record({ record: r }: { record: IdeaRecord }) {
-  return (
-    <section className="card p-5" aria-labelledby="record">
-      <h2 id="record" className="font-display text-[19px] font-medium text-text">What past ideas did next</h2>
-      {r.count > 0 && (
-        <dl className="mt-3 grid grid-cols-3 gap-3 text-[13.5px]">
-          <Fact label="Now higher">{r.up} of {r.count}</Fact>
-          <Fact label="Typical result" sub={r.medianIndexPct != null ? `S&P 500 ${signed(r.medianIndexPct)}` : undefined}>{signed(r.medianChangePct)}</Fact>
-          <Fact label="Typical worst fall">{signed(r.medianLowPct)}</Fact>
-        </dl>
-      )}
-      <p className="mt-3 text-[13.5px] leading-relaxed text-muted">{r.note}{r.count > 0 && ' Typical is the median.'}</p>
-      {r.picks.length > 0 && (
-        <Fold title={`Every one since ${fmtDay(r.since)}`}>
-          <table className="w-full text-[13px] tabular-nums">
-            <thead className="text-left text-[12px] text-muted">
-              <tr><th className="pb-1 font-normal">First fitted</th><th className="pb-1 text-right font-normal">Since</th><th className="pb-1 text-right font-normal">Worst</th><th className="pb-1 text-right font-normal">S&P 500</th></tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {r.picks.map((p) => (
-                <tr key={`${p.symbol} ${p.pickedOn}`}>
-                  <td className="py-2 pr-2"><Link to={`/ideas/${encodeURIComponent(p.symbol)}`} className="font-medium text-text hover:underline">{p.name}</Link><span className="block text-[12px] text-muted">{fmtDay(p.pickedOn)}</span></td>
-                  <td className="py-2 text-right">{p.lastOn > p.pickedOn ? signed(p.changePct) : 'New'}</td>
-                  <td className="py-2 text-right">{p.lastOn > p.pickedOn ? signed(p.lowPct) : '—'}</td>
-                  <td className="py-2 text-right">{signed(p.indexPct)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Fold>
-      )}
-    </section>
-  )
-}

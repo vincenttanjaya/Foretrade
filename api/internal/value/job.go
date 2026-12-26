@@ -1,6 +1,7 @@
 package value
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -28,7 +29,6 @@ const (
 	accountsDaily        = 20 * time.Hour
 	accountsWeekly       = 6 * day
 	indexSymbol          = "^GSPC"
-	followDays           = 365 // how long a pick is followed
 )
 
 // Run keeps the accounts and measurements fresh for the server's lifetime:
@@ -43,6 +43,9 @@ func (s *Service) Run(ctx context.Context) {
 	for {
 		start := time.Now()
 		done, err := s.refresh(ctx)
+		if err == nil {
+			err = s.replay(ctx) // after the companies are read; mostly there is nothing to do
+		}
 		if ctx.Err() != nil {
 			return
 		}
@@ -124,6 +127,8 @@ func due(all []market.AssetInfo, last map[string]attempt, now time.Time) []marke
 type run struct {
 	index []yahoo.Bar
 	fx    map[string][]yahoo.Point // a currency's US-dollar rate, daily
+
+	fxRange string // how far back the rates go; "" → five years
 }
 
 func (s *Service) refresh(ctx context.Context) (int, error) {
@@ -179,7 +184,7 @@ func (s *Service) refresh(ctx context.Context) (int, error) {
 			}
 		}
 	}
-	return done, s.pick(ctx)
+	return done, s.keep(ctx)
 }
 
 // read fetches, measures and stores one company. An error is the database's;
@@ -284,7 +289,7 @@ func (s *Service) read(ctx context.Context, r *run, a market.AssetInfo) (string,
 	if err != nil {
 		return "", err
 	}
-	return status, s.follow(ctx, a.Symbol, ch, r.index, now)
+	return status, saveCloses(ctx, s.d, a.Symbol, ch, now)
 }
 
 // closed leaves out the bar of a session still trading: a run at boot can fall
@@ -356,10 +361,15 @@ func (s *Service) readSEC(ctx context.Context, c *row, a market.AssetInfo, have 
 		}
 		acc = accounts{Source: srcSEC, Currency: c.SECCurrency, Facts: stored}
 	}
-	if len(acc.Facts) == 0 || newestYear(acc, now).Before(newestYear(have, now).Add(-slack*day)) {
-		return have, nil
+	return prefer(acc, have, now), nil
+}
+
+// prefer is the SEC's accounts when they are at least as recent as Yahoo's.
+func prefer(sec, have accounts, now time.Time) accounts {
+	if len(sec.Facts) == 0 || newestYear(sec, now).Before(newestYear(have, now).Add(-slack*day)) {
+		return have
 	}
-	return acc, nil
+	return sec
 }
 
 func domestic(facts []Fact) bool {
@@ -376,13 +386,13 @@ func newestYear(a accounts, now time.Time) time.Time {
 	return y.End
 }
 
-// usd is a currency's daily US-dollar rate over five years, read once a run;
+// usd is a currency's daily US-dollar rate, read once a run;
 // nil for the dollar itself and when it cannot be read.
 func (r *run) usd(ctx context.Context, y yahoo.Source, ccy string) []yahoo.Point {
 	if p, ok := r.fx[ccy]; ok || ccy == "USD" || ccy == "" {
 		return p
 	}
-	p, err := y.FXHistory(ctx, ccy, "5y")
+	p, err := y.FXHistory(ctx, ccy, cmp.Or(r.fxRange, "5y"))
 	if err != nil {
 		slog.Warn("value: FX history", "ccy", ccy, "err", err)
 		if ctx.Err() == nil {
@@ -421,74 +431,4 @@ func (r *run) cross(ctx context.Context, y yahoo.Source, accounts, price string)
 		}
 	}
 	return out
-}
-
-// follow brings a company's open picks up to date from its own daily bars,
-// which Yahoo keeps adjusted for splits.
-func (s *Service) follow(ctx context.Context, symbol string, ch yahoo.Chart, index []yahoo.Bar, now time.Time) error {
-	rows, err := s.d.DB.Query(ctx, "select id, picked_on from value_picks where symbol = $1 and picked_on > $2", symbol, now.AddDate(0, 0, -followDays))
-	if err != nil {
-		return err
-	}
-	type open struct {
-		id int64
-		on time.Time
-	}
-	picks, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (o open, err error) { return o, r.Scan(&o.id, &o.on) })
-	if err != nil {
-		return err
-	}
-	for _, p := range picks {
-		change, low, last, ok := since(ch, p.on)
-		if !ok {
-			continue
-		}
-		var idx *float64
-		if c, _, _, ok := since(yahoo.Chart{Meta: yahoo.Meta{Timezone: "America/New_York"}, Bars: index}, p.on); ok {
-			idx = &c
-		}
-		if _, err := s.d.DB.Exec(ctx, "update value_picks set change_pct = $2, low_pct = $3, index_pct = coalesce($4, index_pct), last_on = $5 where id = $1",
-			p.id, change, low, idx, last); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// since is the change and the deepest fall from a day's close to the last bar.
-func since(ch yahoo.Chart, on time.Time) (change, low float64, last time.Time, ok bool) {
-	loc := ch.Meta.Location()
-	var base float64
-	for _, b := range ch.Bars {
-		d := parse(b.T.In(loc).Format(time.DateOnly))
-		if !d.After(on) {
-			base = b.C
-			last = d
-			continue
-		}
-		if base <= 0 {
-			return 0, 0, last, false
-		}
-		low, change, last = min(low, (b.L/base-1)*100), (b.C/base-1)*100, d
-	}
-	return change, low, last, base > 0
-}
-
-// pick records every stock that fits and is not being followed already.
-func (s *Service) pick(ctx context.Context) error {
-	b, err := s.board(ctx)
-	if err != nil {
-		return err
-	}
-	for _, i := range b.ideas {
-		if i.Fit != Fits && i.Fit != FitsWarnings {
-			continue
-		}
-		if _, err := s.d.DB.Exec(ctx, `insert into value_picks (symbol, fit, picked_on, last_on) select $1::text, $2::text, $3::date, $3::date
-			where not exists (select 1 from value_picks where symbol = $1::text and picked_on > $3::date - $4::int) on conflict do nothing`,
-			i.Symbol, i.Fit, parse(i.PriceDate), followDays); err != nil {
-			return err
-		}
-	}
-	return nil
 }

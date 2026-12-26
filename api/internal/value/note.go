@@ -240,8 +240,14 @@ func (s *Service) runNote(ctx context.Context, id string, snap Snapshot) {
 func (s *Service) finishNote(ctx context.Context, id string, n Note, src []Source) error {
 	ctx, cancel := app.Cleanup(ctx)
 	defer cancel()
-	_, err := s.d.DB.Exec(ctx, "update value_notes set status = 'done', note = $2, sources = $3, finished_at = now() where id = $1 and status = 'running'", id, n, src)
-	return err
+	return pgx.BeginFunc(ctx, s.d.DB, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "update value_notes set status = 'done', note = $2, sources = $3, finished_at = now() where id = $1 and status = 'running'", id, n, src)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		_, err = tx.Exec(ctx, keepVerdictSQL, id, pickAgain) // its verdict is scored later
+		return err
+	})
 }
 
 // failNote ends a running note and returns its credits in one transaction;
