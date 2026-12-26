@@ -106,7 +106,7 @@ func realAccount(change func(*live.Account, *live.Position)) live.Snapshot {
 
 func TestRealPositions(t *testing.T) {
 	see := func(change func(*live.Account, *live.Position)) Seen {
-		return realPositions(realAccount(change), map[string]bool{"NVDA": true}, noon)[0]
+		return realPositions(realAccount(change), noon)[0]
 	}
 	x := see(func(*live.Account, *live.Position) {})
 	if x.Away == nil || *x.Away != 3 || x.Blind != "" || x.Stale || *x.Paid != 1.5 || *x.PerDay != -0.2 || x.Key != "real:a:NVDAUSDT:short" || x.Label != "" {
@@ -120,9 +120,10 @@ func TestRealPositions(t *testing.T) {
 		"old":        {func(a *live.Account, _ *live.Position) { a.SyncedAt = new(noon.Add(-6 * time.Minute)) }, noAnswer, true},
 		"no account": {func(a *live.Account, _ *live.Position) { a.Problem = "no_account" }, noAccount, true},
 		"no mark":    {func(_ *live.Account, p *live.Position) { p.Mark, p.LiquidationMovePct = nil, nil }, noPrice, false},
-		"halted":     {func(a *live.Account, _ *live.Position) { a.Venue, a.SyncedAt = live.VenueManual, nil }, oldPrice, false},
+		"halted":     {func(a *live.Account, p *live.Position) { a.Venue, a.SyncedAt, p.Stopped = live.VenueManual, nil, true }, oldPrice, false},
 		"no leverage": {func(a *live.Account, p *live.Position) {
 			a.Venue, a.Estimated, p.Symbol, p.Leverage, p.MarginMode, p.LiquidationMovePct = live.VenueImport, true, "X", nil, "", nil
+			p.LiquidationUnknown = live.UnknownLeverage
 		}, noLeverage, false},
 		"no liquidation": {func(_ *live.Account, p *live.Position) { p.LiquidationMovePct, p.LiquidationPrice = nil, nil }, "", false},
 	} {
@@ -137,7 +138,7 @@ func TestPaperPositions(t *testing.T) {
 		{Symbol: "NVDA", Qty: -2, MarkPrice: 200, MarketValue: -400, StopLoss: new(215.0), Perp: &paper.PerpPosition{Leverage: 20, MarginUsed: 20, LiquidationPrice: new(210.0), Funding: -4}},
 		{Symbol: "TSLA", Qty: 1, MarkPrice: 400, MarketValue: 400, Perp: &paper.PerpPosition{Leverage: 5, MarginUsed: 80, LiquidationPrice: new(399.0)}},
 	}}
-	got := paperPositions(p, nil, func(string) *float64 { return new(0.001) })
+	got := paperPositions(p, func(string) *float64 { return new(0.001) })
 	nvda, tsla := got[0], got[1]
 	if math.Abs(*nvda.Away-5) > 1e-9 || !nvda.StopBeyond || nvda.Covers || *nvda.Paid != 4 || *nvda.PerDay != -0.4 || nvda.Key != "paper:NVDA:short" {
 		t.Errorf("NVDA %+v", nvda)
@@ -145,7 +146,7 @@ func TestPaperPositions(t *testing.T) {
 	if tsla.Blind != noPrice || tsla.Away != nil || tsla.Stops != "none" { // its liquidation is worked out from an old price
 		t.Errorf("TSLA %+v", tsla)
 	}
-	plain := paperPositions(paper.Portfolio{Positions: []paper.Position{{Symbol: "BTC", Qty: 1, MarkPrice: 100}}}, nil, nil)[0]
+	plain := paperPositions(paper.Portfolio{Positions: []paper.Position{{Symbol: "BTC", Qty: 1, MarkPrice: 100}}}, nil)[0]
 	if plain.leveraged() || plain.Blind != "" {
 		t.Errorf("a plain paper account %+v", plain)
 	}

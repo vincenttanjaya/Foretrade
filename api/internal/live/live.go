@@ -124,6 +124,7 @@ type Position struct {
 	Entry      float64  `json:"entry"`
 	Mark       *float64 `json:"mark"`
 	MarkSource string   `json:"markSource"` // whose price Mark is
+	Stopped    bool     `json:"stopped"`    // Mark no longer moves: the market is halted, or its feed is late
 	Notional   *float64 `json:"notional"`
 	Leverage   *float64 `json:"leverage"`   // the setting, not the account's effective one
 	MarginMode string   `json:"marginMode"` // cross | isolated, "" when unknown
@@ -136,6 +137,7 @@ type Position struct {
 	LiquidationPrice     *float64 `json:"liquidationPrice"`
 	LiquidationMovePct   *float64 `json:"liquidationMovePct"` // from the mark; < 0 = a fall
 	LiquidationEstimated bool     `json:"liquidationEstimated"`
+	LiquidationUnknown   string   `json:"liquidationUnknown"` // price | leverage | others: what is missing to tell; "" with no LiquidationPrice: no price does
 
 	Stops  string `json:"stops"` // set | none | unknown: whether a stop is set
 	Stop   *Exit  `json:"stop"`
@@ -149,6 +151,26 @@ type Position struct {
 	OpenedAt *time.Time `json:"openedAt"`
 	// Partial: the imported file starts after this position was opened, so its size and entry may be wrong.
 	Partial bool `json:"partial"`
+}
+
+// What is missing to tell where a position is liquidated.
+const (
+	UnknownPrice    = "price"    // the position's own price
+	UnknownLeverage = "leverage" // its leverage, and the account's balance is not stated
+	UnknownOthers   = "others"   // the price of another position on the same balance
+)
+
+// NoLiquidation says why p has no liquidation price.
+func (p Position) NoLiquidation() string {
+	switch p.LiquidationUnknown {
+	case UnknownPrice:
+		return "Unknown: there is no price for this symbol here."
+	case UnknownLeverage:
+		return "Unknown: its leverage is not known, and the account's balance is not stated."
+	case UnknownOthers:
+		return "Unknown: another position on the same balance has no price."
+	}
+	return "By the estimate, no price of this market alone would liquidate it."
 }
 
 // Exit is a stop or a target on a position, before fees and slippage.

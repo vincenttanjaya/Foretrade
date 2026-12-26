@@ -25,6 +25,7 @@ export type LivePosition = {
   entry: number
   mark: number | null
   markSource: string
+  stopped: boolean // the mark no longer moves: the market is halted, or its feed is late
   notional: number | null
   leverage: number | null
   marginMode: 'cross' | 'isolated' | ''
@@ -35,6 +36,7 @@ export type LivePosition = {
   liquidationPrice: number | null
   liquidationMovePct: number | null
   liquidationEstimated: boolean
+  liquidationUnknown: '' | 'price' | 'leverage' | 'others' // what is missing to tell; '' without a price: no price does
   stops: 'set' | 'none' | 'unknown'
   stop: LiveExit | null
   target: LiveExit | null

@@ -38,12 +38,12 @@ export function danger(p: LivePosition): Danger {
   return size < 5 ? 'close' : size < 12 ? 'near' : 'far'
 }
 
-export function liquidationText(p: LivePosition, estimated: boolean) {
+export function liquidationText(p: LivePosition) {
   const kind = danger(p)
   if (kind === 'unknown') {
-    if (p.mark == null) return 'Unknown: there is no price for this symbol here.'
-    if (!estimated) return 'The exchange gives no liquidation price for it now.'
-    if (p.leverage == null && p.marginMode === '') return "Unknown: the file does not tell your leverage. State the account's balance to get an estimate."
+    if (p.liquidationUnknown === 'price') return 'Unknown: there is no price for this symbol here.'
+    if (p.liquidationUnknown === 'others') return 'Unknown: another position on the same balance has no price here.'
+    if (p.liquidationUnknown === 'leverage') return "Unknown: the file does not tell your leverage. State the account's balance to get an estimate."
     return 'By the estimate, no price would liquidate it.'
   }
   const price = fmtPrice(p.liquidationPrice)

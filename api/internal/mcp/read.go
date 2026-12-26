@@ -274,9 +274,15 @@ func basisOf[T any](v *T, estimated bool) string {
 func realAccount(a live.Account) m {
 	list := []m{}
 	for _, x := range a.Positions {
+		liquidation := m{"price": x.LiquidationPrice, "move_pct": x.LiquidationMovePct, "basis": basisOf(x.LiquidationPrice, x.LiquidationEstimated)}
+		if x.LiquidationPrice == nil {
+			if liquidation["note"] = x.NoLiquidation(); x.LiquidationUnknown == "" {
+				liquidation["basis"] = estimate
+			}
+		}
 		p := m{"account": "real", "symbol": x.Symbol, "side": x.Side, "qty": x.Qty, "entry": x.Entry, "price": x.Mark, "price_from": x.MarkSource, "value": x.Notional, "pnl": x.UnrealizedPnl,
 			"leverage": x.Leverage, "margin_mode": x.MarginMode, "funding_per_day": x.FundingPerDay,
-			"liquidation": m{"price": x.LiquidationPrice, "move_pct": x.LiquidationMovePct, "basis": basisOf(x.LiquidationPrice, x.LiquidationEstimated)}}
+			"liquidation": liquidation}
 		switch {
 		case x.Stop != nil:
 			p["stop"] = m{"price": x.Stop.Price, "covers_pct": x.Stop.CoversPct, "past_liquidation": x.Stop.PastLiquidation}

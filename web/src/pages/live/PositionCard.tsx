@@ -73,8 +73,8 @@ export function PositionCard({ p, account, showAccount, stale, watch, onEdit, on
       </div>
 
       <dl className="mt-4 space-y-2.5 text-sm">
-        <Line label={account.estimated ? 'Liquidation, estimated' : 'Liquidation'}>
-          <span className={cx('font-medium', (kind === 'past' || kind === 'close') && 'text-down')}>{liquidationText(p, account.estimated)}</span>
+        <Line label={p.liquidationEstimated || p.liquidationMovePct == null ? 'Liquidation, estimated' : 'Liquidation'}>
+          <span className={cx('font-medium', (kind === 'past' || kind === 'close') && 'text-down')}>{liquidationText(p)}</span>
           {flag && (
             <Badge tone={kind === 'near' ? 'accent' : 'down'} className="ml-2 align-middle">
               {flag}
@@ -119,7 +119,7 @@ export function PositionCard({ p, account, showAccount, stale, watch, onEdit, on
           <Fact label="Size" value={fmtQty(p.qty)} sub={fmtUsd(p.notional)} />
           <Fact label="Margin" value={fmtUsd(p.margin)} sub={p.marginMode && (p.marginMode === 'cross' ? 'shared (cross)' : 'its own (isolated)')} />
           <Fact label="Entry" value={fmtPrice(p.entry)} />
-          <Fact label="Price now" value={fmtPrice(p.mark)} sub={p.markSource && `from ${p.markSource}`} />
+          <Fact label="Price now" value={fmtPrice(p.mark)} sub={p.markSource && `from ${p.markSource}${p.stopped ? '; it has stopped moving, so it may be wrong' : ''}`} />
           <Fact label="Profit, % of equity" value={fmtPct(p.unrealizedPctEquity, { sign: true })} />
           <Fact
             label={account.estimated ? 'Funding a day, about' : 'Funding a day, now'}

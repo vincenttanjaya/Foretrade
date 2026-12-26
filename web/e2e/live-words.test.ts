@@ -8,15 +8,15 @@ const of = (symbol: string) => account.positions.find((p) => p.symbol === symbol
 
 describe('real positions in words', () => {
   it('says how far the liquidation is and in which direction', () => {
-    expect(liquidationText(of('SMSN'), false)).toBe('4.5% fall to $59.70')
-    expect(liquidationText(of('TSLA'), false)).toBe('13.8% rise to $455.20')
+    expect(liquidationText(of('SMSN'))).toBe('4.5% fall to $59.70')
+    expect(liquidationText(of('TSLA'))).toBe('13.8% rise to $455.20')
     expect(['SMSN', 'TSLA', 'NVDA', 'NEWCO'].map((s) => danger(of(s)))).toEqual(['close', 'far', 'far', 'unknown'])
     const past = { ...of('NVDA'), liquidationPrice: 185, liquidationMovePct: 2.8, liquidationEstimated: true }
     expect(danger(past)).toBe('past')
-    expect(liquidationText(past, true)).toBe('The price is past the estimated liquidation at $185.00. Check your exchange.')
+    expect(liquidationText(past)).toBe('The price is past the estimated liquidation at $185.00. Check your exchange.')
     expect(danger({ ...of('TSLA'), liquidationMovePct: -1 })).toBe('past')
-    expect(liquidationText({ ...of('NVDA'), mark: null, liquidationMovePct: null }, true)).toContain('no price for this symbol')
-    expect(liquidationText({ ...of('NVDA'), leverage: null, marginMode: '', liquidationMovePct: null }, true)).toContain('does not tell your leverage')
+    expect(liquidationText({ ...of('NVDA'), mark: null, liquidationMovePct: null, liquidationUnknown: 'price' })).toContain('no price for this symbol')
+    expect(liquidationText({ ...of('NVDA'), leverage: null, marginMode: '', liquidationMovePct: null, liquidationUnknown: 'leverage' })).toContain('does not tell your leverage')
   })
 
   it('puts what is past its liquidation before what is close to it, and the unknown last', () => {

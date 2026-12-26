@@ -493,6 +493,7 @@ func (a *agentRun) realPositions(ctx context.Context) (string, error) {
 		Liquidation *float64 `json:"liquidationPrice"`
 		LiqMove     *float64 `json:"liquidationMovePct"`
 		LiqEstimate bool     `json:"liquidationIsEstimate"`
+		LiqNote     string   `json:"liquidationNote,omitempty"`
 		Stops       string   `json:"stop"` // set | none | unknown
 		StopPrice   *float64 `json:"stopPrice"`
 		Target      *float64 `json:"targetPrice"`
@@ -532,6 +533,9 @@ func (a *agentRun) realPositions(ctx context.Context) (string, error) {
 			z := position{Symbol: clip(p.Symbol, 24), Side: p.Side, Qty: sig(p.Qty), Entry: sig(p.Entry), Mark: sigP(p.Mark), Notional: round2P(p.Notional), Leverage: p.Leverage, MarginMode: cmp.Or(p.MarginMode, "unknown"),
 				Pnl: round2P(p.UnrealizedPnl), Liquidation: sigP(p.LiquidationPrice), LiqMove: round2P(p.LiquidationMovePct), LiqEstimate: p.LiquidationEstimated, Stops: p.Stops,
 				FundingDay: round2P(p.FundingPerDay), Partial: p.Partial}
+			if p.LiquidationPrice == nil {
+				z.LiqNote = p.NoLiquidation()
+			}
 			if p.Stop != nil {
 				z.StopPrice = new(sig(p.Stop.Price))
 			}

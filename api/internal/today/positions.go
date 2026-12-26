@@ -32,6 +32,8 @@ const (
 // stale is how old a followed account may be: one with open positions is read every minute.
 const stale = 5 * time.Minute
 
+const stopped = "Its price has stopped moving, so it may be wrong."
+
 // holding is an open position of either kind, as far as its danger goes.
 type holding struct {
 	Name        string // "SMSN long 20×"
@@ -46,7 +48,7 @@ type holding struct {
 	Stop        *float64 // the nearest
 	Covers      bool     // the stop closes the whole position before the liquidation
 	StopPast    bool     // the liquidation comes first
-	Blind       string   // why its distance to the liquidation cannot be told, "" when it can or there is none
+	Blind       string   // why its distance to the liquidation cannot be told, or not trusted when there is a Move; "" when it can or there is none
 }
 
 // book is one account's open positions.
@@ -82,8 +84,11 @@ func (b book) dangers() []Item {
 			item.Level, item.Text = Danger, h.Name+" is past its liquidation price."
 			item.Detail = "Look at the exchange now: it may already be closed."
 			if b.Account == Paper {
-				item.Detail = "The paper account closes it at the next check."
+				if item.Detail = "The paper account closes it at the next check."; h.Blind != "" {
+					item.Detail = ""
+				}
 			}
+			item.Detail += " " + h.Blind
 		case h.StopPast && h.Stop != nil && h.Liquidation != nil:
 			item.Kind, item.Level = "stop", Careful
 			item.Text = h.Name + ": liquidation comes before the stop."
@@ -95,7 +100,7 @@ func (b book) dangers() []Item {
 					item.Level = Danger
 				}
 			}
-			item.Detail = fmt.Sprintf("The stop at %s is beyond the liquidation at %s%s, so it cannot save the position.", price(*h.Stop), price(*h.Liquidation), away)
+			item.Detail = fmt.Sprintf("The stop at %s is beyond the liquidation at %s%s, so it cannot save the position. %s", price(*h.Stop), price(*h.Liquidation), away, h.Blind)
 		case h.Move != nil && math.Abs(*h.Move) < closeBy && !(h.Covers && math.Abs(*h.Move) >= veryClose):
 			item.Rank, item.Value = math.Abs(*h.Move), percent(math.Abs(*h.Move))
 			word := "rise"
@@ -126,6 +131,7 @@ func (b book) dangers() []Item {
 			default:
 				item.Detail += " Whether a stop is set is unknown here."
 			}
+			item.Detail += " " + h.Blind
 		case h.Blind != "":
 			blind = append(blind, h)
 			continue
@@ -207,11 +213,18 @@ func realBook(a live.Account) book {
 		if p.Leverage != nil {
 			h.Leverage = *p.Leverage
 		}
-		switch { // an exchange that gives no liquidation price for a position it reads has none
-		case p.Mark == nil && h.Move == nil && h.Leverage != 1:
-			h.Blind = "There is no price here to tell. Look at the exchange."
-		case h.Move == nil && a.Estimated && p.Leverage == nil && p.MarginMode == "":
+		switch p.LiquidationUnknown {
+		case live.UnknownPrice:
+			if h.Leverage != 1 {
+				h.Blind = "There is no price here to tell. Look at the exchange."
+			}
+		case live.UnknownLeverage:
 			h.Blind = "The leverage is not known. State the account's balance on My trades to have it estimated."
+		case live.UnknownOthers:
+			h.Blind = "Another position on the same balance has no price, so what is left of the balance is not known."
+		}
+		if p.Stopped && h.Blind == "" && (h.Move != nil || h.Leverage != 1) {
+			h.Blind = stopped
 		}
 		h.Name = name(p.Symbol, p.Side == live.Long, h.Leverage)
 		if h.Move != nil {
@@ -274,6 +287,9 @@ func paperBook(p paper.Portfolio) book {
 			} else if liq := x.Perp.LiquidationPrice; liq != nil && x.MarkPrice > 0 {
 				move := (*liq/x.MarkPrice - 1) * 100
 				h.Liquidation, h.Move, h.Past = liq, &move, long == (move >= 0)
+			}
+			if x.Stopped && h.Blind == "" {
+				h.Blind = stopped
 			}
 		}
 		if x.StopLoss != nil {

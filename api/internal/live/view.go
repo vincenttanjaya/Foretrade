@@ -165,8 +165,16 @@ func (a *Account) fromVenue(s state) {
 	o := s.Overview
 	a.Equity, a.FreeMargin = &o.Equity, o.FreeMargin
 	cross := false
-	for _, h := range s.Positions {
+	estimates := liquidations(o.Equity, s.Positions)
+	for i, h := range s.Positions {
+		estimated := h.Liquidation == nil && estimates[i].price != nil
+		if h.Liquidation == nil {
+			h.Liquidation = estimates[i].price
+		}
 		p := h.position(a.ID, a.Equity)
+		if p.LiquidationEstimated = estimated; p.LiquidationMovePct == nil {
+			p.LiquidationUnknown = estimates[i].unknown
+		}
 		p.MarkSource = venueNames[a.Venue]
 		p.Stops = "none"
 		if slices.ContainsFunc(s.Stops, func(x exit) bool { return x.Price <= 0 && x.VenueSymbol == h.VenueSymbol }) {
@@ -180,6 +188,51 @@ func (a *Account) fromVenue(s state) {
 	if o.MarginRatio != nil && cross { // it says nothing about isolated positions
 		a.MarginRatioPct = new(*o.MarginRatio * 100)
 	}
+}
+
+// liquidation is where a position is liquidated by the estimate, or what is missing to tell.
+type liquidation struct {
+	price   *float64
+	unknown string
+}
+
+// liquidations estimates them for positions at PopDEX, which answers 0 where it
+// has none to give. What is on isolated margin takes no part in the rest.
+func liquidations(equity float64, positions []held) []liquidation {
+	out := make([]liquidation, len(positions))
+	var shared []paper.PerpHolding
+	var of []int
+	missing := false
+	for i, h := range positions {
+		if h.Mark == nil {
+			out[i].unknown, missing = UnknownPrice, true
+			continue
+		}
+		x := paper.PerpHolding{Symbol: h.VenueSymbol, Qty: h.Qty * h.sign(), Mark: *h.Mark, Leverage: value(h.Leverage)}
+		if h.MarginMode != "isolated" {
+			shared, of = append(shared, x), append(of, i)
+			continue
+		}
+		margin := value(h.Margin)
+		if margin <= 0 && x.Leverage > 0 {
+			margin = h.Qty * h.Entry / x.Leverage
+		}
+		if margin <= 0 {
+			out[i].unknown, missing = UnknownLeverage, true
+			continue
+		}
+		own := margin + (*h.Mark-h.Entry)*x.Qty
+		equity -= own
+		_, price := paper.InForce().EstimateMargin(own, []paper.PerpHolding{x}, true)
+		out[i].price = price[0]
+	}
+	_, prices := paper.InForce().EstimateMargin(equity, shared, true)
+	for k, i := range of {
+		if out[i].price = prices[k]; missing {
+			out[i] = liquidation{unknown: UnknownOthers}
+		}
+	}
+	return out
 }
 
 // exit is the stop (or target) the resting orders make up for the position, nil when there is none.
@@ -282,6 +335,7 @@ func (a Account) nearest() *float64 {
 type quote struct {
 	mark   *float64
 	source string
+	old    bool     // it has stopped moving
 	rate   *float64 // hourly funding, a fraction
 }
 
@@ -300,13 +354,13 @@ func (p *pricer) quote(ctx context.Context, symbol, venueSymbol string) quote {
 	var q quote
 	if info, ok := market.Lookup(symbol); ok {
 		if a, err := p.market.Quote(ctx, info.Symbol); err == nil && a.Price > 0 {
-			q.mark, q.source = &a.Price, info.VenueName()
+			q.mark, q.source, q.old = &a.Price, info.VenueName(), a.Halted
 		}
 		if d, err := p.market.Derivatives(ctx, info.Symbol); err == nil && d != nil {
 			q.rate = new(d.FundingRatePct / 100)
 		}
 	} else if mark, rate, ok, err := p.market.PopdexContract(ctx, strings.TrimSuffix(venueSymbol, "USDT")+"USDT"); err == nil && ok {
-		q = quote{&mark, "PopDEX", &rate}
+		q = quote{mark: &mark, source: "PopDEX", rate: &rate}
 	}
 	p.by[symbol] = q
 	return q
@@ -334,30 +388,42 @@ func (a *Account) estimate(ctx context.Context, r row, positions []held, realize
 		pnl += (*h.Mark - h.Entry) * h.Qty * h.sign()
 		holdings[i] = paper.PerpHolding{Symbol: h.VenueSymbol, Qty: h.Qty * h.sign(), Mark: *h.Mark, Leverage: value(h.Leverage)}
 	}
-	shared := r.Balance != nil && priced
+	shared := r.Balance != nil
 	if r.Balance != nil {
 		a.Balance, a.BalanceAt = new(*r.Balance+realized), r.BalanceAt
 		if priced {
 			a.Equity = new(*a.Balance + pnl)
 		}
 	}
-	if shared && len(positions) > 0 {
+	if a.Equity != nil && len(positions) > 0 {
 		maintenance, liquidation := paper.EstimateMargin(*a.Equity, holdings)
 		if a.MarginRatioPct = pct(maintenance, *a.Equity); a.MarginRatioPct == nil {
 			a.MarginRatioPct = new(1000.0) // the equity is gone
 		}
 		for i := range positions {
-			positions[i].Liquidation, positions[i].MarginMode = liquidation[i], "cross"
+			positions[i].Liquidation = liquidation[i]
 		}
 	}
 	for i, h := range positions {
-		if !shared && h.Mark != nil && h.Margin != nil {
+		unknown := ""
+		switch {
+		case h.Mark == nil:
+			unknown = UnknownPrice
+		case shared && !priced:
+			unknown = UnknownOthers
+		case !shared && h.Margin == nil:
+			unknown = UnknownLeverage
+		}
+		if shared {
+			h.MarginMode = "cross"
+		} else if unknown == "" {
 			own := *h.Margin + (*h.Mark-h.Entry)*h.Qty*h.sign()
 			_, price := paper.EstimateMargin(own, holdings[i:i+1])
 			h.Liquidation, h.MarginMode = price[0], "isolated"
 		}
 		p := h.position(a.ID, a.Equity)
 		p.MarkSource, p.LiquidationEstimated = prices.by[h.Symbol].source, p.LiquidationPrice != nil
+		p.LiquidationUnknown, p.Stopped = unknown, prices.by[h.Symbol].old
 		p.Stops = "unknown"
 		if h.stopsKnown {
 			p.Stops = "none"

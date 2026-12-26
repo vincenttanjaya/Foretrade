@@ -1128,7 +1128,7 @@ Everything in this section up to here is the `standard` account mode. An account
 `GET /api/portfolio` → `200 { "portfolio": Portfolio }`
 
 ```ts
-type Position = { symbol: string; qty: number; avgPrice: number; markPrice: number; marketValue: number;
+type Position = { symbol: string; qty: number; avgPrice: number; markPrice: number; marketValue: number; stopped?: true /* in GET: the mark no longer moves */;
                   unrealizedPnl: number; unrealizedPnlPct: number; stopLoss: number | null; takeProfit: number | null;
                   exits?: PositionExits; // "Exits and staged entries"
                   perp?: PerpPosition }  // perp accounts only
@@ -6031,9 +6031,11 @@ type LivePosition = {
   accountId: string; symbol: string; known: boolean; venueSymbol: string // known: /trade/{symbol} exists
   side: 'long' | 'short'; qty: number; entry: number
   mark: number | null; markSource: string; notional: number | null
+  stopped: boolean // mark no longer moves (a halted market, a late feed): what follows from it may be wrong
   leverage: number | null; marginMode: 'cross' | 'isolated' | ''; margin: number | null // leverage: the setting
   unrealizedPnl: number | null; unrealizedPctMargin: number | null; unrealizedPctEquity: number | null
   liquidationPrice: number | null; liquidationMovePct: number | null; liquidationEstimated: boolean // move from the mark, < 0 = a fall
+  liquidationUnknown: '' | 'price' | 'leverage' | 'others' // what is missing to tell where; '' with no liquidationPrice: no price does
   stops: 'set' | 'none' | 'unknown'; stop: LiveExit | null; target: LiveExit | null
   fundingPaid: number | null; fundingRatePct: number | null; fundingPerDay: number | null // paid < 0; the rate is hourly
   fees: number | null; openedAt: string | null
@@ -6067,7 +6069,9 @@ leverage or contract is not PopDEX's. With a `balance` (stated by the user witho
 afterwards, less fees in dollars, is added) all positions share it as cross margin; positions in one symbol move together
 there, a long and a short of it included. An imported file without a realized profit column has its results worked out from
 its fills. Without a balance, each stands on the margin
-its leverage implies. An imported account has no leverage, so its liquidation is unknown until a balance is stated.
+its leverage implies. With a balance and a position without a price, the liquidation of all of them is unknown (`others`).
+Where PopDEX itself answers 0 for a liquidation price, which it does when it can't tell, the same estimate on its own tables
+stands in (`liquidationEstimated`), isolated positions apart from the shared margin. An imported account has no leverage, so its liquidation is unknown until a balance is stated.
 
 **Files.** CSV split by commas, semicolons or tabs, at most 20,000 rows, with the column names in one of the first 20 lines:
 `time, symbol, side, qty, price`, and optionally `fee, fee_asset, realized_pnl, position_side, id, order_id, maker`. Common
