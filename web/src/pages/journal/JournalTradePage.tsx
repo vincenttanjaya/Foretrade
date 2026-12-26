@@ -9,6 +9,7 @@ import { Skeleton } from '../../components/ui/Spinner'
 import { fmtDate, fmtPct, fmtPrice, fmtQty, fmtUsd } from '../../lib/format'
 import { excursionReason, flagLabel, fmtHold, fmtR, journal, sourceLabel, useRead, type JournalFill, type JournalTrade } from '../../lib/journal'
 import { ExitCard } from './Exit'
+import { SureOnTrade } from './HowSure'
 import { NoteForm } from './NoteForm'
 import { AccountBadge, Failed } from './parts'
 import { TradeChart } from './TradeChart'
@@ -45,6 +46,7 @@ function Page({ id }: { id: string }) {
           <Card className="mt-6">
             <CardHeader title={t.status === 'open' ? 'Your notes, while it is open' : 'Your notes'} />
             <div className="px-5 pb-5">
+              <SureOnTrade trade={t} onSaved={(trade) => read.setValue({ ...v, trade: { ...t, sure: trade.sure, sureUntil: trade.sureUntil } })} />
               <NoteForm trade={t} setups={setups ?? v.setups} onSetups={setSetups} onSaved={(trade) => read.setValue({ ...v, trade: { ...trade, excursion: trade.excursion.status === 'measured' ? trade.excursion : t.excursion } })} />
             </div>
           </Card>

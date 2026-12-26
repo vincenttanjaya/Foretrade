@@ -13,7 +13,7 @@ type Fail = new (status: number, code: string, message: string) => Error
 
 type Mock = { trades: JournalTrade[]; real: JournalTrade[]; settings: JournalSettings; reviews: Review[]; ask: string; polls: number }
 const mocks = new WeakMap<State, Mock>()
-const of = (s: State) => {
+export const of = (s: State) => {
   if (!mocks.has(s)) mocks.set(s, { trades: [], real: [], settings: { setups: [...SETUPS], prompt: true }, reviews: [], ask: '', polls: 0 })
   return mocks.get(s)!
 }

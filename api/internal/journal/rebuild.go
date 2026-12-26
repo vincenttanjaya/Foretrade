@@ -108,6 +108,8 @@ type Trade struct {
 	Flags      []string   `json:"flags"` // facts worth a look (flags.go)
 	Excursion  Excursion  `json:"excursion"`
 	Note       *Note      `json:"note"`
+	Sure       *Sure      `json:"sure"`      // the chance the user gave it of working (sure.go); null = not said
+	SureUntil  *time.Time `json:"sureUntil"` // until when that can be said, changed or taken back; null = not any more
 
 	Partial        bool `json:"partial"`        // part of the position is older than the fills at hand, or fills are missing: its figures are of the known part
 	FeesMissing    bool `json:"feesMissing"`    // some fees were in another coin: not in Fees, nor in Pnl

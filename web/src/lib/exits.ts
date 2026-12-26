@@ -80,7 +80,7 @@ export const exitsApi = {
   /** Two orders of which the first to fill cancels the other. */
   pair: (orders: [AlertRequest, AlertRequest]) => request<{ alerts: Alert[] }>('POST', '/api/alerts/oco', { orders }),
   previewSteps: (plan: StagedPlan, signal?: AbortSignal) => request<{ preview: StagedPreview }>('POST', '/api/alerts/staged/preview', plan, signal),
-  placeSteps: (body: StagedPlan & Pick<AlertRequest, 'expiresAt' | 'note' | 'source' | 'proposalId'>) =>
+  placeSteps: (body: StagedPlan & Pick<AlertRequest, 'expiresAt' | 'note' | 'source' | 'proposalId' | 'sure'>) =>
     request<{ trade: Trade | null; alerts: Alert[]; preview: StagedPreview }>('POST', '/api/alerts/staged', body),
   cancelGroup: (groupId: string) => request<void>('DELETE', `/api/alerts/groups/${encodeURIComponent(groupId)}`),
 }
@@ -266,11 +266,12 @@ export const trailText = (t: { pct?: number; atr?: number; interval?: string }) 
   t.pct ? `${rounded(t.pct, 2)}% trail` : `${rounded(t.atr ?? 0, 2)} × ATR trail${t.interval && t.interval !== '1d' ? ` (${t.interval})` : ''}`
 
 /** What a resting order carries besides its price: its place in a group, its exits and when it ends. */
-export const carriedText = (a: Pick<Alert, 'exits' | 'expiresAt' | 'group'>) =>
+export const carriedText = (a: Pick<Alert, 'exits' | 'expiresAt' | 'group' | 'sure'>) =>
   [
     a.group && (a.group.kind === 'staged' ? `step ${a.group.step} of ${a.group.size}` : 'cancels its pair when it fills'),
     planText(a.exits),
     a.expiresAt && `until ${fmtDate(a.expiresAt, { time: true })}`,
+    a.sure && `you said ${a.sure}%`,
   ]
     .filter(Boolean)
     .join(' · ')

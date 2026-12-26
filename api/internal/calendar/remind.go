@@ -154,8 +154,8 @@ func words(e Event, now time.Time, held []string, l Liquidation) (title, body st
 	if e.Moves != nil {
 		say = append(say, fmt.Sprintf("It moved %.1f%% on the median of its last %d reports, %.1f%% at most.", e.Moves.MedianPct, e.Moves.N, max(e.Moves.LargestPct, -e.Moves.LargestPct)))
 	}
-	if l.Pct > 0 {
-		say = append(say, fmt.Sprintf("Your %s %s is liquidated %.1f%% away.", l.Held, l.Side, l.Pct))
+	if l.Held != "" {
+		say = append(say, l.Says())
 	}
 	say = append(say, "A jump can pass a stop, so check your size too.")
 	return title, strings.Join(say, " ")

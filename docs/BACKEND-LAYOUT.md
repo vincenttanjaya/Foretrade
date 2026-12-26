@@ -124,7 +124,7 @@ internal/yahoo/             keyless Yahoo Finance client (charts, quotes, FX) be
                             helpers over daily bars; yahootest fakes it
 internal/paper/             the simulated ledger: market orders at the latest mark ± 2 bps with a 0.1% fee, signed
                             average-cost positions in Postgres, exits and the watcher that works them (exits.go),
-                            staged-entry previews (staged.go), history and P&L by source,
+                            staged-entry previews (staged.go), the chance said with an order (sure.go), history and P&L by source,
                             prediction stakes, portfolio review, overlap. Nothing reaches a real venue.
                             perp*.go are the perp exchange rules: perp_terms.go the terms as written down,
                             perp_book.go the ones in force (one atomic snapshot; internal/venues replaces it).
@@ -134,7 +134,7 @@ internal/plan/              "My rules": /api/plan/*. check.go (Check) and size.g
                             rules.go says what a rule may be and what counts from tomorrow; service.go stands guard in
                             the paper engine and keeps the reminders a trade went past; latch.go keeps a reached loss limit
                             reached until the day or week ends (Run, every 15 s); real.go (CheckReal) judges a real account
-internal/realrules/         GET /api/plan/real: the user's rules against each real account (live + journal + plan.CheckReal).
+internal/realrules/         GET /api/plan/real: the user's rules against each real account (live + journal + plan.CheckReal); told.go has it in few words for the chat and the MCP tools.
                             Reads only. Exports New, Service.Report (Today uses it)
 internal/research/          market intelligence: Brave Search, article reads (crawl4ai, else an SSRF-guarded direct
                             fetch), the stored news wire a background loop refreshes every 2 h, the AI market brief;
@@ -150,6 +150,8 @@ internal/hold/              holding planner: GET /api/hold/survival, /api/hold/p
                             holding time over the listing's own daily history under a venue's margin terms
                             (paper.PerpMargin): who was liquidated, what it took to survive, what funding costs, and the
                             same thesis put on in other ways. No model, no table. Exports New, Survival, Plan
+internal/seams/             tests only: one fixture account asked of My trades, the paper account, the ticket, the watch, Today, /risk, the
+                            calendar, the hold planner, the journal and the MCP tools, before and after a change of terms.
 internal/stress/            risk of everything together: GET /api/risk, /api/risk/what-if. Replays past days, weeks and
                             closures on each account's open positions. days.go puts markets that close at different
                             hours on one clock, replay.go says what would have been liquidated (paper.PerpMargin),
@@ -177,9 +179,10 @@ internal/arena/             AI backtest arena: /api/arena/*. Persona agents trad
                             (copy.go, /api/copy-plans*). Register, Recover, RunLive
 internal/journal/           /api/journal/*: rebuild.go turns any account's fills into round trips (pure); real.go reads the real
                             accounts of internal/live and names their fills so that notes survive a re-sync; notes, statistics
-                            with their ranges, habits, weekly reviews. exits.go: "was it the stock or the leverage?", the price
-                            1, 5 and 20 days after a trade (exitpath.go: the replay, exitverdict.go: the words and the
-                            summary). Other packages read Trades, Stats, Week, Exits, LatestReview
+                             with their ranges, habits, how sure the user was against what happened (sure.go, scored with
+                             forecast.ScoreChances), weekly reviews. exits.go: "was it the stock or the leverage?", the price
+                             1, 5 and 20 days after a trade (exitpath.go: the replay, exitverdict.go: the words and the
+                             summary). Other packages read Trades, Stats, Week, Exits, LatestReview
 internal/autopilot/         /api/autopilots*: runs a saved or built-in strategy on the paper engine each closed bar
                             with strategy.Decide; Go rules only, no model call, no credits
 internal/alerts/            Automations: /api/alerts*, /api/notifications*. Price, schedule, odds and drawdown triggers

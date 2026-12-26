@@ -255,7 +255,7 @@ func paperBook(p paper.Portfolio) Book {
 	for _, x := range p.Positions {
 		l := leg{Symbol: x.Symbol, value: x.Qty * x.MarkPrice}
 		if x.Perp != nil {
-			l.lev = x.Perp.Leverage
+			l.lev = float64(x.Perp.Leverage)
 			l.terms, _ = paper.TradedMargin(x.Symbol)
 		}
 		b.add(l, true)
@@ -279,11 +279,10 @@ func realBook(a live.Account) Book {
 		if p.Side == live.Short {
 			sign = -1
 		}
-		l := leg{Symbol: p.Symbol, isolated: p.MarginMode == "isolated"}
+		l := leg{Symbol: p.Symbol, contract: p.VenueSymbol, isolated: p.MarginMode == "isolated"}
 		if p.Leverage != nil {
-			l.lev = int(math.Round(*p.Leverage))
+			l.lev = *p.Leverage
 		}
-		l.terms = paper.PerpHolding{Symbol: p.VenueSymbol, Leverage: float64(l.lev)}.Terms()
 		if p.Notional != nil {
 			l.value = sign * *p.Notional
 		}
@@ -301,7 +300,28 @@ func realBook(a live.Account) Book {
 		}
 	}
 	b.Equity = a.Equity
+	b.margins()
 	return b
+}
+
+// margins gives the legs of a real account the terms "My trades" estimates
+// them with. They hang on the whole of what is held, so a leg that is added or
+// changed asks for them again.
+func (b *Book) margins() {
+	there := !b.Estimated // read from PopDEX
+	var shared []paper.PerpHolding
+	var of []int
+	for i := range b.h.legs {
+		l := &b.h.legs[i]
+		x := paper.PerpHolding{Symbol: cmp.Or(l.contract, l.Symbol), Qty: l.value, Mark: 1, Leverage: l.lev}
+		if l.terms = x.Terms(there); !l.isolated {
+			shared, of = append(shared, x), append(of, i)
+		}
+	}
+	sides, at := paper.Sides(shared)
+	for k, i := range of {
+		b.h.legs[i].terms = sides[at[k]].Terms(there)
+	}
 }
 
 // add puts a position in the account.

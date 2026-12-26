@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -421,6 +422,42 @@ func TestReadTools(t *testing.T) {
 	}
 	if _, has := e.ok(token, "positions", map[string]any{"account": "paper"})["real"]; has {
 		t.Error("asked for paper, got real too")
+	}
+}
+
+// "Am I within my rules?" and "how did I trade?" have the answers the web app and the chat give.
+func TestRulesAndJournalLikeTheApp(t *testing.T) {
+	e := setup(t)
+	token, _ := e.token(e.Cookie, ScopeRead)
+	ctx := context.Background()
+	if _, err := e.Plan.Save(ctx, e.User, "Asia/Jakarta", []plan.Rule{{Key: plan.StopRequired, Mode: plan.Remind}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.DB.Exec(ctx, `insert into live_accounts (user_id, venue, label, address, synced_at, state) values ($1, 'popdex', 'Main', '0xabc', now(),
+		'{"overview": {"equity": 1000}, "positions": [{"venueSymbol": "BTCUSDT", "symbol": "BTC", "side": "long", "qty": 0.01, "entry": 90000, "mark": 90000, "leverage": 5, "marginMode": "cross", "margin": 180, "liquidation": 40000}]}')`, e.User); err != nil {
+		t.Fatal(err)
+	}
+	real, _ := e.ok(token, "rules", nil)["real"].([]any)
+	if len(real) != 1 || !strings.Contains(fmt.Sprint(real[0].(map[string]any)["broken"]), "BTC") {
+		t.Errorf("a real position without a stop: %v", real)
+	}
+	for range 2 { // one trade before a reset, one after
+		usd := 1000.0
+		if _, _, err := e.Paper.Order(ctx, e.User, paper.OrderRequest{Symbol: "BTC", Side: "buy", Notional: &usd}); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := e.Paper.ClosePart(ctx, e.User, paper.CloseRequest{Symbol: "BTC"}); err != nil {
+			t.Fatal(err)
+		}
+		if e.count("select count(*) from journal_fills where user_id = $1", e.User) == 0 {
+			if _, err := e.Paper.Reset(ctx, e.User); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	out := e.ok(token, "journal", nil)
+	if n := out["record"].(map[string]any)["trades"]; n != 1.0 || out["zone"] != "Asia/Jakarta" || out["reading"] == nil {
+		t.Errorf("%v trades since the reset, zone %v, %v", n, out["zone"], out["reading"])
 	}
 }
 

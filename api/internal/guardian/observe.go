@@ -2,7 +2,6 @@ package guardian
 
 import (
 	"context"
-	"math"
 	"slices"
 	"time"
 
@@ -27,12 +26,12 @@ const (
 	noAnswer   = "The exchange is not answering, so what is shown is old."
 	noAccount  = "The exchange no longer finds this account, so what is shown is old. Check its address on My trades."
 	noLeverage = "Its leverage is not known. State the account's balance on My trades to have it estimated."
+	noOthers   = "Another position on the same balance has no price, so what is left of the balance is not known."
 	noPrices   = "Prices can't be read right now."
 )
 
-// realPositions are the open positions of the user's real accounts. halted are the
-// symbols whose price has stopped.
-func realPositions(snap live.Snapshot, halted map[string]bool, now time.Time) []Seen {
+// realPositions are the open positions of the user's real accounts.
+func realPositions(snap live.Snapshot, now time.Time) []Seen {
 	var out []Seen
 	for _, a := range snap.Accounts {
 		byHand := a.Venue == live.VenueManual || a.Venue == live.VenueImport
@@ -53,7 +52,7 @@ func realPositions(snap live.Snapshot, halted map[string]bool, now time.Time) []
 				x.Leverage = *p.Leverage
 			}
 			if p.LiquidationMovePct != nil {
-				x.Away = against(*p.LiquidationMovePct, p.Side == live.Long)
+				x.Away = live.Against(*p.LiquidationMovePct, p.Side)
 			}
 			if p.Stop != nil {
 				x.Stop, x.StopBeyond = &p.Stop.Price, p.Stop.PastLiquidation
@@ -68,10 +67,12 @@ func realPositions(snap live.Snapshot, halted map[string]bool, now time.Time) []
 				x.Blind, x.Stale = noAnswer, true
 			case p.Mark == nil:
 				x.Blind = noPrice
-			case byHand && halted[p.Symbol]:
+			case p.Stopped:
 				x.Blind = oldPrice
-			case p.LiquidationMovePct == nil && a.Estimated && p.Leverage == nil && p.MarginMode == "":
+			case p.LiquidationUnknown == live.UnknownLeverage:
 				x.Blind = noLeverage
+			case p.LiquidationUnknown == live.UnknownOthers:
+				x.Blind = noOthers
 			}
 			out = append(out, x)
 		}
@@ -80,7 +81,7 @@ func realPositions(snap live.Snapshot, halted map[string]bool, now time.Time) []
 }
 
 // paperPositions are the paper account's. perDay is what a dollar held long costs in a day, by symbol.
-func paperPositions(p paper.Portfolio, halted map[string]bool, perDay func(symbol string) *float64) []Seen {
+func paperPositions(p paper.Portfolio, perDay func(symbol string) *float64) []Seen {
 	var out []Seen
 	for _, h := range p.Positions {
 		x := Seen{Account: Paper, Symbol: h.Symbol, Contract: h.Symbol, Known: true, Side: live.Long, Leverage: 1, Stops: "none", Stop: h.StopLoss}
@@ -98,14 +99,14 @@ func paperPositions(p paper.Portfolio, halted map[string]bool, perDay func(symbo
 			switch {
 			case p.Perp != nil && slices.Contains(p.Perp.Unpriced, h.Symbol) || !(h.MarkPrice > 0):
 				x.Blind = noPrice
-			case halted[h.Symbol]:
+			case h.Stopped:
 				x.Blind = oldPrice
 			default:
 				if rate := perDay(h.Symbol); rate != nil {
 					x.PerDay = new(*rate * h.MarketValue) // MarketValue is below 0 for a short
 				}
 				if liq := h.Perp.LiquidationPrice; liq != nil {
-					x.Liquidation, x.Away = liq, against((*liq/h.MarkPrice-1)*100, long)
+					x.Liquidation, x.Away = liq, live.Against((*liq/h.MarkPrice-1)*100, x.Side)
 					x.StopBeyond = h.StopLoss != nil && long == (*h.StopLoss <= *liq)
 				}
 			}
@@ -114,17 +115,6 @@ func paperPositions(p paper.Portfolio, halted map[string]bool, perDay func(symbo
 		out = append(out, x)
 	}
 	return out
-}
-
-// against is a signed move to a level as how far the price can still go against the position.
-func against(move float64, long bool) *float64 {
-	if math.IsNaN(move) || math.IsInf(move, 0) {
-		return nil
-	}
-	if long {
-		move = -move
-	}
-	return &move
 }
 
 func negative(x *float64) *float64 {
@@ -137,19 +127,11 @@ func negative(x *float64) *float64 {
 // prices is what one pass reads of the market, once for every user.
 type prices struct {
 	market *market.Client
-	halted map[string]bool
 	rates  map[string]*float64
 }
 
-func (s *Service) prices(ctx context.Context) *prices {
-	p := &prices{market: s.d.Market, halted: map[string]bool{}, rates: map[string]*float64{}}
-	// Without an answer nothing is known to be halted, and the positions have no price either.
-	if assets, err := s.d.Market.Assets(ctx); err == nil {
-		for _, a := range assets {
-			p.halted[a.Symbol] = a.Halted
-		}
-	}
-	return p
+func (s *Service) prices() *prices {
+	return &prices{market: s.d.Market, rates: map[string]*float64{}}
 }
 
 // perDay is what a dollar held long in symbol pays a day at the current rate of

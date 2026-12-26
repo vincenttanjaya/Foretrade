@@ -104,7 +104,7 @@ func (s *Service) pass(ctx context.Context) error {
 	if err != nil || len(users) == 0 {
 		return err // nobody holds anything: no market call
 	}
-	p, left := s.prices(ctx), readsPerPass
+	p, left := s.prices(), readsPerPass
 	for _, user := range users {
 		uctx, cancel := context.WithTimeout(ctx, perUser)
 		err := s.check(uctx, user, p, &left)
@@ -149,11 +149,11 @@ func (s *Service) check(ctx context.Context, userID string, p *prices, left *int
 	if err != nil {
 		return err // the database: nothing is known, so nothing is changed
 	}
-	list := realPositions(snap, p.halted, now)
+	list := realPositions(snap, now)
 	folio, unread := s.d.Paper.Portfolio(ctx, userID)
 	switch {
 	case unread == nil:
-		list = append(list, paperPositions(folio, p.halted, p.perDay(ctx))...)
+		list = append(list, paperPositions(folio, p.perDay(ctx))...)
 	case !errors.Is(unread, market.ErrUpstream):
 		return unread
 	}

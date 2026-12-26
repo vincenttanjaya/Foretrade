@@ -30,7 +30,7 @@ function position(accountId: string, equity: number | null, x: Seed & { stopAt?:
   return {
     id: '', accountId, known: seed.symbol in MARKS, venueSymbol: `${seed.symbol}USDT`, mark, markSource: 'PopDEX', notional: mark && mark * seed.qty, leverage: null,
     marginMode: 'cross', margin, unrealizedPnl: pnl, unrealizedPctMargin: margin && pnl && (pnl / margin) * 100, unrealizedPctEquity: equity && pnl && (pnl / equity) * 100,
-    liquidationPrice, liquidationMovePct: liquidationPrice && mark ? ((liquidationPrice - mark) / mark) * 100 : null, liquidationEstimated: false,
+    liquidationPrice, liquidationMovePct: liquidationPrice && mark ? ((liquidationPrice - mark) / mark) * 100 : null, liquidationEstimated: false, liquidationUnknown: '', stopped: false,
     stops: stopAt == null ? 'none' : 'set', stop: exit(stopAt), target: target && { ...target, pastLiquidation: false }, fundingPaid: null, fundingRatePct: 0.0012,
     fundingPerDay: mark && -sign * mark * seed.qty * 0.000012 * 24, fees: 0, openedAt: ago(60 * 52), partial: false, ...seed,
   }
@@ -77,7 +77,7 @@ function byHand(accountId: string, id: string, b: any): LivePosition {
   const liquidationPrice = symbol in MARKS ? b.entry * (1 - (b.side === 'long' ? 1 : -1) * (0.4 / b.leverage)) : null
   return position(accountId, null, {
     id, symbol, venueSymbol, side: b.side, qty: b.qty, entry: b.entry, leverage: b.leverage, stopAt: b.stop, targetAt: b.target, fees: b.fees ?? 0, markSource: symbol in MARKS ? 'Hyperliquid' : '',
-    marginMode: 'isolated', liquidationPrice, liquidationEstimated: liquidationPrice != null, openedAt: b.openedAt ?? ago(0),
+    marginMode: 'isolated', liquidationPrice, liquidationEstimated: liquidationPrice != null, liquidationUnknown: liquidationPrice == null ? 'price' : '', openedAt: b.openedAt ?? ago(0),
   })
 }
 

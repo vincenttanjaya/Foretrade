@@ -2,6 +2,7 @@ package paper
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
@@ -57,36 +58,57 @@ func EstimateMargin(equity float64, holdings []PerpHolding) (maintenance float64
 
 // EstimateMargin is the same on the terms of b; there says that the positions are at PopDEX.
 func (b *TermsBook) EstimateMargin(equity float64, holdings []PerpHolding, there bool) (maintenance float64, liquidation []*float64) {
+	sides, of := Sides(holdings)
+	for _, h := range sides {
+		maintenance += h.terms(b, there).maintenance(math.Abs(h.Qty) * h.Mark)
+	}
+	each := make([]*float64, len(sides))
+	for i, own := range sides {
+		terms := own.terms(b, there)
+		if j := opposite(sides, i); j >= 0 {
+			each[i] = hedgedLiquidation(equity, maintenance, own, sides[j], terms, sides[j].terms(b, there))
+		} else {
+			each[i] = liquidationPrice(equity, maintenance, own.Qty, own.Mark, terms)
+		}
+	}
+	liquidation = make([]*float64, len(holdings))
+	for i := range holdings {
+		liquidation[i] = each[of[i]]
+	}
+	return maintenance, liquidation
+}
+
+// Sides are holdings as an exchange counts them on shared margin: all of one
+// contract on one side are one position, so its steps go by their sum. of is
+// each holding's place among them.
+func Sides(holdings []PerpHolding) (sides []PerpHolding, of []int) {
 	type side struct {
 		contract string
 		long     bool
 	}
-	sides := map[side]PerpHolding{}
-	var order []side
-	for _, h := range holdings {
-		k := side{h.contract(), h.Qty > 0}
-		if one, ok := sides[k]; ok {
-			h.Qty, h.Leverage = h.Qty+one.Qty, max(h.Leverage, one.Leverage)
-		} else {
-			order = append(order, k)
-		}
-		sides[k] = h
-	}
-	for _, k := range order {
-		h := sides[k]
-		maintenance += h.terms(b, there).maintenance(math.Abs(h.Qty) * h.Mark)
-	}
-	liquidation = make([]*float64, len(holdings))
+	at := map[side]int{}
+	of = make([]int, len(holdings))
 	for i, h := range holdings {
 		k := side{h.contract(), h.Qty > 0}
-		own := sides[k]
-		if other, hedged := sides[side{k.contract, !k.long}]; hedged {
-			liquidation[i] = hedgedLiquidation(equity, maintenance, own, other, own.terms(b, there), other.terms(b, there))
+		j, ok := at[k]
+		if !ok {
+			j = len(sides)
+			at[k], sides = j, append(sides, h)
 		} else {
-			liquidation[i] = liquidationPrice(equity, maintenance, own.Qty, own.Mark, own.terms(b, there))
+			one := sides[j]
+			h.Qty, h.Leverage = h.Qty+one.Qty, max(h.Leverage, one.Leverage)
+			sides[j] = h
 		}
+		of[i] = j
 	}
-	return maintenance, liquidation
+	return sides, of
+}
+
+// opposite is the other side of i's contract among sides, -1 without one.
+func opposite(sides []PerpHolding, i int) int {
+	return slices.IndexFunc(sides, func(h PerpHolding) bool {
+		return h.contract() == sides[i].contract() && (h.Qty > 0) != (sides[i].Qty > 0)
+	})
 }
 
 // hedgedLiquidation is the price on own's losing side at which an account that

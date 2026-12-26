@@ -30,6 +30,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 	handle("GET /api/journal/trades/{id}/exit", s.handleExit)
 	handle("GET /api/journal/exits", s.handleExits)
 	handle("PATCH /api/journal/trades/{id}/note", s.handleNote)
+	handle("PUT /api/journal/trades/{id}/sure", s.handleSure)
 	handle("GET /api/journal/stats", s.handleStats)
 	handle("GET /api/journal/settings", s.handleSettings)
 	handle("PUT /api/journal/settings", s.handleSaveSettings)
@@ -349,7 +350,7 @@ func (s *Service) handleDeleteReview(w http.ResponseWriter, r *http.Request) err
 var csvColumns = []string{"openedAt", "closedAt", "account", "venue", "symbol", "side", "status", "holdSec", "qty", "entry", "exit", "notional", "leverage",
 	"gross", "fees", "funding", "pnl", "pnlPct", "firstStop", "stopFrom", "target", "riskUsd", "r", "bestPct", "worstPct", "source", "exitSource", "flags",
 	"setup", "planStop", "planTarget", "invalidation", "feeling", "mistakes", "rating", "note", "beforeReset", "id",
-	"partial", "feesMissing", "fundingMissing"}
+	"partial", "feesMissing", "fundingMissing", "sure"}
 
 func (s *Service) handleCSV(w http.ResponseWriter, r *http.Request) error {
 	f, err := readFilter(r)
@@ -397,5 +398,5 @@ func csvRecord(t *Trade) []string {
 		opt(t.Stop), t.StopFrom, opt(t.Target), opt(t.RiskUsd), opt(t.R), opt(t.Excursion.BestPct), opt(t.Excursion.WorstPct), text(t.Source), text(t.ExitSource),
 		strings.Join(t.Flags, " "), text(n.Setup), opt(n.PlanStop), opt(n.PlanTarget), text(n.Invalidation), n.Feeling, strings.Join(n.Mistakes, " "), n.Rating,
 		text(n.Text), strconv.FormatBool(t.BeforeReset), text(t.ID),
-		strconv.FormatBool(t.Partial), strconv.FormatBool(t.FeesMissing), strconv.FormatBool(t.FundingMissing)}
+		strconv.FormatBool(t.Partial), strconv.FormatBool(t.FeesMissing), strconv.FormatBool(t.FundingMissing), t.sureText()}
 }

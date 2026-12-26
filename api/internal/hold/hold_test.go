@@ -217,6 +217,17 @@ func TestSources(t *testing.T) {
 	}
 }
 
+// Without a live price and without the exchange rate there is only a close in won: never shown as dollars.
+func TestNoWonAsDollars(t *testing.T) {
+	d, yh, bin := deps(t)
+	yh.Set(yahootest.Daily("005930.KS", "KRW", swings(1000)...))
+	bin.Down("xyz", true)
+	bin.Down("", true)
+	if x, err := New(d).Survival(context.Background(), "SMSN", "", 30, Terms{}); !errors.Is(err, market.ErrUpstream) {
+		t.Errorf("a price of %v, %v", x.Price, err)
+	}
+}
+
 func TestFundingUnavailable(t *testing.T) {
 	d, _, bin := deps(t)
 	bin.Down("funding", true)
