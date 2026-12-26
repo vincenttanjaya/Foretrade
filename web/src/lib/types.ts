@@ -322,7 +322,9 @@ export type PerpAccount = {
   marginRatioPct: number | null // maintenance / marginEquity; liquidated at 100, null with nothing open
   funding: number // net since the reset, < 0 = paid
   fundingMissedHours: number // position-hours with no rate: nothing was charged
-  unpriced: string[] // positions without a live mark: liquidation waits for them
+  unpriced: string[] // positions without any mark: valued at their entry
+  /** Set while the account can't be liquidated: these positions have no live price. One not in `unpriced` is halted. `since`: null until the next check. */
+  liquidationPaused?: { symbols: string[]; since: string | null } | null
 }
 export type PerpPosition = {
   leverage: number

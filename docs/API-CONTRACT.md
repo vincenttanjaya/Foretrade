@@ -1309,7 +1309,10 @@ type PerpAccount = { feeRate: number;
                      marginRatioPct: number | null; // maintenanceMargin / marginEquity × 100, capped at 1000; null = no position
                      funding: number;            // net funding since the reset, < 0 = paid (already in cash and realizedPnl)
                      fundingMissedHours: number; // position-hours no rate could be had for: nothing was charged
-                     unpriced: string[] }        // positions with no live mark: liquidation waits while there are any
+                     unpriced: string[];         // positions with no mark at all: valued at their entry
+                     // set while a position has no live price (none, or halted): the whole account isn't checked for liquidation then,
+                     // since its equity is unknown. `since` null = the next check, within 15 s, notes it
+                     liquidationPaused: { symbols: string[]; since: string | null } | null }
 type PerpPosition = { leverage: number; maxLeverage: number; marginUsed: number; maintenanceMargin: number;
                       liquidationPrice: number | null; // this symbol's mark at which the account is liquidated, every
                                                        // other mark unchanged; null = no price of it alone does that

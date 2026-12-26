@@ -216,9 +216,9 @@ type Under struct {
 }
 
 // Under is each position of the perp account p, by symbol, on the terms of b.
-// ok is false when a position has no live price: then nothing can be said.
+// ok is false while the account waits for a price: then nothing can be said.
 func (b *TermsBook) Under(p Portfolio) (by map[string]Under, ok bool) {
-	if p.Perp == nil || len(p.Perp.Unpriced) > 0 {
+	if p.Perp == nil || p.Perp.Paused != nil {
 		return nil, false
 	}
 	terms := func(symbol string) perpTerms {

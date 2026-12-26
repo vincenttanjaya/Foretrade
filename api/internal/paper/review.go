@@ -607,7 +607,7 @@ func (e *Engine) snapshot(ctx context.Context, userID string) (Portfolio, map[st
 	if err != nil {
 		return Portfolio{}, nil, err
 	}
-	return buildPortfolio(acct, positions, marks), halted, tx.Commit(ctx)
+	return buildPortfolio(acct, positions, marks, halted), halted, tx.Commit(ctx)
 }
 
 func round(x float64, places int) float64 {

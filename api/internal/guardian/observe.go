@@ -3,7 +3,6 @@ package guardian
 import (
 	"context"
 	"math"
-	"slices"
 	"time"
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/live"
@@ -77,8 +76,9 @@ func realPositions(snap live.Snapshot, halted map[string]bool, now time.Time) []
 	return out
 }
 
-// paperPositions are the paper account's. perDay is what a dollar held long costs in a day, by symbol.
-func paperPositions(p paper.Portfolio, halted map[string]bool, perDay func(symbol string) *float64) []Seen {
+// paperPositions are the paper account's. While one of them has no live price, none can be told: they share one margin.
+// perDay is what a dollar held long costs in a day, by symbol.
+func paperPositions(p paper.Portfolio, perDay func(symbol string) *float64) []Seen {
 	var out []Seen
 	for _, h := range p.Positions {
 		x := Seen{Account: Paper, Symbol: h.Symbol, Contract: h.Symbol, Known: true, Side: live.Long, Leverage: 1, Stops: "none", Stop: h.StopLoss}
@@ -94,10 +94,10 @@ func paperPositions(p paper.Portfolio, halted map[string]bool, perDay func(symbo
 			x.Leverage, x.Margin, x.Estimated = float64(h.Perp.Leverage), &h.Perp.MarginUsed, true
 			x.Paid = new(-h.Perp.Funding)
 			switch {
-			case p.Perp != nil && slices.Contains(p.Perp.Unpriced, h.Symbol) || !(h.MarkPrice > 0):
+			case p.Perp != nil && p.Perp.Paused != nil:
+				x.Blind = p.Perp.Waiting() + " Until that changes nothing in the paper account is liquidated, even where a real exchange would do it."
+			case !(h.MarkPrice > 0):
 				x.Blind = noPrice
-			case halted[h.Symbol]:
-				x.Blind = oldPrice
 			default:
 				if rate := perDay(h.Symbol); rate != nil {
 					x.PerDay = new(*rate * h.MarketValue) // MarketValue is below 0 for a short

@@ -133,19 +133,23 @@ func TestRealPositions(t *testing.T) {
 }
 
 func TestPaperPositions(t *testing.T) {
-	p := paper.Portfolio{Perp: &paper.PerpAccount{Unpriced: []string{"TSLA"}}, Positions: []paper.Position{
+	p := paper.Portfolio{Perp: &paper.PerpAccount{}, Positions: []paper.Position{
 		{Symbol: "NVDA", Qty: -2, MarkPrice: 200, MarketValue: -400, StopLoss: new(215.0), Perp: &paper.PerpPosition{Leverage: 20, MarginUsed: 20, LiquidationPrice: new(210.0), Funding: -4}},
 		{Symbol: "TSLA", Qty: 1, MarkPrice: 400, MarketValue: 400, Perp: &paper.PerpPosition{Leverage: 5, MarginUsed: 80, LiquidationPrice: new(399.0)}},
 	}}
-	got := paperPositions(p, nil, func(string) *float64 { return new(0.001) })
-	nvda, tsla := got[0], got[1]
+	got := paperPositions(p, func(string) *float64 { return new(0.001) })
+	nvda := got[0]
 	if math.Abs(*nvda.Away-5) > 1e-9 || !nvda.StopBeyond || nvda.Covers || *nvda.Paid != 4 || *nvda.PerDay != -0.4 || nvda.Key != "paper:NVDA:short" {
 		t.Errorf("NVDA %+v", nvda)
 	}
-	if tsla.Blind != noPrice || tsla.Away != nil || tsla.Stops != "none" { // its liquidation is worked out from an old price
-		t.Errorf("TSLA %+v", tsla)
+	// The margin is shared: with one price missing, what is worked out for either position is a guess.
+	p.Perp = &paper.PerpAccount{Unpriced: []string{"TSLA"}, Paused: &paper.LiquidationPause{Symbols: []string{"TSLA"}}}
+	for _, x := range paperPositions(p, func(string) *float64 { return nil }) {
+		if x.Away != nil || x.Liquidation != nil || !strings.HasPrefix(x.Blind, "There is no live price for TSLA. Until that changes nothing in the paper account is liquidated") {
+			t.Errorf("paused: %+v", x)
+		}
 	}
-	plain := paperPositions(paper.Portfolio{Positions: []paper.Position{{Symbol: "BTC", Qty: 1, MarkPrice: 100}}}, nil, nil)[0]
+	plain := paperPositions(paper.Portfolio{Positions: []paper.Position{{Symbol: "BTC", Qty: 1, MarkPrice: 100}}}, nil)[0]
 	if plain.leveraged() || plain.Blind != "" {
 		t.Errorf("a plain paper account %+v", plain)
 	}

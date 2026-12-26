@@ -153,7 +153,7 @@ func (s *Service) check(ctx context.Context, userID string, p *prices, left *int
 	folio, unread := s.d.Paper.Portfolio(ctx, userID)
 	switch {
 	case unread == nil:
-		list = append(list, paperPositions(folio, p.halted, p.perDay(ctx))...)
+		list = append(list, paperPositions(folio, p.perDay(ctx))...)
 	case !errors.Is(unread, market.ErrUpstream):
 		return unread
 	}

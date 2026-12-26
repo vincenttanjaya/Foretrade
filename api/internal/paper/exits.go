@@ -623,14 +623,14 @@ func (e *Engine) editPosition(ctx context.Context, userID, symbol string, store 
 		return Portfolio{}, err
 	}
 	if store && e.Guard != nil && widens(was, pos.StopLoss) { // however the stop is moved: by hand, or by an edit of the exits
-		if _, err := e.Guard.Check(ctx, tx, Growth{UserID: userID, Before: buildPortfolio(acct, positions, marks), Symbol: symbol,
+		if _, err := e.Guard.Check(ctx, tx, Growth{UserID: userID, Before: buildPortfolio(acct, positions, marks, halted), Symbol: symbol,
 			Source: "manual", StopMove: true, Price: mark, StopLoss: pos.StopLoss}); err != nil {
 			return Portfolio{}, err
 		}
 	}
 	positions[symbol] = pos
 	if !store {
-		return buildPortfolio(acct, positions, marks), nil
+		return buildPortfolio(acct, positions, marks, halted), nil
 	}
 	if err := storeLevels(ctx, tx, userID, symbol, was, pos, false, &acct); err != nil {
 		return Portfolio{}, err
@@ -638,7 +638,7 @@ func (e *Engine) editPosition(ctx context.Context, userID, symbol string, store 
 	if err := tx.Commit(ctx); err != nil {
 		return Portfolio{}, err
 	}
-	return buildPortfolio(acct, positions, marks), nil
+	return buildPortfolio(acct, positions, marks, halted), nil
 }
 
 // storeLevels saves a position's stop, target and exits, and counts the change. auto = the watcher moved the stop.

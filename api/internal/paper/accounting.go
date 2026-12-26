@@ -114,7 +114,7 @@ func markOf(marks map[string]float64, sym string, p position) float64 {
 // buildPortfolio values the account at the marks. Positions are by symbol.
 // equity = cash + open prediction stakes + Σ qty × mark.
 // ponytail: open stakes are valued at cost until settlement; mark-to-market from the refreshed yesPrice later
-func buildPortfolio(a account, positions map[string]position, marks map[string]float64) Portfolio {
+func buildPortfolio(a account, positions map[string]position, marks map[string]float64, halted map[string]bool) Portfolio {
 	p := Portfolio{Revision: a.Revision, Cash: a.Cash, StartingBalance: a.StartingBalance, RealizedPnl: a.RealizedPnl, Positions: []Position{},
 		PredictionStakes: a.Staked, Mode: a.Mode}
 	for sym, pos := range positions {
@@ -137,7 +137,7 @@ func buildPortfolio(a account, positions map[string]position, marks map[string]f
 	}
 	p.BuyingPower = max(maxGross*p.Equity-p.GrossExposure, 0)
 	if a.Mode == ModePerp {
-		p.addMargin(a, positions, marks)
+		p.addMargin(a, positions, marks, halted)
 	}
 	return p
 }

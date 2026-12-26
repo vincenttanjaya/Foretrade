@@ -132,7 +132,7 @@ func TestUnder(t *testing.T) {
 	if then, ok := tight.Under(p); !ok || then["NVDA"].MaxLeverage != 10 || *then["NVDA"].Liquidation <= *now["NVDA"].Liquidation {
 		t.Fatalf("tighter: %+v", then["NVDA"])
 	}
-	p.Perp.Unpriced = []string{"NVDA"}
+	p.Perp.Paused = &LiquidationPause{Symbols: []string{"NVDA"}}
 	if _, ok := tight.Under(p); ok {
 		t.Error("a number without a price")
 	}

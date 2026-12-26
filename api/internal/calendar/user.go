@@ -187,7 +187,7 @@ func (s *Service) liquidations(ctx context.Context, userID string) map[string]Li
 			}
 		}
 	}
-	if p, err := s.d.Paper.Portfolio(ctx, userID); err == nil {
+	if p, err := s.d.Paper.Portfolio(ctx, userID); err == nil && p.Perp.Waiting() == "" { // else its distances are unknown
 		for _, x := range p.Positions {
 			if x.Perp != nil && x.Perp.LiquidationPrice != nil && x.MarkPrice > 0 {
 				side := "long"
