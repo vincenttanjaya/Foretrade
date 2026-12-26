@@ -24,7 +24,7 @@ func bad(format string, args ...any) error { return &app.BadRequest{Msg: fmt.Spr
 
 // SecretRefusal answers a private key or seed phrase typed where something
 // public belongs. The text itself is never stored, logged or sent back.
-const SecretRefusal = "That looks like a private key, an API secret or a seed phrase, so Foretrade refused it and did not keep it. It never needs one: the public wallet address is enough. " +
+const SecretRefusal = "That looks like a private key, an API secret or a seed phrase, so Foretrade refused it and did not keep it. Nothing like that belongs in this field: for PopDEX the public wallet address is enough. " +
 	"If you have shared that key anywhere, treat it as exposed and move your funds to a new wallet."
 
 var (
@@ -59,7 +59,7 @@ func parseAddress(text string) (string, error) {
 }
 
 // defaultLabels name an account the user gave no name.
-var defaultLabels = map[string]string{VenuePopdex: "PopDEX", VenueManual: "By hand", VenueImport: "Imported"}
+var defaultLabels = map[string]string{VenuePopdex: "PopDEX", VenueBinance: "Binance", VenueBitget: "Bitget", VenueManual: "By hand", VenueImport: "Imported"}
 
 // parseLabel is a name the user gives an account.
 func parseLabel(text, fallback string) (string, error) {
@@ -127,12 +127,13 @@ func (s *Service) handleAdd(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Venue, Address, Label string
 		Balance               *float64
+		keyInput
 	}
 	if err := httpx.Decode(w, r, &in); err != nil {
 		app.WriteError(w, bad("%s", err))
 		return
 	}
-	account, subaccounts, err := s.add(ctx, uid, in.Venue, in.Address, in.Label, in.Balance)
+	account, subaccounts, err := s.add(ctx, uid, in.Venue, in.Address, in.Label, in.Balance, in.keyInput)
 	if err != nil {
 		app.WriteError(w, err)
 		return
@@ -140,14 +141,27 @@ func (s *Service) handleAdd(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusCreated, map[string]any{"account": account, "subaccounts": subaccounts})
 }
 
-func (s *Service) add(ctx context.Context, uid, venue, address, label string, balance *float64) (*Account, []string, error) {
+func (s *Service) add(ctx context.Context, uid, venue, address, label string, balance *float64, key keyInput) (*Account, []string, error) {
 	a := row{UserID: uid, Venue: venue}
 	open, read := s.readers[venue]
 	var err error
 	if a.Label, err = parseLabel(label, defaultLabels[venue]); err != nil {
 		return nil, nil, err
 	}
+	if !withKey(venue) && !key.empty() {
+		return nil, nil, bad("%s", SecretRefusal)
+	}
 	switch {
+	case withKey(venue):
+		if address != "" || balance != nil {
+			return nil, nil, bad("A %s account needs its API key and nothing else.", venueNames[venue])
+		}
+		if err := s.room(ctx, s.d.DB, a); err != nil {
+			return nil, nil, err
+		}
+		if a.key, err = s.tryKey(ctx, uid, venue, key); err != nil {
+			return nil, nil, err
+		}
 	case read:
 		if a.Address, err = parseAddress(address); err != nil {
 			return nil, nil, err
@@ -168,7 +182,7 @@ func (s *Service) add(ctx context.Context, uid, venue, address, label string, ba
 			return nil, nil, err
 		}
 	case venue != VenueManual && venue != VenueImport:
-		return nil, nil, bad("venue must be popdex, manual or import.")
+		return nil, nil, bad("venue must be popdex, binance, bitget, manual or import.")
 	case secretLike(address):
 		return nil, nil, bad("%s", SecretRefusal)
 	case balance != nil:
@@ -224,10 +238,18 @@ type querier interface {
 // room refuses a when the user has it already, or as many as they can have.
 func (s *Service) room(ctx context.Context, q querier, a row) error {
 	var n int
-	var same *string
-	if err := q.QueryRow(ctx, `select count(*), min(label) filter (where venue = $2 and address = $3 and $3 <> '') from live_accounts where user_id = $1`,
-		a.UserID, a.Venue, a.Address).Scan(&n, &same); err != nil {
+	var same, opened *string
+	ref := ""
+	if a.key != nil {
+		ref = a.key.ref
+	}
+	if err := q.QueryRow(ctx, `select count(*), min(a.label) filter (where a.venue = $2 and a.address = $3 and $3 <> ''), min(a.label) filter (where k.venue = $2 and k.ref = $4)
+		from live_accounts a left join live_keys k on k.account_id = a.id where a.user_id = $1`,
+		a.UserID, a.Venue, a.Address, ref).Scan(&n, &same, &opened); err != nil {
 		return err
+	}
+	if opened != nil {
+		return &app.Conflict{Msg: "You already read this account, as “" + *opened + "”. To use another key for it, choose Manage there."}
 	}
 	if same != nil {
 		return &app.Conflict{Msg: "You already follow this address, as “" + *same + "”."}
@@ -248,9 +270,12 @@ func (s *Service) insert(ctx context.Context, a row, read bool) (id string, err 
 		if err := s.room(ctx, tx, a); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `insert into live_accounts (user_id, venue, label, address, balance, balance_at, next_sync_at, seen_at)
+		if err := tx.QueryRow(ctx, `insert into live_accounts (user_id, venue, label, address, balance, balance_at, next_sync_at, seen_at)
 			values ($1, $2, $3, $4, $5, case when $5::float8 is not null then now() end, case when $6 then now() + interval '5 seconds' end, now()) returning id::text`,
-			a.UserID, a.Venue, a.Label, a.Address, a.Balance, read).Scan(&id)
+			a.UserID, a.Venue, a.Label, a.Address, a.Balance, read).Scan(&id); err != nil || a.key == nil {
+			return err
+		}
+		return s.saveKey(ctx, tx, id, a.UserID, a.Venue, *a.key)
 	})
 	return id, err
 }

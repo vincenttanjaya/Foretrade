@@ -172,9 +172,13 @@ internal/scriptalerts/      Script alerts: the public POST /api/hooks/alerts/{to
                             message from OpenMarket or TradingView into a buy/sell/close signal (parse.go), maps its
                             symbol (symbols.go) and feeds the bell (bell.go); no model or market call, never an order
 internal/live/              My trades: /api/live*, the user's real positions, read-only. venue.go holds the reader
-                            interface and PopDEX's (by public address); sync.go reads due accounts and their past;
+                            interface and PopDEX's (by public address); binance.go, bitget.go (classic) and
+                            bitget_unified.go read with the user's key; rights.go says whether a key can only read, keys.go
+                            stores it sealed and checks it hourly; sync.go reads due accounts and their past;
                             manual.go positions by hand; importcsv.go files of fills; view.go the maths. Exports
                             Snapshot, Fills, Funding. Register + Run; never an order, and a private key is refused
+  readonly/                 the one client that signs a request to Binance or Bitget: GET only, fixed hosts, the paths in
+                            endpoints.go, no redirects. Add a path there only if it reads
 internal/mcp/               Foretrade from a terminal (docs/CODEX.md): POST /mcp, a Model Context Protocol server opened by an
                             access token, and /api/me/tokens*. mcp.go the protocol; tokens.go; read.go and write.go the tools,
                             thin wrappers over what the pages use (add one to tools() or writes()); bridge.go `api mcp`.

@@ -1,11 +1,12 @@
 // Package live follows the trades a user really holds on an exchange (contract
 // "My trades"), so Foretrade can speak about the real thing and not only about
 // paper. It is read-only by design: it holds no key that could trade or
-// withdraw, has no code that places an order, and refuses a private key or a
-// seed phrase instead of storing it.
+// withdraw (keys.go asks the exchange before it keeps one), has no code that
+// places an order (readonly is all that can be sent with a key), and refuses a
+// private key or a seed phrase instead of storing it.
 //
 // An account is read from a venue (venue.go: PopDEX by its public wallet
-// address), entered by hand (manual.go) or imported from a file of fills
+// address; binance.go and bitget.go: with a read-only API key), entered by hand (manual.go) or imported from a file of fills
 // (importcsv.go). Fills and funding of all three end up in one place, for the
 // journal and the chat; Snapshot is what the user holds now.
 package live
@@ -21,6 +22,7 @@ import (
 
 	"github.com/vincenttanjaya/Foretrade/api/internal/app"
 	"github.com/vincenttanjaya/Foretrade/api/internal/auth"
+	"github.com/vincenttanjaya/Foretrade/api/internal/live/readonly"
 )
 
 const (
@@ -51,7 +53,7 @@ type Fill struct {
 	RealizedPnl  *float64  `json:"realizedPnl"` // before fees; nil when the source does not say
 	OrderID      string    `json:"orderId"`
 	Maker        *bool     `json:"maker"`
-	Cause        string    `json:"cause"` // liquidation | adl | stop | delisting, "" for an ordinary order
+	Cause        string    `json:"cause"` // liquidation | adl | stop | delisting, "" for an ordinary order and where the source does not say
 	At           time.Time `json:"at"`
 }
 
@@ -62,8 +64,8 @@ type Funding struct {
 	Symbol       string    `json:"symbol"`
 	VenueSymbol  string    `json:"venueSymbol"`
 	PositionSide string    `json:"positionSide"`
-	Qty          float64   `json:"qty"`
-	Rate         float64   `json:"rate"`   // of that settlement, a fraction
+	Qty          float64   `json:"qty"`    // 0 when the source does not say
+	Rate         float64   `json:"rate"`   // of that settlement, a fraction; 0 too
 	Amount       float64   `json:"amount"` // < 0 = paid
 	At           time.Time `json:"at"`
 }
@@ -79,13 +81,14 @@ type Account struct {
 	ID        string    `json:"id"`
 	Venue     string    `json:"venue"`
 	Label     string    `json:"label"`
-	Address   string    `json:"address"` // public wallet address; "" for manual and import
+	Address   string    `json:"address"` // public wallet address; "" for the others
+	Key       *KeyInfo  `json:"key"`     // of an account read with an API key; nil without one, and once it was deleted
 	CreatedAt time.Time `json:"createdAt"`
 
 	// Estimated: equity, margin and liquidation prices are worked out here, not read from the venue.
 	Estimated bool       `json:"estimated"`
 	SyncedAt  *time.Time `json:"syncedAt"` // when the venue was last read whole; nil when it never was, and for manual and import
-	Problem   string     `json:"problem"`  // why the last read failed: unreachable | no_account, "" when it did not
+	Problem   string     `json:"problem"`  // why the last read failed: unreachable | no_account | restricted | key_refused | key_rights | key_unclear | key_unreadable, "" when it did not (ProblemText)
 
 	Balance   *float64   `json:"balance"` // manual, import: stated by the user, realized results since then added
 	BalanceAt *time.Time `json:"balanceAt"`
@@ -167,12 +170,22 @@ type Service struct {
 	d       *app.Deps
 	adding  func(key string) bool // rate limit of what calls a venue on request, by user
 	readers map[string]func(row) reader
+	// exchange asks Binance and Bitget; every Service shares one, for the limits.
+	exchange *readonly.Client
 }
 
 func New(d *app.Deps) *Service {
-	s := &Service{d: d, adding: auth.NewLimiter(10, time.Minute)}
+	s := &Service{d: d, adding: auth.NewLimiter(10, time.Minute), exchange: readonly.Default}
 	s.readers = map[string]func(row) reader{
-		VenuePopdex: func(a row) reader { return popdex{d.Market, a.Address} },
+		VenuePopdex:  func(a row) reader { return popdex{d.Market, a.Address} },
+		VenueBinance: func(a row) reader { return &binance{ask: s.exchange, market: d.Market, key: a.key.Key} },
+		VenueBitget: func(a row) reader {
+			if b := (bitget{ask: s.exchange, key: a.key.Key}); a.key.unified {
+				return &unified{b}
+			} else {
+				return &b
+			}
+		},
 	}
 	return s
 }
@@ -185,6 +198,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		"POST /api/live/accounts":             s.handleAdd,
 		"PATCH /api/live/accounts/{id}":       s.handleUpdate,
 		"DELETE /api/live/accounts/{id}":      s.handleRemove,
+		"PUT /api/live/accounts/{id}/key":     s.handleKey,
 		"POST /api/live/positions":            s.handleOpen,
 		"PUT /api/live/positions/{id}":        s.handleEdit,
 		"POST /api/live/positions/{id}/close": s.handleClose,
@@ -230,6 +244,8 @@ type row struct {
 	Problem                           string
 	State                             *state
 	History                           history
+
+	key *stored // set for a read, never scanned with the row
 }
 
 const rowColumns = `id::text, user_id::text, venue, label, address, balance, balance_at, created_at, synced_at, failures, problem, state, history`
@@ -269,10 +285,14 @@ func (s *Service) snapshot(ctx context.Context, userID, only string) (Snapshot, 
 	if err != nil {
 		return out, err
 	}
+	keys, err := s.keyInfos(ctx, userID)
+	if err != nil {
+		return out, err
+	}
 	prices := &pricer{market: s.d.Market, by: map[string]quote{}}
 	for _, a := range accounts {
 		view := Account{ID: a.ID, Venue: a.Venue, Label: a.Label, Address: a.Address, CreatedAt: a.CreatedAt, SyncedAt: a.SyncedAt,
-			Problem: a.Problem, Positions: []Position{}, History: stats[a.ID]}
+			Problem: a.Problem, Key: keys[a.ID], Positions: []Position{}, History: stats[a.ID]}
 		if _, read := s.readers[a.Venue]; read {
 			view.History.Complete, view.History.Limited = a.History.complete(a.SyncedAt), a.History.Limited
 			if a.State != nil {

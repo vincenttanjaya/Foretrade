@@ -51,6 +51,7 @@ var kinds = map[string]struct {
 	"autopilot":    {Positions, Normal, true},
 	"copy_order":   {Positions, Normal, true},
 	"copy_stopped": {Positions, Low, true},
+	"exchange_key": {Positions, Urgent, false}, // an API key that Foretrade must not use any more (internal/live)
 
 	"alert":           {Alerts, Normal, false},
 	"alert_order":     {Alerts, Normal, true},

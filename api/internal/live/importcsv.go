@@ -32,7 +32,7 @@ const (
 
 // dollars are the assets counted as US dollars. BNFCR is what Binance futures
 // credits European users with, at one dollar.
-var dollars = []string{"", "USD", "USDT", "USDC", "FDUSD", "BUSD", "TUSD", "BNFCR"}
+var dollars = []string{"", "USD", "USDT", "USDC", "FDUSD", "BUSD", "TUSD", "USD1", "BNFCR"}
 
 // columns are the names a file may give what a fill has, without spaces,
 // punctuation and case. The first is the one the documentation uses. Those of

@@ -113,7 +113,7 @@ func currentPushKey(ctx context.Context, d *app.Deps) (k pushKey, err error) {
 	return k, err
 }
 
-// Reseal finishes a SECRET_KEY rotation at boot: every push key and bot token
+// Reseal finishes a SECRET_KEY rotation at boot: every push key, bot token and exchange key
 // that only SECRET_KEY_PREVIOUS opens is sealed again under SECRET_KEY, in one
 // transaction. What neither opens stays as it is.
 func Reseal(ctx context.Context, d *app.Deps) error {
@@ -129,6 +129,7 @@ func Reseal(ctx context.Context, d *app.Deps) error {
 		for _, table := range []struct{ read, write string }{
 			{"select id::text, 'push_keys', private_key from push_keys for update", "update push_keys set private_key = $2 where id::text = $1"},
 			{"select user_id::text, 'telegram:' || user_id, token from telegram_links for update", "update telegram_links set token = $2 where user_id::text = $1"},
+			{"select account_id::text, 'live-key:' || account_id, sealed from live_keys where sealed is not null for update", "update live_keys set sealed = $2 where account_id::text = $1"},
 		} {
 			rows, _ := tx.Query(ctx, table.read)
 			list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (secret, error) {

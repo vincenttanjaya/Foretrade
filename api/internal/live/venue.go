@@ -15,7 +15,8 @@ import (
 )
 
 // reader is one account at one venue, read-only. A venue joins by
-// implementing it and adding itself to New's readers.
+// implementing it and adding itself to New's readers. One reader serves one
+// read of the account: it may remember its positions for what is asked next.
 type reader interface {
 	// Overview is the account's margin; at is the venue's clock. errNoAccount when there is no such account.
 	Overview(ctx context.Context) (o overview, at time.Time, err error)
@@ -26,13 +27,15 @@ type reader interface {
 	// the cursor of the next page, "" after the last. Their order does not matter.
 	Fills(ctx context.Context, from, to time.Time, cursor string) (page []Fill, next string, err error)
 	Funding(ctx context.Context, from, to time.Time, cursor string) (page []Funding, next string, err error)
+	// span is the longest from..to of the two.
+	span() time.Duration
 }
 
 // errNoAccount: the venue knows no account like this one.
 var errNoAccount = errors.New("no such account at the venue")
 
 // venueNames are the venues a reader exists for, as a user knows them.
-var venueNames = map[string]string{VenuePopdex: "PopDEX"}
+var venueNames = map[string]string{VenuePopdex: "PopDEX", VenueBinance: "Binance", VenueBitget: "Bitget"}
 
 // popdex reads the public account data of a wallet address on PopDEX
 // (popdex.xyz/docs, "Account API"): no key and no sign-in exist for it.
@@ -50,6 +53,8 @@ const (
 	popdexHistory = 20
 	popdexPage    = 100 // rows a page, its maximum
 )
+
+func (p popdex) span() time.Duration { return 30 * 24 * time.Hour }
 
 func (p popdex) read(ctx context.Context, path string, q url.Values, weight int, out any) (cursor string, at time.Time, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
