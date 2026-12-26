@@ -135,6 +135,11 @@ internal/hold/              holding planner: GET /api/hold/survival, /api/hold/p
                             holding time over the listing's own daily history under a venue's margin terms
                             (paper.PerpMargin): who was liquidated, what it took to survive, what funding costs, and the
                             same thesis put on in other ways. No model, no table. Exports New, Survival, Plan
+internal/stress/            risk of everything together: GET /api/risk, /api/risk/what-if. Replays past days, weeks and
+                            closures on each account's open positions. days.go puts markets that close at different
+                            hours on one clock, replay.go says what would have been liquidated (paper.PerpMargin),
+                            bets.go what moves together, whatif.go a move or a trade on top. No model, no table.
+                            Exports Of, Books, WhatIf; Today reads Books
 internal/chartnotes/        drawings on a symbol's chart: /api/chart/drawings*, table chart_drawings. Capped per symbol
                             and user. Exports New, Service.List, Save, Delete. Its indicators_test.go holds the web
                             chart's indicators and internal/market's to one table of numbers

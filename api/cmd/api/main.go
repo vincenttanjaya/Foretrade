@@ -55,6 +55,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/signals"
 	"github.com/vincenttanjaya/Foretrade/api/internal/store"
 	"github.com/vincenttanjaya/Foretrade/api/internal/strategy"
+	"github.com/vincenttanjaya/Foretrade/api/internal/stress"
 	"github.com/vincenttanjaya/Foretrade/api/internal/today"
 	"github.com/vincenttanjaya/Foretrade/api/internal/usage"
 	"github.com/vincenttanjaya/Foretrade/api/internal/value"
@@ -408,6 +409,7 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	chat.Register(mux, d)
 	copilot.Register(mux, d)
 	hold.Register(mux, d, hold.New(d))
+	stress.Register(mux, d)
 	forecast.Register(mux, d)
 	strategy.Register(mux, d)
 	aipf.Register(mux, d)
