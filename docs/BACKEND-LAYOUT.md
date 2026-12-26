@@ -26,7 +26,7 @@ cmd/api/serve.go            serving: one process serves the API and the built SP
                             API but answers 404 for /api/admin/* and /auth/*; ADMIN_PORT serves the admin SPA
                             (ADMIN_DIR), the whole API and the OAuth callback. SPA fallback to index.html; hashed
                             /assets/* cached for a year, everything else no-cache. `api healthcheck` (the image's
-                            HEALTHCHECK) probes /healthz on PORT.
+                            HEALTHCHECK) probes /healthz on PORT. `api mcp` is internal/mcp's Bridge
 cmd/api/integration*_test.go  integration suite: run() on 127.0.0.1:0, a fresh schema, every upstream faked
 cmd/forecast-replay/        one-off tool: re-runs the forecast panel as of past dates and writes
                             internal/forecast/replay_seed.json (embedded; forecast.Recover inserts it at boot)
@@ -164,6 +164,10 @@ internal/live/              My trades: /api/live*, the user's real positions, re
                             interface and PopDEX's (by public address); sync.go reads due accounts and their past;
                             manual.go positions by hand; importcsv.go files of fills; view.go the maths. Exports
                             Snapshot, Fills, Funding. Register + Run; never an order, and a private key is refused
+internal/mcp/               Foretrade from a terminal (docs/CODEX.md): POST /mcp, a Model Context Protocol server opened by an
+                            access token, and /api/me/tokens*. mcp.go the protocol; tokens.go; read.go and write.go the tools,
+                            thin wrappers over what the pages use (add one to tools() or writes()); bridge.go `api mcp`.
+                            Paper only: an order is previewed, stored in paper_drafts and placed once. No model call
 internal/today/             The Today page: GET /api/today and /api/today/{section}. providers.go lists its sources, each one
                             line and one function that returns items (add a feature there); positions.go says what is
                             dangerous about a position or a limit; today.go reads the sources at once, skips what is

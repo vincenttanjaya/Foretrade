@@ -68,6 +68,7 @@ func site(api http.Handler, dir, csp string, console bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api)
 	mux.Handle("/healthz", api)
+	mux.Handle("/mcp", api)
 	gated := api
 	if !console {
 		gated = http.NotFoundHandler() // the console's API and its OAuth callback answer on ADMIN_PORT only

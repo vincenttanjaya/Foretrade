@@ -44,6 +44,7 @@ import (
 	"github.com/vincenttanjaya/Foretrade/api/internal/llm"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market"
 	"github.com/vincenttanjaya/Foretrade/api/internal/market/rtquote"
+	"github.com/vincenttanjaya/Foretrade/api/internal/mcp"
 	"github.com/vincenttanjaya/Foretrade/api/internal/notify"
 	"github.com/vincenttanjaya/Foretrade/api/internal/paper"
 	"github.com/vincenttanjaya/Foretrade/api/internal/plan"
@@ -69,6 +70,13 @@ func main() {
 	time.Local = time.UTC // pgx scans timestamptz in time.Local; the API serializes every time in UTC ("…Z").
 	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
 		os.Exit(healthcheck())
+	}
+	if len(os.Args) == 2 && os.Args[1] == "mcp" { // for a program that starts a command instead of opening a URL (docs/CODEX.md)
+		if err := mcp.Bridge(context.Background(), os.Stdin, os.Stdout, os.Stderr, os.Getenv("FORETRADE_URL"), os.Getenv("FORETRADE_TOKEN")); err != nil {
+			os.Stderr.WriteString("foretrade: " + err.Error() + "\n")
+			os.Exit(1)
+		}
+		return
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
@@ -407,7 +415,9 @@ func handler(allowedOrigins []string, d *app.Deps) http.Handler {
 	}
 	chat.Register(mux, d)
 	copilot.Register(mux, d)
-	hold.Register(mux, d, hold.New(d))
+	holds := hold.New(d)
+	hold.Register(mux, d, holds)
+	mcp.New(d, holds, journal.New(d)).Register(mux)
 	forecast.Register(mux, d)
 	strategy.Register(mux, d)
 	aipf.Register(mux, d)
