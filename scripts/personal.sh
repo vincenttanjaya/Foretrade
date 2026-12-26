@@ -74,6 +74,7 @@ set -- COMPOSE_FILE=compose.yaml:compose.codex.yaml AI_PROVIDER=codex AI_DAILY_C
 [ -z "$email" ] || set -- "$@" "ADMIN_EMAIL=$email"
 # Published to this machine only, unless .env was already set up for another address.
 if [ -n "$url" ] || [ -z "$(value ALLOWED_ORIGINS)" ]; then set -- "$@" WEB_BIND=127.0.0.1; fi
+had_password=$(value ADMIN_PASSWORD)
 scripts/setup.sh "$@" > /dev/null
 web=$(value WEB_PORT)
 web=${web:-8080}
@@ -123,11 +124,12 @@ cat <<MSG
 
 Web app:        ${url:-http://localhost:$web}
 Admin console:  http://localhost:$admin  (this machine only)
-Sign in to both with $(value ADMIN_EMAIL) and the ADMIN_PASSWORD in .env:
-
-  $(value ADMIN_PASSWORD)
-
 MSG
+if [ -z "$had_password" ]; then # made by this run: later ones don't put it on the screen again
+	printf 'Sign in to both with %s and this password, kept in .env:\n\n  %s\n\n' "$(value ADMIN_EMAIL)" "$(value ADMIN_PASSWORD)"
+else
+	printf 'Sign in to both with %s and your password. To see it: grep ADMIN_PASSWORD .env\n\n' "$(value ADMIN_EMAIL)"
+fi
 if [ -n "$url" ]; then
 	echo "If $url doesn't open yet, point it at this machine: tailscale serve --bg $web"
 fi

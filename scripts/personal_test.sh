@@ -38,6 +38,7 @@ run() { # run WANT_STATUS ARGS...: runs personal.sh
 }
 env_is() { [ "$(sed -n "s/^$1=//p" "$tmp/app/.env")" = "$2" ] || fail "$1 is not $2 (exactly once)"; }
 said() { grep -qF -- "$1" "$tmp/out" || fail "it didn't say: $1"; }
+not_said() { ! grep -qF -- "$1" "$tmp/out" || fail "it said what it should not"; }
 called() { grep -qF -- "$1" "$tmp/calls" || fail "docker was not asked to: $1"; }
 not_called() { ! grep -qF -- "$1" "$tmp/calls" || fail "docker was asked to: $1"; }
 
@@ -56,6 +57,8 @@ called "compose up -d --build --wait --wait-timeout 180"
 called "compose exec -T app /api doctor --ai"
 said "Web app:        http://localhost:8080"
 said "me@example.com"
+password=$(sed -n 's/^ADMIN_PASSWORD=//p' "$tmp/app/.env")
+said "  $password"
 order=$(grep -nE 'build app|device-auth|up -d|doctor' "$tmp/calls" | cut -d: -f1 | tr '\n' ' ')
 [ "$order" = "$(echo "$order" | tr ' ' '\n' | sort -n | grep . | tr '\n' ' ')" ] || fail "out of order: $order"
 
@@ -65,6 +68,8 @@ run 0 --email me@example.com
 cmp "$tmp/before" "$tmp/app/.env" || fail "a second run changed .env"
 not_called device-auth
 not_called "doctor --ai"
+not_said "$password"
+said "grep ADMIN_PASSWORD .env"
 
 # A phone's address, set over what was there, and kept by the next plain run.
 run 0 --url https://desk.tailnet-name.ts.net/
